@@ -1,0 +1,253 @@
+use crate::bitbucket::DiffstatFile;
+use crate::comments::LineStatsFile;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+/// On-disk cache entry. Stores the *raw* (unfiltered) per-file diffstat
+/// entries rather than a pre-summed total, so changing `exclude_patterns`
+/// or `--exclude` between runs never requires a cache wipe: filtering and
+/// summarizing happen on every load, after the cache read. `line_stats` is
+/// populated independently (only when --line-stats is used) and is absent
+/// from entries written by a run that didn't request it.
+///
+/// `Legacy` matches the old v1 format (`[added, removed]`) produced by
+/// earlier versions of this tool; entries in that shape are treated as a
+/// cache miss (see `cached_files`) rather than an error, so an old cache
+/// file upgrades itself one PR at a time instead of needing to be deleted.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CacheEntry {
+    V2 {
+        v: u8,
+        files: Vec<DiffstatFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_stats: Option<Vec<LineStatsFile>>,
+    },
+    Legacy(i64, i64),
+}
+
+pub type Cache = HashMap<String, CacheEntry>;
+
+pub fn load_cache(path: Option<&str>) -> Result<Cache> {
+    let Some(path) = path else {
+        return Ok(Cache::new());
+    };
+    if !Path::new(path).exists() {
+        return Ok(Cache::new());
+    }
+    let text = fs::read_to_string(path)?;
+    let raw: Cache = serde_json::from_str(&text)?;
+    Ok(raw)
+}
+
+pub fn save_cache(path: Option<&str>, cache: &Cache) -> Result<()> {
+    if let Some(path) = path {
+        let text = serde_json::to_string(cache)?;
+        fs::write(path, text)?;
+    }
+    Ok(())
+}
+
+/// Returns the raw per-file diffstat entries for `cache_key` if present in
+/// the current (v2) cache format, else `None` so the caller treats it as a
+/// cache miss and re-fetches (covers both an absent key and a legacy v1
+/// entry).
+pub fn cached_files(cache: &Cache, cache_key: &str) -> Option<Vec<DiffstatFile>> {
+    match cache.get(cache_key) {
+        Some(CacheEntry::V2 { v: 2, files, .. }) => Some(files.clone()),
+        _ => None,
+    }
+}
+
+pub fn store_cache_files(cache: &mut Cache, cache_key: String, files: Vec<DiffstatFile>) {
+    let line_stats = match cache.get(&cache_key) {
+        Some(CacheEntry::V2 { line_stats, .. }) => line_stats.clone(),
+        _ => None,
+    };
+    cache.insert(
+        cache_key,
+        CacheEntry::V2 {
+            v: 2,
+            files,
+            line_stats,
+        },
+    );
+}
+
+/// Returns the cached per-file comment/source/blank line stats for
+/// `cache_key`, or `None` on a cache miss (key absent, present without a
+/// `line_stats` entry yet, or a legacy v1 entry).
+pub fn cached_line_stats(cache: &Cache, cache_key: &str) -> Option<Vec<LineStatsFile>> {
+    match cache.get(cache_key) {
+        Some(CacheEntry::V2 {
+            v: 2,
+            line_stats: Some(ls),
+            ..
+        }) => Some(ls.clone()),
+        _ => None,
+    }
+}
+
+/// Attach line_stats to an existing v2 cache entry for `cache_key`,
+/// creating a bare one first if diffstat hasn't been cached for it yet.
+pub fn store_cache_line_stats(
+    cache: &mut Cache,
+    cache_key: String,
+    line_stats: Vec<LineStatsFile>,
+) {
+    match cache.get_mut(&cache_key) {
+        Some(CacheEntry::V2 {
+            line_stats: existing,
+            ..
+        }) => {
+            *existing = Some(line_stats);
+        }
+        _ => {
+            cache.insert(
+                cache_key,
+                CacheEntry::V2 {
+                    v: 2,
+                    files: Vec::new(),
+                    line_stats: Some(line_stats),
+                },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+
+    fn file(path: &str) -> DiffstatFile {
+        DiffstatFile {
+            path: path.to_string(),
+            status: "modified".to_string(),
+            lines_added: 5,
+            lines_removed: 1,
+        }
+    }
+
+    #[test]
+    fn load_with_no_path_returns_empty_cache() {
+        let cache = load_cache(None).unwrap();
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn load_with_nonexistent_path_returns_empty_cache() {
+        let cache = load_cache(Some("/nonexistent/bb_loc_report_cache.json")).unwrap();
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn save_with_no_path_is_a_noop() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
+        save_cache(None, &cache).unwrap();
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_cache.json");
+        let path_str = path.to_str().unwrap();
+
+        let mut cache = Cache::new();
+        store_cache_files(
+            &mut cache,
+            "aevainc/eve/101".to_string(),
+            vec![file("src/a.rs"), file("src/b.rs")],
+        );
+        save_cache(Some(path_str), &cache).unwrap();
+
+        let loaded = load_cache(Some(path_str)).unwrap();
+        let files = cached_files(&loaded, "aevainc/eve/101").unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "src/a.rs");
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn cached_files_is_none_for_missing_key() {
+        let cache = Cache::new();
+        assert!(cached_files(&cache, "missing").is_none());
+    }
+
+    fn line_stats_file(path: &str) -> LineStatsFile {
+        LineStatsFile {
+            path: path.to_string(),
+            comment_added: 2,
+            comment_removed: 0,
+            source_added: 5,
+            source_removed: 1,
+            blank_added: 1,
+            blank_removed: 0,
+        }
+    }
+
+    #[test]
+    fn cached_line_stats_is_none_when_absent() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/1").is_none());
+    }
+
+    #[test]
+    fn store_then_read_line_stats_round_trips() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
+        store_cache_line_stats(
+            &mut cache,
+            "ws/repo/1".to_string(),
+            vec![line_stats_file("a.rs")],
+        );
+
+        let ls = cached_line_stats(&cache, "ws/repo/1").unwrap();
+        assert_eq!(ls.len(), 1);
+        assert_eq!(ls[0].path, "a.rs");
+        assert_eq!(ls[0].comment_added, 2);
+
+        // diffstat files must still be intact after attaching line_stats
+        let files = cached_files(&cache, "ws/repo/1").unwrap();
+        assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn store_line_stats_before_diffstat_creates_bare_entry() {
+        let mut cache = Cache::new();
+        store_cache_line_stats(
+            &mut cache,
+            "ws/repo/2".to_string(),
+            vec![line_stats_file("b.rs")],
+        );
+        let ls = cached_line_stats(&cache, "ws/repo/2").unwrap();
+        assert_eq!(ls.len(), 1);
+        assert!(cached_files(&cache, "ws/repo/2").unwrap().is_empty());
+    }
+
+    #[test]
+    fn store_cache_files_preserves_existing_line_stats() {
+        let mut cache = Cache::new();
+        store_cache_line_stats(
+            &mut cache,
+            "ws/repo/3".to_string(),
+            vec![line_stats_file("c.rs")],
+        );
+        store_cache_files(&mut cache, "ws/repo/3".to_string(), vec![file("c.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/3").is_some());
+        assert_eq!(cached_files(&cache, "ws/repo/3").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn legacy_v1_entry_is_treated_as_cache_miss() {
+        // Simulates a cache file written by the old [added, removed] format.
+        let text = r#"{"aevainc/eve/55": [120, 40]}"#;
+        let cache: Cache = serde_json::from_str(text).unwrap();
+        assert!(cached_files(&cache, "aevainc/eve/55").is_none());
+    }
+}

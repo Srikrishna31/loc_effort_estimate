@@ -1,0 +1,6 @@
+/target
+python/__pycache__/
+*.pyc
+*.xlsx
+*.csv
+.~lock.*#

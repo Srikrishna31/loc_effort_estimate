@@ -1,0 +1,19 @@
+[project]
+name = "bb-loc-report"
+version = "0.1.0"
+description = "Calculate lines-of-code changed from merged Bitbucket Cloud PRs for a given list of users"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31,<3",
+    "PyYAML>=6.0,<7",
+]
+
+[project.optional-dependencies]
+xlsx = ["openpyxl>=3.1,<4"]
+
+[project.scripts]
+bb-loc-report = "bb_loc_report:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

@@ -1,0 +1,481 @@
+# bb_loc_report
+
+Calculate lines-of-code (LOC) changed from **merged Bitbucket Cloud pull
+requests**, for a given list of users across a given list of repositories.
+
+This is a standard **Rust (Cargo) project** — `Cargo.toml` and `src/` live
+at the repo root, so opening this folder in an IDE with rust-analyzer (or
+running `cargo build`/`cargo test` from here) works out of the box with no
+extra configuration. A secondary Python implementation lives in
+[`python/`](./python) for environments without a Rust toolchain; see
+[§ Python version](#python-version) below.
+
+| | Location | Status |
+|---|---|---|
+| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 61-test suite |
+| Python (secondary) | [`python/bb_loc_report.py`](./python/bb_loc_report.py) | Original implementation, feature-complete, kept in sync |
+
+Both read the same `report_settings.yaml` config (at the repo root),
+implement the same CLI flags, hit the same Bitbucket Cloud REST API, and
+produce byte-for-byte identical table output.
+
+See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
+diff lines, and [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for
+future enhancements (none implemented yet).
+
+---
+
+## How it works
+
+1. Reads a list of **workspace** + **repos** + **users** from a YAML config.
+2. Resolves each user entry to a stable Bitbucket account UUID:
+   - If the entry already looks like a UUID (`{xxxxxxxx-...}`), it's used
+     directly — no extra API call, no scope required.
+   - Otherwise it's treated as a username/nickname and resolved via
+     `GET /2.0/users/{username}` (needs the `account` scope). If that 404s,
+     it falls back to fetching the full workspace member list once and
+     searching it by username/nickname/display name.
+3. For each repo, lists **merged** pull requests (`state=MERGED`), optionally
+   using a server-side BBQL `author.uuid` filter when the workspace supports
+   it (probed once per repo), otherwise filtering client-side.
+4. Applies an optional `since`/`until` date window against each PR's
+   `updated_on` timestamp, with early-exit once results (sorted by
+   `-updated_on`) fall outside the window.
+5. Fetches the raw per-file diffstat for every matched PR — concurrently,
+   using a worker pool — and optionally reads/writes a JSON cache keyed by
+   `{workspace}/{repo}/{pr_id}` so repeat runs skip PRs already fetched.
+6. Drops any changed file matching an **exclude pattern** (build-system
+   files by default — see below) before computing totals, then splits the
+   remaining lines into **new-file** (`status=added`) vs **modified-file**
+   (anything else) counts, alongside the overall added/removed/net.
+7. Emits one row per PR, a subtotal row per user+repo, and a total row per
+   user, to a table, CSV, JSON, or XLSX — plus, with `--file-details`, one
+   extra row per changed file nested under its PR — followed by a final
+   **grand total** row summing every user's total.
+8. Optionally (`--line-stats`), fetches each matched PR's full unified diff
+   (a second, separate API call) and classifies every added/removed line as
+   **comment**, **source**, or **blank**, using a per-file-extension
+   comment-style heuristic — added on top of the PR/subtotal/total rows,
+   independent of the new-file/modified-file split.
+
+## Authentication
+
+Both implementations read the Bitbucket API token from the **`BB_API_TOKEN`**
+environment variable and send it as an HTTP Bearer token:
+
+```
+export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
+```
+
+Required scopes:
+
+| Scope | Needed for |
+|---|---|
+| `pullrequest` (read-only) | Listing/filtering PRs and fetching diffstats — always required |
+| `account` | Resolving a **username/nickname** to a UUID, and `--list-members` — not needed if every `users` entry in the config is already a UUID |
+
+Neither tool will proceed without the token set; both exit with a clear
+error. No token is ever logged or written to any output file.
+
+## Configuration (`report_settings.yaml`)
+
+```yaml
+# Bitbucket workspace to scan
+workspace: aevainc
+
+# Explicit list of repo slugs under the workspace
+repos:
+  - eve
+
+# Bitbucket users to report on. Give the value Bitbucket can resolve:
+# an account UUID (preferred, e.g. "{xxxxxxxx-xxxx-...}"), or a username/nickname.
+users:
+  - "{2f4f6f28-07f9-4862-b589-3b768c329ff3}"
+  # - "krishna addepalli"
+  # - "bhargavnammi"
+
+# Optional date filter (ISO 8601). Null disables the bound.
+since: null   # e.g. "2025-01-01"
+until: null   # e.g. "2025-12-31"
+
+# Optional: glob patterns of file paths to drop from every LOC total.
+# Matched against both the full path and the basename (so a bare "BUILD"
+# matches "services/foo/BUILD"), fnmatch/.gitignore-style ("*" and "?"
+# wildcards). Omitting this key keeps the built-in default list below.
+# Setting it REPLACES the default entirely (it doesn't merge) — use
+# --exclude on the CLI to add a one-off pattern on top without editing
+# this file.
+# exclude_patterns:
+#   - BUILD
+#   - BUILD.bazel
+#   - "*.bzl"
+#   - WORKSPACE
+#   - WORKSPACE.bazel
+```
+
+- `workspace` — a single Bitbucket workspace slug.
+- `repos` — repo slugs under that workspace to scan (e.g. `eve`).
+- `users` — each entry is a UUID (preferred — no `account` scope needed) or a
+  username/nickname (needs `account` scope to resolve). Use `--list-members`
+  to look up the right UUID instead of guessing a username.
+- `since` / `until` — optional ISO 8601 date bounds on PR merge date; `null`
+  means unbounded. Both can be overridden per-run with `--since`/`--until`.
+- `exclude_patterns` — optional list of glob patterns for file paths to
+  exclude from every LOC total (PR, subtotal, total — and from
+  `--file-details` rows). Defaults to
+  `["BUILD", "BUILD.bazel", "*.bzl", "WORKSPACE", "WORKSPACE.bazel"]` when
+  omitted. Setting this key replaces the default list; `--exclude` on the
+  CLI always appends to whichever list results, so it's the right way to
+  add a pattern for a single run without touching the config.
+
+Don't know a user's UUID? Run `--list-members` (see below) to search the
+workspace member list by name and copy the UUID into the config.
+
+## CLI reference
+
+Both implementations accept the same flags:
+
+| Flag | Description |
+|---|---|
+| `--config PATH` | Path to the YAML config (default: `report_settings.yaml`) |
+| `--since DATE` | ISO date, overrides `since` from config |
+| `--until DATE` | ISO date, overrides `until` from config |
+| `--output {table,csv,json,xlsx}` | Output format (default: `table`) |
+| `--outfile PATH` | Write output to this file instead of stdout (**required** for `--output xlsx`) |
+| `--cache PATH` | Path to a JSON file used to cache diffstats across runs |
+| `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
+| `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
+| `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
+| `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
+| `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
+
+### Examples
+
+```bash
+# Default table report to stdout
+bb_loc_report --config report_settings.yaml
+
+# CSV report, filtered to a custom date range
+bb_loc_report --config report_settings.yaml --since 2025-01-01 --until 2025-12-31 --output csv --outfile report.csv
+
+# JSON report
+bb_loc_report --config report_settings.yaml --output json --outfile report.json
+
+# Excel report (bold header row, shaded subtotal/total rows)
+bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx
+
+# Speed up repeat runs by caching diffstats
+bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
+
+# Find a user's UUID to put in the config
+bb_loc_report --config report_settings.yaml --list-members --filter bhargav
+
+# Show which files changed in each PR, and exclude an extra generated pattern
+bb_loc_report --config report_settings.yaml --file-details --exclude "*.generated.go"
+
+# Break each PR/subtotal/total down into comment/source/blank line counts
+bb_loc_report --config report_settings.yaml --line-stats
+```
+
+### Sample table output
+
+```
+Krishna Addepalli
+=================
+  [eve]
+    PR          Merged       Added    Removed       Net  Title
+    PR #101      2026-09-10   +60      -4        net      56 total 64   (new +50/-0, mod +10/-4)  Fix sensor fusion race condition
+        https://bitbucket.org/aevainc/eve/pull-requests/101
+    PR #98       2026-08-02   +30      -5        net      25 total 35   (new +0/-0, mod +30/-5)  Add unit tests
+        https://bitbucket.org/aevainc/eve/pull-requests/98
+    PR #95       2026-07-20   +5       -2        net       3 total 7    (new +0/-0, mod +5/-2)  [closed] Try alternate retry strategy
+        https://bitbucket.org/aevainc/eve/pull-requests/95
+    subtotal: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+      delivered (merged): 2 PR(s), +90 -9 net 81 total 99
+      closed: 1 PR(s), +5 -2 net 3 total 7
+  TOTAL across repos: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+    delivered (merged): 2 PR(s), +90 -9 net 81 total 99
+    closed: 1 PR(s), +5 -2 net 3 total 7
+
+Bhargav Nammi
+=============
+  TOTAL across repos: 0 PR(s) (merged + closed), +0 -0 net 0 total 0  (new +0/-0, mod +0/-0)
+    delivered (merged): 0 PR(s), +0 -0 net 0 total 0
+    closed: 0 PR(s), +0 -0 net 0 total 0
+
+GRAND TOTAL: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+  delivered (merged): 2 PR(s), +90 -9 net 81 total 99
+  closed: 1 PR(s), +5 -2 net 3 total 7
+
+Legend:
+Headline (PRs/+/-/net/total) = total effort: merged + closed (declined) PRs combined.
+Delivered (merged) = the merged-only subset: code that actually shipped.
+Closed = the closed/declined-only subset: PRs raised but not merged.
+Delivered + Closed always adds back up to the headline.
+```
+
+A user resolved from the config but with zero matching merged/closed PRs in
+the window still gets a `TOTAL = 0` row, so the report always accounts for
+every configured user.
+
+### Merged vs. closed vs. delivered: column semantics
+
+Every PR the configured users authored in the date window is included,
+whether it ended up **merged** or **closed** (Bitbucket's `DECLINED` state —
+a PR raised but never merged). Declined work still cost real effort, so it
+counts:
+
+- **Headline columns** (`prs`, `lines_added`, `lines_removed`, `lines_net`,
+  `lines_total_change` — i.e. `PRs`/`Lines Added`/`Lines Removed`/`Lines
+  Net`/`Total Change` in CSV/XLSX, and the first number after `subtotal:`/
+  `TOTAL across repos:`/`GRAND TOTAL:` in the table) are **total effort**:
+  merged + closed combined. This is the headline total you should read when
+  asking "how much did this person work on."
+- **`delivered_*`** (`Delivered (Merged) ...` in CSV/XLSX, the `delivered
+  (merged): ...` line in the table) is the **merged-only** subset — what
+  actually shipped.
+- **`closed_*`** (`Closed ...` in CSV/XLSX, the `closed: ...` line in the
+  table) is the **closed-only** subset — PRs raised but declined.
+- `delivered_*` + `closed_*` always sums back to the headline.
+- Individual `pr` rows are tagged `[closed]` in the table view (and carry
+  `pr_state: "closed"` in CSV/JSON) when they didn't merge; within a repo,
+  merged PRs are listed before closed ones, each group newest-first.
+- The new-file/modified-file split (`(new +A/-B, mod +C/-D)`) and the
+  `--line-stats` comment/source/blank breakdown describe **delivered code
+  only** — they are not computed for closed PRs, since there's no shipped
+  code to classify.
+
+A short **Legend** block explaining this split is appended once after the
+grand total in the table view, and as its own **Legend** sheet in XLSX
+output.
+
+The report always ends with one **grand total** row — the sum of every
+user's `TOTAL` row (PRs, lines added/removed/net/total-change, new/modified
+split, and the `--line-stats` columns when enabled). It's a `row_type:
+"grand_total"` row in CSV/JSON, the last line in the table view (`GRAND
+TOTAL: ...`), and the last, most-saturated-blue row in XLSX.
+
+Every `pr` row carries a `pr_url` — Bitbucket Cloud's web URL for the PR
+(`https://bitbucket.org/{workspace}/{repo}/pull-requests/{pr_id}`), built
+directly from the workspace/repo/PR-id rather than fetched from the API
+(Bitbucket Cloud's URL scheme is stable, so no extra API call is needed).
+It's shown as an indented line under the PR in the table view, as a `pr_url`
+column in CSV/JSON, and as a clickable **PR Link** hyperlink cell in XLSX.
+
+`(new +A/-B, mod +C/-D)` splits each PR/subtotal/total's added/removed lines
+by whether they came from a brand-new file (`new`) or an edit to an existing
+file (`mod`); `--file-details` additionally inserts an indented line per
+changed file under each PR row, e.g.:
+
+```
+    PR #101      2026-09-10   +60      -4        net      56  (new +50/-0, mod +10/-4)  Fix sensor fusion race condition
+        added      +50    -0       src/new_file.py
+        modified   +10    -4       src/existing.py
+```
+
+Files matching an exclude pattern never appear in `--file-details` output
+and never contribute to any total, subtotal, or PR-level count.
+
+See [`LINE_STATS.md`](./LINE_STATS.md) for a full write-up of the
+classification algorithm (the comment-style table, in-block-comment state
+tracking, what's configurable vs. hard-coded, and known heuristic
+limitations). Short version:
+
+`--line-stats` fetches each matched PR's full unified diff (a second,
+separate, optional API call — the diffstat fetch used for the default
+totals is unaffected) and classifies every **added** and **removed** line
+as `comment`, `source`, or `blank`, using a per-file-extension heuristic
+(line-comment prefixes plus open/close block-comment token tracking,
+independently on the old side and new side of the diff). These six counters
+are independent totals — they are not nested under the new-file/
+modified-file split, and there is no attempt to pair an adjacent
+removed+added line as a single "changed" line. They appear as an extra
+indented line under each PR, subtotal, and total row in the table view:
+
+```
+    PR #101      2026-09-10   +60      -4        net      56  (new +50/-0, mod +10/-4)  Fix sensor fusion race condition
+        lines: comment +8/-1, source +45/-3, blank +7/-0
+        https://bitbucket.org/aevainc/eve/pull-requests/101
+```
+
+and as six extra columns in CSV/JSON (`comment_lines_added`,
+`comment_lines_removed`, `source_lines_added`, `source_lines_removed`,
+`blank_lines_added`, `blank_lines_removed`) and XLSX (`Comment Lines
+Added`, `Comment Lines Removed`, `Source Lines Added`, `Source Lines
+Removed`, `Blank Lines Added`, `Blank Lines Removed`, inserted before the
+`PR Link` column). Without `--line-stats`, these fields are `null`/empty
+everywhere, and file-detail rows never carry them (line classification is
+only computed at the PR/subtotal/total level, not per file).
+
+---
+
+## Rust version (primary)
+
+**Requirements:** a Rust toolchain (`cargo`/`rustc`), edition 2024.
+
+```bash
+cd bb_loc_report
+cargo build --release
+
+export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
+./target/release/bb_loc_report --config report_settings.yaml
+```
+
+Or run directly without a separate build step:
+
+```bash
+cargo run --release -- --config report_settings.yaml --output csv --outfile report.csv
+```
+
+Opening the repo root in an IDE (VS Code + rust-analyzer, RustRover, etc.)
+picks up `Cargo.toml` automatically — no workspace file or extra config
+needed.
+
+### Project layout (`src/`)
+
+| File | Responsibility |
+|---|---|
+| `main.rs` | Orchestration: user resolution, per-repo PR scan, concurrent diffstat fetch, filtering/summarizing, row assembly |
+| `cli.rs` | Command-line argument parsing (`clap`) |
+| `config.rs` | YAML config loading (`serde_yaml`) |
+| `bitbucket.rs` | `BitbucketClient` — auth, retry/backoff on 429/5xx, pagination, user resolution, member index, raw per-file diffstat fetch, BBQL author-filter probe |
+| `filters.rs` | `exclude_patterns` resolution (config + `--exclude`) and glob-based path/basename matching (`globset`) |
+| `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file |
+| `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
+| `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total) |
+| `emit.rs` | Output renderers: table, CSV, JSON, XLSX (`rust_xlsxwriter`) |
+| `dateutil.rs` | Timestamp parsing and `since`/`until` window checks |
+| `cache.rs` | JSON diffstat cache load/save, versioned (`v2`) raw-per-file format with legacy-entry fallback |
+| `progress.rs` | TTY-aware stderr progress line, duration formatting |
+| `list_members.rs` | `--list-members` mode |
+
+### Key dependencies (`Cargo.toml`)
+
+`reqwest` (blocking HTTP), `serde`/`serde_json`/`serde_yaml`, `chrono`,
+`clap`, `anyhow`, `urlencoding`, `csv`, `rust_xlsxwriter`, `threadpool`,
+`indexmap`, `globset` (exclude-pattern matching). Dev-only: `mockito` (HTTP
+mocking for tests).
+
+### Testing
+
+```bash
+cargo test                   # unit + mocked-HTTP integration tests
+cargo clippy --all-targets   # lints
+```
+
+The test suite (61 tests) covers every module:
+
+- **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
+  auth/Accept headers, identifier URL-encoding, 404 → client-error
+  classification, pagination across `next` links, early termination mid-page
+  (asserts a further page is never requested), 429 and 5xx retry/backoff,
+  member-index construction (keyed by username/nickname/display name) and
+  its 4xx → empty-map fallback, the BBQL author-query support probe
+  (true/false), and raw diffstat-entry normalization (path/status/lines,
+  including `null` fields on binary files).
+- **`filters.rs`** — default-vs-config-vs-CLI exclude-pattern resolution,
+  bare-pattern matching against nested paths and basenames, full-path glob
+  patterns.
+- **`summarize.rs`** — new-file vs modified-file LOC split, exclusion
+  applied before totals, empty input.
+- **`config.rs`** — full and minimal valid YAML, missing file, malformed
+  YAML, `exclude_patterns` present/absent.
+- **`cache.rs`** — no path, nonexistent path, no-op save, save/load
+  round-trip of raw per-file entries, legacy v1 `[added, removed]` entries
+  treated as a cache miss rather than an error, and `line_stats`
+  storage/retrieval round-tripping independently of diffstat entries.
+- **`comments.rs`** — per-extension classification (C-style line/block
+  comments, Python `#` comments, blanks), unrecognized extensions always
+  counted as source, exclude-pattern filtering before summarization.
+- **`progress.rs`** — `format_duration` across the seconds/minutes/hours
+  boundaries.
+- **`cli.rs`** — default values, all long flags, `--list-members`/`--filter`,
+  repeated `--exclude` + `--file-details`, valid/invalid `--output` values.
+- **`emit.rs`** — table rendering (new/modified annotations, indented file
+  rows, the trailing grand-total line), CSV header + row count (including
+  `file` and `grand_total` rows), JSON round-trip, and a real XLSX file
+  write validated by its ZIP magic bytes.
+
+No live Bitbucket network calls are made by the test suite; only `bitbucket.rs`'s
+tests talk to HTTP, and they talk to a local mock server.
+
+### Lints, formatting & security
+
+| File | Purpose |
+|---|---|
+| `rustfmt.toml` | Formatting rules (100-col width, Unix line endings, import/module reordering) |
+| `clippy.toml` | Project-wide clippy thresholds (raised `too-many-arguments`/`type-complexity`/`cognitive-complexity` ceilings to fit this codebase's legitimately wide signatures, e.g. `scan_repo`) |
+| `Cargo.toml` `[lints]` | `unsafe_code = "forbid"`; `clippy::all` on `warn`; `unwrap_used`/`expect_used`/`panic`/`todo`/`unimplemented`/`dbg_macro` on `warn` outside test modules (each `mod tests` opts back in via `#![allow(...)]`, since `.unwrap()` on known-good fixtures is normal/expected there) |
+| `rust-toolchain.toml` | Pins `stable` + `rustfmt`/`clippy` components, so a fresh `rustup`-managed checkout gets the right toolchain automatically |
+| `.cargo/audit.toml` | `cargo audit` config (`cargo install cargo-audit` once, then `cargo audit`) — currently ignores one documented advisory (`RUSTSEC-2024-0449`, `unsafe-libyaml` unmaintained, transitive via `serde_yaml`, no fix available yet) and denies unsound/yanked dependencies |
+
+```bash
+cargo fmt --check         # formatting
+cargo clippy --all-targets  # lints (clean; 0 warnings as of this writing)
+cargo audit               # dependency vulnerability/maintenance scan
+```
+
+An IDE with rust-analyzer picks up `rustfmt.toml`/`clippy.toml`/the `[lints]`
+table automatically — format-on-save and inline clippy diagnostics match
+what `cargo fmt`/`cargo clippy` report on the command line.
+
+---
+
+## Python version (secondary)
+
+A single-file Python port lives in [`python/bb_loc_report.py`](./python/bb_loc_report.py),
+kept functionally identical to the Rust version (same config, same CLI
+flags, same output). Use it where a Rust toolchain isn't available.
+
+**Requirements:** Python ≥ 3.10.
+
+```bash
+cd bb_loc_report/python
+pip install -r <(python3 -c "import tomllib,sys; d=tomllib.load(open('pyproject.toml','rb')); print('\n'.join(d['project']['dependencies']))")
+# or simply:
+pip install requests PyYAML
+pip install openpyxl   # only needed for --output xlsx
+
+export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
+python3 bb_loc_report.py --config ../report_settings.yaml
+```
+
+Dependencies (`python/pyproject.toml`):
+- `requests` — HTTP client
+- `PyYAML` — config parsing
+- `openpyxl` (optional) — only required for `--output xlsx`
+
+---
+
+## Notes & limitations
+
+- Both tools only ever scan **merged** pull requests (`state=MERGED`).
+- `since`/`until` filter by PR **merge date** (`updated_on`), not creation
+  date.
+- Binary files report `null` for `lines_added`/`lines_removed` in Bitbucket's
+  diffstat API; both implementations treat that as `0`.
+- Rate limiting (HTTP 429) and transient server errors (5xx) are retried
+  with exponential backoff (and `Retry-After` is honored when Bitbucket sends
+  it) — up to 5 attempts before giving up.
+- `--output xlsx` requires `--outfile` in both implementations (there's no
+  sensible way to write a binary XLSX workbook to stdout).
+- The diffstat cache stores the **raw, unfiltered per-file diffstat
+  entries** per PR (`{"workspace/repo/pr_id": {"v": 2, "files": [...]}}`),
+  not a pre-summed total — so changing `exclude_patterns`/`--exclude`
+  between runs never requires deleting the cache; filtering and the
+  new/modified split are recomputed from the cached raw entries on every
+  run. This is a breaking format change from the older
+  `{"workspace/repo/pr_id": [added, removed]}` shape: an old-format cache
+  file is still readable, but entries written in that shape are treated as
+  a cache miss and transparently re-fetched (and rewritten in the new
+  format) rather than erroring. The cache format is identical between the
+  Python and Rust versions, so a cache produced by one can be reused by the
+  other.
+- Exclusion patterns are plain glob/fnmatch syntax (`*`, `?`, `[...]`), not
+  regex, and are matched against both the file's full path and its
+  basename — so `BUILD` excludes `BUILD` anywhere in the tree without
+  needing `**/BUILD`.
+- "New" vs "modified" is based on the file's diffstat `status` as reported
+  by Bitbucket (`added` → new; anything else, including `removed`/
+  `renamed`, is counted as modified) — it is not a line-level diff
+  classification.

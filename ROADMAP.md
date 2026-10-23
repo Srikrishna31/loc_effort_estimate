@@ -1,0 +1,730 @@
+# Roadmap: candidate enhancements
+
+This is a scoping document, not a commitment — each idea below is a
+candidate future feature with enough detail to estimate effort and start
+an implementation plan from, but **nothing here has been built yet**. For
+what the tool does today, see [`README.md`](./README.md); for how
+`--line-stats` classification works today, see
+[`LINE_STATS.md`](./LINE_STATS.md).
+
+Each entry has:
+- **What** — the feature in one paragraph.
+- **Why** — the motivating use case.
+- **Design sketch** — how it'd plug into the existing architecture
+  (`results`/`pr_details`/`Row` in Rust, the equivalent dicts in Python).
+- **Effort** — rough size: 🟢 small (a few hours, single-file), 🟡 medium
+  (new module/data flow, touches several files), 🔴 large (new API
+  surface, cross-cutting, or needs new external data).
+- **Open questions** — things to decide before/while implementing.
+
+Items are grouped by theme, not by priority — read §9 for a suggested
+order if picking a starting point.
+
+---
+
+## 1. Reporting depth
+
+### 1.1 Per-repo grand totals
+**What:** Alongside the existing single grand-total row (sum across all
+users, all repos), add one grand-total-per-repo row — i.e. "across every
+user, how much changed in `eve` vs `other-repo`".
+
+**Why:** Today `results[uuid][repo]` is summed into `results[uuid]` (a
+per-user total) and then into one global grand total. There's no row that
+sums "down" across users for a single repo — useful once a config scans
+more than one repo and you want to compare repo activity independent of
+who touched it.
+
+**Design sketch:** After building the existing `rows` list, do a second
+pass keyed by `repo` instead of `user`: accumulate every `subtotal` row's
+stats into a `HashMap<String, Stats>` keyed by repo, emit one
+`RowType::RepoGrandTotal` row per repo plus the existing single
+`GrandTotal` row. In the table view, these would sit in a new trailing
+section ("Totals by repo") after the per-user sections and before the
+final grand total.
+
+**Effort:** 🟢 small — same shape as the existing grand-total code
+(`build_rows` in Rust, the grand-total block in Python's `run()`
+equivalent), just keyed differently.
+
+**Open questions:** Does it replace or supplement the existing subtotal
+rows in CSV/JSON (a new `row_type` is additive and backward compatible —
+recommended), and should it be gated behind a flag (e.g.
+`--repo-totals`) or always included like the grand total is today?
+
+---
+
+### 1.2 Time-bucketed trends (weekly/monthly velocity)
+**What:** Break each user's LOC totals into buckets by PR merge date
+(ISO week or calendar month), so the report shows "lines changed per
+week" rather than one flat since/until window.
+
+**Why:** A single aggregate hides whether someone's output is steady or
+bursty, and makes it easy to spot a sprint/release crunch or a long dry
+spell.
+
+**Design sketch:** This is a different output shape, not just an extra
+row — it's naturally a matrix (user × time-bucket). Simplest version:
+add a `--bucket {week,month}` flag; when set, replace (or supplement) the
+per-user `TOTAL` row with N per-bucket rows, each scoped to PRs whose
+`merged_on` falls in that bucket. Bucketing itself is a pure function over
+already-fetched PR data (no new API calls) — `merged_on` is already on
+every `PrDetail`/`pr` dict. The bucket key can be computed with
+`chrono`'s ISO week support (Rust) / `datetime.isocalendar()` (Python).
+
+**Effort:** 🟡 medium — no new API calls, but changes row-building logic
+non-trivially and needs new output formatting in all four emitters
+(table/CSV/JSON/xlsx), plus decisions about how `--file-details` and
+`--line-stats` rows nest under bucketed rows.
+
+**Open questions:** Should buckets with zero activity still appear (like
+the existing zero-PR `TOTAL` row policy)? Should XLSX use buckets as
+columns (pivot-table style) instead of extra rows — much more useful for
+a human skimming trends, but a bigger rewrite of `write_xlsx`.
+
+---
+
+### 1.3 Review/PR turnaround metrics
+**What:** For each PR, in addition to LOC, report the gap between
+`created_on` and `updated_on`/merge time (Bitbucket's PR list/detail
+response already includes `created_on`; currently only `updated_on` is
+read and used as the merge timestamp proxy).
+
+**Why:** Time-to-merge is a common process health metric (ASPICE
+traceability reviews often ask "how long did review take"), and it's
+nearly free to add since the data is already in the API response that's
+fetched today for every matched PR — it just isn't read.
+
+**Design sketch:** Add a `created_on` field to the data already captured
+per PR (today only `id`/`title`/`merged_on`/`author` are kept from the
+PR-list response), compute `merged_on - created_on` as a duration, and add
+it as a column (`review_duration_hours` or similar) on `pr` rows only
+(not meaningful at subtotal/total level in isolation — would need an
+average, not a sum).
+
+**Effort:** 🟢 small — the field is already present in the API response
+Bitbucket returns; this is "stop discarding a field" + one subtraction +
+one new column, no new API calls.
+
+**Open questions:** At subtotal/total level, show average/median turnaround
+or omit it entirely (sums of durations aren't meaningful)? Average and
+median both need the full list of per-PR durations kept in memory per
+subtotal/total, not just a running sum — slightly more bookkeeping than
+the existing additive `Stats` bucket pattern.
+
+---
+
+### 1.4 Churn rate (lines added then later removed)
+**What:** Track, across a user's PRs over time, how much of what they add
+in one PR gets deleted again in a later PR — a proxy for "rework" as
+opposed to net-new contribution.
+
+**Why:** Raw added/removed LOC treats a line added and then deleted in a
+later PR as two separate, unrelated events; churn specifically flags that
+pattern, which is useful context when LOC is being used (even informally)
+as a productivity signal.
+
+**Design sketch:** Requires correlating file content across PRs, not just
+per-PR diffstat — e.g. track each file's line hashes/content as of each
+merge and diff consecutive snapshots, or (cheaper but much less accurate)
+approximate churn as "lines removed in file X within N days of being
+added in file X by the same author". A precise version needs either
+walking actual git history (not just Bitbucket's per-PR diff API) or
+fetching full file content at each PR's merge commit — meaningfully more
+API surface and likely a new dependency (a git-log-reading approach, or
+Bitbucket's `/src` endpoint at each commit).
+
+**Effort:** 🔴 large — new data model, new API calls per file per PR
+(potentially O(files × PRs)), and a materially fuzzier definition of
+"churn" than everything else the tool computes today.
+
+**Open questions:** Is an approximate signal (e.g. "lines removed from a
+file the same author touched in the last 30 days") good enough, or does
+it need to be exact? Exact requires either shelling out to `git` against a
+local clone (a new operational requirement — the tool is currently API-only,
+no clone needed) or many more API calls.
+
+---
+
+### 1.5 Average PR size per user
+**What:** Add `avg_lines_per_pr` (and maybe median) to each subtotal/total
+row — `lines_added / prs`, already computable from existing fields.
+
+**Why:** Flags reviewers' workload — a user with the same total LOC as
+another but spread across 3x as many PRs has very different review
+overhead, and very large PRs (low PR count, high LOC) are harder to review
+well regardless of language/domain.
+
+**Design sketch:** Purely a derived column — no new data needed at all,
+just `stats.added as f64 / stats.prs as f64` (guard divide-by-zero) when
+building `summary_row`. Trivial to add to CSV/JSON; table/xlsx just need
+one more formatted number.
+
+**Effort:** 🟢 small — pure arithmetic over fields already present, zero
+new API calls, zero new data model.
+
+**Open questions:** None really — this is close to a "just do it"
+candidate among all items here. Worth deciding whether to include median
+too (needs the per-PR list kept, which subtotal/total rows don't
+currently retain — `pr_details` does, so it's available without new
+fetches).
+
+---
+
+## 2. Line classification (`--line-stats`) extensions
+
+### 2.1 Config-driven comment-style table
+**What:** Let `report_settings.yaml` add or override extension → comment
+style mappings, instead of requiring a source edit (as called out as a
+limitation in `LINE_STATS.md` §3).
+
+**Why:** The current table is a fixed, compiled-in list. A team using a
+language/extension not in the table (or a nonstandard comment convention)
+currently has no way to extend it without patching the script.
+
+**Design sketch:** Add an optional `comment_styles:` config section, e.g.:
+
+```yaml
+comment_styles:
+  ".myext":
+    line_prefixes: ["//"]
+    block_start: "/*"
+    block_end: "*/"
+```
+
+merged on top of the built-in table at startup (config entries override
+built-ins for the same extension, new extensions are added). Both
+`comment_style_for_path`/`comment_styles()` would need to accept this
+merged table instead of reading the static one directly — a parameter
+threading change, not a logic change.
+
+**Effort:** 🟡 medium — straightforward in Python (dicts merge easily);
+in Rust, `CommentStyle` currently holds `&'static str`/`&'static [&'static
+str]` for zero-allocation table construction, so config-sourced entries
+would need to switch the struct to owned `String`/`Vec<String>`, a small
+but real refactor of `comments.rs`.
+
+**Open questions:** Validate the config shape at load time (reject
+unknown keys, require at least one of `line_prefixes`/`block_start`)?
+
+---
+
+### 2.2 Test-file detection (separate test vs. production LOC)
+**What:** Classify files matching a configurable test-path pattern (e.g.
+`*_test.*`, `test_*.py`, `**/tests/**`) as "test" files, and report
+test-LOC vs. production-LOC as separate totals, orthogonal to the existing
+comment/source/blank split.
+
+**Why:** "Production code changed" and "test code changed" are tracked
+differently in most process frameworks (including ASPICE unit-test
+traceability); lumping them together under one added/removed total hides
+whether a PR's size came from new tests or new features.
+
+**Design sketch:** This doesn't need `--line-stats`'s full-diff fetch at
+all — it only needs the file **path**, which is already present in the
+diffstat response the tool fetches by default. Add a
+`test_file_patterns` config list (defaulting to a sensible built-in list,
+same pattern as `exclude_patterns`), reuse the existing `ExcludeMatcher`/
+glob-matching machinery to test each diffstat file's path against it, and
+split `added`/`removed` into `added_test`/`added_production` (and
+`removed_*`) at the same point `summarize_diffstat` currently splits
+new-vs-modified.
+
+**Effort:** 🟢 small-to-🟡 medium — reuses the existing glob-matcher
+infrastructure (`filters.rs`/`resolve_exclude_patterns`) almost verbatim,
+just as a second independent classifier run over the same file list; the
+work is mostly plumbing through `Stats`/`Row`/all four emitters again
+(the same shape of change `--line-stats`'s 6 fields already went through).
+
+**Open questions:** Should a file matching both an exclude pattern and a
+test pattern be excluded entirely (consistent with current behavior) or
+still counted under test LOC? Default pattern list (e.g.
+`["*_test.*", "test_*", "**/test/**", "**/tests/**", "*.spec.*"]`) needs
+picking a sensible cross-language default, same tension `exclude_patterns`
+already has for build files.
+
+---
+
+### 2.3 Generated-file heuristic beyond exact excludes
+**What:** Detect generated files by sniffing for a header marker (e.g. a
+"DO NOT EDIT", "Code generated by", `@generated` token on one of the
+first few lines) rather than relying solely on exact filename/glob
+excludes.
+
+**Why:** Generated code (protobuf stubs, codegen output, lockfiles) is
+often not match-able by a stable glob pattern (e.g. arbitrary output
+filenames from a codegen tool), but almost universally carries a
+machine-readable marker comment at the top of the file.
+
+**Design sketch:** Requires looking at **file content**, which
+diffstat-only runs never fetch — this would need to either (a) only run
+when `--line-stats` is already fetching full diffs (cheapest: inspect the
+first few `+` lines already being parsed) or (b) fetch file content
+separately, a new API call class entirely. Option (a) is far cheaper and
+reuses data already in memory for `--line-stats` runs; it wouldn't work
+for runs without `--line-stats`.
+
+**Effort:** 🟡 medium if folded into the `--line-stats` diff parse (just
+another per-file boolean flag set while scanning the first N added
+lines); 🔴 large if it needs to work independently of `--line-stats`
+(new API surface).
+
+**Open questions:** What marker set to check for, and is a false negative
+(a generated file not recognized as such) an acceptable failure mode
+(yes, same philosophy as the comment-style table defaulting to "source"
+for unknown extensions)?
+
+---
+
+## 3. Filtering / scoping
+
+### 3.1 Per-repo exclude patterns
+**What:** Allow `exclude_patterns` to be specified per-repo in config,
+not just once globally.
+
+**Why:** Different repos in the same workspace may have different build
+systems/generated-file conventions (e.g. one repo uses Bazel `BUILD`
+files, another uses CMake and has a different generated-file naming
+scheme) — today one exclude list applies to every repo in the scan.
+
+**Design sketch:** Change `repos:` from a flat list of strings to support
+either a string (use global `exclude_patterns`) or a mapping
+`{name: ..., exclude_patterns: [...]}` for a per-repo override, falling
+back to the global list when absent. `resolve_exclude_patterns`
+(Python)/`filters::resolve` (Rust) would need to accept a per-repo
+override list and only fall back to global+CLI when none is given. The
+`ExcludeMatcher` would then need to be constructed once per repo inside
+the scan loop rather than once globally.
+
+**Effort:** 🟢 small — config shape change is the main complexity;
+matcher construction already happens in a way that could be moved inside
+the per-repo loop without much disruption.
+
+**Open questions:** Should `--exclude` (CLI) still apply on top of
+*every* repo's resolved list, or only the global one? (Recommend: on top
+of every repo's list, for consistency with "CLI always wins".)
+
+---
+
+### 3.2 Include-only patterns (allowlist)
+**What:** A `--include PATTERN` (and/or `include_patterns` config key) that
+restricts LOC totals to files matching the pattern, inverse of
+`--exclude`.
+
+**Why:** Scoping a report to just one module/path (e.g. "only count
+changes under `src/comms/`") is currently impossible without either a
+very broad exclude list or external post-processing of CSV output.
+
+**Design sketch:** Extend `ExcludeMatcher` (or add a sibling
+`IncludeMatcher`) with an optional allowlist glob set; a file is kept only
+if (not excluded) AND (no include patterns given, or matches at least one
+include pattern). Same match semantics (full path + basename) as the
+existing exclude matcher, so it's a natural sibling rather than a new
+mechanism.
+
+**Effort:** 🟢 small — same `globset`/`fnmatch` machinery as excludes,
+just inverted logic, no new data flow.
+
+**Open questions:** Precedence when a pattern matches both an include and
+an exclude list (recommend: exclude wins, since excludes are meant to be
+"always drop these regardless of scope").
+
+---
+
+### 3.3 Destination-branch filter
+**What:** Restrict matched PRs to those merged into a specific destination
+branch (e.g. only `main`/`master`, or `release/*`), instead of all merged
+PRs regardless of target branch.
+
+**Why:** A workspace that uses long-lived release branches may merge the
+same work into multiple branches (forward-ports, backports); counting
+every merge inflates LOC for work that's really one logical change
+merged multiple times. Scoping to "merged into main only" (or "into this
+specific release branch only") gives a cleaner signal.
+
+**Design sketch:** Bitbucket's PR-list response already includes a
+`destination.branch.name` field; add a `--dest-branch PATTERN` CLI flag
+(and/or config key), compared with the same glob matching used elsewhere,
+applied as an extra filter alongside the existing `state=MERGED` check
+when deciding whether a PR is "matched". No new API calls — the field is
+already present in data already fetched.
+
+**Effort:** 🟢 small — the field is already in the API response; this is
+mostly "read one more field and add one more filter condition" plus a CLI
+flag and its parsing/tests.
+
+**Open questions:** Default behavior when unset — no filter, i.e. fully
+backward compatible (recommended), so this is purely additive.
+
+---
+
+## 4. Operational / usability
+
+### 4.1 `--quiet` / `--verbose` flags
+**What:** Control how much progress gets written to stderr — currently
+a fixed amount (per-repo "Scanning..." lines, a live-updating fetch
+progress counter, and a final "Total time" line) with no way to suppress
+or expand it.
+
+**Why:** In CI logs, the live-updating progress line (`\r`-based,
+designed for a TTY) is noisy when captured to a non-interactive log file;
+conversely, debugging a slow run benefits from more detail (e.g. per-PR
+fetch timing) than is shown today.
+
+**Design sketch:** `--quiet` suppresses everything except fatal errors
+(the tool already checks `isatty`-equivalent for the live progress bar in
+both languages — `--quiet` would just skip even the non-TTY fallback
+lines). `--verbose` would add timing per PR fetch, not just per repo.
+Both are pure plumbing through the existing `progress.rs`/the Python
+progress helper, no new data model.
+
+**Effort:** 🟢 small.
+
+**Open questions:** None significant — mostly deciding the exact verbosity
+levels wanted.
+
+---
+
+### 4.2 Parallel repo scanning
+**What:** Scan multiple repos concurrently (today, `scan_repo` is called
+in a sequential loop over `config.repos`; concurrency only exists
+*within* a single repo's diffstat/diff fetches).
+
+**Why:** A config with several repos pays each repo's full scan time
+serially; the per-repo ThreadPool already caps concurrent HTTP work, so
+running repos in parallel (with a shared, slightly larger worker-pool
+budget, or one pool per repo as now) would meaningfully cut wall-clock
+time for multi-repo configs.
+
+**Design sketch:** The per-repo mutable state (`results`, `pr_details`,
+`cache`, `uuid_to_name`) is currently shared and mutated directly inside
+`scan_repo`'s signature — moving to parallel repos means each repo needs
+either its own copy merged back afterward, or these need to become
+thread-safe shared structures (`Mutex`/`Arc` in Rust, a lock or
+per-thread accumulation + merge in Python). The cache file write
+(`save_cache`) also currently happens once at the very end — would need
+its own synchronization if written to concurrently, or (simpler) kept as
+a single post-merge write as today.
+
+**Effort:** 🟡 medium — the existing single-repo concurrency pattern
+(ThreadPool + channel) generalizes, but merging per-repo results back into
+shared maps safely needs care, especially in Rust where `results`/
+`pr_details`/`cache` are currently passed as plain `&mut` references, not
+behind a mutex.
+
+**Open questions:** Should total worker count across all repos be capped
+globally (to respect Bitbucket API rate limits across the whole run,
+not just per repo), or allowed to multiply per repo (current per-repo cap
+× number of repos scanned concurrently)? Given the existing 429 retry/
+backoff logic, this matters — more concurrent repos means more
+simultaneous requests against the same rate limit.
+
+---
+
+### 4.3 Retry/resume on partial failure
+**What:** If a run fails partway through (network error, Ctrl-C), persist
+enough state to resume from where it left off on the next run, beyond
+what the existing `--cache` file already provides.
+
+**Why:** `--cache` already makes re-runs fast (completed PRs' diffstats/
+line-stats are skipped on the next run), so a naive re-run already
+"resumes" at the PR level for free. The gap is coarser: if a run is
+killed mid-repo-scan, the user-resolution step and repo-list/PR-list
+walking for repos not yet reached have to restart from scratch, and any
+work buffered in memory but not yet cache-flushed (`save_cache` currently
+runs once per repo, so a crash mid-PR-fetch for a repo does lose that
+repo's progress since the last flush) is lost.
+
+**Design sketch:** This is less a new feature than a robustness
+improvement to existing caching: flush `save_cache` more frequently
+(e.g. after each repo, not just once at the very end — actually, re-check:
+current code does call `save_cache` once per repo in the loop already;
+confirm this before scoping further) and treat a crash as "just re-run
+the same command", relying entirely on the existing cache rather than
+building new resume-state tracking.
+
+**Effort:** 🟢 small, *if* it turns out to mostly be "verify/tighten
+existing cache-flush frequency" rather than new state. 🟡 medium if a
+genuinely new checkpoint file (recording "which repos/PRs are fully done"
+independent of the diffstat cache) is wanted.
+
+**Open questions:** Is this worth a distinct feature at all, or does
+documenting "just re-run it, the cache makes re-runs fast" in the README
+cover the actual need? Worth validating the real pain point before
+designing further.
+
+---
+
+### 4.4 `--check-config` validation mode
+**What:** A mode that loads and validates the YAML config, resolves every
+configured user to a UUID (one API call each, same as a real run), and
+confirms every configured repo exists and is reachable — all without
+fetching any PRs or diffstats.
+
+**Why:** For a large config (many users/repos), finding out a username
+typo or invalid repo slug only after a multi-minute PR scan has already
+run is wasteful; a fast pre-flight check catches config mistakes in
+seconds.
+
+**Design sketch:** A new CLI flag that runs the existing user-resolution
+step (`resolve_user`/`build_member_index` machinery, already present and
+reused as-is) and an existence check per repo (e.g.
+`GET /2.0/repositories/{workspace}/{repo}` with a cheap `fields=` filter)
+then prints a pass/fail summary and exits — reusing almost all existing
+code, just stopping before the PR-list/diffstat stage.
+
+**Effort:** 🟢 small — composes existing functions in a new short-circuit
+code path; the only new API call is the repo-existence check.
+
+**Open questions:** Exit code convention for "config invalid" vs. "config
+valid" (useful if wired into a CI pre-check step).
+
+---
+
+## 5. Output / integration
+
+### 5.1 Markdown output format
+**What:** A `--output markdown` mode producing a GitHub/Bitbucket-flavored
+Markdown table, suitable for pasting into a wiki page or PR description.
+
+**Why:** The existing `table` format is plain-text/monospace and not
+renderable as a table outside a code block; `csv`/`json` need external
+tooling to view; `markdown` sits in between — human-readable and
+renderable directly in most wikis/PR description fields.
+
+**Design sketch:** A new function alongside `render_table`/`render_csv`
+in `emit.rs` (Python: alongside the `table`/`csv` branches in `emit()`),
+producing one Markdown table per user (or one big table with a `User`
+column) using the same `Row` data already assembled — purely a new
+renderer, no new data model.
+
+**Effort:** 🟢 small — same shape of work as adding any new output
+format, which the codebase already supports cleanly via the
+`OutputFormat` enum/`fmt` dispatch.
+
+**Open questions:** One table per user (matches today's table/XLSX
+grouping) or one flat table with a `User` column (easier to paste as a
+single block, matches CSV/JSON row shape)?
+
+---
+
+### 5.2 Per-user XLSX sheet
+**What:** Instead of one flat worksheet with every user's rows
+interleaved (current `write_xlsx` behavior, one "LOC Report" sheet), write
+one worksheet per user within the same workbook.
+
+**Why:** Easier to review/filter/sort one person's activity without
+scrolling past or filtering out everyone else's rows; also makes
+per-sheet printing/export for 1:1 review conversations straightforward.
+
+**Design sketch:** Group `rows` by `user` before writing (already
+naturally grouped, since `build_rows` iterates per-user already);
+`workbook.add_worksheet()` once per user instead of once globally, same
+column layout per sheet. The grand-total row doesn't belong to any one
+user — could go on its own final "Summary" sheet, or as a sheet named
+literally "GRAND TOTAL" with just that one row.
+
+**Effort:** 🟢 small-to-🟡 medium — `rust_xlsxwriter`/`openpyxl` both
+support multiple sheets per workbook natively; the main work is
+restructuring the write loop to group by user first, and deciding sheet
+naming/ordering (Bitbucket display names may contain characters invalid
+in sheet names — needs sanitizing).
+
+**Open questions:** Sheet-name sanitization rules (Excel sheet names
+can't contain `: / \ ? * [ ]` and are capped at 31 characters) — some
+display names will collide or need truncation/escaping.
+
+---
+
+### 5.3 Charts in XLSX
+**What:** Add a simple bar chart (lines added per user, or per repo) to
+the XLSX output, using `rust_xlsxwriter`'s or `openpyxl`'s chart APIs.
+
+**Why:** A visual summary sheet is often what gets shared further (e.g.
+screenshotted into a slide) even when the row-level detail is what's
+actually used for reference.
+
+**Design sketch:** Both libraries already in use support charts
+natively (`rust_xlsxwriter::Chart`, `openpyxl.chart.BarChart`) — no new
+dependency needed. Add a dedicated "Summary" sheet with one row per user
+(name + total lines added/removed, pulled straight from the existing
+grand-total-adjacent per-user `Total` rows) and a bar chart referencing
+that range.
+
+**Effort:** 🟢 small — no new dependency, charts are data-driven off
+rows already computed; the only work is picking which rows feed the
+chart and the chart's visual config.
+
+**Open questions:** What's charted by default (lines added, PR count,
+both as a combo chart) — probably worth a quick user preference check
+before picking one.
+
+---
+
+### 5.4 Slack/Teams webhook summary
+**What:** After a run completes, optionally POST a short summary (e.g.
+the grand-total line, or a compact per-user summary) to a configured
+webhook URL.
+
+**Why:** For a scheduled/cron run, having the summary pushed to a
+channel automatically is more useful than requiring someone to go open a
+file.
+
+**Design sketch:** Add a `webhook_url` config key (or `--webhook` CLI
+flag) and, after the report is emitted, format a short plaintext/JSON
+payload (Slack and Teams both accept a simple `{"text": "..."}` shape via
+incoming webhooks) and POST it — reusing the existing HTTP client. This
+is a new, separate network call unrelated to Bitbucket's API, so it's
+additive and fully optional.
+
+**Effort:** 🟢 small — one HTTP POST using the already-present HTTP
+client (`requests`/`reqwest`), gated behind an optional config key so it's
+a no-op when unset.
+
+**Open questions:** Should failures to post the webhook (e.g. network
+error) fail the whole run, or just log a warning and continue (recommend
+the latter — the report itself already succeeded by this point)? Avoid
+ever logging/echoing the webhook URL itself if it might contain a secret
+token embedded in the path (common for Slack incoming webhooks).
+
+---
+
+## 6. Security / compliance
+
+### 6.1 MISRA/coding-standard violation count per PR
+**What:** If a static analysis report (e.g. a MISRA checker's JSON/XML
+output, or a generic SARIF file) is available for a given commit/PR,
+cross-reference flagged lines against the PR's changed-line ranges and
+report a per-PR/per-user violation count alongside LOC.
+
+**Why:** Ties a process/compliance metric (MISRA findings) directly to
+the person/PR that introduced them, which is more actionable than a
+standalone static-analysis report disconnected from authorship.
+
+**Design sketch:** This requires a **new external input** — the tool has
+no access to a static analysis tool's output today, and running one
+itself is out of scope (that's a separate CI step's job). Realistic
+design: accept a `--sarif-report PATH` (SARIF is the most standardized
+format many static analyzers, including several MISRA checkers, can
+emit) pointing to a report already generated by CI for the same commit
+range, parse its `(file, line)` findings, and intersect them with each
+PR's changed-line ranges (available from the same unified diff
+`--line-stats` already fetches, so this would naturally be built as an
+extension of that fetch path rather than a wholly separate one).
+
+**Effort:** 🔴 large — new input format to parse (SARIF has a real
+schema to support correctly), a new correlation step (matching finding
+line numbers against diff hunk line ranges, which needs hunk `@@` header
+line-number tracking that `--line-stats`'s current parser doesn't
+retain today — it only tracks content, not line numbers), and inherently
+depends on an external report being available and for the same commit the
+PR tool is inspecting (a real operational coordination requirement, not
+just a code change).
+
+**Open questions:** Is SARIF the right format to standardize on, or
+does whatever MISRA tooling is actually in use at KPIT output something
+more specific that'd be easier to target directly? This needs a real
+answer from whoever owns the static-analysis pipeline before scoping
+further — recommend validating the input format availability before
+investing in the parser.
+
+---
+
+### 6.2 Safety-relevant file flag
+**What:** Tag PRs that touch files under a configured "safety-critical"
+path (e.g. `src/braking/**`, `src/comms/safe/**`) with a visible flag in
+the report (bold row, extra column, or a dedicated section), independent
+of LOC size.
+
+**Why:** A one-line change to a safety-critical module may warrant more
+review attention than a 500-line change to a test file; today the report
+treats both identically by LOC volume alone. Surfacing "this PR touched a
+safety-relevant path" gives reviewers/auditors a cheap signal to
+prioritize by.
+
+**Design sketch:** Much cheaper than it sounds, and very similar in
+shape to the already-implemented exclude/test-file pattern matching
+(§2.2, §3.1): add a `safety_critical_patterns` config list (same
+glob-matching as excludes), checked against each PR's changed file paths
+(available from the diffstat already fetched by default — no
+`--line-stats` or new API call needed), and set a boolean `is_safety_critical`
+on `pr` rows. Table view could prefix such PRs with a marker (e.g. `[SAFETY]`),
+XLSX could use a distinct fill color, CSV/JSON just gets a new boolean column.
+
+**Effort:** 🟢 small — reuses the exact glob-matching infrastructure
+already built for `exclude_patterns`, applied as a presence check instead
+of a filter; no new API surface.
+
+**Open questions:** Is a PR "safety-critical" if *any* changed file
+matches (recommended, errs toward over-flagging rather than under-), or
+only if the *majority* of changed lines are in matching files? Binary
+flag is simpler and safer to start with.
+
+---
+
+## 7. Summary table (effort at a glance)
+
+| # | Feature | Effort | New API calls? | New dependency? |
+|---|---|---|---|---|
+| 1.1 | Per-repo grand totals | 🟢 | No | No |
+| 1.2 | Time-bucketed trends | 🟡 | No | No |
+| 1.3 | PR review turnaround | 🟢 | No | No |
+| 1.4 | Churn rate | 🔴 | Yes (per-file history) | Maybe (git access) |
+| 1.5 | Average PR size | 🟢 | No | No |
+| 2.1 | Config-driven comment styles | 🟡 | No | No |
+| 2.2 | Test-file detection | 🟢/🟡 | No | No |
+| 2.3 | Generated-file heuristic | 🟡/🔴 | Maybe | No |
+| 3.1 | Per-repo exclude patterns | 🟢 | No | No |
+| 3.2 | Include-only patterns | 🟢 | No | No |
+| 3.3 | Destination-branch filter | 🟢 | No | No |
+| 4.1 | `--quiet`/`--verbose` | 🟢 | No | No |
+| 4.2 | Parallel repo scanning | 🟡 | No | No |
+| 4.3 | Retry/resume | 🟢/🟡 | No | No |
+| 4.4 | `--check-config` | 🟢 | Yes (cheap, pre-flight) | No |
+| 5.1 | Markdown output | 🟢 | No | No |
+| 5.2 | Per-user XLSX sheets | 🟢/🟡 | No | No |
+| 5.3 | XLSX charts | 🟢 | No | No |
+| 5.4 | Webhook summary | 🟢 | Yes (non-Bitbucket) | No |
+| 6.1 | MISRA/SARIF correlation | 🔴 | No (external input) | Yes (SARIF parser) |
+| 6.2 | Safety-critical file flag | 🟢 | No | No |
+
+---
+
+## 8. Cross-cutting notes
+
+- **Backward compatibility:** every item above is additive — new CLI
+  flags/config keys that default to off, new optional columns that are
+  `None`/empty unless enabled, new `row_type` values that existing
+  consumers of CSV/JSON output simply won't have seen before and can
+  ignore. None require breaking an existing output shape, matching the
+  precedent already set by `--file-details`, `--line-stats`, and the
+  grand-total row.
+- **Python/Rust parity:** per the project's existing convention (see
+  README), any item picked up should land in both implementations before
+  being considered complete, with equivalent test coverage in each
+  (`cargo test` + Rust's `mockito`-based HTTP tests; Python currently has
+  no formal test suite checked into the repo — worth noting as a gap
+  independent of any single feature above).
+- **Cache format stability:** several items (1.3, 2.2, 3.1, 6.2) read
+  fields already present in data the tool fetches but currently discards
+  — these are the cheapest wins precisely because they need no new cache
+  schema version. Items needing genuinely new cached data (2.1's per-repo
+  styles, if cached; 1.4's churn, if historical snapshots are cached)
+  would need a cache format version bump, following the same `v1`→`v2`
+  precedent already established for the diffstat cache.
+
+## 9. Suggested starting order
+
+If picking a next feature to actually implement, by effort-to-value:
+
+1. **1.5 Average PR size** and **6.2 Safety-critical file flag** — both
+   🟢, reuse existing infrastructure almost entirely, no new API calls.
+2. **3.3 Destination-branch filter** and **1.3 PR review turnaround** —
+   🟢, data already fetched and simply discarded today.
+3. **2.2 Test-file detection** and **3.1/3.2 exclude/include patterns** —
+   🟢/🟡, same glob-matcher pattern reused three more times.
+4. **5.1 Markdown output** and **4.4 `--check-config`** — 🟢, independent
+   of each other, good "fill-in" work alongside anything else.
+5. Everything else, scoped in more detail once there's a concrete need
+   driving it (especially 1.4 and 6.1, which need external
+   data/tooling decisions made before design can really start).

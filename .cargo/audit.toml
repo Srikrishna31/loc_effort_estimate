@@ -1,0 +1,13 @@
+# cargo-audit configuration — run with `cargo audit`.
+# https://docs.rs/cargo-audit/latest/cargo_audit/config/struct.AuditConfig.html
+
+[advisories]
+# RUSTSEC-2024-0449: unsafe-libyaml is unmaintained, pulled in transitively
+# via serde_yaml (used for report_settings.yaml parsing). No actively
+# maintained drop-in replacement exists yet; serde_yaml itself is still
+# maintained and tracks it. Re-evaluate when serde_yaml migrates off it.
+ignore = ["RUSTSEC-2024-0449"]
+
+[output]
+deny = ["unsound", "yanked"]
+quiet = false

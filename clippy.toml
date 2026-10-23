@@ -1,0 +1,6 @@
+# clippy.toml — project-wide lint thresholds.
+# See: https://doc.rust-lang.org/clippy/configuration.html
+msrv = "1.85.0"
+too-many-arguments-threshold = 15
+type-complexity-threshold = 300
+cognitive-complexity-threshold = 35

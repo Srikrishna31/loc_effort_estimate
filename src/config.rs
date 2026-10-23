@@ -1,0 +1,103 @@
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Deserialize)]
+pub struct Config {
+    pub workspace: String,
+    pub repos: Vec<String>,
+    pub users: Vec<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    /// Glob patterns of file paths to drop from LOC totals. When omitted,
+    /// `filters::resolve_exclude_patterns` falls back to a built-in default.
+    #[serde(default)]
+    pub exclude_patterns: Option<Vec<String>>,
+}
+
+pub fn load_config(path: &str) -> Result<Config> {
+    let text = fs::read_to_string(Path::new(path))
+        .with_context(|| format!("reading config file {path}"))?;
+    let config: Config =
+        serde_yaml::from_str(&text).with_context(|| format!("parsing config file {path}"))?;
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+
+    fn write_temp(name: &str, contents: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(name);
+        fs::write(&path, contents).unwrap();
+        path
+    }
+
+    #[test]
+    fn loads_full_config_with_since_and_until() {
+        let path = write_temp(
+            "bb_loc_report_test_config_full.yaml",
+            "workspace: aevainc\n\
+             repos:\n  - eve\n\
+             users:\n  - alice\n  - bob\n\
+             since: 2026-01-01\n\
+             until: 2026-12-31\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(config.workspace, "aevainc");
+        assert_eq!(config.repos, vec!["eve"]);
+        assert_eq!(config.users, vec!["alice", "bob"]);
+        assert_eq!(config.since.as_deref(), Some("2026-01-01"));
+        assert_eq!(config.until.as_deref(), Some("2026-12-31"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn since_and_until_default_to_none_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_minimal.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(config.since, None);
+        assert_eq!(config.until, None);
+        assert_eq!(config.exclude_patterns, None);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_exclude_patterns_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_excludes.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             exclude_patterns:\n  - BUILD\n  - \"*.generated.go\"\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            config.exclude_patterns,
+            Some(vec!["BUILD".to_string(), "*.generated.go".to_string()])
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn missing_file_is_an_error() {
+        let err = load_config("/nonexistent/path/report_settings.yaml").unwrap_err();
+        assert!(err.to_string().contains("reading config file"));
+    }
+
+    #[test]
+    fn malformed_yaml_is_an_error() {
+        let path = write_temp(
+            "bb_loc_report_test_config_bad.yaml",
+            "workspace: [this is not\n  a valid: mapping",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("parsing config file"));
+        let _ = fs::remove_file(&path);
+    }
+}

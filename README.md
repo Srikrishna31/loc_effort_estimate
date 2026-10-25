@@ -12,7 +12,7 @@ extra configuration. A secondary Python implementation lives in
 
 | | Location | Status |
 |---|---|---|
-| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 61-test suite |
+| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 68-test suite |
 | Python (secondary) | [`python/bb_loc_report.py`](./python/bb_loc_report.py) | Original implementation, feature-complete, kept in sync |
 
 Both read the same `report_settings.yaml` config (at the repo root),
@@ -148,6 +148,7 @@ Both implementations accept the same flags:
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
+| `--charts` | With `--output xlsx`, add charts to the Delivered sheet (see below); off by default |
 
 ### Examples
 
@@ -175,6 +176,9 @@ bb_loc_report --config report_settings.yaml --file-details --exclude "*.generate
 
 # Break each PR/subtotal/total down into comment/source/blank line counts
 bb_loc_report --config report_settings.yaml --line-stats
+
+# Excel report with charts on the Delivered sheet
+bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx --charts
 ```
 
 ### Sample table output
@@ -269,10 +273,29 @@ XLSX output.
 
 XLSX output also includes a **Delivered** sheet: one row per user with
 their merged-only (`delivered_*`) PRs/added/removed/net/total-change
-figures and a single grand-total row underneath, so "what each person
+figures, plus `Closed PRs`/`New Lines Added`/`Modified Lines Added` for
+context, and a single grand-total row underneath, so "what each person
 actually shipped" is readable at a glance without wading through the
 merged+closed headline, per-repo subtotals, or file-detail rows on the
 main `LOC Report` sheet.
+
+Passing `--charts` additionally adds four charts to the Delivered sheet
+(all excluding the GRAND TOTAL row so a per-user bar/slice isn't dwarfed
+by the sum of everyone) — useful when the summary gets shared onward
+(e.g. screenshotted into a slide) and the row-level detail isn't what's
+needed:
+
+- **Delivered Lines Added vs Removed by User** — clustered column, one
+  pair of bars per user.
+- **Merged vs Closed PRs by User** — clustered column, PR counts split by
+  outcome.
+- **Share of Total Delivered Effort by User** — pie chart of each user's
+  share of `Delivered Total Change`, with percentage labels.
+- **New vs Modified Lines Added by User** — stacked column, how much of
+  each person's added lines came from brand-new files vs edits.
+
+Charts are off by default since they increase file size and generation
+time; without `--charts`, the Delivered sheet is data-only.
 
 The report always ends with one **grand total** row — the sum of every
 user's `TOTAL` row (PRs, lines added/removed/net/total-change, new/modified
@@ -388,7 +411,7 @@ cargo test                   # unit + mocked-HTTP integration tests
 cargo clippy --all-targets   # lints
 ```
 
-The test suite (61 tests) covers every module:
+The test suite (68 tests) covers every module:
 
 - **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
   auth/Accept headers, identifier URL-encoding, 404 → client-error

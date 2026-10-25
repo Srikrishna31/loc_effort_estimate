@@ -75,6 +75,12 @@ pub struct Args {
     /// per PR)
     #[arg(long)]
     pub line_stats: bool,
+
+    /// with --output xlsx, add charts (lines added/removed, PR split,
+    /// contribution share, new-vs-modified) to the Delivered sheet; off by
+    /// default since charts increase file size and generation time
+    #[arg(long)]
+    pub charts: bool,
 }
 
 #[cfg(test)]
@@ -97,6 +103,7 @@ mod tests {
         assert!(args.exclude.is_empty());
         assert!(!args.file_details);
         assert!(!args.line_stats);
+        assert!(!args.charts);
     }
 
     #[test]
@@ -148,6 +155,12 @@ mod tests {
         );
         assert!(args.file_details);
         assert!(args.line_stats);
+    }
+
+    #[test]
+    fn parses_charts_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--charts"]);
+        assert!(args.charts);
     }
 
     #[test]

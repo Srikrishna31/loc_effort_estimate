@@ -1,17 +1,19 @@
 use crate::cli::OutputFormat;
 use crate::rows::{Row, RowType};
 use anyhow::Result;
-use rust_xlsxwriter::{Color, Format, Workbook};
+use rust_xlsxwriter::{
+    Chart, ChartDataLabel, ChartLegendPosition, ChartType, Color, Format, Workbook,
+};
 use std::fs;
 
-pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>) -> Result<()> {
+pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool) -> Result<()> {
     match fmt {
         OutputFormat::Xlsx => {
             let Some(path) = outfile else {
                 eprintln!("ERROR: --outfile is required for --output xlsx");
                 std::process::exit(1);
             };
-            write_xlsx(rows, path)?;
+            write_xlsx(rows, path, charts)?;
             eprintln!("Written to {path}");
         }
         OutputFormat::Json => {
@@ -430,7 +432,7 @@ fn render_table(rows: &[Row]) -> String {
     lines.join("\n")
 }
 
-fn write_xlsx(rows: &[Row], outfile: &str) -> Result<()> {
+fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
@@ -542,7 +544,7 @@ fn write_xlsx(rows: &[Row], outfile: &str) -> Result<()> {
     }
 
     write_legend_sheet(&mut workbook)?;
-    write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt)?;
+    write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt, charts)?;
 
     workbook.save(outfile)?;
     Ok(())
@@ -565,14 +567,18 @@ fn write_legend_sheet(workbook: &mut Workbook) -> Result<()> {
 }
 
 /// A one-row-per-user table of delivered (merged-only) totals, pulled from
-/// each user's existing `Total` row (which already carries `delivered_*`).
-/// Lets a reader see "what shipped" per person at a glance, without wading
-/// through the merged+closed headline or per-repo subtotals.
+/// each user's existing `Total` row (which already carries `delivered_*`,
+/// `closed_prs`, and the merged-only new/modified split). Lets a reader see
+/// "what shipped" per person at a glance, without wading through the
+/// merged+closed headline or per-repo subtotals. With `charts: true`, also
+/// adds a handful of clustered/stacked/pie charts covering different
+/// aspects of the same per-user data (see `write_delivered_charts`).
 fn write_delivered_sheet(
     workbook: &mut Workbook,
     rows: &[Row],
     header_fmt: &Format,
     grand_total_fmt: &Format,
+    charts: bool,
 ) -> Result<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Delivered")?;
@@ -584,13 +590,16 @@ fn write_delivered_sheet(
         "Delivered Lines Removed",
         "Delivered Lines Net",
         "Delivered Total Change",
+        "Closed PRs",
+        "New Lines Added",
+        "Modified Lines Added",
     ];
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
     }
 
     let mut next_row = 1u32;
-    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64);
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         write_cell_str(sheet, next_row, 0, &r.user, None)?;
         write_cell_opt_u64(sheet, next_row, 1, r.delivered_prs, None)?;
@@ -598,24 +607,122 @@ fn write_delivered_sheet(
         write_cell_opt_i64(sheet, next_row, 3, r.delivered_lines_removed, None)?;
         write_cell_opt_i64(sheet, next_row, 4, r.delivered_lines_net, None)?;
         write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_total_change, None)?;
+        write_cell_opt_u64(sheet, next_row, 6, r.closed_prs, None)?;
+        write_cell_opt_i64(sheet, next_row, 7, r.lines_added_new, None)?;
+        write_cell_opt_i64(sheet, next_row, 8, r.lines_added_modified, None)?;
         grand.0 += r.delivered_prs.unwrap_or(0);
         grand.1 += r.delivered_lines_added.unwrap_or(0);
         grand.2 += r.delivered_lines_removed.unwrap_or(0);
         grand.3 += r.delivered_lines_net.unwrap_or(0);
         grand.4 += r.delivered_lines_total_change.unwrap_or(0);
+        grand.5 += r.closed_prs.unwrap_or(0);
+        grand.6 += r.lines_added_new.unwrap_or(0);
+        grand.7 += r.lines_added_modified.unwrap_or(0);
         next_row += 1;
     }
+    // Capture the per-user row range before writing GRAND TOTAL underneath,
+    // so charts compare users against each other without the grand total's
+    // much larger bar/slice distorting the scale.
+    let last_user_row = next_row - 1;
+
     write_cell_str(sheet, next_row, 0, "GRAND TOTAL", Some(grand_total_fmt))?;
     write_cell_opt_u64(sheet, next_row, 1, Some(grand.0), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 2, Some(grand.1), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 3, Some(grand.2), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 4, Some(grand.3), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 5, Some(grand.4), Some(grand_total_fmt))?;
+    write_cell_opt_u64(sheet, next_row, 6, Some(grand.5), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 7, Some(grand.6), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 8, Some(grand.7), Some(grand_total_fmt))?;
 
-    let widths: [f64; 6] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0];
+    let widths: [f64; 9] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 12.0, 16.0, 18.0];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
+
+    if charts && last_user_row >= 1 {
+        write_delivered_charts(sheet, last_user_row)?;
+    }
+    Ok(())
+}
+
+/// Four charts covering different aspects of the same per-user Delivered
+/// data, stacked vertically starting at column K (past the data columns):
+/// added-vs-removed volume, merged-vs-closed PR split, each user's share of
+/// total delivered effort, and a new-vs-modified breakdown of what they
+/// added. All exclude the GRAND TOTAL row so per-user bars/slices aren't
+/// dwarfed by the sum of everyone.
+fn write_delivered_charts(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    last_user_row: u32,
+) -> Result<()> {
+    let chart_col = 10u16;
+
+    let mut added_vs_removed = Chart::new(ChartType::Column);
+    added_vs_removed
+        .add_series()
+        .set_name("Delivered Lines Added")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 2, last_user_row, 2));
+    added_vs_removed
+        .add_series()
+        .set_name("Delivered Lines Removed")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 3, last_user_row, 3));
+    added_vs_removed
+        .title()
+        .set_name("Delivered Lines Added vs Removed by User");
+    added_vs_removed
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    sheet.insert_chart(0, chart_col, &added_vs_removed)?;
+
+    let mut pr_split = Chart::new(ChartType::Column);
+    pr_split
+        .add_series()
+        .set_name("Delivered (Merged) PRs")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 1, last_user_row, 1));
+    pr_split
+        .add_series()
+        .set_name("Closed PRs")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 6, last_user_row, 6));
+    pr_split.title().set_name("Merged vs Closed PRs by User");
+    pr_split.legend().set_position(ChartLegendPosition::Bottom);
+    sheet.insert_chart(16, chart_col, &pr_split)?;
+
+    let mut contribution_share = Chart::new(ChartType::Pie);
+    contribution_share
+        .add_series()
+        .set_name("Delivered Total Change")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 5, last_user_row, 5))
+        .set_data_label(ChartDataLabel::new().show_percentage());
+    contribution_share
+        .title()
+        .set_name("Share of Total Delivered Effort by User");
+    sheet.insert_chart(32, chart_col, &contribution_share)?;
+
+    let mut new_vs_modified = Chart::new(ChartType::ColumnStacked);
+    new_vs_modified
+        .add_series()
+        .set_name("New Lines Added")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 7, last_user_row, 7));
+    new_vs_modified
+        .add_series()
+        .set_name("Modified Lines Added")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 8, last_user_row, 8));
+    new_vs_modified
+        .title()
+        .set_name("New vs Modified Lines Added by User");
+    new_vs_modified
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    sheet.insert_chart(48, chart_col, &new_vs_modified)?;
+
     Ok(())
 }
 
@@ -976,7 +1083,7 @@ mod tests {
     fn xlsx_writes_valid_file() {
         let path = std::env::temp_dir().join("bb_loc_report_test.xlsx");
         let path_str = path.to_str().unwrap();
-        write_xlsx(&sample_rows(), path_str).unwrap();
+        write_xlsx(&sample_rows(), path_str, false).unwrap();
         assert!(path.exists());
         let bytes = std::fs::read(&path).unwrap();
         // xlsx is a zip; a valid file starts with the local file header magic.
@@ -1012,7 +1119,7 @@ mod tests {
     fn xlsx_has_expected_sheets_in_order() {
         use calamine::Reader;
         let path = std::env::temp_dir().join("bb_loc_report_test_sheets.xlsx");
-        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
         let workbook = open_xlsx(&path);
         assert_eq!(
             workbook.sheet_names(),
@@ -1024,7 +1131,7 @@ mod tests {
     #[test]
     fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
         let path = std::env::temp_dir().join("bb_loc_report_test_loc_report.xlsx");
-        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
         let mut workbook = open_xlsx(&path);
         let headers = header_row(&mut workbook, "LOC Report");
         assert_eq!(
@@ -1068,7 +1175,7 @@ mod tests {
     fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
         use calamine::{Data, DataType, Reader};
         let path = std::env::temp_dir().join("bb_loc_report_test_delivered.xlsx");
-        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
         let mut workbook = open_xlsx(&path);
         let headers = header_row(&mut workbook, "Delivered");
         assert_eq!(
@@ -1080,6 +1187,9 @@ mod tests {
                 "Delivered Lines Removed",
                 "Delivered Lines Net",
                 "Delivered Total Change",
+                "Closed PRs",
+                "New Lines Added",
+                "Modified Lines Added",
             ]
         );
 
@@ -1095,6 +1205,9 @@ mod tests {
         assert_eq!(krishna[3].as_i64(), Some(45));
         assert_eq!(krishna[4].as_i64(), Some(105));
         assert_eq!(krishna[5].as_i64(), Some(195));
+        assert_eq!(krishna[6].as_i64(), Some(1));
+        assert_eq!(krishna[7].as_i64(), Some(50));
+        assert_eq!(krishna[8].as_i64(), Some(100));
 
         let grand = &rows[2];
         assert_eq!(grand[0].to_string(), "GRAND TOTAL");
@@ -1103,13 +1216,16 @@ mod tests {
         assert_eq!(grand[3].as_i64(), Some(45));
         assert_eq!(grand[4].as_i64(), Some(105));
         assert_eq!(grand[5].as_i64(), Some(195));
+        assert_eq!(grand[6].as_i64(), Some(1));
+        assert_eq!(grand[7].as_i64(), Some(50));
+        assert_eq!(grand[8].as_i64(), Some(100));
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn xlsx_legend_sheet_covers_every_column() {
         let path = std::env::temp_dir().join("bb_loc_report_test_legend.xlsx");
-        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
         let mut workbook = open_xlsx(&path);
         let headers = header_row(&mut workbook, "Legend");
         assert_eq!(headers, vec!["Column", "Meaning"]);
@@ -1120,6 +1236,57 @@ mod tests {
         assert!(labels.iter().any(|l| l.starts_with("PR Link")));
         assert!(labels.iter().any(|l| l.contains("Delivered (Merged)")));
         assert!(labels.iter().any(|l| l.contains("Closed")));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// calamine doesn't expose a chart-reading API, so this opens the xlsx
+    /// as a raw zip archive (which is all an xlsx is) and returns the
+    /// concatenated text of every `xl/charts/chart*.xml` part. This is the
+    /// Rust-native equivalent of inspecting the chart XML by hand in a zip
+    /// browser.
+    fn all_chart_xml(path: &std::path::Path) -> String {
+        let file = std::fs::File::open(path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let chart_names: Vec<String> = (0..archive.len())
+            .map(|i| {
+                archive
+                    .by_index(i)
+                    .unwrap()
+                    .name()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .filter(|name| name.starts_with("xl/charts/chart") && name.ends_with(".xml"))
+            .collect();
+        let mut combined = String::new();
+        for name in chart_names {
+            std::io::Read::read_to_string(&mut archive.by_name(&name).unwrap(), &mut combined)
+                .unwrap();
+        }
+        combined
+    }
+
+    #[test]
+    fn xlsx_has_no_charts_by_default() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_no_charts.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+        assert!(all_chart_xml(&path).is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_chart.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap(), true).unwrap();
+        let chart_xml = all_chart_xml(&path);
+
+        assert!(chart_xml.contains("Delivered Lines Added"));
+        assert!(chart_xml.contains("Delivered Lines Removed"));
+        assert!(chart_xml.contains("Delivered Lines Added vs Removed by User"));
+        assert!(chart_xml.contains("Merged vs Closed PRs by User"));
+        assert!(chart_xml.contains("Share of Total Delivered Effort by User"));
+        assert!(chart_xml.contains("New vs Modified Lines Added by User"));
+
         let _ = std::fs::remove_file(&path);
     }
 }

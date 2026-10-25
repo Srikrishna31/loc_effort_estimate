@@ -389,6 +389,13 @@ def parse_args():
         "(heuristic, per-file-extension) by fetching each PR's full diff; "
         "slower than the default diffstat-only totals (one extra API call per PR)",
     )
+    p.add_argument(
+        "--charts",
+        action="store_true",
+        help="with --output xlsx, add charts (lines added/removed, PR split, "
+        "contribution share, new-vs-modified) to the Delivered sheet; off by "
+        "default since charts increase file size and generation time",
+    )
     return p.parse_args()
 
 
@@ -1199,10 +1206,10 @@ def main():
     elapsed = time.perf_counter() - start
     print(f"Total time: {format_duration(elapsed)}", file=sys.stderr)
 
-    emit(rows, args.output, args.outfile)
+    emit(rows, args.output, args.outfile, args.charts)
 
 
-def write_xlsx(rows, outfile):
+def write_xlsx(rows, outfile, charts=False):
     """Write rows to an .xlsx with one data table: PR rows (plus optional
     file rows), bolded subtotal/total rows, matching the table/csv layout.
     Requires openpyxl.
@@ -1306,17 +1313,19 @@ def write_xlsx(rows, outfile):
         legend_ws.append([label, desc])
         legend_ws.cell(row=legend_ws.max_row, column=1).font = Font(bold=True)
 
-    _write_delivered_sheet(wb, rows, grand_total_fill)
+    _write_delivered_sheet(wb, rows, grand_total_fill, charts)
 
     wb.save(outfile)
 
 
-def _write_delivered_sheet(wb, rows, grand_total_fill):
+def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
     """A one-row-per-user table of delivered (merged-only) totals, pulled
     from each user's existing "total" row (which already carries
-    `delivered_*`). Lets a reader see "what shipped" per person at a
-    glance, without wading through the merged+closed headline or per-repo
-    subtotals.
+    `delivered_*`, `closed_prs`, and the merged-only new/modified split).
+    Lets a reader see "what shipped" per person at a glance, without
+    wading through the merged+closed headline or per-repo subtotals. With
+    charts=True, also adds a handful of charts covering different aspects
+    of the same per-user data (see `_write_delivered_charts`).
     """
     from openpyxl.styles import Font
 
@@ -1324,12 +1333,13 @@ def _write_delivered_sheet(wb, rows, grand_total_fill):
     headers = [
         "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
         "Delivered Lines Net", "Delivered Total Change",
+        "Closed PRs", "New Lines Added", "Modified Lines Added",
     ]
     ws.append(headers)
     for cell in ws[1]:
         cell.font = Font(bold=True)
 
-    grand = [0, 0, 0, 0, 0]
+    grand = [0, 0, 0, 0, 0, 0, 0, 0]
     for r in rows:
         if r["row_type"] != "total":
             continue
@@ -1339,27 +1349,96 @@ def _write_delivered_sheet(wb, rows, grand_total_fill):
             r["delivered_lines_removed"] or 0,
             r["delivered_lines_net"] or 0,
             r["delivered_lines_total_change"] or 0,
+            r["closed_prs"] or 0,
+            r["lines_added_new"] or 0,
+            r["lines_added_modified"] or 0,
         ]
         ws.append([r["user"], *values])
         for i, v in enumerate(values):
             grand[i] += v
+
+    # Capture the per-user row range before appending GRAND TOTAL below, so
+    # charts compare users against each other without the grand total's
+    # much larger bar/slice distorting the scale.
+    last_user_row = ws.max_row
 
     ws.append(["GRAND TOTAL", *grand])
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
         cell.fill = grand_total_fill
 
-    widths = [20, 14, 18, 18, 16, 18]
+    widths = [20, 14, 18, 18, 16, 18, 12, 16, 18]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
+    if charts and last_user_row >= 2:
+        _write_delivered_charts(ws, last_user_row)
 
-def emit(rows, fmt, outfile):
+
+def _write_delivered_charts(ws, last_user_row):
+    """Four charts covering different aspects of the same per-user
+    Delivered data, stacked vertically starting at column K: added-vs-
+    removed volume, merged-vs-closed PR split, each user's share of total
+    delivered effort, and a new-vs-modified breakdown of what they added.
+    All exclude the GRAND TOTAL row so per-user bars/slices aren't dwarfed
+    by the sum of everyone.
+    """
+    from openpyxl.chart import BarChart, PieChart, Reference
+    from openpyxl.chart.label import DataLabelList
+
+    categories = Reference(ws, min_col=1, min_row=2, max_row=last_user_row)
+
+    added_vs_removed = BarChart()
+    added_vs_removed.type = "col"
+    added_vs_removed.title = "Delivered Lines Added vs Removed by User"
+    added_vs_removed.legend.position = "b"
+    added = Reference(ws, min_col=3, min_row=1, max_row=last_user_row)
+    removed = Reference(ws, min_col=4, min_row=1, max_row=last_user_row)
+    added_vs_removed.add_data(added, titles_from_data=True)
+    added_vs_removed.add_data(removed, titles_from_data=True)
+    added_vs_removed.set_categories(categories)
+    ws.add_chart(added_vs_removed, "K1")
+
+    pr_split = BarChart()
+    pr_split.type = "col"
+    pr_split.title = "Merged vs Closed PRs by User"
+    pr_split.legend.position = "b"
+    delivered_prs = Reference(ws, min_col=2, min_row=1, max_row=last_user_row)
+    closed_prs = Reference(ws, min_col=7, min_row=1, max_row=last_user_row)
+    pr_split.add_data(delivered_prs, titles_from_data=True)
+    pr_split.add_data(closed_prs, titles_from_data=True)
+    pr_split.set_categories(categories)
+    ws.add_chart(pr_split, "K17")
+
+    contribution_share = PieChart()
+    contribution_share.title = "Share of Total Delivered Effort by User"
+    total_change = Reference(ws, min_col=6, min_row=1, max_row=last_user_row)
+    contribution_share.add_data(total_change, titles_from_data=True)
+    contribution_share.set_categories(categories)
+    contribution_share.dataLabels = DataLabelList()
+    contribution_share.dataLabels.showPercent = True
+    ws.add_chart(contribution_share, "K33")
+
+    new_vs_modified = BarChart()
+    new_vs_modified.type = "col"
+    new_vs_modified.grouping = "stacked"
+    new_vs_modified.overlap = 100
+    new_vs_modified.title = "New vs Modified Lines Added by User"
+    new_vs_modified.legend.position = "b"
+    new_added = Reference(ws, min_col=8, min_row=1, max_row=last_user_row)
+    modified_added = Reference(ws, min_col=9, min_row=1, max_row=last_user_row)
+    new_vs_modified.add_data(new_added, titles_from_data=True)
+    new_vs_modified.add_data(modified_added, titles_from_data=True)
+    new_vs_modified.set_categories(categories)
+    ws.add_chart(new_vs_modified, "K49")
+
+
+def emit(rows, fmt, outfile, charts=False):
     if fmt == "xlsx":
         if not outfile:
             print("ERROR: --outfile is required for --output xlsx", file=sys.stderr)
             sys.exit(1)
-        write_xlsx(rows, outfile)
+        write_xlsx(rows, outfile, charts)
         print(f"Written to {outfile}", file=sys.stderr)
         return
     if fmt == "json":

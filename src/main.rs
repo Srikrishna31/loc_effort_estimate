@@ -223,7 +223,7 @@ fn run() -> Result<()> {
         format_duration(start.elapsed().as_secs_f64())
     );
 
-    emit::emit(&rows, args.output, args.outfile.as_deref())?;
+    emit::emit(&rows, args.output, args.outfile.as_deref(), args.charts)?;
     Ok(())
 }
 

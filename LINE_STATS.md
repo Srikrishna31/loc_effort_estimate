@@ -7,8 +7,8 @@ configurable versus hard-coded. It's a companion to the main
 [README](./README.md), not a replacement — read that first for the overall
 CLI/output format.
 
-The algorithm is identical between the Rust (`src/comments.rs`, primary)
-and Python (`python/bb_loc_report.py`, secondary — `COMMENT_STYLES` /
+The algorithm is identical between the Rust (`src/comments/`, primary)
+and Python (`python/bb_loc_report/comments.py`, secondary — `COMMENT_STYLES` /
 `classify_line` / `parse_unified_diff_line_stats`) implementations, line
 for line in behavior. Everything below applies to both.
 
@@ -155,7 +155,7 @@ This is implemented by:
   (`src/config.rs`), deserialized into `CommentStyleOverride` and
   validated (`validate()`) at config-load time.
 - Python: `build_comment_style_tables()` / `validate_comment_style_override()`
-  (`python/bb_loc_report.py`), called once in `main()` right after
+  (`python/bb_loc_report/comments.py`), called once in `main()` right after
   `load_config()`.
 
 Adding a **built-in** extension/language (as opposed to a per-project
@@ -163,7 +163,7 @@ config override) is still a small, mechanical source change in both
 places:
 - Rust: `CommentStyleTable::built_in()` in `src/comments/styles.rs`.
 - Python: the `COMMENT_STYLES` / `SPECIAL_FILENAMES` dicts near the top of
-  `python/bb_loc_report.py`.
+  `python/bb_loc_report/comments.py`.
 
 **What *is* user-controlled**, independent of the classification heuristic
 itself:
@@ -221,12 +221,12 @@ fast, dependency-free heuristic:
 
 | Concern | Rust (primary) | Python (secondary) |
 |---|---|---|
-| Built-in comment-style table | `CommentStyleTable::built_in()` (`src/comments/styles.rs`) | `COMMENT_STYLES`, `SPECIAL_FILENAMES` (`python/bb_loc_report.py`) |
-| Config overrides (`comment_styles:`) | `CommentStyleOverride`, `CommentStyleTable::with_overrides()` (`src/comments/styles.rs`), `Config.comment_styles` (`src/config.rs`) | `build_comment_style_tables()`, `validate_comment_style_override()` (`python/bb_loc_report.py`) |
-| Per-line classification | `classify_line()` | `classify_line()` |
-| Diff parsing / per-file accumulation | `parse_unified_diff_line_stats()` | `parse_unified_diff_line_stats()` |
-| Exclude-pattern filtering + totals | `summarize_line_stats()` | `summarize_line_stats()` |
-| Diff fetch (extra API call) | `BitbucketClient::fetch_pr_diff()` | `fetch_line_stats()` |
+| Built-in comment-style table | `CommentStyleTable::built_in()` (`src/comments/styles.rs`) | `COMMENT_STYLES`, `SPECIAL_FILENAMES` (`python/bb_loc_report/comments.py`) |
+| Config overrides (`comment_styles:`) | `CommentStyleOverride`, `CommentStyleTable::with_overrides()` (`src/comments/styles.rs`), `Config.comment_styles` (`src/config.rs`) | `build_comment_style_tables()`, `validate_comment_style_override()` (`python/bb_loc_report/comments.py`) |
+| Per-line classification | `classify_line()` | `classify_line()` (`python/bb_loc_report/comments.py`) |
+| Diff parsing / per-file accumulation | `parse_unified_diff_line_stats()` | `parse_unified_diff_line_stats()` (`python/bb_loc_report/comments.py`) |
+| Exclude-pattern filtering + totals | `summarize_line_stats()` | `summarize_line_stats()` (`python/bb_loc_report/comments.py`) |
+| Diff fetch (extra API call) | `BitbucketClient::fetch_pr_diff()` | `fetch_line_stats()` (`python/bb_loc_report/fetch.py`) |
 | Cache storage for parsed per-file results | `cache::cached_line_stats()` / `cache::store_cache_line_stats()` | `cached_line_stats()` / `store_cache_line_stats()` |
 
 Both modules have unit tests covering: C-style line + block comments,

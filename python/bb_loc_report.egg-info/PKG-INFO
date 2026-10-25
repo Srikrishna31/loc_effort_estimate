@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: bb-loc-report
+Version: 0.1.0
+Summary: Calculate lines-of-code changed from merged Bitbucket Cloud PRs for a given list of users
+Requires-Python: >=3.10
+Requires-Dist: requests<3,>=2.31
+Requires-Dist: PyYAML<7,>=6.0
+Provides-Extra: xlsx
+Requires-Dist: openpyxl<4,>=3.1; extra == "xlsx"

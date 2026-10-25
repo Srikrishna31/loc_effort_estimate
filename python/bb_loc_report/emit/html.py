@@ -1,0 +1,163 @@
+"""The --output html renderer: a standalone HTML document mirroring the
+XLSX workbook's three sections (Report, Delivered Summary, Legend), plus
+the same four charts as the XLSX Delivered sheet (as inline SVG) when
+--charts is set.
+"""
+from .charts_svg import svg_bar_chart, svg_pie_chart
+from .legend import legend_columns
+from .shared import (
+    delivered_summary_headers,
+    delivered_summary_rows,
+    main_row_values,
+    main_table_headers,
+    row_style_class,
+)
+
+
+def _html_escape(s):
+    return (
+        s.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+_HTML_HEAD = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>LOC Report</title>
+<style>
+  body { font-family: sans-serif; }
+  h1, h2 { font-family: sans-serif; }
+  table { border-collapse: collapse; margin-bottom: 2em; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
+  th { font-weight: bold; background-color: #f0f0f0; }
+  tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
+  tr.total td { font-weight: bold; background-color: #B8CCE4; }
+  tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
+  tr.file-row td { background-color: #F2F2F2; }
+  a.pr-link { color: #0563C1; text-decoration: underline; }
+  div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
+  div.charts svg { border: 1px solid #ccc; }
+</style>
+</head>
+"""
+
+
+def _render_delivered_charts_html(rows):
+    """The same four charts as the XLSX Delivered sheet (see
+    write_delivered_charts in xlsx.py), rendered as inline SVG instead of
+    XLSX native charts: added-vs-removed volume, merged-vs-closed PR
+    split, each user's share of total delivered effort, and a
+    new-vs-modified breakdown. All exclude the GRAND TOTAL row, same as
+    XLSX, so per-user bars/slices aren't dwarfed by the sum of everyone.
+    """
+    summary = delivered_summary_rows(rows)
+    if len(summary) <= 1:
+        # Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+        return ""
+    user_rows = summary[:-1]
+    categories = [r[0] for r in user_rows]
+
+    out = ["<h3>Charts</h3>\n<div class=\"charts\">\n"]
+
+    out.append(
+        svg_bar_chart(
+            "Delivered Lines Added vs Removed by User",
+            categories,
+            [
+                ("Delivered Lines Added", [r[2] for r in user_rows]),
+                ("Delivered Lines Removed", [r[3] for r in user_rows]),
+            ],
+        )
+    )
+    out.append(
+        svg_bar_chart(
+            "Merged vs Closed PRs by User",
+            categories,
+            [
+                ("Delivered (Merged) PRs", [r[1] for r in user_rows]),
+                ("Closed PRs", [r[6] for r in user_rows]),
+            ],
+        )
+    )
+    out.append(
+        svg_pie_chart(
+            "Share of Total Delivered Effort by User",
+            categories,
+            [r[5] for r in user_rows],
+        )
+    )
+    out.append(
+        svg_bar_chart(
+            "New vs Modified Lines Added by User",
+            categories,
+            [
+                ("New Lines Added", [r[7] for r in user_rows]),
+                ("Modified Lines Added", [r[8] for r in user_rows]),
+            ],
+            stacked=True,
+        )
+    )
+
+    out.append("</div>\n")
+    return "".join(out)
+
+
+def render_html(rows, charts=False):
+    """Renders the same three sections as the XLSX workbook (main report
+    table, Delivered Summary, Legend) as a standalone HTML document, with
+    the same shading/link colors as the XLSX output. With charts=True,
+    also adds the same four charts as the XLSX Delivered sheet, as inline
+    SVG so the HTML stays a single self-contained file.
+    """
+    out = [_HTML_HEAD, "<body>\n<h1>LOC Report</h1>\n"]
+
+    out.append("<h2>Report</h2>\n<table>\n<thead><tr>")
+    for h in main_table_headers():
+        out.append(f"<th>{_html_escape(h)}</th>")
+    out.append("</tr></thead>\n<tbody>\n")
+    for r in rows:
+        cls = row_style_class(r["row_type"])
+        class_attr = f' class="{cls}"' if cls else ""
+        out.append(f"<tr{class_attr}>")
+        cells, pr_url = main_row_values(r)
+        for c in cells:
+            out.append(f"<td>{_html_escape(c)}</td>")
+        if pr_url:
+            out.append(
+                f'<td><a class="pr-link" href="{_html_escape(pr_url)}">View PR</a></td>'
+            )
+        else:
+            out.append("<td></td>")
+        out.append("</tr>\n")
+    out.append("</tbody>\n</table>\n")
+
+    out.append("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>")
+    for h in delivered_summary_headers():
+        out.append(f"<th>{_html_escape(h)}</th>")
+    out.append("</tr></thead>\n<tbody>\n")
+    for user, prs, added, removed, net, total_change, closed, new_added, mod_added in (
+        delivered_summary_rows(rows)
+    ):
+        class_attr = ' class="grand-total"' if user == "GRAND TOTAL" else ""
+        out.append(
+            f"<tr{class_attr}><td>{_html_escape(user)}</td><td>{prs}</td><td>{added}</td>"
+            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{closed}</td>"
+            f"<td>{new_added}</td><td>{mod_added}</td></tr>\n"
+        )
+    out.append("</tbody>\n</table>\n")
+
+    if charts:
+        out.append(_render_delivered_charts_html(rows))
+
+    out.append(
+        "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n"
+    )
+    for label, desc in legend_columns():
+        out.append(f"<tr><td>{_html_escape(label)}</td><td>{_html_escape(desc)}</td></tr>\n")
+    out.append("</tbody>\n</table>\n</body>\n</html>\n")
+
+    return "".join(out)

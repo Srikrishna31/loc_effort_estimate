@@ -1,0 +1,157 @@
+"""Build a single output row dict for each of the three row shapes: one PR,
+one file within a PR (--file-details), or a subtotal/total/grand_total
+summary. Mirrors the Rust `row_builders.rs`.
+"""
+
+
+def pr_row(name: str, repo: str, pr: dict) -> dict:
+    ls = pr["line_stats"] or {}
+    return {
+        "row_type": "pr",
+        "user": name,
+        "repo": repo,
+        "pr_id": pr["id"],
+        "title": pr["title"],
+        "merged_on": pr["merged_on"],
+        "pr_state": pr["state"],
+        "pr_url": pr["url"],
+        "file_path": None,
+        "file_status": None,
+        "prs": None,
+        "lines_added": pr["added"],
+        "lines_removed": pr["removed"],
+        "lines_net": pr["net"],
+        "lines_total_change": pr["added"] + pr["removed"],
+        "lines_added_new": pr["added_new"],
+        "lines_removed_new": pr["removed_new"],
+        "lines_added_modified": pr["added_modified"],
+        "lines_removed_modified": pr["removed_modified"],
+        "comment_lines_added": ls.get("comment_added"),
+        "comment_lines_removed": ls.get("comment_removed"),
+        "source_lines_added": ls.get("source_added"),
+        "source_lines_removed": ls.get("source_removed"),
+        "blank_lines_added": ls.get("blank_added"),
+        "blank_lines_removed": ls.get("blank_removed"),
+        "closed_prs": None,
+        "closed_lines_added": None,
+        "closed_lines_removed": None,
+        "closed_lines_net": None,
+        "closed_lines_total_change": None,
+        "delivered_prs": None,
+        "delivered_lines_added": None,
+        "delivered_lines_removed": None,
+        "delivered_lines_net": None,
+        "delivered_lines_total_change": None,
+    }
+
+
+def file_row(name: str, repo: str, pr_id: int, pr_state: str, f: dict) -> dict:
+    return {
+        "row_type": "file",
+        "user": name,
+        "repo": repo,
+        "pr_id": pr_id,
+        "title": None,
+        "merged_on": None,
+        "pr_state": pr_state,
+        "pr_url": None,
+        "file_path": f["path"],
+        "file_status": f["status"],
+        "prs": None,
+        "lines_added": f["lines_added"],
+        "lines_removed": f["lines_removed"],
+        "lines_net": f["lines_added"] - f["lines_removed"],
+        "lines_total_change": f["lines_added"] + f["lines_removed"],
+        "lines_added_new": None,
+        "lines_removed_new": None,
+        "lines_added_modified": None,
+        "lines_removed_modified": None,
+        "comment_lines_added": None,
+        "comment_lines_removed": None,
+        "source_lines_added": None,
+        "source_lines_removed": None,
+        "blank_lines_added": None,
+        "blank_lines_removed": None,
+        "closed_prs": None,
+        "closed_lines_added": None,
+        "closed_lines_removed": None,
+        "closed_lines_net": None,
+        "closed_lines_total_change": None,
+        "delivered_prs": None,
+        "delivered_lines_added": None,
+        "delivered_lines_removed": None,
+        "delivered_lines_net": None,
+        "delivered_lines_total_change": None,
+    }
+
+
+def summary_row(row_type: str, name: str, repo: str, merged: dict, closed: dict, line_stats: bool) -> dict:
+    """Build a subtotal/total/grand_total row. The headline
+    prs/lines_added/lines_removed/lines_net/lines_total_change are total
+    effort: merged + closed (declined) PRs combined, so the summary always
+    reflects all the work a user put in, not just what shipped.
+    `delivered_*` is the merged-only subset (what actually shipped) and
+    `closed_*` is the closed-only subset; delivered + closed always sums
+    back to the headline. The new/modified-file breakdown and line-stats
+    detail (comment/source/blank) stay merged-only, since they describe
+    delivered code specifically rather than declined attempts.
+    """
+    effort_prs = merged["prs"] + closed["prs"]
+    effort_added = merged["added"] + closed["added"]
+    effort_removed = merged["removed"] + closed["removed"]
+    return {
+        "row_type": row_type,
+        "user": name,
+        "repo": repo,
+        "pr_id": None,
+        "title": None,
+        "merged_on": None,
+        "pr_state": None,
+        "pr_url": None,
+        "file_path": None,
+        "file_status": None,
+        "prs": effort_prs,
+        "lines_added": effort_added,
+        "lines_removed": effort_removed,
+        "lines_net": effort_added - effort_removed,
+        "lines_total_change": effort_added + effort_removed,
+        "lines_added_new": merged["added_new"],
+        "lines_removed_new": merged["removed_new"],
+        "lines_added_modified": merged["added_modified"],
+        "lines_removed_modified": merged["removed_modified"],
+        "comment_lines_added": merged["comment_added"] if line_stats else None,
+        "comment_lines_removed": merged["comment_removed"] if line_stats else None,
+        "source_lines_added": merged["source_added"] if line_stats else None,
+        "source_lines_removed": merged["source_removed"] if line_stats else None,
+        "blank_lines_added": merged["blank_added"] if line_stats else None,
+        "blank_lines_removed": merged["blank_removed"] if line_stats else None,
+        "closed_prs": closed["prs"],
+        "closed_lines_added": closed["added"],
+        "closed_lines_removed": closed["removed"],
+        "closed_lines_net": closed["added"] - closed["removed"],
+        "closed_lines_total_change": closed["added"] + closed["removed"],
+        "delivered_prs": merged["prs"],
+        "delivered_lines_added": merged["added"],
+        "delivered_lines_removed": merged["removed"],
+        "delivered_lines_net": merged["added"] - merged["removed"],
+        "delivered_lines_total_change": merged["added"] + merged["removed"],
+    }
+
+
+def new_bucket() -> dict:
+    """A fresh zeroed running-totals bucket (one per user+repo+state)."""
+    return {
+        "prs": 0, "added": 0, "removed": 0,
+        "added_new": 0, "removed_new": 0,
+        "added_modified": 0, "removed_modified": 0,
+        "comment_added": 0, "comment_removed": 0,
+        "source_added": 0, "source_removed": 0,
+        "blank_added": 0, "blank_removed": 0,
+    }
+
+
+def accumulate(acc: dict, bucket: dict) -> dict:
+    """Fold `bucket` into a running accumulator, field by field."""
+    for key in acc:
+        acc[key] += bucket[key]
+    return acc

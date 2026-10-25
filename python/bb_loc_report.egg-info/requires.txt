@@ -1,0 +1,5 @@
+requests<3,>=2.31
+PyYAML<7,>=6.0
+
+[xlsx]
+openpyxl<4,>=3.1

@@ -13,7 +13,7 @@ extra configuration. A secondary Python implementation lives in
 | | Location | Status |
 |---|---|---|
 | **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 76-test suite |
-| Python (secondary) | [`python/bb_loc_report.py`](./python/bb_loc_report.py) | Original implementation, feature-complete, kept in sync |
+| Python (secondary) | [`python/bb_loc_report/`](./python/bb_loc_report/) | Original implementation, feature-complete, kept in sync |
 
 Both read the same `report_settings.yaml` config (at the repo root),
 implement the same CLI flags, hit the same Bitbucket Cloud REST API, and
@@ -543,9 +543,10 @@ what `cargo fmt`/`cargo clippy` report on the command line.
 
 ## Python version (secondary)
 
-A single-file Python port lives in [`python/bb_loc_report.py`](./python/bb_loc_report.py),
-kept functionally identical to the Rust version (same config, same CLI
-flags, same output). Use it where a Rust toolchain isn't available.
+A Python port lives in the [`python/bb_loc_report/`](./python/bb_loc_report/)
+package, kept functionally identical to the Rust version (same config, same
+CLI flags, same output) and split along the same module boundaries. Use it
+where a Rust toolchain isn't available.
 
 **Requirements:** Python ≥ 3.10.
 
@@ -557,8 +558,38 @@ pip install requests PyYAML
 pip install openpyxl   # only needed for --output xlsx
 
 export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
-python3 bb_loc_report.py --config ../report_settings.yaml
+python3 -m bb_loc_report --config ../report_settings.yaml
 ```
+
+Or install it (editable install picks up the `bb-loc-report` console script):
+
+```bash
+pip install -e .
+bb-loc-report --config ../report_settings.yaml
+```
+
+### Project layout (`bb_loc_report/`)
+
+| File | Responsibility |
+|---|---|
+| `__init__.py` | Orchestration (`main()`): user resolution, per-repo PR scan, cache load/save, row assembly, emit |
+| `__main__.py` | Enables `python3 -m bb_loc_report` |
+| `cli.py` | Command-line argument parsing (`argparse`) |
+| `config.py` | YAML config loading (`PyYAML`) |
+| `bitbucket.py` | `BitbucketClient` — auth, retry/backoff on 429/5xx, pagination, user resolution, member index, BBQL author-filter probe |
+| `fetch.py` | Raw per-file diffstat fetch, PR-diff fetch for `--line-stats`, diffstat summarization (new-file vs modified-file split) |
+| `filters.py` | `exclude_patterns` resolution (config + `--exclude`) and glob-based path/basename matching |
+| `comments.py` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
+| `row_builders.py` | Row-dict builders (PR / file / subtotal / total / grand_total) and the running-totals bucket helpers |
+| `stats.py` | Per-user/repo running-totals bucket factories |
+| `resolve_users.py` | Username/nickname → UUID resolution, with a case-insensitive member-index fallback |
+| `scan.py` | Per-repo PR listing + matching, concurrent diffstat/diff fetch orchestration (`ThreadPoolExecutor`) |
+| `build_rows.py` | Turns the per-user/repo totals into the final flat row list, including zero-PR users and the grand total |
+| `cache.py` | JSON diffstat cache load/save, raw-per-file format, `line_stats` round-tripping |
+| `dateutil_.py` | Timestamp parsing and `since`/`until` window checks |
+| `progress.py` | TTY-aware stderr progress line, duration formatting |
+| `list_members.py` | `--list-members` mode |
+| `emit/` | Output renderers: `table.py`, `markdown.py`, `html.py` (+ `charts_svg.py`), `xlsx.py` (`openpyxl`), sharing layout/legend data from `shared.py`/`legend.py`; CSV/JSON stay inline in `emit/__init__.py` |
 
 Dependencies (`python/pyproject.toml`):
 - `requests` — HTTP client

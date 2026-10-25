@@ -185,7 +185,7 @@ for the config shape and both implementations:
 - Rust: `comments::CommentStyleTable`/`CommentStyleOverride`
   (`src/comments/styles.rs`), `Config.comment_styles` (`src/config.rs`).
 - Python: `build_comment_style_tables()` / `validate_comment_style_override()`
-  (`python/bb_loc_report.py`).
+  (`python/bb_loc_report/comments.py`).
 
 An override with neither `line_prefixes` (non-empty) nor `block_start`
 is rejected at config-load time as invalid, in both implementations.

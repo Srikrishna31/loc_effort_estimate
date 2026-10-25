@@ -23,6 +23,7 @@ use bitbucket::BitbucketClient;
 use build_rows::build_rows;
 use clap::Parser;
 use cli::Args;
+use comments::CommentStyleTable;
 use dateutil::to_utc_dt;
 use filters::{ExcludeMatcher, resolve_exclude_patterns};
 use progress::format_duration;
@@ -63,6 +64,7 @@ fn run() -> Result<()> {
     let exclude_patterns =
         resolve_exclude_patterns(config.exclude_patterns.as_deref(), &args.exclude);
     let matcher = ExcludeMatcher::new(&exclude_patterns)?;
+    let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
 
     let mut cache = cache::load_cache(args.cache.as_deref())?;
 
@@ -90,6 +92,7 @@ fn run() -> Result<()> {
             since,
             until,
             &matcher,
+            &comment_styles,
             &mut cache,
             &mut results,
             &mut pr_details,

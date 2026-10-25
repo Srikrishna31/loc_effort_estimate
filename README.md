@@ -111,6 +111,23 @@ until: null   # e.g. "2025-12-31"
 #   - "*.bzl"
 #   - WORKSPACE
 #   - WORKSPACE.bazel
+
+# Optional: add or override --line-stats comment-style classification for
+# specific extensions/filenames, on top of the built-in table (see
+# LINE_STATS.md §3 for the full built-in list). A key starting with "."
+# overrides/adds an extension (case-insensitive); any other key
+# overrides/adds an exact special filename match (case-insensitive), the
+# same way "Dockerfile"/"Makefile" are matched by default. Each entry
+# fully replaces any built-in style for that key, and must set at least
+# one of `line_prefixes` (non-empty) or `block_start` — otherwise it's
+# rejected at startup.
+# comment_styles:
+#   ".myext":
+#     line_prefixes: ["//"]   # optional; list of single-line comment markers
+#     block_start: "/*"       # optional; block comment opening token
+#     block_end: "*/"         # optional; block comment closing token (pairs with block_start)
+#   "Jenkinsfile":
+#     line_prefixes: ["//"]
 ```
 
 - `workspace` — a single Bitbucket workspace slug.
@@ -127,6 +144,12 @@ until: null   # e.g. "2025-12-31"
   omitted. Setting this key replaces the default list; `--exclude` on the
   CLI always appends to whichever list results, so it's the right way to
   add a pattern for a single run without touching the config.
+- `comment_styles` — optional map of extension (`.myext`) or special
+  filename (`Jenkinsfile`) to a comment style, used only by `--line-stats`.
+  Merges on top of the built-in table (see [`LINE_STATS.md`](./LINE_STATS.md#3-the-comment-style-table-whats-configurable-whats-not)
+  for the built-in list and full details): unmentioned extensions keep
+  their built-in style, a mentioned one is fully replaced. Each entry
+  needs at least one of `line_prefixes` or `block_start`.
 
 Don't know a user's UUID? Run `--list-members` (see below) to search the
 workspace member list by name and copy the UUID into the config.

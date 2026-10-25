@@ -4,6 +4,7 @@
 //! optionally full diffs for --line-stats) for every match.
 use crate::bitbucket::{self, BitbucketClient, PAGELEN};
 use crate::cache::Cache;
+use crate::comments::CommentStyleTable;
 use crate::dateutil::{parse_bb_ts, within_window};
 use crate::fetch::{fetch_diffstats, fetch_line_stats};
 use crate::filters::ExcludeMatcher;
@@ -27,6 +28,7 @@ pub(crate) fn scan_repo(
     since: Option<DateTime<Utc>>,
     until: Option<DateTime<Utc>>,
     matcher: &ExcludeMatcher,
+    styles: &CommentStyleTable,
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
@@ -70,6 +72,7 @@ pub(crate) fn scan_repo(
             repo,
             &matched_prs,
             matcher,
+            styles,
             cache,
             results,
             pr_details,

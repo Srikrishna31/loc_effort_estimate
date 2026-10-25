@@ -5,7 +5,9 @@ mod styles;
 
 use crate::filters::ExcludeMatcher;
 use serde::{Deserialize, Serialize};
-use styles::{CommentStyle, comment_style_for_path};
+use styles::CommentStyle;
+pub use styles::CommentStyleOverride;
+pub(crate) use styles::CommentStyleTable;
 
 /// Per-file comment/source/blank added/removed counts (--line-stats),
 /// mirroring the Python script's `parse_unified_diff_line_stats` entries.
@@ -30,7 +32,7 @@ enum LineKind {
 /// Classify one diff line's content (without its leading +/-/space) as
 /// Blank/Comment/Source, and return the updated in-block-comment state for
 /// the next line of this same file-side stream.
-fn classify_line(content: &str, style: Option<CommentStyle>, in_block: bool) -> (LineKind, bool) {
+fn classify_line(content: &str, style: Option<&CommentStyle>, in_block: bool) -> (LineKind, bool) {
     let stripped = content.trim();
     if stripped.is_empty() {
         return (LineKind::Blank, in_block);
@@ -39,24 +41,25 @@ fn classify_line(content: &str, style: Option<CommentStyle>, in_block: bool) -> 
         return (LineKind::Source, in_block);
     };
     if in_block {
-        if let Some(end) = style.block_end
+        if let Some(end) = style.block_end.as_deref()
             && stripped.contains(end)
         {
             return (LineKind::Comment, false);
         }
         return (LineKind::Comment, true);
     }
-    for prefix in style.line_prefixes {
-        if stripped.starts_with(prefix) {
+    for prefix in &style.line_prefixes {
+        if stripped.starts_with(prefix.as_str()) {
             return (LineKind::Comment, false);
         }
     }
-    if let Some(start) = style.block_start
+    if let Some(start) = style.block_start.as_deref()
         && stripped.starts_with(start)
     {
         let after = &stripped[start.len()..];
         let closes = style
             .block_end
+            .as_deref()
             .map(|end| after.contains(end))
             .unwrap_or(false);
         return (LineKind::Comment, !closes);
@@ -81,19 +84,24 @@ fn strip_diff_path_prefix(raw: &str) -> String {
 
 /// Parse a unified diff (as returned by Bitbucket's .../diff endpoint)
 /// into one entry per file with comment/source/blank added/removed
-/// counts.
+/// counts, using `styles` to look up each file's comment style (the
+/// built-in table, or the built-in table merged with any
+/// `comment_styles:` config overrides — see `CommentStyleTable`).
 ///
 /// Two independent in-block-comment states are tracked per file: one for
 /// the "old" side (removed + context lines) and one for the "new" side
 /// (added + context lines), since they can be different file versions.
 /// Context lines advance both states but aren't counted themselves.
-pub fn parse_unified_diff_line_stats(diff_text: &str) -> Vec<LineStatsFile> {
+pub(crate) fn parse_unified_diff_line_stats(
+    diff_text: &str,
+    styles: &CommentStyleTable,
+) -> Vec<LineStatsFile> {
     let mut results = Vec::new();
     let mut current: Option<LineStatsFile> = None;
     let mut old_in_block = false;
     let mut new_in_block = false;
-    let mut old_style: Option<CommentStyle> = None;
-    let mut new_style: Option<CommentStyle> = None;
+    let mut old_style: Option<&CommentStyle> = None;
+    let mut new_style: Option<&CommentStyle> = None;
     let mut old_path = String::new();
 
     macro_rules! flush {
@@ -122,7 +130,7 @@ pub fn parse_unified_diff_line_stats(diff_text: &str) -> Vec<LineStatsFile> {
         if let Some(rest) = raw_line.strip_prefix("--- ") {
             old_path = strip_diff_path_prefix(rest);
             old_style = if old_path != "/dev/null" {
-                comment_style_for_path(&old_path)
+                styles.style_for_path(&old_path)
             } else {
                 None
             };
@@ -136,7 +144,7 @@ pub fn parse_unified_diff_line_stats(diff_text: &str) -> Vec<LineStatsFile> {
                 old_path.clone()
             };
             new_style = if new_path != "/dev/null" {
-                comment_style_for_path(&new_path)
+                styles.style_for_path(&new_path)
             } else {
                 old_style
             };
@@ -211,12 +219,14 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::filters::ExcludeMatcher;
+    use std::collections::HashMap;
 
     const DIFF: &str = "diff --git a/src/foo.py b/src/foo.py\nindex 1111111..2222222 100644\n--- a/src/foo.py\n+++ b/src/foo.py\n@@ -1,6 +1,9 @@\n def foo():\n-    # old comment\n-    return 1\n+    # new comment\n+    # another comment line\n+\n+    return 2\n+    return 3\n \ndiff --git a/src/bar.js b/src/bar.js\nnew file mode 100644\nindex 0000000..3333333\n--- /dev/null\n+++ b/src/bar.js\n@@ -0,0 +1,5 @@\n+// header comment\n+function bar() {\n+  /* block\n+     comment */\n+}\n";
 
     #[test]
     fn classifies_python_hash_comments_and_blanks() {
-        let files = parse_unified_diff_line_stats(DIFF);
+        let styles = CommentStyleTable::built_in();
+        let files = parse_unified_diff_line_stats(DIFF, &styles);
         assert_eq!(files[0].path, "src/foo.py");
         assert_eq!(files[0].comment_removed, 1);
         assert_eq!(files[0].source_removed, 1);
@@ -227,7 +237,8 @@ mod tests {
 
     #[test]
     fn classifies_c_style_line_and_block_comments_on_new_file() {
-        let files = parse_unified_diff_line_stats(DIFF);
+        let styles = CommentStyleTable::built_in();
+        let files = parse_unified_diff_line_stats(DIFF, &styles);
         assert_eq!(files[1].path, "src/bar.js");
         assert_eq!(files[1].comment_added, 3);
         assert_eq!(files[1].source_added, 2);
@@ -235,7 +246,8 @@ mod tests {
 
     #[test]
     fn summarize_totals_across_files_and_applies_exclusions() {
-        let files = parse_unified_diff_line_stats(DIFF);
+        let styles = CommentStyleTable::built_in();
+        let files = parse_unified_diff_line_stats(DIFF, &styles);
         let matcher = ExcludeMatcher::new(&[]).unwrap();
         let summary = summarize_line_stats(&files, &matcher);
         assert_eq!(summary.comment_added, 5);
@@ -247,7 +259,8 @@ mod tests {
     #[test]
     fn unrecognized_extension_is_always_source() {
         let diff = "diff --git a/data.unknownext b/data.unknownext\n--- a/data.unknownext\n+++ b/data.unknownext\n@@ -0,0 +1,2 @@\n+// not actually a comment here\n+\n";
-        let files = parse_unified_diff_line_stats(diff);
+        let styles = CommentStyleTable::built_in();
+        let files = parse_unified_diff_line_stats(diff, &styles);
         assert_eq!(files[0].source_added, 1);
         assert_eq!(files[0].comment_added, 0);
         assert_eq!(files[0].blank_added, 1);
@@ -255,12 +268,31 @@ mod tests {
 
     #[test]
     fn excluded_file_does_not_contribute_to_summary() {
-        let files = parse_unified_diff_line_stats(DIFF);
+        let styles = CommentStyleTable::built_in();
+        let files = parse_unified_diff_line_stats(DIFF, &styles);
         let matcher = ExcludeMatcher::new(&["*.py".to_string()]).unwrap();
         let summary = summarize_line_stats(&files, &matcher);
         // only src/bar.js should remain
         assert_eq!(summary.comment_added, 3);
         assert_eq!(summary.source_added, 2);
         assert_eq!(summary.blank_added, 0);
+    }
+
+    #[test]
+    fn config_override_extension_is_honored_during_parsing() {
+        let mut overrides = HashMap::new();
+        overrides.insert(
+            ".myext".to_string(),
+            CommentStyleOverride {
+                line_prefixes: Some(vec!["%%".to_string()]),
+                block_start: None,
+                block_end: None,
+            },
+        );
+        let styles = CommentStyleTable::with_overrides(&overrides);
+        let diff = "diff --git a/data.myext b/data.myext\n--- a/data.myext\n+++ b/data.myext\n@@ -0,0 +1,2 @@\n+%% a comment\n+not a comment\n";
+        let files = parse_unified_diff_line_stats(diff, &styles);
+        assert_eq!(files[0].comment_added, 1);
+        assert_eq!(files[0].source_added, 1);
     }
 }

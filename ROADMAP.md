@@ -173,39 +173,22 @@ fetches).
 
 ## 2. Line classification (`--line-stats`) extensions
 
-### 2.1 Config-driven comment-style table
+### 2.1 Config-driven comment-style table — ✅ implemented
 **What:** Let `report_settings.yaml` add or override extension → comment
-style mappings, instead of requiring a source edit (as called out as a
-limitation in `LINE_STATS.md` §3).
+style mappings, instead of requiring a source edit.
 
-**Why:** The current table is a fixed, compiled-in list. A team using a
-language/extension not in the table (or a nonstandard comment convention)
-currently has no way to extend it without patching the script.
+Implemented as an optional `comment_styles:` config section, merged on
+top of the built-in table at startup (config entries fully replace a
+built-in style for the same extension/filename; new extensions/filenames
+are added). See [`LINE_STATS.md` §3](./LINE_STATS.md#3-the-comment-style-table-whats-configurable-whats-not)
+for the config shape and both implementations:
+- Rust: `comments::CommentStyleTable`/`CommentStyleOverride`
+  (`src/comments/styles.rs`), `Config.comment_styles` (`src/config.rs`).
+- Python: `build_comment_style_tables()` / `validate_comment_style_override()`
+  (`python/bb_loc_report.py`).
 
-**Design sketch:** Add an optional `comment_styles:` config section, e.g.:
-
-```yaml
-comment_styles:
-  ".myext":
-    line_prefixes: ["//"]
-    block_start: "/*"
-    block_end: "*/"
-```
-
-merged on top of the built-in table at startup (config entries override
-built-ins for the same extension, new extensions are added). Both
-`comment_style_for_path`/`comment_styles()` would need to accept this
-merged table instead of reading the static one directly — a parameter
-threading change, not a logic change.
-
-**Effort:** 🟡 medium — straightforward in Python (dicts merge easily);
-in Rust, `CommentStyle` currently holds `&'static str`/`&'static [&'static
-str]` for zero-allocation table construction, so config-sourced entries
-would need to switch the struct to owned `String`/`Vec<String>`, a small
-but real refactor of `comments.rs`.
-
-**Open questions:** Validate the config shape at load time (reject
-unknown keys, require at least one of `line_prefixes`/`block_start`)?
+An override with neither `line_prefixes` (non-empty) nor `block_start`
+is rejected at config-load time as invalid, in both implementations.
 
 ---
 

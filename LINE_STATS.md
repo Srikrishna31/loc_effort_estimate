@@ -121,23 +121,55 @@ Notes on the table:
 
 ### What is and isn't currently configurable
 
-**Not exposed as a CLI flag or config key today** — the comment-style table
-is a compile-time/interpreter-time constant (`comment_styles()`/
-`special_filenames()` in Rust, `COMMENT_STYLES` in Python). To change it
-you edit the source:
+The table above is built in, but it can be **extended or overridden per
+project** via an optional `comment_styles:` section in
+`report_settings.yaml`, instead of editing the source:
 
-- Rust: the `comment_styles()` / `special_filenames()` functions in
-  `src/comments.rs`.
+```yaml
+comment_styles:
+  # A key starting with "." overrides/adds an extension (case-insensitive,
+  # leading dot stripped at lookup time).
+  ".myext":
+    line_prefixes: ["//"]   # optional; omit or [] for a block-only style
+    block_start: "/*"       # optional
+    block_end: "*/"         # optional; only meaningful with block_start
+
+  # A key with no leading "." overrides/adds an exact special-filename
+  # match instead, the same way Dockerfile/Makefile are matched today.
+  "Jenkinsfile":
+    line_prefixes: ["//"]
+```
+
+Each entry **fully replaces** any built-in style for the same
+extension/filename (fields aren't merged field-by-field) and is merged on
+top of the built-in table at startup — extensions/filenames not
+mentioned keep their built-in style (or stay unrecognized, i.e. "always
+source", if they had none). At least one of `line_prefixes`
+(non-empty) or `block_start` is required per entry; a config with neither
+is rejected at startup as invalid (almost certainly a mistake, since such
+an entry would never classify anything as a comment).
+
+This is implemented by:
+- Rust: `comments::CommentStyleTable::with_overrides` (`src/comments/
+  styles.rs`), fed from the `Config.comment_styles` field
+  (`src/config.rs`), deserialized into `CommentStyleOverride` and
+  validated (`validate()`) at config-load time.
+- Python: `build_comment_style_tables()` / `validate_comment_style_override()`
+  (`python/bb_loc_report.py`), called once in `main()` right after
+  `load_config()`.
+
+Adding a **built-in** extension/language (as opposed to a per-project
+config override) is still a small, mechanical source change in both
+places:
+- Rust: `CommentStyleTable::built_in()` in `src/comments/styles.rs`.
 - Python: the `COMMENT_STYLES` / `SPECIAL_FILENAMES` dicts near the top of
   `python/bb_loc_report.py`.
-
-Adding a new extension/language is a small, mechanical change in both
-places (map an extension string to an existing `CommentStyle`, or define a
-new one if the language's syntax doesn't match any existing style).
 
 **What *is* user-controlled**, independent of the classification heuristic
 itself:
 - `--line-stats` / omit it — the whole feature is opt-in per run.
+- `comment_styles:` (config) — see above; extends/overrides the
+  extension/filename → style table itself.
 - `exclude_patterns` (config) / `--exclude` (CLI) — files matching an
   exclude pattern never contribute to `comment_lines_*`/`source_lines_*`/
   `blank_lines_*` totals, exactly as they're excluded from the regular
@@ -189,7 +221,8 @@ fast, dependency-free heuristic:
 
 | Concern | Rust (primary) | Python (secondary) |
 |---|---|---|
-| Comment-style table | `comment_styles()`, `special_filenames()` (`src/comments.rs`) | `COMMENT_STYLES`, `SPECIAL_FILENAMES` (`python/bb_loc_report.py`) |
+| Built-in comment-style table | `CommentStyleTable::built_in()` (`src/comments/styles.rs`) | `COMMENT_STYLES`, `SPECIAL_FILENAMES` (`python/bb_loc_report.py`) |
+| Config overrides (`comment_styles:`) | `CommentStyleOverride`, `CommentStyleTable::with_overrides()` (`src/comments/styles.rs`), `Config.comment_styles` (`src/config.rs`) | `build_comment_style_tables()`, `validate_comment_style_override()` (`python/bb_loc_report.py`) |
 | Per-line classification | `classify_line()` | `classify_line()` |
 | Diff parsing / per-file accumulation | `parse_unified_diff_line_stats()` | `parse_unified_diff_line_stats()` |
 | Exclude-pattern filtering + totals | `summarize_line_stats()` | `summarize_line_stats()` |
@@ -198,4 +231,7 @@ fast, dependency-free heuristic:
 
 Both modules have unit tests covering: C-style line + block comments,
 Python-style `#` comments and blanks, exclude-pattern filtering before
-summarization, and unrecognized extensions always resolving to source.
+summarization, unrecognized extensions always resolving to source, and
+`comment_styles:` config overrides (adding a new extension, replacing a
+built-in one, overriding a special filename, and rejecting an invalid
+override at config-load time).

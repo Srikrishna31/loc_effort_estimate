@@ -89,21 +89,73 @@ SPECIAL_FILENAMES = {
 }
 
 
-def comment_style_for_path(path: str):
+def comment_style_for_path(path: str, styles: dict | None = None, special_filenames: dict | None = None):
     """Look up the CommentStyle for a file path by its basename/extension,
     or None if the extension isn't recognized (such files are always
     classified as "source", never guessed at as comments).
+
+    `styles`/`special_filenames` default to the built-in
+    COMMENT_STYLES/SPECIAL_FILENAMES tables; pass the merged tables from
+    `build_comment_style_tables` to honor a config's `comment_styles:`
+    overrides (see §2.1 in ROADMAP.md / LINE_STATS.md §3).
     """
+    styles = COMMENT_STYLES if styles is None else styles
+    special_filenames = SPECIAL_FILENAMES if special_filenames is None else special_filenames
     if not path:
         return None
     basename = path.rsplit("/", 1)[-1]
-    special = SPECIAL_FILENAMES.get(basename.lower())
+    special = special_filenames.get(basename.lower())
     if special is not None:
         return special
     if "." in basename:
         ext = "." + basename.rsplit(".", 1)[-1].lower()
-        return COMMENT_STYLES.get(ext)
+        return styles.get(ext)
     return None
+
+
+def validate_comment_style_override(key: str, override: dict):
+    """An override must set at least one of `line_prefixes` (non-empty) or
+    `block_start` -- one with neither would never classify anything as a
+    comment, which is indistinguishable from just not listing the
+    extension at all and is almost certainly a config mistake.
+    """
+    allowed_keys = {"line_prefixes", "block_start", "block_end"}
+    unknown = set(override) - allowed_keys
+    if unknown:
+        raise ValueError(f"comment_styles.{key}: unknown key(s) {sorted(unknown)}")
+    has_prefixes = bool(override.get("line_prefixes"))
+    has_block_start = bool(override.get("block_start"))
+    if not has_prefixes and not has_block_start:
+        raise ValueError(
+            f"comment_styles.{key}: must set at least one of "
+            "`line_prefixes` (non-empty) or `block_start`"
+        )
+
+
+def build_comment_style_tables(config: dict) -> tuple[dict, dict]:
+    """Merge the optional `comment_styles:` config section on top of the
+    built-in COMMENT_STYLES/SPECIAL_FILENAMES tables: a key starting with
+    "." overrides/adds an extension (case-insensitive, leading dot
+    stripped); any other key overrides/adds an exact special filename
+    match (case-insensitive), the same way "dockerfile"/"makefile" are
+    matched today. Returns (styles, special_filenames) ready to pass to
+    comment_style_for_path.
+    """
+    styles = dict(COMMENT_STYLES)
+    special_filenames = dict(SPECIAL_FILENAMES)
+    overrides = config.get("comment_styles") or {}
+    for key, override in overrides.items():
+        validate_comment_style_override(key, override)
+        style = CommentStyle(
+            tuple(override.get("line_prefixes") or ()),
+            override.get("block_start"),
+            override.get("block_end"),
+        )
+        if key.startswith("."):
+            styles[key.lower()] = style
+        else:
+            special_filenames[key.lower()] = style
+    return styles, special_filenames
 
 
 def classify_line(content: str, style, in_block: bool) -> tuple[str, bool]:
@@ -144,7 +196,9 @@ def _strip_diff_path_prefix(raw: str) -> str:
     return s
 
 
-def parse_unified_diff_line_stats(diff_text: str) -> list[dict]:
+def parse_unified_diff_line_stats(
+    diff_text: str, styles: dict | None = None, special_filenames: dict | None = None
+) -> list[dict]:
     """Parse a unified diff (as returned by Bitbucket's .../diff endpoint)
     into one dict per file with comment/source/blank added/removed counts.
 
@@ -152,6 +206,10 @@ def parse_unified_diff_line_stats(diff_text: str) -> list[dict]:
     the "old" side (removed + context lines) and one for the "new" side
     (added + context lines), since they can be different file versions.
     Context lines advance both states but aren't counted themselves.
+
+    `styles`/`special_filenames` default to the built-in tables; pass the
+    tables from `build_comment_style_tables` to honor a config's
+    `comment_styles:` overrides.
     """
     results: list[dict] = []
     current: dict | None = None
@@ -180,12 +238,20 @@ def parse_unified_diff_line_stats(diff_text: str) -> list[dict]:
             continue
         if raw_line.startswith("--- "):
             old_path = _strip_diff_path_prefix(raw_line[4:])
-            old_style = comment_style_for_path(old_path) if old_path != "/dev/null" else None
+            old_style = (
+                comment_style_for_path(old_path, styles, special_filenames)
+                if old_path != "/dev/null"
+                else None
+            )
             continue
         if raw_line.startswith("+++ "):
             new_path = _strip_diff_path_prefix(raw_line[4:])
             current["path"] = new_path if new_path != "/dev/null" else old_path
-            new_style = comment_style_for_path(new_path) if new_path != "/dev/null" else old_style
+            new_style = (
+                comment_style_for_path(new_path, styles, special_filenames)
+                if new_path != "/dev/null"
+                else old_style
+            )
             continue
         if raw_line.startswith("@@") or raw_line.startswith("\\"):
             continue  # hunk header, or "\ No newline at end of file"
@@ -549,14 +615,21 @@ def summarize_diffstat(files: list[dict], patterns: list[str]) -> dict:
     }
 
 
-def fetch_line_stats(client: BitbucketClient, workspace: str, repo: str, pr_id: int) -> list[dict]:
+def fetch_line_stats(
+    client: BitbucketClient,
+    workspace: str,
+    repo: str,
+    pr_id: int,
+    styles: dict | None = None,
+    special_filenames: dict | None = None,
+) -> list[dict]:
     """Fetch and parse a PR's full unified diff into per-file comment/
     source/blank added/removed counts. One extra API call per PR beyond
     the diffstat fetch, so this is only done when --line-stats is set.
     """
     url = f"{API_ROOT}/repositories/{workspace}/{repo}/pullrequests/{pr_id}/diff"
     diff_text = client.get_text(url)
-    return parse_unified_diff_line_stats(diff_text)
+    return parse_unified_diff_line_stats(diff_text, styles, special_filenames)
 
 
 def summarize_line_stats(line_stats: list[dict], patterns: list[str]) -> dict:
@@ -821,6 +894,11 @@ def main():
     repos = config["repos"]
     user_identifiers = config["users"]
     exclude_patterns = resolve_exclude_patterns(config, args.exclude)
+    try:
+        comment_styles, comment_special_filenames = build_comment_style_tables(config)
+    except ValueError as e:
+        print(f"ERROR: invalid config: {e}", file=sys.stderr)
+        sys.exit(1)
 
     client = BitbucketClient(token)
 
@@ -1104,7 +1182,15 @@ def main():
             if ls_to_fetch:
                 with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
                     futures = {
-                        pool.submit(fetch_line_stats, client, workspace, repo, pr_id): (
+                        pool.submit(
+                            fetch_line_stats,
+                            client,
+                            workspace,
+                            repo,
+                            pr_id,
+                            comment_styles,
+                            comment_special_filenames,
+                        ): (
                             author_uuid,
                             pr_id,
                             pr_state,

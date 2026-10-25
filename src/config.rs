@@ -1,5 +1,7 @@
-use anyhow::{Context, Result};
+use crate::comments::CommentStyleOverride;
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -16,6 +18,12 @@ pub struct Config {
     /// `filters::resolve_exclude_patterns` falls back to a built-in default.
     #[serde(default)]
     pub exclude_patterns: Option<Vec<String>>,
+    /// Extension (key starts with `.`, e.g. `.myext`) or special-filename
+    /// (e.g. `dockerfile`) overrides merged on top of the built-in
+    /// `--line-stats` comment-style table at startup. See `LINE_STATS.md`
+    /// §3 and `comments::CommentStyleTable::with_overrides`.
+    #[serde(default)]
+    pub comment_styles: HashMap<String, CommentStyleOverride>,
 }
 
 pub fn load_config(path: &str) -> Result<Config> {
@@ -23,6 +31,11 @@ pub fn load_config(path: &str) -> Result<Config> {
         .with_context(|| format!("reading config file {path}"))?;
     let config: Config =
         serde_yaml::from_str(&text).with_context(|| format!("parsing config file {path}"))?;
+    for (key, over) in &config.comment_styles {
+        if let Err(e) = over.validate() {
+            bail!("config `comment_styles.{key}`: {e}");
+        }
+    }
     Ok(config)
 }
 
@@ -88,6 +101,43 @@ mod tests {
     fn missing_file_is_an_error() {
         let err = load_config("/nonexistent/path/report_settings.yaml").unwrap_err();
         assert!(err.to_string().contains("reading config file"));
+    }
+
+    #[test]
+    fn loads_comment_styles_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_comment_styles.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             comment_styles:\n  \".myext\":\n    line_prefixes: [\"//\"]\n    block_start: \"/*\"\n    block_end: \"*/\"\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        let over = config.comment_styles.get(".myext").unwrap();
+        assert_eq!(over.line_prefixes, Some(vec!["//".to_string()]));
+        assert_eq!(over.block_start.as_deref(), Some("/*"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn comment_styles_defaults_to_empty_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_no_comment_styles.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert!(config.comment_styles.is_empty());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn comment_style_override_with_neither_prefixes_nor_block_start_is_rejected() {
+        let path = write_temp(
+            "bb_loc_report_test_config_invalid_comment_style.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             comment_styles:\n  \".myext\": {}\n",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("comment_styles"));
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

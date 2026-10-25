@@ -5,7 +5,7 @@
 //! as they arrive.
 use crate::bitbucket::BitbucketClient;
 use crate::cache::{self, Cache};
-use crate::comments::{parse_unified_diff_line_stats, summarize_line_stats};
+use crate::comments::{CommentStyleTable, parse_unified_diff_line_stats, summarize_line_stats};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::MatchedPr;
 use crate::progress::{progress, progress_done};
@@ -89,6 +89,7 @@ pub(crate) fn fetch_line_stats(
     repo: &str,
     matched_prs: &[MatchedPr],
     matcher: &ExcludeMatcher,
+    styles: &CommentStyleTable,
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
@@ -125,9 +126,7 @@ pub(crate) fn fetch_line_stats(
         let repo_s = repo.to_string();
         let tx = tx.clone();
         pool.execute(move || {
-            let result = client
-                .fetch_pr_diff(&workspace, &repo_s, mp.pr_id)
-                .map(|text| parse_unified_diff_line_stats(&text));
+            let result = client.fetch_pr_diff(&workspace, &repo_s, mp.pr_id);
             let _ = tx.send((mp, result));
         });
     }
@@ -135,7 +134,8 @@ pub(crate) fn fetch_line_stats(
 
     let mut done_count = 0usize;
     for (mp, result) in rx {
-        let files = result?;
+        let text = result?;
+        let files = parse_unified_diff_line_stats(&text, styles);
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
         cache::store_cache_line_stats(cache, cache_key, files.clone());
         let summary = summarize_line_stats(&files, matcher);

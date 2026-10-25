@@ -127,20 +127,89 @@ fn render_csv(rows: &[Row]) -> Result<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
-/// A short explanation of the summary-row columns, appended once after the
-/// grand total. The headline figures on every subtotal/total/grand_total
-/// row are merged+closed combined ("effort"), which is easy to misread as
-/// "what shipped" — this spells out the split so a reader doesn't have to
-/// guess.
-fn legend() -> Vec<String> {
+/// (column label, description) pairs covering every column in the report,
+/// in the same order they appear in the table/CSV/XLSX output. Shared by
+/// the table legend (joined into "Label: description" lines) and the XLSX
+/// Legend sheet (laid out as a two-column table), so the two stay in sync.
+fn legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
-        "Legend:".to_string(),
-        "  Headline (PRs/+/-/net/total) = total effort: merged + closed (declined) PRs combined."
-            .to_string(),
-        "  Delivered (merged) = the merged-only subset: code that actually shipped.".to_string(),
-        "  Closed = the closed/declined-only subset: PRs raised but not merged.".to_string(),
-        "  Delivered + Closed always adds back up to the headline.".to_string(),
+        (
+            "Row types",
+            "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.",
+        ),
+        (
+            "User",
+            "the PR/file author, or \"GRAND TOTAL\" on the final row.",
+        ),
+        (
+            "Repo",
+            "the repository slug, or \"TOTAL\" on a user's across-repo row.",
+        ),
+        ("PR #", "the Bitbucket pull request ID (PR rows only)."),
+        (
+            "Title / File",
+            "the PR title (PR rows) or the changed file's path (File rows).",
+        ),
+        (
+            "File Status",
+            "how the file changed: added, modified, removed, etc. (File rows only).",
+        ),
+        (
+            "Merged On",
+            "the date the PR merged, YYYY-MM-DD (PR rows only; blank for closed PRs, which never merged).",
+        ),
+        (
+            "PR State",
+            "\"merged\" or \"closed\" (declined) (PR/File rows only).",
+        ),
+        (
+            "PRs",
+            "pull request count; blank on PR/File rows. On subtotal/total/grand_total rows this is total effort: merged + closed combined.",
+        ),
+        (
+            "Lines Added / Lines Removed",
+            "lines added/removed by this row. On summary rows, total effort (merged + closed) combined.",
+        ),
+        ("Lines Net", "Lines Added minus Lines Removed."),
+        (
+            "Total Change",
+            "Lines Added plus Lines Removed — diff volume regardless of direction.",
+        ),
+        (
+            "Added (New Files) / Removed (New Files)",
+            "the subset of Lines Added/Removed that came from brand-new files. Merged-only; blank unless computed.",
+        ),
+        (
+            "Added (Modified Files) / Removed (Modified Files)",
+            "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed.",
+        ),
+        (
+            "Comment/Source/Blank Lines Added/Removed",
+            "--line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used.",
+        ),
+        (
+            "Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change",
+            "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — the XLSX LOC Report sheet omits these columns in favor of the separate Delivered sheet, one row per user).",
+        ),
+        (
+            "Closed PRs/Lines Added/Removed/Net/Total Change",
+            "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline.",
+        ),
+        ("PR Link", "Bitbucket's web URL for the PR (PR rows only)."),
     ]
+}
+
+/// A short explanation of every column, appended once after the grand
+/// total. The headline figures on every subtotal/total/grand_total row are
+/// merged+closed combined ("effort"), which is easy to misread as "what
+/// shipped" — this spells out the full column-by-column meaning so a
+/// reader doesn't have to guess.
+fn legend() -> Vec<String> {
+    let mut lines = vec!["Legend:".to_string()];
+    for (label, desc) in legend_columns() {
+        lines.push(format!("  {label}: {desc}"));
+    }
+    lines
 }
 
 fn render_table(rows: &[Row]) -> String {
@@ -404,16 +473,6 @@ fn write_xlsx(rows: &[Row], outfile: &str) -> Result<()> {
         "Source Lines Removed",
         "Blank Lines Added",
         "Blank Lines Removed",
-        "Delivered (Merged) PRs",
-        "Delivered (Merged) Lines Added",
-        "Delivered (Merged) Lines Removed",
-        "Delivered (Merged) Lines Net",
-        "Delivered (Merged) Total Change",
-        "Closed PRs",
-        "Closed Lines Added",
-        "Closed Lines Removed",
-        "Closed Lines Net",
-        "Closed Total Change",
         "PR Link",
     ];
     for (col, h) in headers.iter().enumerate() {
@@ -464,48 +523,99 @@ fn write_xlsx(rows: &[Row], outfile: &str) -> Result<()> {
         write_cell_opt_i64(worksheet, row, 19, r.source_lines_removed, fmt)?;
         write_cell_opt_i64(worksheet, row, 20, r.blank_lines_added, fmt)?;
         write_cell_opt_i64(worksheet, row, 21, r.blank_lines_removed, fmt)?;
-        write_cell_opt_u64(worksheet, row, 22, r.delivered_prs, fmt)?;
-        write_cell_opt_i64(worksheet, row, 23, r.delivered_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 24, r.delivered_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 25, r.delivered_lines_net, fmt)?;
-        write_cell_opt_i64(worksheet, row, 26, r.delivered_lines_total_change, fmt)?;
-        write_cell_opt_u64(worksheet, row, 27, r.closed_prs, fmt)?;
-        write_cell_opt_i64(worksheet, row, 28, r.closed_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 29, r.closed_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 30, r.closed_lines_net, fmt)?;
-        write_cell_opt_i64(worksheet, row, 31, r.closed_lines_total_change, fmt)?;
         match r.pr_url.as_deref() {
             Some(url) => {
-                worksheet.write_url_with_format(row, 32, url, &link_fmt)?;
+                worksheet.write_url_with_format(row, 22, url, &link_fmt)?;
             }
             None => {
-                write_cell_str(worksheet, row, 32, "", fmt)?;
+                write_cell_str(worksheet, row, 22, "", fmt)?;
             }
         }
     }
 
-    let widths: [f64; 33] = [
+    let widths: [f64; 23] = [
         20.0, 12.0, 8.0, 50.0, 10.0, 12.0, 10.0, 6.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0,
-        10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 10.0, 12.0, 14.0, 10.0, 12.0, 10.0, 12.0, 14.0,
-        10.0, 12.0, 40.0,
+        10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 40.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         worksheet.set_column_width(col as u16, *w)?;
     }
 
-    let legend_sheet = workbook.add_worksheet();
-    legend_sheet.set_name("Legend")?;
-    legend_sheet.set_column_width(0, 100.0)?;
-    let bold = Format::new().set_bold();
-    for (row, line) in legend().iter().enumerate() {
-        if line.ends_with(':') || row == 0 {
-            legend_sheet.write_with_format(row as u32, 0, line.as_str(), &bold)?;
-        } else {
-            legend_sheet.write(row as u32, 0, line.trim_start())?;
-        }
-    }
+    write_legend_sheet(&mut workbook)?;
+    write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt)?;
 
     workbook.save(outfile)?;
+    Ok(())
+}
+
+fn write_legend_sheet(workbook: &mut Workbook) -> Result<()> {
+    let legend_sheet = workbook.add_worksheet();
+    legend_sheet.set_name("Legend")?;
+    legend_sheet.set_column_width(0, 42.0)?;
+    legend_sheet.set_column_width(1, 110.0)?;
+    let bold = Format::new().set_bold();
+    legend_sheet.write_with_format(0, 0, "Column", &bold)?;
+    legend_sheet.write_with_format(0, 1, "Meaning", &bold)?;
+    for (idx, (label, desc)) in legend_columns().iter().enumerate() {
+        let row = (idx + 1) as u32;
+        legend_sheet.write_with_format(row, 0, *label, &bold)?;
+        legend_sheet.write(row, 1, *desc)?;
+    }
+    Ok(())
+}
+
+/// A one-row-per-user table of delivered (merged-only) totals, pulled from
+/// each user's existing `Total` row (which already carries `delivered_*`).
+/// Lets a reader see "what shipped" per person at a glance, without wading
+/// through the merged+closed headline or per-repo subtotals.
+fn write_delivered_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    grand_total_fmt: &Format,
+) -> Result<()> {
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Delivered")?;
+
+    let headers = [
+        "User",
+        "Delivered PRs",
+        "Delivered Lines Added",
+        "Delivered Lines Removed",
+        "Delivered Lines Net",
+        "Delivered Total Change",
+    ];
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    let mut next_row = 1u32;
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64);
+    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
+        write_cell_str(sheet, next_row, 0, &r.user, None)?;
+        write_cell_opt_u64(sheet, next_row, 1, r.delivered_prs, None)?;
+        write_cell_opt_i64(sheet, next_row, 2, r.delivered_lines_added, None)?;
+        write_cell_opt_i64(sheet, next_row, 3, r.delivered_lines_removed, None)?;
+        write_cell_opt_i64(sheet, next_row, 4, r.delivered_lines_net, None)?;
+        write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_total_change, None)?;
+        grand.0 += r.delivered_prs.unwrap_or(0);
+        grand.1 += r.delivered_lines_added.unwrap_or(0);
+        grand.2 += r.delivered_lines_removed.unwrap_or(0);
+        grand.3 += r.delivered_lines_net.unwrap_or(0);
+        grand.4 += r.delivered_lines_total_change.unwrap_or(0);
+        next_row += 1;
+    }
+    write_cell_str(sheet, next_row, 0, "GRAND TOTAL", Some(grand_total_fmt))?;
+    write_cell_opt_u64(sheet, next_row, 1, Some(grand.0), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 2, Some(grand.1), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 3, Some(grand.2), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 4, Some(grand.3), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 5, Some(grand.4), Some(grand_total_fmt))?;
+
+    let widths: [f64; 6] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
     Ok(())
 }
 
@@ -602,7 +712,7 @@ fn write_text(text: &str, outfile: Option<&str>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
 
     fn base_row(row_type: RowType, user: &str) -> Row {
@@ -806,6 +916,10 @@ mod tests {
         assert!(text.contains("delivered (merged): 2 PR(s), +150 -45 net 105 total 195"));
         assert!(text.contains("closed: 1 PR(s), +5 -2 net 3 total 7"));
         assert!(text.contains("Legend:"));
+        // Legend must cover every column, not just the delivered/closed split.
+        assert!(text.contains("Row types:"));
+        assert!(text.contains("PR Link:"));
+        assert!(text.contains("Comment/Source/Blank Lines Added/Removed:"));
     }
 
     #[test]
@@ -867,6 +981,145 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         // xlsx is a zip; a valid file starts with the local file header magic.
         assert_eq!(&bytes[0..2], b"PK");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Opens an xlsx produced by `write_xlsx` and returns its sheet names in
+    /// workbook order, for structural assertions without a Python/openpyxl
+    /// dependency.
+    fn open_xlsx(path: &std::path::Path) -> calamine::Xlsx<std::io::BufReader<std::fs::File>> {
+        calamine::open_workbook(path).expect("xlsx must open with calamine")
+    }
+
+    fn header_row(
+        workbook: &mut calamine::Xlsx<std::io::BufReader<std::fs::File>>,
+        sheet: &str,
+    ) -> Vec<String> {
+        use calamine::Reader;
+        let range = workbook
+            .worksheet_range(sheet)
+            .unwrap_or_else(|e| panic!("sheet {sheet} must exist: {e}"));
+        range
+            .rows()
+            .next()
+            .expect("sheet must have a header row")
+            .iter()
+            .map(|c| c.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn xlsx_has_expected_sheets_in_order() {
+        use calamine::Reader;
+        let path = std::env::temp_dir().join("bb_loc_report_test_sheets.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        let workbook = open_xlsx(&path);
+        assert_eq!(
+            workbook.sheet_names(),
+            ["LOC Report", "Legend", "Delivered"]
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_loc_report.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        let mut workbook = open_xlsx(&path);
+        let headers = header_row(&mut workbook, "LOC Report");
+        assert_eq!(
+            headers,
+            vec![
+                "User",
+                "Repo",
+                "PR #",
+                "Title / File",
+                "File Status",
+                "Merged On",
+                "PR State",
+                "PRs",
+                "Lines Added",
+                "Lines Removed",
+                "Lines Net",
+                "Total Change",
+                "Added (New Files)",
+                "Removed (New Files)",
+                "Added (Modified Files)",
+                "Removed (Modified Files)",
+                "Comment Lines Added",
+                "Comment Lines Removed",
+                "Source Lines Added",
+                "Source Lines Removed",
+                "Blank Lines Added",
+                "Blank Lines Removed",
+                "PR Link",
+            ]
+        );
+        assert!(
+            headers
+                .iter()
+                .all(|h| !h.contains("Delivered") && !h.contains("Closed")),
+            "LOC Report sheet must not carry Delivered/Closed columns: {headers:?}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
+        use calamine::{Data, DataType, Reader};
+        let path = std::env::temp_dir().join("bb_loc_report_test_delivered.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        let mut workbook = open_xlsx(&path);
+        let headers = header_row(&mut workbook, "Delivered");
+        assert_eq!(
+            headers,
+            vec![
+                "User",
+                "Delivered PRs",
+                "Delivered Lines Added",
+                "Delivered Lines Removed",
+                "Delivered Lines Net",
+                "Delivered Total Change",
+            ]
+        );
+
+        let range = workbook.worksheet_range("Delivered").unwrap();
+        let rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+        // sample_rows() has two users' Total rows (Krishna, Bhargav) plus a GRAND TOTAL row.
+        assert_eq!(rows.len(), 3);
+
+        let krishna = &rows[0];
+        assert_eq!(krishna[0].to_string(), "Krishna Addepalli");
+        assert_eq!(krishna[1].as_i64(), Some(2));
+        assert_eq!(krishna[2].as_i64(), Some(150));
+        assert_eq!(krishna[3].as_i64(), Some(45));
+        assert_eq!(krishna[4].as_i64(), Some(105));
+        assert_eq!(krishna[5].as_i64(), Some(195));
+
+        let grand = &rows[2];
+        assert_eq!(grand[0].to_string(), "GRAND TOTAL");
+        assert_eq!(grand[1].as_i64(), Some(2));
+        assert_eq!(grand[2].as_i64(), Some(150));
+        assert_eq!(grand[3].as_i64(), Some(45));
+        assert_eq!(grand[4].as_i64(), Some(105));
+        assert_eq!(grand[5].as_i64(), Some(195));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn xlsx_legend_sheet_covers_every_column() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_legend.xlsx");
+        write_xlsx(&sample_rows(), path.to_str().unwrap()).unwrap();
+        let mut workbook = open_xlsx(&path);
+        let headers = header_row(&mut workbook, "Legend");
+        assert_eq!(headers, vec!["Column", "Meaning"]);
+
+        use calamine::Reader;
+        let range = workbook.worksheet_range("Legend").unwrap();
+        let labels: Vec<String> = range.rows().skip(1).map(|r| r[0].to_string()).collect();
+        assert!(labels.iter().any(|l| l.starts_with("PR Link")));
+        assert!(labels.iter().any(|l| l.contains("Delivered (Merged)")));
+        assert!(labels.iter().any(|l| l.contains("Closed")));
         let _ = std::fs::remove_file(&path);
     }
 }

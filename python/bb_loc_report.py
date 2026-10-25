@@ -710,20 +710,46 @@ def _summary_row(row_type: str, name: str, repo: str, merged: dict, closed: dict
     }
 
 
-def _legend_lines() -> list[str]:
-    """A short explanation of the summary-row columns, appended once after
-    the grand total. The headline figures on every subtotal/total/
-    grand_total row are merged+closed combined ("effort"), which is easy
-    to misread as "what shipped" -- this spells out the split so a reader
-    doesn't have to guess.
+def _legend_columns() -> list[tuple[str, str]]:
+    """(column label, description) pairs covering every column in the
+    report, in the same order they appear in the table/CSV/XLSX output.
+    Shared by the table legend (joined into "Label: description" lines)
+    and the XLSX Legend sheet (laid out as a two-column table), so the two
+    stay in sync.
     """
     return [
-        "Legend:",
-        "Headline (PRs/+/-/net/total) = total effort: merged + closed (declined) PRs combined.",
-        "Delivered (merged) = the merged-only subset: code that actually shipped.",
-        "Closed = the closed/declined-only subset: PRs raised but not merged.",
-        "Delivered + Closed always adds back up to the headline.",
+        ("Row types", "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user."),
+        ("User", "the PR/file author, or \"GRAND TOTAL\" on the final row."),
+        ("Repo", "the repository slug, or \"TOTAL\" on a user's across-repo row."),
+        ("PR #", "the Bitbucket pull request ID (PR rows only)."),
+        ("Title / File", "the PR title (PR rows) or the changed file's path (File rows)."),
+        ("File Status", "how the file changed: added, modified, removed, etc. (File rows only)."),
+        ("Merged On", "the date the PR merged, YYYY-MM-DD (PR rows only; blank for closed PRs, which never merged)."),
+        ("PR State", "\"merged\" or \"closed\" (declined) (PR/File rows only)."),
+        ("PRs", "pull request count; blank on PR/File rows. On subtotal/total/grand_total rows this is total effort: merged + closed combined."),
+        ("Lines Added / Lines Removed", "lines added/removed by this row. On summary rows, total effort (merged + closed) combined."),
+        ("Lines Net", "Lines Added minus Lines Removed."),
+        ("Total Change", "Lines Added plus Lines Removed -- diff volume regardless of direction."),
+        ("Added (New Files) / Removed (New Files)", "the subset of Lines Added/Removed that came from brand-new files. Merged-only; blank unless computed."),
+        ("Added (Modified Files) / Removed (Modified Files)", "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed."),
+        ("Comment/Source/Blank Lines Added/Removed", "--line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used."),
+        ("Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change", "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- the XLSX LOC Report sheet omits these columns in favor of the separate Delivered sheet, one row per user)."),
+        ("Closed PRs/Lines Added/Removed/Net/Total Change", "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline."),
+        ("PR Link", "Bitbucket's web URL for the PR (PR rows only)."),
     ]
+
+
+def _legend_lines() -> list[str]:
+    """A short explanation of every column, appended once after the grand
+    total. The headline figures on every subtotal/total/grand_total row are
+    merged+closed combined ("effort"), which is easy to misread as "what
+    shipped" -- this spells out the full column-by-column meaning so a
+    reader doesn't have to guess.
+    """
+    lines = ["Legend:"]
+    for label, desc in _legend_columns():
+        lines.append(f"{label}: {desc}")
+    return lines
 
 
 def _accumulate(acc: dict, bucket: dict) -> dict:
@@ -1204,10 +1230,6 @@ def write_xlsx(rows, outfile):
         "Comment Lines Added", "Comment Lines Removed",
         "Source Lines Added", "Source Lines Removed",
         "Blank Lines Added", "Blank Lines Removed",
-        "Delivered (Merged) PRs", "Delivered (Merged) Lines Added", "Delivered (Merged) Lines Removed",
-        "Delivered (Merged) Lines Net", "Delivered (Merged) Total Change",
-        "Closed PRs", "Closed Lines Added", "Closed Lines Removed",
-        "Closed Lines Net", "Closed Total Change",
         "PR Link",
     ]
     ws.append(headers)
@@ -1247,16 +1269,6 @@ def write_xlsx(rows, outfile):
                 r.get("source_lines_removed"),
                 r.get("blank_lines_added"),
                 r.get("blank_lines_removed"),
-                r.get("delivered_prs"),
-                r.get("delivered_lines_added"),
-                r.get("delivered_lines_removed"),
-                r.get("delivered_lines_net"),
-                r.get("delivered_lines_total_change"),
-                r.get("closed_prs"),
-                r.get("closed_lines_added"),
-                r.get("closed_lines_removed"),
-                r.get("closed_lines_net"),
-                r.get("closed_lines_total_change"),
                 r.get("pr_url") or "",
             ]
         )
@@ -1279,20 +1291,67 @@ def write_xlsx(rows, outfile):
             link_cell.font = link_font
 
     widths = [
-        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12,
-        10, 12, 14, 10, 12, 10, 12, 14, 10, 12, 40,
+        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12, 40,
     ]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
     legend_ws = wb.create_sheet("Legend")
-    legend_ws.column_dimensions["A"].width = 100
-    for i, line in enumerate(_legend_lines(), start=1):
-        cell = legend_ws.cell(row=i, column=1, value=line if i > 1 else line)
-        if line.endswith(":") or i == 1:
-            cell.font = Font(bold=True)
+    legend_ws.column_dimensions["A"].width = 42
+    legend_ws.column_dimensions["B"].width = 110
+    legend_ws.append(["Column", "Meaning"])
+    for cell in legend_ws[1]:
+        cell.font = Font(bold=True)
+    for label, desc in _legend_columns():
+        legend_ws.append([label, desc])
+        legend_ws.cell(row=legend_ws.max_row, column=1).font = Font(bold=True)
+
+    _write_delivered_sheet(wb, rows, grand_total_fill)
 
     wb.save(outfile)
+
+
+def _write_delivered_sheet(wb, rows, grand_total_fill):
+    """A one-row-per-user table of delivered (merged-only) totals, pulled
+    from each user's existing "total" row (which already carries
+    `delivered_*`). Lets a reader see "what shipped" per person at a
+    glance, without wading through the merged+closed headline or per-repo
+    subtotals.
+    """
+    from openpyxl.styles import Font
+
+    ws = wb.create_sheet("Delivered")
+    headers = [
+        "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
+        "Delivered Lines Net", "Delivered Total Change",
+    ]
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+
+    grand = [0, 0, 0, 0, 0]
+    for r in rows:
+        if r["row_type"] != "total":
+            continue
+        values = [
+            r["delivered_prs"] or 0,
+            r["delivered_lines_added"] or 0,
+            r["delivered_lines_removed"] or 0,
+            r["delivered_lines_net"] or 0,
+            r["delivered_lines_total_change"] or 0,
+        ]
+        ws.append([r["user"], *values])
+        for i, v in enumerate(values):
+            grand[i] += v
+
+    ws.append(["GRAND TOTAL", *grand])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+        cell.fill = grand_total_fill
+
+    widths = [20, 14, 18, 18, 16, 18]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
 
 def emit(rows, fmt, outfile):

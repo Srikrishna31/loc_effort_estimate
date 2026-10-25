@@ -208,10 +208,24 @@ GRAND TOTAL: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, m
   closed: 1 PR(s), +5 -2 net 3 total 7
 
 Legend:
-Headline (PRs/+/-/net/total) = total effort: merged + closed (declined) PRs combined.
-Delivered (merged) = the merged-only subset: code that actually shipped.
-Closed = the closed/declined-only subset: PRs raised but not merged.
-Delivered + Closed always adds back up to the headline.
+Row types: a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.
+User: the PR/file author, or "GRAND TOTAL" on the final row.
+Repo: the repository slug, or "TOTAL" on a user's across-repo row.
+PR #: the Bitbucket pull request ID (PR rows only).
+Title / File: the PR title (PR rows) or the changed file's path (File rows).
+File Status: how the file changed: added, modified, removed, etc. (File rows only).
+Merged On: the date the PR merged, YYYY-MM-DD (PR rows only; blank for closed PRs, which never merged).
+PR State: "merged" or "closed" (declined) (PR/File rows only).
+PRs: pull request count; blank on PR/File rows. On subtotal/total/grand_total rows this is total effort: merged + closed combined.
+Lines Added / Lines Removed: lines added/removed by this row. On summary rows, total effort (merged + closed) combined.
+Lines Net: Lines Added minus Lines Removed.
+Total Change: Lines Added plus Lines Removed — diff volume regardless of direction.
+Added (New Files) / Removed (New Files): the subset of Lines Added/Removed that came from brand-new files. Merged-only; blank unless computed.
+Added (Modified Files) / Removed (Modified Files): the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed.
+Comment/Source/Blank Lines Added/Removed: --line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used.
+Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change: the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — XLSX has a separate Delivered sheet instead of these columns on the LOC Report sheet).
+Closed PRs/Lines Added/Removed/Net/Total Change: the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline.
+PR Link: Bitbucket's web URL for the PR (PR rows only).
 ```
 
 A user resolved from the config but with zero matching merged/closed PRs in
@@ -231,11 +245,13 @@ counts:
   `TOTAL across repos:`/`GRAND TOTAL:` in the table) are **total effort**:
   merged + closed combined. This is the headline total you should read when
   asking "how much did this person work on."
-- **`delivered_*`** (`Delivered (Merged) ...` in CSV/XLSX, the `delivered
+- **`delivered_*`** (`Delivered (Merged) ...` in CSV/JSON, the `delivered
   (merged): ...` line in the table) is the **merged-only** subset — what
-  actually shipped.
-- **`closed_*`** (`Closed ...` in CSV/XLSX, the `closed: ...` line in the
-  table) is the **closed-only** subset — PRs raised but declined.
+  actually shipped. In XLSX, these columns aren't duplicated onto the main
+  `LOC Report` sheet; see the separate **Delivered** sheet below instead.
+- **`closed_*`** (`Closed ...` in CSV/JSON, the `closed: ...` line in the
+  table) is the **closed-only** subset — PRs raised but declined. Also
+  omitted from the XLSX `LOC Report` sheet for the same reason.
 - `delivered_*` + `closed_*` always sums back to the headline.
 - Individual `pr` rows are tagged `[closed]` in the table view (and carry
   `pr_state: "closed"` in CSV/JSON) when they didn't merge; within a repo,
@@ -245,9 +261,18 @@ counts:
   only** — they are not computed for closed PRs, since there's no shipped
   code to classify.
 
-A short **Legend** block explaining this split is appended once after the
-grand total in the table view, and as its own **Legend** sheet in XLSX
-output.
+A **Legend** covering every column (not just delivered/closed/effort — row
+types, Lines Net, Total Change, the new/modified split, `--line-stats`
+columns, PR Link, all of it) is appended once after the grand total in the
+table view, and as a two-column (`Column`/`Meaning`) **Legend** sheet in
+XLSX output.
+
+XLSX output also includes a **Delivered** sheet: one row per user with
+their merged-only (`delivered_*`) PRs/added/removed/net/total-change
+figures and a single grand-total row underneath, so "what each person
+actually shipped" is readable at a glance without wading through the
+merged+closed headline, per-repo subtotals, or file-detail rows on the
+main `LOC Report` sheet.
 
 The report always ends with one **grand total** row — the sum of every
 user's `TOTAL` row (PRs, lines added/removed/net/total-change, new/modified

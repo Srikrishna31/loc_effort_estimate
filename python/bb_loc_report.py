@@ -345,7 +345,9 @@ def parse_args():
     p.add_argument("--since", default=None, help="ISO date, overrides config")
     p.add_argument("--until", default=None, help="ISO date, overrides config")
     p.add_argument(
-        "--output", choices=["table", "csv", "json", "xlsx"], default="table"
+        "--output",
+        choices=["table", "csv", "json", "xlsx", "markdown", "html"],
+        default="table",
     )
     p.add_argument(
         "--outfile",
@@ -1433,6 +1435,486 @@ def _write_delivered_charts(ws, last_user_row):
     ws.add_chart(new_vs_modified, "K49")
 
 
+def _main_table_headers():
+    """The 23 columns of the main report table, in the same order as the
+    XLSX "LOC Report" sheet (no Delivered (Merged)/Closed columns -- those
+    live in the separate Delivered summary, mirroring the XLSX design).
+    Shared by write_xlsx, render_markdown, and render_html so the three
+    stay in sync.
+    """
+    return [
+        "User", "Repo", "PR #", "Title / File", "File Status", "Merged On", "PR State",
+        "PRs", "Lines Added", "Lines Removed", "Lines Net", "Total Change",
+        "Added (New Files)", "Removed (New Files)",
+        "Added (Modified Files)", "Removed (Modified Files)",
+        "Comment Lines Added", "Comment Lines Removed",
+        "Source Lines Added", "Source Lines Removed",
+        "Blank Lines Added", "Blank Lines Removed",
+        "PR Link",
+    ]
+
+
+def _main_row_values(r):
+    """The 22 non-link cell values for one row of the main report table (as
+    display strings, matching the table/CSV conventions), plus the raw PR
+    URL (if any) so each renderer can format the final "PR Link" column in
+    its own link syntax.
+    """
+    merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
+    title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
+
+    def s(v):
+        return "" if v is None else str(v)
+
+    cells = [
+        r["user"],
+        r["repo"],
+        s(r["pr_id"]),
+        s(title_or_file),
+        s(r["file_status"]),
+        merged,
+        s(r.get("pr_state")),
+        s(r.get("prs")),
+        s(r["lines_added"]),
+        s(r["lines_removed"]),
+        s(r["lines_net"]),
+        s(r["lines_total_change"]),
+        s(r.get("lines_added_new")),
+        s(r.get("lines_removed_new")),
+        s(r.get("lines_added_modified")),
+        s(r.get("lines_removed_modified")),
+        s(r.get("comment_lines_added")),
+        s(r.get("comment_lines_removed")),
+        s(r.get("source_lines_added")),
+        s(r.get("source_lines_removed")),
+        s(r.get("blank_lines_added")),
+        s(r.get("blank_lines_removed")),
+    ]
+    return cells, r.get("pr_url")
+
+
+def _row_style_class(row_type):
+    """CSS class for a row's styling, matching the XLSX fill colors
+    (subtotal/total/grand_total shaded blue, file rows shaded grey). None
+    for a plain "pr" row.
+    """
+    return {
+        "subtotal": "subtotal",
+        "total": "total",
+        "grand_total": "grand-total",
+        "file": "file-row",
+    }.get(row_type)
+
+
+def _delivered_summary_headers():
+    """The 9 columns of the Delivered (Merged) Summary table, matching the
+    XLSX Delivered sheet.
+    """
+    return [
+        "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
+        "Delivered Lines Net", "Delivered Total Change",
+        "Closed PRs", "New Lines Added", "Modified Lines Added",
+    ]
+
+
+def _delivered_summary_rows(rows):
+    """One row per user's merged-only totals (pulled from each "total" row,
+    same source data as the XLSX Delivered sheet), followed by a final
+    "GRAND TOTAL" row summing every user. Shared by render_markdown and
+    render_html.
+    """
+    result = []
+    grand = [0, 0, 0, 0, 0, 0, 0, 0]
+    for r in rows:
+        if r["row_type"] != "total":
+            continue
+        values = [
+            r["delivered_prs"] or 0,
+            r["delivered_lines_added"] or 0,
+            r["delivered_lines_removed"] or 0,
+            r["delivered_lines_net"] or 0,
+            r["delivered_lines_total_change"] or 0,
+            r["closed_prs"] or 0,
+            r["lines_added_new"] or 0,
+            r["lines_added_modified"] or 0,
+        ]
+        for i, v in enumerate(values):
+            grand[i] += v
+        result.append((r["user"], *values))
+    result.append(("GRAND TOTAL", *grand))
+    return result
+
+
+def _md_escape(s):
+    """Escape a cell value for Markdown table syntax: backslash-escape
+    literal pipes (which would otherwise split the cell) and collapse
+    embedded newlines.
+    """
+    return s.replace("\\", "\\\\").replace("|", "\\|").replace("\r", "").replace("\n", " ")
+
+
+def _md_table_header(headers):
+    return "| " + " | ".join(headers) + " |\n|" + "---|" * len(headers) + "\n"
+
+
+def render_markdown(rows):
+    """Renders the same three sections as the XLSX workbook (main report
+    table, Delivered Summary, Legend) as GitHub/Bitbucket-flavored
+    Markdown, suitable for pasting into a wiki page or PR description.
+    """
+    out = ["# LOC Report\n\n"]
+
+    out.append("## Report\n\n")
+    out.append(_md_table_header(_main_table_headers()))
+    for r in rows:
+        cells, pr_url = _main_row_values(r)
+        cell_strs = [_md_escape(c) for c in cells]
+        cell_strs.append(f"[View PR]({pr_url})" if pr_url else "")
+        out.append("| " + " | ".join(cell_strs) + " |\n")
+
+    out.append("\n## Delivered (Merged) Summary\n\n")
+    out.append(_md_table_header(_delivered_summary_headers()))
+    for user, prs, added, removed, net, total_change, closed, new_added, mod_added in (
+        _delivered_summary_rows(rows)
+    ):
+        user_cell = f"**{_md_escape(user)}**" if user == "GRAND TOTAL" else _md_escape(user)
+        out.append(
+            f"| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | "
+            f"{closed} | {new_added} | {mod_added} |\n"
+        )
+
+    out.append("\n## Legend\n\n")
+    out.append(_md_table_header(["Column", "Meaning"]))
+    for label, desc in _legend_columns():
+        out.append(f"| {_md_escape(label)} | {_md_escape(desc)} |\n")
+
+    return "".join(out)
+
+
+def _html_escape(s):
+    return (
+        s.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+_HTML_HEAD = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>LOC Report</title>
+<style>
+  body { font-family: sans-serif; }
+  h1, h2 { font-family: sans-serif; }
+  table { border-collapse: collapse; margin-bottom: 2em; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
+  th { font-weight: bold; background-color: #f0f0f0; }
+  tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
+  tr.total td { font-weight: bold; background-color: #B8CCE4; }
+  tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
+  tr.file-row td { background-color: #F2F2F2; }
+  a.pr-link { color: #0563C1; text-decoration: underline; }
+  div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
+  div.charts svg { border: 1px solid #ccc; }
+</style>
+</head>
+"""
+
+# Excel's default chart-theme accent colors (1 and 2 used for the two-
+# series bar charts, the full set cycled through for the pie slices), kept
+# in sync with what rust_xlsxwriter/openpyxl fall back to when no explicit
+# series color is set, so the HTML charts look like the XLSX ones.
+_CHART_COLORS = ["#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47"]
+
+
+def _svg_bar_chart(title, categories, series, stacked=False):
+    """A clustered (grouped) or stacked SVG bar chart: one group of bars
+    per category, one color per series. Self-contained inline SVG (no JS,
+    no external resources) so the HTML report stays a single file.
+    """
+    width, height = 640.0, 380.0
+    margin_left, margin_right = 50.0, 20.0
+    margin_top, margin_bottom = 40.0, 90.0
+    plot_w = width - margin_left - margin_right
+    plot_h = height - margin_top - margin_bottom
+
+    n = max(len(categories), 1)
+    if stacked:
+        max_val = max(
+            (sum(vals[i] if i < len(vals) else 0.0 for _, vals in series) for i in range(n)),
+            default=0.0,
+        )
+    else:
+        max_val = max((v for _, vals in series for v in vals), default=0.0)
+    max_val = max_val if max_val > 0.0 else 1.0
+
+    s = [
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        f'xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">\n'
+    ]
+    s.append(
+        f'<text x="{width / 2}" y="20" text-anchor="middle" font-size="14" '
+        f'font-weight="bold">{_html_escape(title)}</text>\n'
+    )
+    s.append(
+        f'<line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" '
+        f'y2="{margin_top + plot_h}" stroke="#888"/>\n'
+    )
+    s.append(
+        f'<line x1="{margin_left}" y1="{margin_top + plot_h}" '
+        f'x2="{margin_left + plot_w}" y2="{margin_top + plot_h}" stroke="#888"/>\n'
+    )
+
+    group_w = plot_w / n
+    series_count = max(len(series), 1)
+    for i, cat in enumerate(categories):
+        group_x = margin_left + i * group_w
+        if stacked:
+            bar_w = group_w * 0.6
+            bar_x = group_x + (group_w - bar_w) / 2
+            y_cursor = margin_top + plot_h
+            for si, (_, vals) in enumerate(series):
+                v = vals[i] if i < len(vals) else 0.0
+                bar_h = (v / max_val) * plot_h
+                color = _CHART_COLORS[si % len(_CHART_COLORS)]
+                s.append(
+                    f'<rect x="{bar_x:.1f}" y="{y_cursor - bar_h:.1f}" '
+                    f'width="{bar_w:.1f}" height="{bar_h:.1f}" fill="{color}"/>\n'
+                )
+                y_cursor -= bar_h
+        else:
+            bar_w = (group_w * 0.8) / series_count
+            for si, (_, vals) in enumerate(series):
+                v = vals[i] if i < len(vals) else 0.0
+                bar_h = (v / max_val) * plot_h
+                bar_x = group_x + group_w * 0.1 + si * bar_w
+                color = _CHART_COLORS[si % len(_CHART_COLORS)]
+                s.append(
+                    f'<rect x="{bar_x:.1f}" y="{margin_top + plot_h - bar_h:.1f}" '
+                    f'width="{max(bar_w, 1.0):.1f}" height="{bar_h:.1f}" fill="{color}"/>\n'
+                )
+        label_x = group_x + group_w / 2
+        label_y = margin_top + plot_h + 14
+        s.append(
+            f'<text x="{label_x:.1f}" y="{label_y:.1f}" text-anchor="end" font-size="10" '
+            f'transform="rotate(-30 {label_x:.1f},{label_y:.1f})">{_html_escape(cat)}</text>\n'
+        )
+
+    legend_y = height - 25
+    legend_x = margin_left
+    for si, (name, _) in enumerate(series):
+        color = _CHART_COLORS[si % len(_CHART_COLORS)]
+        s.append(
+            f'<rect x="{legend_x:.1f}" y="{legend_y:.1f}" width="10" height="10" fill="{color}"/>\n'
+        )
+        s.append(
+            f'<text x="{legend_x + 14:.1f}" y="{legend_y + 9:.1f}" font-size="11">'
+            f'{_html_escape(name)}</text>\n'
+        )
+        legend_x += 20 + (len(name) * 6) + 20
+
+    s.append("</svg>\n")
+    return "".join(s)
+
+
+def _svg_pie_chart(title, categories, values):
+    """A pie chart as an inline SVG, with each slice labeled by its
+    percentage share of the total (matching the XLSX pie chart's data
+    labels).
+    """
+    import math
+
+    width, height = 620.0, 340.0
+    cx, cy, r = 190.0, 180.0, 130.0
+
+    total = sum(values)
+    total = total if total > 0.0 else 1.0
+
+    s = [
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        f'xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">\n'
+    ]
+    s.append(
+        f'<text x="{width / 2}" y="20" text-anchor="middle" font-size="14" '
+        f'font-weight="bold">{_html_escape(title)}</text>\n'
+    )
+
+    # A slice spanning (close to) the full circle degenerates under the
+    # "move-to-center, arc, close" path construction below, since its start
+    # and end points coincide -- draw it as a plain circle instead.
+    nonzero = [i for i, v in enumerate(values) if v > 0.0]
+    if len(nonzero) == 1:
+        color = _CHART_COLORS[nonzero[0] % len(_CHART_COLORS)]
+        s.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{color}"/>\n')
+        s.append(
+            f'<text x="{cx:.1f}" y="{cy:.1f}" text-anchor="middle" font-size="11" '
+            f'fill="#fff">100%</text>\n'
+        )
+    else:
+        start_angle = -math.pi / 2
+        for i, v in enumerate(values):
+            frac = v / total
+            sweep = frac * 2 * math.pi
+            end_angle = start_angle + sweep
+            x1 = cx + r * math.cos(start_angle)
+            y1 = cy + r * math.sin(start_angle)
+            x2 = cx + r * math.cos(end_angle)
+            y2 = cy + r * math.sin(end_angle)
+            large_arc = 1 if sweep > math.pi else 0
+            color = _CHART_COLORS[i % len(_CHART_COLORS)]
+            if v > 0.0:
+                s.append(
+                    f'<path d="M {cx:.1f},{cy:.1f} L {x1:.2f},{y1:.2f} '
+                    f'A {r},{r} 0 {large_arc} 1 {x2:.2f},{y2:.2f} Z" fill="{color}"/>\n'
+                )
+                mid_angle = start_angle + sweep / 2
+                label_r = r * 0.65
+                lx = cx + label_r * math.cos(mid_angle)
+                ly = cy + label_r * math.sin(mid_angle)
+                pct = round(frac * 100)
+                if pct > 0:
+                    s.append(
+                        f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="middle" '
+                        f'font-size="11" fill="#fff">{pct:.0f}%</text>\n'
+                    )
+            start_angle = end_angle
+
+    legend_x = cx + r + 30
+    legend_y = cy - r + 10
+    for i, cat in enumerate(categories):
+        color = _CHART_COLORS[i % len(_CHART_COLORS)]
+        s.append(
+            f'<rect x="{legend_x:.1f}" y="{legend_y:.1f}" width="10" height="10" fill="{color}"/>\n'
+        )
+        s.append(
+            f'<text x="{legend_x + 14:.1f}" y="{legend_y + 9:.1f}" font-size="11">'
+            f'{_html_escape(cat)}</text>\n'
+        )
+        legend_y += 16
+
+    s.append("</svg>\n")
+    return "".join(s)
+
+
+def _render_delivered_charts_html(rows):
+    """The same four charts as the XLSX Delivered sheet (see
+    _write_delivered_charts), rendered as inline SVG instead of XLSX
+    native charts: added-vs-removed volume, merged-vs-closed PR split,
+    each user's share of total delivered effort, and a new-vs-modified
+    breakdown. All exclude the GRAND TOTAL row, same as XLSX, so per-user
+    bars/slices aren't dwarfed by the sum of everyone.
+    """
+    summary = _delivered_summary_rows(rows)
+    if len(summary) <= 1:
+        # Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+        return ""
+    user_rows = summary[:-1]
+    categories = [r[0] for r in user_rows]
+
+    out = ["<h3>Charts</h3>\n<div class=\"charts\">\n"]
+
+    out.append(
+        _svg_bar_chart(
+            "Delivered Lines Added vs Removed by User",
+            categories,
+            [
+                ("Delivered Lines Added", [r[2] for r in user_rows]),
+                ("Delivered Lines Removed", [r[3] for r in user_rows]),
+            ],
+        )
+    )
+    out.append(
+        _svg_bar_chart(
+            "Merged vs Closed PRs by User",
+            categories,
+            [
+                ("Delivered (Merged) PRs", [r[1] for r in user_rows]),
+                ("Closed PRs", [r[6] for r in user_rows]),
+            ],
+        )
+    )
+    out.append(
+        _svg_pie_chart(
+            "Share of Total Delivered Effort by User",
+            categories,
+            [r[5] for r in user_rows],
+        )
+    )
+    out.append(
+        _svg_bar_chart(
+            "New vs Modified Lines Added by User",
+            categories,
+            [
+                ("New Lines Added", [r[7] for r in user_rows]),
+                ("Modified Lines Added", [r[8] for r in user_rows]),
+            ],
+            stacked=True,
+        )
+    )
+
+    out.append("</div>\n")
+    return "".join(out)
+
+
+def render_html(rows, charts=False):
+    """Renders the same three sections as the XLSX workbook (main report
+    table, Delivered Summary, Legend) as a standalone HTML document, with
+    the same shading/link colors as the XLSX output. With charts=True,
+    also adds the same four charts as the XLSX Delivered sheet, as inline
+    SVG so the HTML stays a single self-contained file.
+    """
+    out = [_HTML_HEAD, "<body>\n<h1>LOC Report</h1>\n"]
+
+    out.append("<h2>Report</h2>\n<table>\n<thead><tr>")
+    for h in _main_table_headers():
+        out.append(f"<th>{_html_escape(h)}</th>")
+    out.append("</tr></thead>\n<tbody>\n")
+    for r in rows:
+        cls = _row_style_class(r["row_type"])
+        class_attr = f' class="{cls}"' if cls else ""
+        out.append(f"<tr{class_attr}>")
+        cells, pr_url = _main_row_values(r)
+        for c in cells:
+            out.append(f"<td>{_html_escape(c)}</td>")
+        if pr_url:
+            out.append(
+                f'<td><a class="pr-link" href="{_html_escape(pr_url)}">View PR</a></td>'
+            )
+        else:
+            out.append("<td></td>")
+        out.append("</tr>\n")
+    out.append("</tbody>\n</table>\n")
+
+    out.append("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>")
+    for h in _delivered_summary_headers():
+        out.append(f"<th>{_html_escape(h)}</th>")
+    out.append("</tr></thead>\n<tbody>\n")
+    for user, prs, added, removed, net, total_change, closed, new_added, mod_added in (
+        _delivered_summary_rows(rows)
+    ):
+        class_attr = ' class="grand-total"' if user == "GRAND TOTAL" else ""
+        out.append(
+            f"<tr{class_attr}><td>{_html_escape(user)}</td><td>{prs}</td><td>{added}</td>"
+            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{closed}</td>"
+            f"<td>{new_added}</td><td>{mod_added}</td></tr>\n"
+        )
+    out.append("</tbody>\n</table>\n")
+
+    if charts:
+        out.append(_render_delivered_charts_html(rows))
+
+    out.append(
+        "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n"
+    )
+    for label, desc in _legend_columns():
+        out.append(f"<tr><td>{_html_escape(label)}</td><td>{_html_escape(desc)}</td></tr>\n")
+    out.append("</tbody>\n</table>\n</body>\n</html>\n")
+
+    return "".join(out)
+
+
 def emit(rows, fmt, outfile, charts=False):
     if fmt == "xlsx":
         if not outfile:
@@ -1466,6 +1948,10 @@ def emit(rows, fmt, outfile, charts=False):
         writer.writeheader()
         writer.writerows(rows)
         _write(buf.getvalue(), outfile)
+    elif fmt == "markdown":
+        _write(render_markdown(rows), outfile)
+    elif fmt == "html":
+        _write(render_html(rows, charts), outfile)
     else:
         lines = []
         last_user = last_repo = None

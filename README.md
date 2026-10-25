@@ -12,7 +12,7 @@ extra configuration. A secondary Python implementation lives in
 
 | | Location | Status |
 |---|---|---|
-| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 68-test suite |
+| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 76-test suite |
 | Python (secondary) | [`python/bb_loc_report.py`](./python/bb_loc_report.py) | Original implementation, feature-complete, kept in sync |
 
 Both read the same `report_settings.yaml` config (at the repo root),
@@ -140,7 +140,7 @@ Both implementations accept the same flags:
 | `--config PATH` | Path to the YAML config (default: `report_settings.yaml`) |
 | `--since DATE` | ISO date, overrides `since` from config |
 | `--until DATE` | ISO date, overrides `until` from config |
-| `--output {table,csv,json,xlsx}` | Output format (default: `table`) |
+| `--output {table,csv,json,xlsx,markdown,html}` | Output format (default: `table`) |
 | `--outfile PATH` | Write output to this file instead of stdout (**required** for `--output xlsx`) |
 | `--cache PATH` | Path to a JSON file used to cache diffstats across runs |
 | `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
@@ -148,7 +148,7 @@ Both implementations accept the same flags:
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
-| `--charts` | With `--output xlsx`, add charts to the Delivered sheet (see below); off by default |
+| `--charts` | With `--output xlsx` or `--output html`, add charts covering the Delivered summary (see below); off by default |
 
 ### Examples
 
@@ -179,6 +179,12 @@ bb_loc_report --config report_settings.yaml --line-stats
 
 # Excel report with charts on the Delivered sheet
 bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx --charts
+
+# Markdown report (e.g. for a wiki page or PR description)
+bb_loc_report --config report_settings.yaml --output markdown --outfile report.md
+
+# Standalone styled HTML report
+bb_loc_report --config report_settings.yaml --output html --outfile report.html
 ```
 
 ### Sample table output
@@ -297,6 +303,45 @@ needed:
 Charts are off by default since they increase file size and generation
 time; without `--charts`, the Delivered sheet is data-only.
 
+`--output html` renders the same four charts as inline SVG (no JS, no
+external resources, so the HTML report stays a single self-contained
+file) when `--charts` is passed — same titles, same data (GRAND TOTAL
+excluded), visually matching the XLSX versions (same accent colors).
+`--output markdown` has no chart support, since plain Markdown tables have
+no native way to embed a chart.
+
+### Markdown and HTML output
+
+`--output markdown` and `--output html` both mirror the XLSX workbook's
+structure as three sections in a single document, rather than one flat
+table or one table per user:
+
+1. **Report** — the main PR/file/subtotal/total/grand-total table (same 23
+   columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
+   Blank Lines` columns when `--line-stats` is used; no `Delivered
+   (Merged)`/`Closed` columns — see the next section instead).
+2. **Delivered (Merged) Summary** — one row per user's merged-only totals
+   plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet. HTML
+   additionally gets the same four charts as XLSX when `--charts` is
+   passed (see above); Markdown never does.
+3. **Legend** — the same column-by-column `Column`/`Meaning` table as the
+   XLSX **Legend** sheet.
+
+Markdown output is plain GitHub/Bitbucket-flavored tables (`| cell | cell
+|`), with literal `|` characters in cell values backslash-escaped so they
+don't split a cell, and the `PR Link` column rendered as a
+`[View PR](url)` link. HTML output is a standalone, self-contained
+document (inline `<style>`, no external stylesheet or JS) styled to match
+the XLSX color scheme: the header row shaded light grey, subtotal/total/
+grand-total rows shaded and bolded with the same blue tones as XLSX
+(progressively darker for subtotal → total → grand total), file-detail
+rows shaded light grey, and the PR Link rendered as a blue underlined
+`<a>` tag — the same `#DCE6F1`/`#B8CCE4`/`#8EA9DB`/`#F2F2F2`/`#0563C1`
+colors used by the XLSX writer.
+
+Both formats write to stdout by default (same as `table`/`csv`/`json`);
+`--outfile` is optional, unlike `--output xlsx` which requires it.
+
 The report always ends with one **grand total** row — the sum of every
 user's `TOTAL` row (PRs, lines added/removed/net/total-change, new/modified
 split, and the `--line-stats` columns when enabled). It's a `row_type:
@@ -391,7 +436,7 @@ needed.
 | `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file |
 | `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
 | `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total) |
-| `emit.rs` | Output renderers: table, CSV, JSON, XLSX (`rust_xlsxwriter`) |
+| `emit.rs` | Output renderers: table, CSV, JSON, Markdown, HTML, XLSX (`rust_xlsxwriter`) |
 | `dateutil.rs` | Timestamp parsing and `since`/`until` window checks |
 | `cache.rs` | JSON diffstat cache load/save, versioned (`v2`) raw-per-file format with legacy-entry fallback |
 | `progress.rs` | TTY-aware stderr progress line, duration formatting |
@@ -411,7 +456,7 @@ cargo test                   # unit + mocked-HTTP integration tests
 cargo clippy --all-targets   # lints
 ```
 
-The test suite (68 tests) covers every module:
+The test suite (76 tests) covers every module:
 
 - **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
   auth/Accept headers, identifier URL-encoding, 404 → client-error
@@ -441,8 +486,12 @@ The test suite (68 tests) covers every module:
   repeated `--exclude` + `--file-details`, valid/invalid `--output` values.
 - **`emit.rs`** — table rendering (new/modified annotations, indented file
   rows, the trailing grand-total line), CSV header + row count (including
-  `file` and `grand_total` rows), JSON round-trip, and a real XLSX file
-  write validated by its ZIP magic bytes.
+  `file` and `grand_total` rows), JSON round-trip, Markdown/HTML structure
+  (all three mirrored sections, pipe/HTML escaping), HTML charts
+  present/absent per `--charts` and excluding GRAND TOTAL from chart data,
+  the pie chart's degenerate single-slice (100% share) fallback to a plain
+  circle, and a real XLSX file write validated by its ZIP magic bytes,
+  sheet contents, and chart XML.
 
 No live Bitbucket network calls are made by the test suite; only `bitbucket.rs`'s
 tests talk to HTTP, and they talk to a local mock server.

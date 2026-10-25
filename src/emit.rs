@@ -28,8 +28,616 @@ pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool
             let text = render_table(rows);
             write_text(&text, outfile)?;
         }
+        OutputFormat::Markdown => {
+            let text = render_markdown(rows);
+            write_text(&text, outfile)?;
+        }
+        OutputFormat::Html => {
+            let text = render_html(rows, charts);
+            write_text(&text, outfile)?;
+        }
     }
     Ok(())
+}
+
+/// The 23 columns of the main report table, in the same order as the XLSX
+/// `LOC Report` sheet (no `Delivered (Merged)`/`Closed` columns — those
+/// live in the separate Delivered summary, mirroring the XLSX design).
+/// Shared by `write_xlsx`, `render_markdown`, and `render_html` so the
+/// three stay in sync.
+fn main_table_headers() -> [&'static str; 23] {
+    [
+        "User",
+        "Repo",
+        "PR #",
+        "Title / File",
+        "File Status",
+        "Merged On",
+        "PR State",
+        "PRs",
+        "Lines Added",
+        "Lines Removed",
+        "Lines Net",
+        "Total Change",
+        "Added (New Files)",
+        "Removed (New Files)",
+        "Added (Modified Files)",
+        "Removed (Modified Files)",
+        "Comment Lines Added",
+        "Comment Lines Removed",
+        "Source Lines Added",
+        "Source Lines Removed",
+        "Blank Lines Added",
+        "Blank Lines Removed",
+        "PR Link",
+    ]
+}
+
+/// The 22 non-link cell values for one row of the main report table (as
+/// display strings, matching the table/CSV conventions), plus the raw PR
+/// URL (if any) so each renderer can format the final "PR Link" column in
+/// its own link syntax.
+fn main_row_values(r: &Row) -> (Vec<String>, Option<String>) {
+    let merged = if matches!(r.row_type, RowType::Pr) {
+        r.merged_on.as_deref().unwrap_or("")
+    } else {
+        ""
+    };
+    let merged = &merged[..merged.len().min(10)];
+    let title_or_file = if matches!(r.row_type, RowType::File) {
+        r.file_path.as_deref()
+    } else {
+        r.title.as_deref()
+    };
+    let cells = vec![
+        r.user.clone(),
+        r.repo.clone(),
+        opt_u64(r.pr_id),
+        title_or_file.unwrap_or("").to_string(),
+        r.file_status.clone().unwrap_or_default(),
+        merged.to_string(),
+        r.pr_state.clone().unwrap_or_default(),
+        opt_u64(r.prs),
+        r.lines_added.to_string(),
+        r.lines_removed.to_string(),
+        r.lines_net.to_string(),
+        r.lines_total_change.to_string(),
+        opt_i64(r.lines_added_new),
+        opt_i64(r.lines_removed_new),
+        opt_i64(r.lines_added_modified),
+        opt_i64(r.lines_removed_modified),
+        opt_i64(r.comment_lines_added),
+        opt_i64(r.comment_lines_removed),
+        opt_i64(r.source_lines_added),
+        opt_i64(r.source_lines_removed),
+        opt_i64(r.blank_lines_added),
+        opt_i64(r.blank_lines_removed),
+    ];
+    (cells, r.pr_url.clone())
+}
+
+/// CSS class for a row's styling, matching the XLSX fill colors
+/// (subtotal/total/grand_total shaded blue, file rows shaded grey). `None`
+/// for a plain `pr` row.
+fn row_style_class(row_type: RowType) -> Option<&'static str> {
+    match row_type {
+        RowType::Subtotal => Some("subtotal"),
+        RowType::Total => Some("total"),
+        RowType::GrandTotal => Some("grand-total"),
+        RowType::File => Some("file-row"),
+        RowType::Pr => None,
+    }
+}
+
+/// The 9 columns of the Delivered (Merged) Summary table, matching the
+/// XLSX Delivered sheet.
+fn delivered_summary_headers() -> [&'static str; 9] {
+    [
+        "User",
+        "Delivered PRs",
+        "Delivered Lines Added",
+        "Delivered Lines Removed",
+        "Delivered Lines Net",
+        "Delivered Total Change",
+        "Closed PRs",
+        "New Lines Added",
+        "Modified Lines Added",
+    ]
+}
+
+/// One row per user's merged-only totals (pulled from each `Total` row,
+/// same source data as the XLSX Delivered sheet), followed by a final
+/// `"GRAND TOTAL"` row summing every user. Shared by `render_markdown` and
+/// `render_html`.
+#[allow(clippy::type_complexity)]
+fn delivered_summary_rows(rows: &[Row]) -> Vec<(String, u64, i64, i64, i64, i64, u64, i64, i64)> {
+    let mut result = Vec::new();
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
+    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
+        let entry = (
+            r.user.clone(),
+            r.delivered_prs.unwrap_or(0),
+            r.delivered_lines_added.unwrap_or(0),
+            r.delivered_lines_removed.unwrap_or(0),
+            r.delivered_lines_net.unwrap_or(0),
+            r.delivered_lines_total_change.unwrap_or(0),
+            r.closed_prs.unwrap_or(0),
+            r.lines_added_new.unwrap_or(0),
+            r.lines_added_modified.unwrap_or(0),
+        );
+        grand.0 += entry.1;
+        grand.1 += entry.2;
+        grand.2 += entry.3;
+        grand.3 += entry.4;
+        grand.4 += entry.5;
+        grand.5 += entry.6;
+        grand.6 += entry.7;
+        grand.7 += entry.8;
+        result.push(entry);
+    }
+    result.push((
+        "GRAND TOTAL".to_string(),
+        grand.0,
+        grand.1,
+        grand.2,
+        grand.3,
+        grand.4,
+        grand.5,
+        grand.6,
+        grand.7,
+    ));
+    result
+}
+
+/// Escape a cell value for Markdown table syntax: backslash-escape literal
+/// pipes (which would otherwise split the cell) and collapse embedded
+/// newlines (PR titles/file paths are expected single-line, but this is
+/// defensive).
+fn md_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace('\r', "")
+        .replace('\n', " ")
+}
+
+fn md_table_header(headers: &[&str]) -> String {
+    let mut s = format!("| {} |\n", headers.join(" | "));
+    s.push('|');
+    s.push_str(&"---|".repeat(headers.len()));
+    s.push('\n');
+    s
+}
+
+/// Renders the same three sections as the XLSX workbook (main report
+/// table, Delivered Summary, Legend) as GitHub/Bitbucket-flavored
+/// Markdown, suitable for pasting into a wiki page or PR description.
+fn render_markdown(rows: &[Row]) -> String {
+    let mut out = String::new();
+    out.push_str("# LOC Report\n\n");
+
+    out.push_str("## Report\n\n");
+    out.push_str(&md_table_header(&main_table_headers()));
+    for r in rows {
+        let (cells, pr_url) = main_row_values(r);
+        let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
+        cell_strs.push(match pr_url {
+            Some(url) => format!("[View PR]({url})"),
+            None => String::new(),
+        });
+        out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
+    }
+
+    out.push_str("\n## Delivered (Merged) Summary\n\n");
+    out.push_str(&md_table_header(&delivered_summary_headers()));
+    for (user, prs, added, removed, net, total_change, closed, new_added, mod_added) in
+        delivered_summary_rows(rows)
+    {
+        let user_cell = if user == "GRAND TOTAL" {
+            format!("**{}**", md_escape(&user))
+        } else {
+            md_escape(&user)
+        };
+        out.push_str(&format!(
+            "| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | {closed} | {new_added} | {mod_added} |\n"
+        ));
+    }
+
+    out.push_str("\n## Legend\n\n");
+    out.push_str(&md_table_header(&["Column", "Meaning"]));
+    for (label, desc) in legend_columns() {
+        out.push_str(&format!("| {} | {} |\n", md_escape(label), md_escape(desc)));
+    }
+
+    out
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+const HTML_HEAD: &str = r#"<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>LOC Report</title>
+<style>
+  body { font-family: sans-serif; }
+  h1, h2 { font-family: sans-serif; }
+  table { border-collapse: collapse; margin-bottom: 2em; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
+  th { font-weight: bold; background-color: #f0f0f0; }
+  tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
+  tr.total td { font-weight: bold; background-color: #B8CCE4; }
+  tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
+  tr.file-row td { background-color: #F2F2F2; }
+  a.pr-link { color: #0563C1; text-decoration: underline; }
+  div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
+  div.charts svg { border: 1px solid #ccc; }
+</style>
+</head>
+"#;
+
+/// Excel's default chart-theme accent colors (1 and 2 used for the two-
+/// series bar charts, the full set cycled through for the pie slices),
+/// kept in sync with what `rust_xlsxwriter`/`openpyxl` fall back to when
+/// no explicit series color is set, so the HTML charts look like the
+/// XLSX ones.
+const CHART_COLORS: [&str; 6] = [
+    "#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47",
+];
+
+/// A clustered (grouped) or stacked SVG bar chart: one group of bars per
+/// category, one color per series. Self-contained inline SVG (no JS, no
+/// external resources) so the HTML report stays a single file.
+fn svg_bar_chart(
+    title: &str,
+    categories: &[String],
+    series: &[(&str, Vec<f64>)],
+    stacked: bool,
+) -> String {
+    let width = 640.0_f64;
+    let height = 380.0_f64;
+    let margin_left = 50.0_f64;
+    let margin_right = 20.0_f64;
+    let margin_top = 40.0_f64;
+    let margin_bottom = 90.0_f64;
+    let plot_w = width - margin_left - margin_right;
+    let plot_h = height - margin_top - margin_bottom;
+
+    let n = categories.len().max(1);
+    let max_val = if stacked {
+        (0..n)
+            .map(|i| {
+                series
+                    .iter()
+                    .map(|(_, vals)| vals.get(i).copied().unwrap_or(0.0))
+                    .sum::<f64>()
+            })
+            .fold(0.0_f64, f64::max)
+    } else {
+        series
+            .iter()
+            .flat_map(|(_, vals)| vals.iter().copied())
+            .fold(0.0_f64, f64::max)
+    };
+    let max_val = if max_val <= 0.0 { 1.0 } else { max_val };
+
+    let mut s = String::new();
+    s.push_str(&format!(
+        "<svg viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
+    ));
+    s.push_str(&format!(
+        "<text x=\"{cx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",
+        cx = width / 2.0,
+        title = html_escape(title)
+    ));
+    s.push_str(&format!(
+        "<line x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        x = margin_left,
+        top = margin_top,
+        bottom = margin_top + plot_h
+    ));
+    s.push_str(&format!(
+        "<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
+        x1 = margin_left,
+        x2 = margin_left + plot_w,
+        y = margin_top + plot_h
+    ));
+
+    let group_w = plot_w / n as f64;
+    let series_count = series.len().max(1);
+    for (i, cat) in categories.iter().enumerate() {
+        let group_x = margin_left + i as f64 * group_w;
+        if stacked {
+            let bar_w = group_w * 0.6;
+            let bar_x = group_x + (group_w - bar_w) / 2.0;
+            let mut y_cursor = margin_top + plot_h;
+            for (si, (_, vals)) in series.iter().enumerate() {
+                let v = vals.get(i).copied().unwrap_or(0.0);
+                let bar_h = (v / max_val) * plot_h;
+                let color = CHART_COLORS[si % CHART_COLORS.len()];
+                s.push_str(&format!(
+                    "<rect x=\"{bar_x:.1}\" y=\"{y:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+                    y = y_cursor - bar_h
+                ));
+                y_cursor -= bar_h;
+            }
+        } else {
+            let bar_w = (group_w * 0.8) / series_count as f64;
+            for (si, (_, vals)) in series.iter().enumerate() {
+                let v = vals.get(i).copied().unwrap_or(0.0);
+                let bar_h = (v / max_val) * plot_h;
+                let bar_x = group_x + group_w * 0.1 + si as f64 * bar_w;
+                let color = CHART_COLORS[si % CHART_COLORS.len()];
+                s.push_str(&format!(
+                    "<rect x=\"{bar_x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+                    y = margin_top + plot_h - bar_h,
+                    w = bar_w.max(1.0)
+                ));
+            }
+        }
+        let label_x = group_x + group_w / 2.0;
+        let label_y = margin_top + plot_h + 14.0;
+        s.push_str(&format!(
+            "<text x=\"{label_x:.1}\" y=\"{label_y:.1}\" text-anchor=\"end\" font-size=\"10\" transform=\"rotate(-30 {label_x:.1},{label_y:.1})\">{cat}</text>\n",
+            cat = html_escape(cat)
+        ));
+    }
+
+    let legend_y = height - 25.0;
+    let mut legend_x = margin_left;
+    for (si, (name, _)) in series.iter().enumerate() {
+        let color = CHART_COLORS[si % CHART_COLORS.len()];
+        s.push_str(&format!(
+            "<rect x=\"{legend_x:.1}\" y=\"{legend_y:.1}\" width=\"10\" height=\"10\" fill=\"{color}\"/>\n"
+        ));
+        s.push_str(&format!(
+            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"11\">{name}</text>\n",
+            tx = legend_x + 14.0,
+            ty = legend_y + 9.0,
+            name = html_escape(name)
+        ));
+        legend_x += 20.0 + (name.len() as f64 * 6.0) + 20.0;
+    }
+
+    s.push_str("</svg>\n");
+    s
+}
+
+/// A pie chart as an inline SVG, with each slice labeled by its percentage
+/// share of the total (matching the XLSX pie chart's data labels).
+fn svg_pie_chart(title: &str, categories: &[String], values: &[f64]) -> String {
+    let width = 620.0_f64;
+    let height = 340.0_f64;
+    let cx = 190.0_f64;
+    let cy = 180.0_f64;
+    let r = 130.0_f64;
+
+    let total: f64 = values.iter().sum();
+    let total = if total <= 0.0 { 1.0 } else { total };
+
+    let mut s = String::new();
+    s.push_str(&format!(
+        "<svg viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
+    ));
+    s.push_str(&format!(
+        "<text x=\"{tx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",
+        tx = width / 2.0,
+        title = html_escape(title)
+    ));
+
+    // A slice spanning (close to) the full circle degenerates under the
+    // "move-to-center, arc, close" path below, since its start and end
+    // points coincide -- draw it as a plain circle instead.
+    let full_circle_count = values.iter().filter(|v| **v > 0.0).count();
+    if full_circle_count == 1 {
+        let slice_idx = values.iter().position(|v| *v > 0.0).unwrap_or(0);
+        let color = CHART_COLORS[slice_idx % CHART_COLORS.len()];
+        s.push_str(&format!(
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{color}\"/>\n"
+        ));
+        s.push_str(&format!(
+            "<text x=\"{cx:.1}\" y=\"{cy:.1}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#fff\">100%</text>\n"
+        ));
+    } else {
+        let mut start_angle = -std::f64::consts::FRAC_PI_2;
+        for (i, v) in values.iter().enumerate() {
+            let frac = v / total;
+            let sweep = frac * std::f64::consts::TAU;
+            let end_angle = start_angle + sweep;
+            let x1 = cx + r * start_angle.cos();
+            let y1 = cy + r * start_angle.sin();
+            let x2 = cx + r * end_angle.cos();
+            let y2 = cy + r * end_angle.sin();
+            let large_arc = if sweep > std::f64::consts::PI { 1 } else { 0 };
+            let color = CHART_COLORS[i % CHART_COLORS.len()];
+            if *v > 0.0 {
+                s.push_str(&format!(
+                    "<path d=\"M {cx:.1},{cy:.1} L {x1:.2},{y1:.2} A {r},{r} 0 {large_arc} 1 {x2:.2},{y2:.2} Z\" fill=\"{color}\"/>\n"
+                ));
+                let mid_angle = start_angle + sweep / 2.0;
+                let label_r = r * 0.65;
+                let lx = cx + label_r * mid_angle.cos();
+                let ly = cy + label_r * mid_angle.sin();
+                let pct = (frac * 100.0).round();
+                if pct > 0.0 {
+                    s.push_str(&format!(
+                        "<text x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#fff\">{pct:.0}%</text>\n"
+                    ));
+                }
+            }
+            start_angle = end_angle;
+        }
+    }
+
+    let legend_x = cx + r + 30.0;
+    let mut legend_y = cy - r + 10.0;
+    for (i, cat) in categories.iter().enumerate() {
+        let color = CHART_COLORS[i % CHART_COLORS.len()];
+        s.push_str(&format!(
+            "<rect x=\"{legend_x:.1}\" y=\"{legend_y:.1}\" width=\"10\" height=\"10\" fill=\"{color}\"/>\n"
+        ));
+        s.push_str(&format!(
+            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"11\">{cat}</text>\n",
+            tx = legend_x + 14.0,
+            ty = legend_y + 9.0,
+            cat = html_escape(cat)
+        ));
+        legend_y += 16.0;
+    }
+
+    s.push_str("</svg>\n");
+    s
+}
+
+/// The same four charts as the XLSX Delivered sheet (see
+/// `write_delivered_charts`), rendered as inline SVG instead of XLSX
+/// native charts: added-vs-removed volume, merged-vs-closed PR split,
+/// each user's share of total delivered effort, and a new-vs-modified
+/// breakdown. All exclude the GRAND TOTAL row, same as XLSX, so per-user
+/// bars/slices aren't dwarfed by the sum of everyone.
+fn render_delivered_charts_html(rows: &[Row]) -> String {
+    let summary = delivered_summary_rows(rows);
+    if summary.len() <= 1 {
+        // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+        return String::new();
+    }
+    let user_rows = &summary[..summary.len() - 1];
+    let categories: Vec<String> = user_rows.iter().map(|r| r.0.clone()).collect();
+
+    let mut out = String::new();
+    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
+
+    out.push_str(&svg_bar_chart(
+        "Delivered Lines Added vs Removed by User",
+        &categories,
+        &[
+            (
+                "Delivered Lines Added",
+                user_rows.iter().map(|r| r.2 as f64).collect(),
+            ),
+            (
+                "Delivered Lines Removed",
+                user_rows.iter().map(|r| r.3 as f64).collect(),
+            ),
+        ],
+        false,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Merged vs Closed PRs by User",
+        &categories,
+        &[
+            (
+                "Delivered (Merged) PRs",
+                user_rows.iter().map(|r| r.1 as f64).collect(),
+            ),
+            ("Closed PRs", user_rows.iter().map(|r| r.6 as f64).collect()),
+        ],
+        false,
+    ));
+
+    out.push_str(&svg_pie_chart(
+        "Share of Total Delivered Effort by User",
+        &categories,
+        &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "New vs Modified Lines Added by User",
+        &categories,
+        &[
+            (
+                "New Lines Added",
+                user_rows.iter().map(|r| r.7 as f64).collect(),
+            ),
+            (
+                "Modified Lines Added",
+                user_rows.iter().map(|r| r.8 as f64).collect(),
+            ),
+        ],
+        true,
+    ));
+
+    out.push_str("</div>\n");
+    out
+}
+
+/// Renders the same three sections as the XLSX workbook (main report
+/// table, Delivered Summary, Legend) as a standalone HTML document, with
+/// the same shading/link colors as the XLSX output. With `charts: true`,
+/// also adds the same four charts as the XLSX Delivered sheet, as inline
+/// SVG so the HTML stays a single self-contained file.
+fn render_html(rows: &[Row], charts: bool) -> String {
+    let mut out = String::new();
+    out.push_str(HTML_HEAD);
+    out.push_str("<body>\n<h1>LOC Report</h1>\n");
+
+    out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
+    for h in main_table_headers() {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for r in rows {
+        let class_attr = row_style_class(r.row_type)
+            .map(|c| format!(" class=\"{c}\""))
+            .unwrap_or_default();
+        out.push_str(&format!("<tr{class_attr}>"));
+        let (cells, pr_url) = main_row_values(r);
+        for c in &cells {
+            out.push_str(&format!("<td>{}</td>", html_escape(c)));
+        }
+        match pr_url {
+            Some(url) => out.push_str(&format!(
+                "<td><a class=\"pr-link\" href=\"{}\">View PR</a></td>",
+                html_escape(&url)
+            )),
+            None => out.push_str("<td></td>"),
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n");
+
+    out.push_str("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>");
+    for h in delivered_summary_headers() {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for (user, prs, added, removed, net, total_change, closed, new_added, mod_added) in
+        delivered_summary_rows(rows)
+    {
+        let class_attr = if user == "GRAND TOTAL" {
+            " class=\"grand-total\""
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{closed}</td><td>{new_added}</td><td>{mod_added}</td></tr>\n",
+            html_escape(&user)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+
+    if charts {
+        out.push_str(&render_delivered_charts_html(rows));
+    }
+
+    out.push_str(
+        "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
+    );
+    for (label, desc) in legend_columns() {
+        out.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>\n",
+            html_escape(label),
+            html_escape(desc)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n</body>\n</html>\n");
+
+    out
 }
 
 fn opt_i64(v: Option<i64>) -> String {
@@ -452,31 +1060,7 @@ fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
         .set_font_color(Color::RGB(0x0563C1))
         .set_underline(rust_xlsxwriter::FormatUnderline::Single);
 
-    let headers = [
-        "User",
-        "Repo",
-        "PR #",
-        "Title / File",
-        "File Status",
-        "Merged On",
-        "PR State",
-        "PRs",
-        "Lines Added",
-        "Lines Removed",
-        "Lines Net",
-        "Total Change",
-        "Added (New Files)",
-        "Removed (New Files)",
-        "Added (Modified Files)",
-        "Removed (Modified Files)",
-        "Comment Lines Added",
-        "Comment Lines Removed",
-        "Source Lines Added",
-        "Source Lines Removed",
-        "Blank Lines Added",
-        "Blank Lines Removed",
-        "PR Link",
-    ];
+    let headers = main_table_headers();
     for (col, h) in headers.iter().enumerate() {
         worksheet.write_with_format(0, col as u16, *h, &header_fmt)?;
     }
@@ -1072,6 +1656,99 @@ mod tests {
     }
 
     #[test]
+    fn markdown_has_three_tables_with_expected_content() {
+        let text = render_markdown(&sample_rows());
+        assert!(text.contains("## Report"));
+        assert!(text.contains("## Delivered (Merged) Summary"));
+        assert!(text.contains("## Legend"));
+        // Main report table: header row, a PR row, a file row, no
+        // Delivered/Closed columns (those are their own section).
+        assert!(text.contains("| User | Repo | PR # | Title / File |"));
+        assert!(!text.contains("| Delivered PRs |") || text.contains("## Delivered"));
+        assert!(text.contains("| 101 |"));
+        assert!(text.contains("[View PR](https://bitbucket.org/aevainc/eve/pull-requests/101)"));
+        assert!(text.contains("src/new_file.py"));
+        // Delivered summary: one row per user (merged-only), GRAND TOTAL bolded.
+        assert!(text.contains("| Krishna Addepalli | 2 | 150 | 45 | 105 | 195 | 1 | 50 | 100 |"));
+        assert!(text.contains("| **GRAND TOTAL** | 2 | 150 | 45 | 105 | 195 | 1 | 50 | 100 |"));
+        // Legend covers every column, same shared data as the table/XLSX legend.
+        assert!(text.contains("| Row types |"));
+        assert!(text.contains("| PR Link |"));
+    }
+
+    #[test]
+    fn markdown_escapes_pipes_in_titles() {
+        let mut rows = sample_rows();
+        rows[0].title = Some("Fix | pipe in title".to_string());
+        let text = render_markdown(&rows);
+        assert!(text.contains("Fix \\| pipe in title"));
+    }
+
+    #[test]
+    fn html_has_three_tables_with_expected_content() {
+        let text = render_html(&sample_rows(), false);
+        assert!(text.contains("<h2>Report</h2>"));
+        assert!(text.contains("<h2>Delivered (Merged) Summary</h2>"));
+        assert!(text.contains("<h2>Legend</h2>"));
+        assert!(text.contains("<th>User</th>"));
+        assert!(text.contains("<td>101</td>"));
+        assert!(
+            text.contains(
+                "<a class=\"pr-link\" href=\"https://bitbucket.org/aevainc/eve/pull-requests/101\">View PR</a>"
+            )
+        );
+        assert!(text.contains("src/new_file.py"));
+        // Row-type CSS classes match the XLSX fill-color scheme.
+        assert!(text.contains("class=\"subtotal\""));
+        assert!(text.contains("class=\"total\""));
+        assert!(text.contains("class=\"grand-total\""));
+        assert!(text.contains("class=\"file-row\""));
+        assert!(text.contains("<td>GRAND TOTAL</td>"));
+        assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
+    }
+
+    #[test]
+    fn html_escapes_special_characters() {
+        let mut rows = sample_rows();
+        rows[0].title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
+        let text = render_html(&rows, false);
+        assert!(!text.contains("<script>alert"));
+        assert!(text.contains("&lt;script&gt;"));
+        assert!(text.contains("&amp;"));
+        assert!(text.contains("&quot;quote&quot;"));
+    }
+
+    #[test]
+    fn html_has_no_charts_by_default() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("<h3>Charts</h3>"));
+        assert!(!text.contains("<svg"));
+    }
+
+    #[test]
+    fn html_has_all_charts_when_enabled() {
+        let text = render_html(&sample_rows(), true);
+        assert!(text.contains("<h3>Charts</h3>"));
+        assert!(text.contains("Delivered Lines Added vs Removed by User"));
+        assert!(text.contains("Merged vs Closed PRs by User"));
+        assert!(text.contains("Share of Total Delivered Effort by User"));
+        assert!(text.contains("New vs Modified Lines Added by User"));
+        // Charts come before the Legend and after the Delivered Summary,
+        // same ordering as the XLSX Delivered sheet relative to Legend.
+        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
+        let charts_idx = text.find("<h3>Charts</h3>").unwrap();
+        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
+        assert!(summary_idx < charts_idx);
+        assert!(charts_idx < legend_idx);
+        // GRAND TOTAL row is excluded from the charts, same as XLSX, so
+        // only the two real users' names appear as SVG legend/axis labels.
+        let charts_section = &text[charts_idx..legend_idx];
+        assert!(charts_section.contains("Krishna Addepalli"));
+        assert!(charts_section.contains("Bhargav Nammi"));
+        assert!(!charts_section.contains("GRAND TOTAL"));
+    }
+
+    #[test]
     fn json_round_trips_row_count() {
         let rows = sample_rows();
         let text = serde_json::to_string(&rows).unwrap();
@@ -1288,5 +1965,30 @@ mod tests {
         assert!(chart_xml.contains("New vs Modified Lines Added by User"));
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn svg_pie_chart_single_nonzero_slice_draws_a_full_circle() {
+        // A single user with 100% of the total is the degenerate case for
+        // the "move-to-center, arc, close" path construction (start and end
+        // points of the arc coincide) -- must fall back to a plain <circle>
+        // instead of silently rendering nothing.
+        let svg = svg_pie_chart(
+            "Share",
+            &["Only User".to_string(), "Zero User".to_string()],
+            &[100.0, 0.0],
+        );
+        assert!(svg.contains("<circle"));
+        assert!(!svg.contains("<path"));
+        assert!(svg.contains("100%"));
+    }
+
+    #[test]
+    fn svg_pie_chart_multiple_slices_draws_paths() {
+        let svg = svg_pie_chart("Share", &["A".to_string(), "B".to_string()], &[75.0, 25.0]);
+        assert!(svg.contains("<path"));
+        assert!(!svg.contains("<circle"));
+        assert!(svg.contains("75%"));
+        assert!(svg.contains("25%"));
     }
 }

@@ -6,6 +6,8 @@ pub enum OutputFormat {
     Csv,
     Json,
     Xlsx,
+    Markdown,
+    Html,
 }
 
 /// Calculate lines-of-code changed from merged Bitbucket Cloud PRs, for a given
@@ -176,6 +178,8 @@ mod tests {
             ("csv", OutputFormat::Csv),
             ("json", OutputFormat::Json),
             ("xlsx", OutputFormat::Xlsx),
+            ("markdown", OutputFormat::Markdown),
+            ("html", OutputFormat::Html),
         ] {
             let args = Args::parse_from(["bb_loc_report", "--output", flag]);
             assert_eq!(args.output, expected);

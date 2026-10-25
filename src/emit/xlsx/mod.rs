@@ -1,0 +1,205 @@
+//! The `--output xlsx` renderer: a three-sheet workbook (LOC Report,
+//! Legend, Delivered), optionally with the four native charts from
+//! `xlsx_charts.rs` on the Delivered sheet.
+#[cfg(test)]
+mod tests;
+
+use super::legend::legend_columns;
+use super::shared::main_table_headers;
+use super::xlsx_cells::{
+    write_cell_i64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
+};
+use super::xlsx_charts::write_delivered_charts;
+use crate::rows::{Row, RowType};
+use anyhow::Result;
+use rust_xlsxwriter::{Color, Format, Workbook};
+
+pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
+    let mut workbook = Workbook::new();
+    let worksheet = workbook.add_worksheet();
+    worksheet.set_name("LOC Report")?;
+
+    let header_fmt = Format::new().set_bold();
+    let subtotal_fmt = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0xDCE6F1));
+    let total_fmt = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0xB8CCE4));
+    let grand_total_fmt = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0x8EA9DB));
+    let file_fmt = Format::new().set_background_color(Color::RGB(0xF2F2F2));
+    let link_fmt = Format::new()
+        .set_font_color(Color::RGB(0x0563C1))
+        .set_underline(rust_xlsxwriter::FormatUnderline::Single);
+
+    let headers = main_table_headers();
+    for (col, h) in headers.iter().enumerate() {
+        worksheet.write_with_format(0, col as u16, *h, &header_fmt)?;
+    }
+
+    for (idx, r) in rows.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        let merged = if matches!(r.row_type, RowType::Pr) {
+            r.merged_on.as_deref().unwrap_or("")
+        } else {
+            ""
+        };
+        let merged = &merged[..merged.len().min(10)];
+        let title_or_file = if matches!(r.row_type, RowType::File) {
+            r.file_path.as_deref()
+        } else {
+            r.title.as_deref()
+        };
+
+        let fmt = match r.row_type {
+            RowType::Subtotal => Some(&subtotal_fmt),
+            RowType::Total => Some(&total_fmt),
+            RowType::GrandTotal => Some(&grand_total_fmt),
+            RowType::File => Some(&file_fmt),
+            RowType::Pr => None,
+        };
+
+        write_cell_str(worksheet, row, 0, &r.user, fmt)?;
+        write_cell_str(worksheet, row, 1, &r.repo, fmt)?;
+        write_cell_opt_u64(worksheet, row, 2, r.pr_id, fmt)?;
+        write_cell_opt_str(worksheet, row, 3, title_or_file, fmt)?;
+        write_cell_opt_str(worksheet, row, 4, r.file_status.as_deref(), fmt)?;
+        write_cell_str(worksheet, row, 5, merged, fmt)?;
+        write_cell_opt_str(worksheet, row, 6, r.pr_state.as_deref(), fmt)?;
+        write_cell_opt_u64(worksheet, row, 7, r.prs, fmt)?;
+        write_cell_i64(worksheet, row, 8, r.lines_added, fmt)?;
+        write_cell_i64(worksheet, row, 9, r.lines_removed, fmt)?;
+        write_cell_i64(worksheet, row, 10, r.lines_net, fmt)?;
+        write_cell_i64(worksheet, row, 11, r.lines_total_change, fmt)?;
+        write_cell_opt_i64(worksheet, row, 12, r.lines_added_new, fmt)?;
+        write_cell_opt_i64(worksheet, row, 13, r.lines_removed_new, fmt)?;
+        write_cell_opt_i64(worksheet, row, 14, r.lines_added_modified, fmt)?;
+        write_cell_opt_i64(worksheet, row, 15, r.lines_removed_modified, fmt)?;
+        write_cell_opt_i64(worksheet, row, 16, r.comment_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 17, r.comment_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, 18, r.source_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 19, r.source_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, 20, r.blank_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 21, r.blank_lines_removed, fmt)?;
+        match r.pr_url.as_deref() {
+            Some(url) => {
+                worksheet.write_url_with_format(row, 22, url, &link_fmt)?;
+            }
+            None => {
+                write_cell_str(worksheet, row, 22, "", fmt)?;
+            }
+        }
+    }
+
+    let widths: [f64; 23] = [
+        20.0, 12.0, 8.0, 50.0, 10.0, 12.0, 10.0, 6.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0,
+        10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 40.0,
+    ];
+    for (col, w) in widths.iter().enumerate() {
+        worksheet.set_column_width(col as u16, *w)?;
+    }
+
+    write_legend_sheet(&mut workbook)?;
+    write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt, charts)?;
+
+    workbook.save(outfile)?;
+    Ok(())
+}
+
+fn write_legend_sheet(workbook: &mut Workbook) -> Result<()> {
+    let legend_sheet = workbook.add_worksheet();
+    legend_sheet.set_name("Legend")?;
+    legend_sheet.set_column_width(0, 42.0)?;
+    legend_sheet.set_column_width(1, 110.0)?;
+    let bold = Format::new().set_bold();
+    legend_sheet.write_with_format(0, 0, "Column", &bold)?;
+    legend_sheet.write_with_format(0, 1, "Meaning", &bold)?;
+    for (idx, (label, desc)) in legend_columns().iter().enumerate() {
+        let row = (idx + 1) as u32;
+        legend_sheet.write_with_format(row, 0, *label, &bold)?;
+        legend_sheet.write(row, 1, *desc)?;
+    }
+    Ok(())
+}
+
+/// A one-row-per-user table of delivered (merged-only) totals, pulled from
+/// each user's existing `Total` row (which already carries `delivered_*`,
+/// `closed_prs`, and the merged-only new/modified split). Lets a reader see
+/// "what shipped" per person at a glance, without wading through the
+/// merged+closed headline or per-repo subtotals. With `charts: true`, also
+/// adds a handful of clustered/stacked/pie charts covering different
+/// aspects of the same per-user data (see `write_delivered_charts`).
+fn write_delivered_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    grand_total_fmt: &Format,
+    charts: bool,
+) -> Result<()> {
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Delivered")?;
+
+    let headers = [
+        "User",
+        "Delivered PRs",
+        "Delivered Lines Added",
+        "Delivered Lines Removed",
+        "Delivered Lines Net",
+        "Delivered Total Change",
+        "Closed PRs",
+        "New Lines Added",
+        "Modified Lines Added",
+    ];
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    let mut next_row = 1u32;
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
+    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
+        write_cell_str(sheet, next_row, 0, &r.user, None)?;
+        write_cell_opt_u64(sheet, next_row, 1, r.delivered_prs, None)?;
+        write_cell_opt_i64(sheet, next_row, 2, r.delivered_lines_added, None)?;
+        write_cell_opt_i64(sheet, next_row, 3, r.delivered_lines_removed, None)?;
+        write_cell_opt_i64(sheet, next_row, 4, r.delivered_lines_net, None)?;
+        write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_total_change, None)?;
+        write_cell_opt_u64(sheet, next_row, 6, r.closed_prs, None)?;
+        write_cell_opt_i64(sheet, next_row, 7, r.lines_added_new, None)?;
+        write_cell_opt_i64(sheet, next_row, 8, r.lines_added_modified, None)?;
+        grand.0 += r.delivered_prs.unwrap_or(0);
+        grand.1 += r.delivered_lines_added.unwrap_or(0);
+        grand.2 += r.delivered_lines_removed.unwrap_or(0);
+        grand.3 += r.delivered_lines_net.unwrap_or(0);
+        grand.4 += r.delivered_lines_total_change.unwrap_or(0);
+        grand.5 += r.closed_prs.unwrap_or(0);
+        grand.6 += r.lines_added_new.unwrap_or(0);
+        grand.7 += r.lines_added_modified.unwrap_or(0);
+        next_row += 1;
+    }
+    // Capture the per-user row range before writing GRAND TOTAL underneath,
+    // so charts compare users against each other without the grand total's
+    // much larger bar/slice distorting the scale.
+    let last_user_row = next_row - 1;
+
+    write_cell_str(sheet, next_row, 0, "GRAND TOTAL", Some(grand_total_fmt))?;
+    write_cell_opt_u64(sheet, next_row, 1, Some(grand.0), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 2, Some(grand.1), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 3, Some(grand.2), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 4, Some(grand.3), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 5, Some(grand.4), Some(grand_total_fmt))?;
+    write_cell_opt_u64(sheet, next_row, 6, Some(grand.5), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 7, Some(grand.6), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 8, Some(grand.7), Some(grand_total_fmt))?;
+
+    let widths: [f64; 9] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 12.0, 16.0, 18.0];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
+
+    if charts && last_user_row >= 1 {
+        write_delivered_charts(sheet, last_user_row)?;
+    }
+    Ok(())
+}

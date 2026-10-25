@@ -1,0 +1,165 @@
+//! Per-user/repo running totals (`Stats`/`RepoStats`), one PR's aggregated
+//! detail (`PrDetail`), and the fold-in helpers (`apply_diffstat`,
+//! `apply_line_stats`, `accumulate`) that populate them while scanning.
+use crate::bitbucket::DiffstatFile;
+use crate::comments::LineStatsSummary;
+use crate::pr_state::{MatchedPr, PrState, pr_url};
+use crate::summarize::DiffstatSummary;
+use std::collections::HashMap;
+
+/// One PR's contribution, aggregated and ready to render.
+pub(crate) struct PrDetail {
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    pub(crate) merged_on: String,
+    pub(crate) state: PrState,
+    pub(crate) url: String,
+    pub(crate) added: i64,
+    pub(crate) removed: i64,
+    pub(crate) added_new: i64,
+    pub(crate) removed_new: i64,
+    pub(crate) added_modified: i64,
+    pub(crate) removed_modified: i64,
+    pub(crate) files: Vec<DiffstatFile>,
+    /// Filled in by `apply_line_stats` when --line-stats is set; stays
+    /// `None` otherwise so output doesn't imply a real (possibly zero)
+    /// count was computed.
+    pub(crate) line_stats: Option<LineStatsSummary>,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Stats {
+    pub(crate) prs: u64,
+    pub(crate) added: i64,
+    pub(crate) removed: i64,
+    pub(crate) added_new: i64,
+    pub(crate) removed_new: i64,
+    pub(crate) added_modified: i64,
+    pub(crate) removed_modified: i64,
+    pub(crate) comment_added: i64,
+    pub(crate) comment_removed: i64,
+    pub(crate) source_added: i64,
+    pub(crate) source_removed: i64,
+    pub(crate) blank_added: i64,
+    pub(crate) blank_removed: i64,
+}
+
+impl Stats {
+    pub(crate) fn total_change(&self) -> i64 {
+        self.added + self.removed
+    }
+}
+
+/// Merged-PR and closed-PR running totals for one user+repo, kept separate
+/// so existing merged-only totals are undisturbed; combined "effort"
+/// figures are derived by summing the two on demand.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct RepoStats {
+    pub(crate) merged: Stats,
+    pub(crate) closed: Stats,
+}
+
+/// Borrow the `Stats` bucket (merged or closed) matching a PR's state.
+fn stats_bucket_for(repo_stats: &mut RepoStats, state: PrState) -> &mut Stats {
+    match state {
+        PrState::Merged => &mut repo_stats.merged,
+        PrState::Closed => &mut repo_stats.closed,
+    }
+}
+
+pub(crate) fn apply_diffstat(
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    workspace: &str,
+    repo: &str,
+    mp: &MatchedPr,
+    summary: DiffstatSummary,
+) {
+    let repo_stats = results
+        .entry(mp.author_uuid.clone())
+        .or_default()
+        .entry(repo.to_string())
+        .or_default();
+    let stats = stats_bucket_for(repo_stats, mp.state);
+    stats.prs += 1;
+    stats.added += summary.added;
+    stats.removed += summary.removed;
+    stats.added_new += summary.added_new;
+    stats.removed_new += summary.removed_new;
+    stats.added_modified += summary.added_modified;
+    stats.removed_modified += summary.removed_modified;
+
+    pr_details
+        .entry(mp.author_uuid.clone())
+        .or_default()
+        .entry(repo.to_string())
+        .or_default()
+        .push(PrDetail {
+            id: mp.pr_id,
+            title: mp.title.clone(),
+            merged_on: mp.merged_on.clone(),
+            state: mp.state,
+            url: pr_url(workspace, repo, mp.pr_id),
+            added: summary.added,
+            removed: summary.removed,
+            added_new: summary.added_new,
+            removed_new: summary.removed_new,
+            added_modified: summary.added_modified,
+            removed_modified: summary.removed_modified,
+            files: summary.files,
+            line_stats: None,
+        });
+}
+
+/// Attach a PR's comment/source/blank line-stats summary to both the
+/// running per-user/repo totals and the matching `PrDetail` entry (found
+/// by linear scan — PR counts per user+repo are small enough that this is
+/// simpler than threading an extra index through `scan_repo`).
+pub(crate) fn apply_line_stats(
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    author_uuid: &str,
+    repo: &str,
+    pr_id: u64,
+    state: PrState,
+    summary: LineStatsSummary,
+) {
+    let repo_stats = results
+        .entry(author_uuid.to_string())
+        .or_default()
+        .entry(repo.to_string())
+        .or_default();
+    let stats = stats_bucket_for(repo_stats, state);
+    stats.comment_added += summary.comment_added;
+    stats.comment_removed += summary.comment_removed;
+    stats.source_added += summary.source_added;
+    stats.source_removed += summary.source_removed;
+    stats.blank_added += summary.blank_added;
+    stats.blank_removed += summary.blank_removed;
+
+    if let Some(pr) = pr_details
+        .get_mut(author_uuid)
+        .and_then(|m| m.get_mut(repo))
+        .and_then(|v| v.iter_mut().find(|p| p.id == pr_id))
+    {
+        pr.line_stats = Some(summary);
+    }
+}
+
+/// Fold `stats` into a running accumulator, field by field.
+pub(crate) fn accumulate(mut acc: Stats, stats: &Stats) -> Stats {
+    acc.prs += stats.prs;
+    acc.added += stats.added;
+    acc.removed += stats.removed;
+    acc.added_new += stats.added_new;
+    acc.removed_new += stats.removed_new;
+    acc.added_modified += stats.added_modified;
+    acc.removed_modified += stats.removed_modified;
+    acc.comment_added += stats.comment_added;
+    acc.comment_removed += stats.comment_removed;
+    acc.source_added += stats.source_added;
+    acc.source_removed += stats.source_removed;
+    acc.blank_added += stats.blank_added;
+    acc.blank_removed += stats.blank_removed;
+    acc
+}

@@ -1,0 +1,258 @@
+//! The `--output html` renderer: a standalone HTML document mirroring the
+//! XLSX workbook's three sections (Report, Delivered Summary, Legend),
+//! plus the same four charts as the XLSX Delivered sheet (as inline SVG)
+//! when `--charts` is set.
+use super::charts_svg::{svg_bar_chart, svg_pie_chart};
+use super::legend::legend_columns;
+use super::shared::{
+    delivered_summary_headers, delivered_summary_rows, main_row_values, main_table_headers,
+    row_style_class,
+};
+use crate::rows::Row;
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>LOC Report</title>
+<style>
+  body { font-family: sans-serif; }
+  h1, h2 { font-family: sans-serif; }
+  table { border-collapse: collapse; margin-bottom: 2em; }
+  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
+  th { font-weight: bold; background-color: #f0f0f0; }
+  tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
+  tr.total td { font-weight: bold; background-color: #B8CCE4; }
+  tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
+  tr.file-row td { background-color: #F2F2F2; }
+  a.pr-link { color: #0563C1; text-decoration: underline; }
+  div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
+  div.charts svg { border: 1px solid #ccc; }
+</style>
+</head>
+"#;
+
+/// The same four charts as the XLSX Delivered sheet (see
+/// `write_delivered_charts`), rendered as inline SVG instead of XLSX
+/// native charts: added-vs-removed volume, merged-vs-closed PR split,
+/// each user's share of total delivered effort, and a new-vs-modified
+/// breakdown. All exclude the GRAND TOTAL row, same as XLSX, so per-user
+/// bars/slices aren't dwarfed by the sum of everyone.
+fn render_delivered_charts_html(rows: &[Row]) -> String {
+    let summary = delivered_summary_rows(rows);
+    if summary.len() <= 1 {
+        // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+        return String::new();
+    }
+    let user_rows = &summary[..summary.len() - 1];
+    let categories: Vec<String> = user_rows.iter().map(|r| r.0.clone()).collect();
+
+    let mut out = String::new();
+    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
+
+    out.push_str(&svg_bar_chart(
+        "Delivered Lines Added vs Removed by User",
+        &categories,
+        &[
+            (
+                "Delivered Lines Added",
+                user_rows.iter().map(|r| r.2 as f64).collect(),
+            ),
+            (
+                "Delivered Lines Removed",
+                user_rows.iter().map(|r| r.3 as f64).collect(),
+            ),
+        ],
+        false,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Merged vs Closed PRs by User",
+        &categories,
+        &[
+            (
+                "Delivered (Merged) PRs",
+                user_rows.iter().map(|r| r.1 as f64).collect(),
+            ),
+            ("Closed PRs", user_rows.iter().map(|r| r.6 as f64).collect()),
+        ],
+        false,
+    ));
+
+    out.push_str(&svg_pie_chart(
+        "Share of Total Delivered Effort by User",
+        &categories,
+        &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "New vs Modified Lines Added by User",
+        &categories,
+        &[
+            (
+                "New Lines Added",
+                user_rows.iter().map(|r| r.7 as f64).collect(),
+            ),
+            (
+                "Modified Lines Added",
+                user_rows.iter().map(|r| r.8 as f64).collect(),
+            ),
+        ],
+        true,
+    ));
+
+    out.push_str("</div>\n");
+    out
+}
+
+/// Renders the same three sections as the XLSX workbook (main report
+/// table, Delivered Summary, Legend) as a standalone HTML document, with
+/// the same shading/link colors as the XLSX output. With `charts: true`,
+/// also adds the same four charts as the XLSX Delivered sheet, as inline
+/// SVG so the HTML stays a single self-contained file.
+pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
+    let mut out = String::new();
+    out.push_str(HTML_HEAD);
+    out.push_str("<body>\n<h1>LOC Report</h1>\n");
+
+    out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
+    for h in main_table_headers() {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for r in rows {
+        let class_attr = row_style_class(r.row_type)
+            .map(|c| format!(" class=\"{c}\""))
+            .unwrap_or_default();
+        out.push_str(&format!("<tr{class_attr}>"));
+        let (cells, pr_url) = main_row_values(r);
+        for c in &cells {
+            out.push_str(&format!("<td>{}</td>", html_escape(c)));
+        }
+        match pr_url {
+            Some(url) => out.push_str(&format!(
+                "<td><a class=\"pr-link\" href=\"{}\">View PR</a></td>",
+                html_escape(&url)
+            )),
+            None => out.push_str("<td></td>"),
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n");
+
+    out.push_str("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>");
+    for h in delivered_summary_headers() {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for (user, prs, added, removed, net, total_change, closed, new_added, mod_added) in
+        delivered_summary_rows(rows)
+    {
+        let class_attr = if user == "GRAND TOTAL" {
+            " class=\"grand-total\""
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{closed}</td><td>{new_added}</td><td>{mod_added}</td></tr>\n",
+            html_escape(&user)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+
+    if charts {
+        out.push_str(&render_delivered_charts_html(rows));
+    }
+
+    out.push_str(
+        "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
+    );
+    for (label, desc) in legend_columns() {
+        out.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>\n",
+            html_escape(label),
+            html_escape(desc)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n</body>\n</html>\n");
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::super::test_fixtures::sample_rows;
+    use super::*;
+
+    #[test]
+    fn html_has_three_tables_with_expected_content() {
+        let text = render_html(&sample_rows(), false);
+        assert!(text.contains("<h2>Report</h2>"));
+        assert!(text.contains("<h2>Delivered (Merged) Summary</h2>"));
+        assert!(text.contains("<h2>Legend</h2>"));
+        assert!(text.contains("<th>User</th>"));
+        assert!(text.contains("<td>101</td>"));
+        assert!(
+            text.contains(
+                "<a class=\"pr-link\" href=\"https://bitbucket.org/aevainc/eve/pull-requests/101\">View PR</a>"
+            )
+        );
+        assert!(text.contains("src/new_file.py"));
+        // Row-type CSS classes match the XLSX fill-color scheme.
+        assert!(text.contains("class=\"subtotal\""));
+        assert!(text.contains("class=\"total\""));
+        assert!(text.contains("class=\"grand-total\""));
+        assert!(text.contains("class=\"file-row\""));
+        assert!(text.contains("<td>GRAND TOTAL</td>"));
+        assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
+    }
+
+    #[test]
+    fn html_escapes_special_characters() {
+        let mut rows = sample_rows();
+        rows[0].title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
+        let text = render_html(&rows, false);
+        assert!(!text.contains("<script>alert"));
+        assert!(text.contains("&lt;script&gt;"));
+        assert!(text.contains("&amp;"));
+        assert!(text.contains("&quot;quote&quot;"));
+    }
+
+    #[test]
+    fn html_has_no_charts_by_default() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("<h3>Charts</h3>"));
+        assert!(!text.contains("<svg"));
+    }
+
+    #[test]
+    fn html_has_all_charts_when_enabled() {
+        let text = render_html(&sample_rows(), true);
+        assert!(text.contains("<h3>Charts</h3>"));
+        assert!(text.contains("Delivered Lines Added vs Removed by User"));
+        assert!(text.contains("Merged vs Closed PRs by User"));
+        assert!(text.contains("Share of Total Delivered Effort by User"));
+        assert!(text.contains("New vs Modified Lines Added by User"));
+        // Charts come before the Legend and after the Delivered Summary,
+        // same ordering as the XLSX Delivered sheet relative to Legend.
+        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
+        let charts_idx = text.find("<h3>Charts</h3>").unwrap();
+        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
+        assert!(summary_idx < charts_idx);
+        assert!(charts_idx < legend_idx);
+        // GRAND TOTAL row is excluded from the charts, same as XLSX, so
+        // only the two real users' names appear as SVG legend/axis labels.
+        let charts_section = &text[charts_idx..legend_idx];
+        assert!(charts_section.contains("Krishna Addepalli"));
+        assert!(charts_section.contains("Bhargav Nammi"));
+        assert!(!charts_section.contains("GRAND TOTAL"));
+    }
+}

@@ -1,0 +1,76 @@
+//! Bitbucket Cloud REST API client: construction, auth, and the small
+//! pieces (`HttpError`, the normalized `DiffstatFile`) shared across the
+//! retry/pagination/users/PR submodules.
+mod pagination;
+mod prs;
+mod retry;
+mod users;
+
+use anyhow::Result;
+use reqwest::StatusCode;
+use reqwest::blocking::Client;
+use std::time::Duration;
+
+pub use prs::DiffstatFile;
+
+pub const API_ROOT: &str = "https://api.bitbucket.org/2.0";
+pub const PAGELEN: u32 = 50;
+
+/// Error carrying the HTTP status so callers can distinguish 4xx (treat as
+/// "not found / not supported") from other failures, mirroring the Python
+/// script's use of `requests.HTTPError` + `e.response.status_code`.
+#[derive(Debug)]
+pub struct HttpError {
+    pub status: StatusCode,
+    pub message: String,
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HTTP {}: {}", self.status, self.message)
+    }
+}
+impl std::error::Error for HttpError {}
+
+impl HttpError {
+    pub fn is_client_error(&self) -> bool {
+        self.status.as_u16() >= 400 && self.status.as_u16() < 500
+    }
+}
+
+#[derive(Clone)]
+pub struct BitbucketClient {
+    client: Client,
+    base_url: String,
+}
+
+impl BitbucketClient {
+    pub fn new(token: &str) -> Result<Self> {
+        Self::with_base_url(token, API_ROOT)
+    }
+
+    /// Construct a client pointed at an arbitrary base URL instead of the
+    /// real Bitbucket API, so unit tests can exercise retry/pagination/error
+    /// handling against a local mock server.
+    fn with_base_url(token: &str, base_url: &str) -> Result<Self> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {token}").parse()?,
+        );
+        headers.insert(reqwest::header::ACCEPT, "application/json".parse()?);
+        let client = Client::builder()
+            .default_headers(headers)
+            .timeout(Duration::from_secs(30))
+            .build()?;
+        Ok(Self {
+            client,
+            base_url: base_url.to_string(),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn for_tests(token: &str, base_url: &str) -> Result<Self> {
+        Self::with_base_url(token, base_url)
+    }
+}

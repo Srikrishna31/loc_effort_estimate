@@ -1,0 +1,213 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use super::super::test_fixtures::sample_rows;
+use super::write_xlsx;
+
+#[test]
+fn xlsx_writes_valid_file() {
+    let path = std::env::temp_dir().join("bb_loc_report_test.xlsx");
+    let path_str = path.to_str().unwrap();
+    write_xlsx(&sample_rows(), path_str, false).unwrap();
+    assert!(path.exists());
+    let bytes = std::fs::read(&path).unwrap();
+    // xlsx is a zip; a valid file starts with the local file header magic.
+    assert_eq!(&bytes[0..2], b"PK");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Opens an xlsx produced by `write_xlsx` and returns its sheet names in
+/// workbook order, for structural assertions without a Python/openpyxl
+/// dependency.
+fn open_xlsx(path: &std::path::Path) -> calamine::Xlsx<std::io::BufReader<std::fs::File>> {
+    calamine::open_workbook(path).expect("xlsx must open with calamine")
+}
+
+fn header_row(
+    workbook: &mut calamine::Xlsx<std::io::BufReader<std::fs::File>>,
+    sheet: &str,
+) -> Vec<String> {
+    use calamine::Reader;
+    let range = workbook
+        .worksheet_range(sheet)
+        .unwrap_or_else(|e| panic!("sheet {sheet} must exist: {e}"));
+    range
+        .rows()
+        .next()
+        .expect("sheet must have a header row")
+        .iter()
+        .map(|c| c.to_string())
+        .collect()
+}
+
+#[test]
+fn xlsx_has_expected_sheets_in_order() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_sheets.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert_eq!(
+        workbook.sheet_names(),
+        ["LOC Report", "Legend", "Delivered"]
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_report.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "LOC Report");
+    assert_eq!(
+        headers,
+        vec![
+            "User",
+            "Repo",
+            "PR #",
+            "Title / File",
+            "File Status",
+            "Merged On",
+            "PR State",
+            "PRs",
+            "Lines Added",
+            "Lines Removed",
+            "Lines Net",
+            "Total Change",
+            "Added (New Files)",
+            "Removed (New Files)",
+            "Added (Modified Files)",
+            "Removed (Modified Files)",
+            "Comment Lines Added",
+            "Comment Lines Removed",
+            "Source Lines Added",
+            "Source Lines Removed",
+            "Blank Lines Added",
+            "Blank Lines Removed",
+            "PR Link",
+        ]
+    );
+    assert!(
+        headers
+            .iter()
+            .all(|h| !h.contains("Delivered") && !h.contains("Closed")),
+        "LOC Report sheet must not carry Delivered/Closed columns: {headers:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
+    use calamine::{Data, DataType, Reader};
+    let path = std::env::temp_dir().join("bb_loc_report_test_delivered.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "Delivered");
+    assert_eq!(
+        headers,
+        vec![
+            "User",
+            "Delivered PRs",
+            "Delivered Lines Added",
+            "Delivered Lines Removed",
+            "Delivered Lines Net",
+            "Delivered Total Change",
+            "Closed PRs",
+            "New Lines Added",
+            "Modified Lines Added",
+        ]
+    );
+
+    let range = workbook.worksheet_range("Delivered").unwrap();
+    let rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    // sample_rows() has two users' Total rows (Krishna, Bhargav) plus a GRAND TOTAL row.
+    assert_eq!(rows.len(), 3);
+
+    let krishna = &rows[0];
+    assert_eq!(krishna[0].to_string(), "Krishna Addepalli");
+    assert_eq!(krishna[1].as_i64(), Some(2));
+    assert_eq!(krishna[2].as_i64(), Some(150));
+    assert_eq!(krishna[3].as_i64(), Some(45));
+    assert_eq!(krishna[4].as_i64(), Some(105));
+    assert_eq!(krishna[5].as_i64(), Some(195));
+    assert_eq!(krishna[6].as_i64(), Some(1));
+    assert_eq!(krishna[7].as_i64(), Some(50));
+    assert_eq!(krishna[8].as_i64(), Some(100));
+
+    let grand = &rows[2];
+    assert_eq!(grand[0].to_string(), "GRAND TOTAL");
+    assert_eq!(grand[1].as_i64(), Some(2));
+    assert_eq!(grand[2].as_i64(), Some(150));
+    assert_eq!(grand[3].as_i64(), Some(45));
+    assert_eq!(grand[4].as_i64(), Some(105));
+    assert_eq!(grand[5].as_i64(), Some(195));
+    assert_eq!(grand[6].as_i64(), Some(1));
+    assert_eq!(grand[7].as_i64(), Some(50));
+    assert_eq!(grand[8].as_i64(), Some(100));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_legend_sheet_covers_every_column() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_legend.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "Legend");
+    assert_eq!(headers, vec!["Column", "Meaning"]);
+
+    use calamine::Reader;
+    let range = workbook.worksheet_range("Legend").unwrap();
+    let labels: Vec<String> = range.rows().skip(1).map(|r| r[0].to_string()).collect();
+    assert!(labels.iter().any(|l| l.starts_with("PR Link")));
+    assert!(labels.iter().any(|l| l.contains("Delivered (Merged)")));
+    assert!(labels.iter().any(|l| l.contains("Closed")));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// calamine doesn't expose a chart-reading API, so this opens the xlsx
+/// as a raw zip archive (which is all an xlsx is) and returns the
+/// concatenated text of every `xl/charts/chart*.xml` part. This is the
+/// Rust-native equivalent of inspecting the chart XML by hand in a zip
+/// browser.
+fn all_chart_xml(path: &std::path::Path) -> String {
+    let file = std::fs::File::open(path).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let chart_names: Vec<String> = (0..archive.len())
+        .map(|i| {
+            archive
+                .by_index(i)
+                .unwrap()
+                .name()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .filter(|name| name.starts_with("xl/charts/chart") && name.ends_with(".xml"))
+        .collect();
+    let mut combined = String::new();
+    for name in chart_names {
+        std::io::Read::read_to_string(&mut archive.by_name(&name).unwrap(), &mut combined).unwrap();
+    }
+    combined
+}
+
+#[test]
+fn xlsx_has_no_charts_by_default() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_charts.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    assert!(all_chart_xml(&path).is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_chart.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), true).unwrap();
+    let chart_xml = all_chart_xml(&path);
+
+    assert!(chart_xml.contains("Delivered Lines Added"));
+    assert!(chart_xml.contains("Delivered Lines Removed"));
+    assert!(chart_xml.contains("Delivered Lines Added vs Removed by User"));
+    assert!(chart_xml.contains("Merged vs Closed PRs by User"));
+    assert!(chart_xml.contains("Share of Total Delivered Effort by User"));
+    assert!(chart_xml.contains("New vs Modified Lines Added by User"));
+
+    let _ = std::fs::remove_file(&path);
+}

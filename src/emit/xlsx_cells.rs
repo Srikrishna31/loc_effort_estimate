@@ -83,3 +83,23 @@ pub(super) fn write_cell_i64(
     };
     Ok(())
 }
+
+pub(super) fn write_cell_opt_f64(
+    worksheet: &mut rust_xlsxwriter::Worksheet,
+    row: u32,
+    col: u16,
+    value: Option<f64>,
+    fmt: Option<&Format>,
+) -> Result<()> {
+    match value {
+        Some(v) => match fmt {
+            Some(f) => worksheet.write_with_format(row, col, v, f)?,
+            None => worksheet.write(row, col, v)?,
+        },
+        None => match fmt {
+            Some(f) => worksheet.write_with_format(row, col, "", f)?,
+            None => worksheet.write(row, col, "")?,
+        },
+    };
+    Ok(())
+}

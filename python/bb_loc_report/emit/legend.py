@@ -28,6 +28,7 @@ def legend_columns() -> list[tuple[str, str]]:
         ("Added (Modified Files) / Removed (Modified Files)", "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed."),
         ("Comment/Source/Blank Lines Added/Removed", "--line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used."),
         ("Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change", "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- the XLSX LOC Report sheet omits these columns in favor of the separate Delivered sheet, one row per user)."),
+        ("Avg Delivered Lines/PR", "average Delivered Lines Added per PR, per user (Delivered Lines Added \u00f7 Delivered PRs) -- flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review. On the Delivered (Merged) Summary table/sheet only."),
         ("Closed PRs/Lines Added/Removed/Net/Total Change", "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline."),
         ("PR Link", "Bitbucket's web URL for the PR (PR rows only)."),
     ]

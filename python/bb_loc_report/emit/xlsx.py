@@ -1,5 +1,5 @@
 """The --output xlsx renderer: a three-sheet workbook (LOC Report, Legend,
-Delivered), optionally with the four native charts on the Delivered sheet.
+Delivered), optionally with the five native charts on the Delivered sheet.
 Requires openpyxl.
 """
 import sys
@@ -96,7 +96,8 @@ def write_xlsx(rows, outfile, charts=False):
             link_cell.font = link_font
 
     widths = [
-        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12, 40,
+        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12,
+        40,
     ]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
@@ -130,7 +131,7 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
     ws = wb.create_sheet("Delivered")
     headers = [
         "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
-        "Delivered Lines Net", "Delivered Total Change",
+        "Delivered Lines Net", "Delivered Total Change", "Avg Delivered Lines/PR",
         "Closed PRs", "New Lines Added", "Modified Lines Added",
     ]
     ws.append(headers)
@@ -141,9 +142,14 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
     for r in rows:
         if r["row_type"] != "total":
             continue
-        values = [
-            r["delivered_prs"] or 0,
-            r["delivered_lines_added"] or 0,
+        delivered_prs = r["delivered_prs"] or 0
+        delivered_lines_added = r["delivered_lines_added"] or 0
+        avg_delivered_lines_per_pr = (
+            delivered_lines_added / delivered_prs if delivered_prs > 0 else None
+        )
+        summable = [
+            delivered_prs,
+            delivered_lines_added,
             r["delivered_lines_removed"] or 0,
             r["delivered_lines_net"] or 0,
             r["delivered_lines_total_change"] or 0,
@@ -151,8 +157,8 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
             r["lines_added_new"] or 0,
             r["lines_added_modified"] or 0,
         ]
-        ws.append([r["user"], *values])
-        for i, v in enumerate(values):
+        ws.append([r["user"], *summable[:5], avg_delivered_lines_per_pr, *summable[5:]])
+        for i, v in enumerate(summable):
             grand[i] += v
 
     # Capture the per-user row range before appending GRAND TOTAL below, so
@@ -160,12 +166,13 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
     # much larger bar/slice distorting the scale.
     last_user_row = ws.max_row
 
-    ws.append(["GRAND TOTAL", *grand])
+    grand_avg = grand[1] / grand[0] if grand[0] > 0 else None
+    ws.append(["GRAND TOTAL", *grand[:5], grand_avg, *grand[5:]])
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
         cell.fill = grand_total_fill
 
-    widths = [20, 14, 18, 18, 16, 18, 12, 16, 18]
+    widths = [20, 14, 18, 18, 16, 18, 18, 12, 16, 18]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
@@ -174,12 +181,13 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
 
 
 def _write_delivered_charts(ws, last_user_row):
-    """Four charts covering different aspects of the same per-user
+    """Five charts covering different aspects of the same per-user
     Delivered data, stacked vertically starting at column K: added-vs-
     removed volume, merged-vs-closed PR split, each user's share of total
-    delivered effort, and a new-vs-modified breakdown of what they added.
-    All exclude the GRAND TOTAL row so per-user bars/slices aren't dwarfed
-    by the sum of everyone.
+    delivered effort, a new-vs-modified breakdown of what they added, and
+    average delivered lines per PR (reviewer-workload signal). All exclude
+    the GRAND TOTAL row so per-user bars/slices aren't dwarfed by the sum
+    of everyone.
     """
     from openpyxl.chart import BarChart, PieChart, Reference
     from openpyxl.chart.label import DataLabelList
@@ -202,7 +210,7 @@ def _write_delivered_charts(ws, last_user_row):
     pr_split.title = "Merged vs Closed PRs by User"
     pr_split.legend.position = "b"
     delivered_prs = Reference(ws, min_col=2, min_row=1, max_row=last_user_row)
-    closed_prs = Reference(ws, min_col=7, min_row=1, max_row=last_user_row)
+    closed_prs = Reference(ws, min_col=8, min_row=1, max_row=last_user_row)
     pr_split.add_data(delivered_prs, titles_from_data=True)
     pr_split.add_data(closed_prs, titles_from_data=True)
     pr_split.set_categories(categories)
@@ -223,9 +231,18 @@ def _write_delivered_charts(ws, last_user_row):
     new_vs_modified.overlap = 100
     new_vs_modified.title = "New vs Modified Lines Added by User"
     new_vs_modified.legend.position = "b"
-    new_added = Reference(ws, min_col=8, min_row=1, max_row=last_user_row)
-    modified_added = Reference(ws, min_col=9, min_row=1, max_row=last_user_row)
+    new_added = Reference(ws, min_col=9, min_row=1, max_row=last_user_row)
+    modified_added = Reference(ws, min_col=10, min_row=1, max_row=last_user_row)
     new_vs_modified.add_data(new_added, titles_from_data=True)
     new_vs_modified.add_data(modified_added, titles_from_data=True)
     new_vs_modified.set_categories(categories)
     ws.add_chart(new_vs_modified, "K49")
+
+    avg_lines_per_pr = BarChart()
+    avg_lines_per_pr.type = "col"
+    avg_lines_per_pr.title = "Average Delivered Lines per PR by User"
+    avg_lines_per_pr.legend.position = "b"
+    avg_col = Reference(ws, min_col=7, min_row=1, max_row=last_user_row)
+    avg_lines_per_pr.add_data(avg_col, titles_from_data=True)
+    avg_lines_per_pr.set_categories(categories)
+    ws.add_chart(avg_lines_per_pr, "K65")

@@ -78,9 +78,10 @@ pub struct Args {
     #[arg(long)]
     pub line_stats: bool,
 
-    /// with --output xlsx, add charts (lines added/removed, PR split,
-    /// contribution share, new-vs-modified) to the Delivered sheet; off by
-    /// default since charts increase file size and generation time
+    /// add charts (lines added/removed, PR split, contribution share,
+    /// new-vs-modified, avg lines/PR) to --output xlsx's Delivered sheet or
+    /// --output html's report; off by default since charts increase file
+    /// size and generation time
     #[arg(long)]
     pub charts: bool,
 }

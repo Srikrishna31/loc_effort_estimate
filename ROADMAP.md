@@ -146,28 +146,37 @@ no clone needed) or many more API calls.
 
 ---
 
-### 1.5 Average PR size per user
-**What:** Add `avg_lines_per_pr` (and maybe median) to each subtotal/total
-row — `lines_added / prs`, already computable from existing fields.
+### 1.5 Average PR size per user — ✅ implemented
+**What:** Add an average-lines-per-PR column, derived from existing
+fields, as a reviewer-workload signal.
 
 **Why:** Flags reviewers' workload — a user with the same total LOC as
 another but spread across 3x as many PRs has very different review
 overhead, and very large PRs (low PR count, high LOC) are harder to review
 well regardless of language/domain.
 
-**Design sketch:** Purely a derived column — no new data needed at all,
-just `stats.added as f64 / stats.prs as f64` (guard divide-by-zero) when
-building `summary_row`. Trivial to add to CSV/JSON; table/xlsx just need
-one more formatted number.
+Implemented as `Avg Delivered Lines/PR` on the Delivered (Merged) Summary
+table/sheet only (`delivered_lines_added / delivered_prs`, guarding
+divide-by-zero, per user and for the GRAND TOTAL row) — merged-only,
+consistent with this sheet's other merged-only columns, and avoiding
+double-booking the same signal onto both the headline (merged+closed)
+report and this summary. Deliberately **not** added to the main report
+table/CSV/JSON (a headline `Avg Lines/PR` was initially implemented there
+too, then removed as redundant). Also charted — a new "Average Delivered
+Lines per PR by User" column chart, included alongside the existing
+charts under the single `--charts` flag (XLSX Delivered sheet and HTML
+inline-SVG charts), rather than a new flag:
+- Rust: derived in `delivered_summary_rows()` (`src/emit/shared.rs`) and
+  `write_delivered_sheet()` (`src/emit/xlsx/mod.rs`); rendered in
+  `markdown.rs`, `html.rs`, `xlsx/mod.rs`; charted in
+  `src/emit/xlsx_charts.rs` and `src/emit/html.rs`.
+- Python: derived in `delivered_summary_rows()` (`emit/shared.py`) and
+  `_write_delivered_sheet()` (`emit/xlsx.py`); rendered in `markdown.py`,
+  `html.py`, `xlsx.py`; charted in `_write_delivered_charts()` (`xlsx.py`)
+  and `_render_delivered_charts_html()` (`html.py`).
 
-**Effort:** 🟢 small — pure arithmetic over fields already present, zero
-new API calls, zero new data model.
-
-**Open questions:** None really — this is close to a "just do it"
-candidate among all items here. Worth deciding whether to include median
-too (needs the per-PR list kept, which subtotal/total rows don't
-currently retain — `pr_details` does, so it's available without new
-fetches).
+Median was left out of scope (not requested; would need the per-PR list
+retained past subtotal/total aggregation).
 
 ---
 

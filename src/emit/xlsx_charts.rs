@@ -1,10 +1,10 @@
-//! The four native XLSX charts on the Delivered sheet, mirroring the
+//! The five native XLSX charts on the Delivered sheet, mirroring the
 //! inline-SVG HTML charts in `charts_svg.rs` exactly (same titles, same
 //! data, GRAND TOTAL excluded).
 use anyhow::Result;
 use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 
-/// Four charts covering different aspects of the same per-user Delivered
+/// Five charts covering different aspects of the same per-user Delivered
 /// data, stacked vertically starting at column K (past the data columns):
 /// added-vs-removed volume, merged-vs-closed PR split, each user's share of
 /// total delivered effort, and a new-vs-modified breakdown of what they
@@ -45,7 +45,7 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Closed PRs")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 6, last_user_row, 6));
+        .set_values(("Delivered", 1, 7, last_user_row, 7));
     pr_split.title().set_name("Merged vs Closed PRs by User");
     pr_split.legend().set_position(ChartLegendPosition::Bottom);
     sheet.insert_chart(16, chart_col, &pr_split)?;
@@ -67,12 +67,12 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("New Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 7, last_user_row, 7));
+        .set_values(("Delivered", 1, 8, last_user_row, 8));
     new_vs_modified
         .add_series()
         .set_name("Modified Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 8, last_user_row, 8));
+        .set_values(("Delivered", 1, 9, last_user_row, 9));
     new_vs_modified
         .title()
         .set_name("New vs Modified Lines Added by User");
@@ -80,6 +80,20 @@ pub(super) fn write_delivered_charts(
         .legend()
         .set_position(ChartLegendPosition::Bottom);
     sheet.insert_chart(48, chart_col, &new_vs_modified)?;
+
+    let mut avg_lines_per_pr = Chart::new(ChartType::Column);
+    avg_lines_per_pr
+        .add_series()
+        .set_name("Avg Delivered Lines/PR")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 6, last_user_row, 6));
+    avg_lines_per_pr
+        .title()
+        .set_name("Average Delivered Lines per PR by User");
+    avg_lines_per_pr
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    sheet.insert_chart(64, chart_col, &avg_lines_per_pr)?;
 
     Ok(())
 }

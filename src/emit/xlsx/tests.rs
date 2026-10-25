@@ -110,6 +110,7 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
             "Delivered Lines Removed",
             "Delivered Lines Net",
             "Delivered Total Change",
+            "Avg Delivered Lines/PR",
             "Closed PRs",
             "New Lines Added",
             "Modified Lines Added",
@@ -128,9 +129,10 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(krishna[3].as_i64(), Some(45));
     assert_eq!(krishna[4].as_i64(), Some(105));
     assert_eq!(krishna[5].as_i64(), Some(195));
-    assert_eq!(krishna[6].as_i64(), Some(1));
-    assert_eq!(krishna[7].as_i64(), Some(50));
-    assert_eq!(krishna[8].as_i64(), Some(100));
+    assert_eq!(krishna[6].as_f64(), Some(75.0));
+    assert_eq!(krishna[7].as_i64(), Some(1));
+    assert_eq!(krishna[8].as_i64(), Some(50));
+    assert_eq!(krishna[9].as_i64(), Some(100));
 
     let grand = &rows[2];
     assert_eq!(grand[0].to_string(), "GRAND TOTAL");
@@ -139,9 +141,10 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(grand[3].as_i64(), Some(45));
     assert_eq!(grand[4].as_i64(), Some(105));
     assert_eq!(grand[5].as_i64(), Some(195));
-    assert_eq!(grand[6].as_i64(), Some(1));
-    assert_eq!(grand[7].as_i64(), Some(50));
-    assert_eq!(grand[8].as_i64(), Some(100));
+    assert_eq!(grand[6].as_f64(), Some(75.0));
+    assert_eq!(grand[7].as_i64(), Some(1));
+    assert_eq!(grand[8].as_i64(), Some(50));
+    assert_eq!(grand[9].as_i64(), Some(100));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -208,6 +211,7 @@ fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
     assert!(chart_xml.contains("Merged vs Closed PRs by User"));
     assert!(chart_xml.contains("Share of Total Delivered Effort by User"));
     assert!(chart_xml.contains("New vs Modified Lines Added by User"));
+    assert!(chart_xml.contains("Average Delivered Lines per PR by User"));
 
     let _ = std::fs::remove_file(&path);
 }

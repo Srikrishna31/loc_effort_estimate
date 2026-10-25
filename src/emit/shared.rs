@@ -93,9 +93,9 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
     }
 }
 
-/// The 9 columns of the Delivered (Merged) Summary table, matching the
+/// The 10 columns of the Delivered (Merged) Summary table, matching the
 /// XLSX Delivered sheet.
-pub(super) fn delivered_summary_headers() -> [&'static str; 9] {
+pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     [
         "User",
         "Delivered PRs",
@@ -103,6 +103,7 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 9] {
         "Delivered Lines Removed",
         "Delivered Lines Net",
         "Delivered Total Change",
+        "Avg Delivered Lines/PR",
         "Closed PRs",
         "New Lines Added",
         "Modified Lines Added",
@@ -111,22 +112,34 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 9] {
 
 /// One row per user's merged-only totals (pulled from each `Total` row,
 /// same source data as the XLSX Delivered sheet), followed by a final
-/// `"GRAND TOTAL"` row summing every user. Shared by `render_markdown` and
+/// `"GRAND TOTAL"` row summing every user. `Avg Delivered Lines/PR` is
+/// derived here (not stored on `Row`) as `delivered_lines_added /
+/// delivered_prs`, guarding divide-by-zero — a reviewer-workload signal,
+/// since the same total delivered LOC spread across fewer, larger PRs is
+/// harder to review than many small ones. Shared by `render_markdown` and
 /// `render_html`.
 #[allow(clippy::type_complexity)]
 pub(super) fn delivered_summary_rows(
     rows: &[Row],
-) -> Vec<(String, u64, i64, i64, i64, i64, u64, i64, i64)> {
+) -> Vec<(String, u64, i64, i64, i64, i64, f64, u64, i64, i64)> {
     let mut result = Vec::new();
     let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
+        let delivered_prs = r.delivered_prs.unwrap_or(0);
+        let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
+        let avg_delivered_lines_per_pr = if delivered_prs > 0 {
+            delivered_lines_added as f64 / delivered_prs as f64
+        } else {
+            0.0
+        };
         let entry = (
             r.user.clone(),
-            r.delivered_prs.unwrap_or(0),
-            r.delivered_lines_added.unwrap_or(0),
+            delivered_prs,
+            delivered_lines_added,
             r.delivered_lines_removed.unwrap_or(0),
             r.delivered_lines_net.unwrap_or(0),
             r.delivered_lines_total_change.unwrap_or(0),
+            avg_delivered_lines_per_pr,
             r.closed_prs.unwrap_or(0),
             r.lines_added_new.unwrap_or(0),
             r.lines_added_modified.unwrap_or(0),
@@ -136,11 +149,16 @@ pub(super) fn delivered_summary_rows(
         grand.2 += entry.3;
         grand.3 += entry.4;
         grand.4 += entry.5;
-        grand.5 += entry.6;
-        grand.6 += entry.7;
-        grand.7 += entry.8;
+        grand.5 += entry.7;
+        grand.6 += entry.8;
+        grand.7 += entry.9;
         result.push(entry);
     }
+    let grand_avg = if grand.0 > 0 {
+        grand.1 as f64 / grand.0 as f64
+    } else {
+        0.0
+    };
     result.push((
         "GRAND TOTAL".to_string(),
         grand.0,
@@ -148,6 +166,7 @@ pub(super) fn delivered_summary_rows(
         grand.2,
         grand.3,
         grand.4,
+        grand_avg,
         grand.5,
         grand.6,
         grand.7,

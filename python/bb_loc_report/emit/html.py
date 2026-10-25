@@ -1,6 +1,6 @@
 """The --output html renderer: a standalone HTML document mirroring the
 XLSX workbook's three sections (Report, Delivered Summary, Legend), plus
-the same four charts as the XLSX Delivered sheet (as inline SVG) when
+the same five charts as the XLSX Delivered sheet (as inline SVG) when
 --charts is set.
 """
 from .charts_svg import svg_bar_chart, svg_pie_chart
@@ -47,7 +47,7 @@ _HTML_HEAD = """<!DOCTYPE html>
 
 
 def _render_delivered_charts_html(rows):
-    """The same four charts as the XLSX Delivered sheet (see
+    """The same five charts as the XLSX Delivered sheet (see
     write_delivered_charts in xlsx.py), rendered as inline SVG instead of
     XLSX native charts: added-vs-removed volume, merged-vs-closed PR
     split, each user's share of total delivered effort, and a
@@ -79,7 +79,7 @@ def _render_delivered_charts_html(rows):
             categories,
             [
                 ("Delivered (Merged) PRs", [r[1] for r in user_rows]),
-                ("Closed PRs", [r[6] for r in user_rows]),
+                ("Closed PRs", [r[7] for r in user_rows]),
             ],
         )
     )
@@ -95,10 +95,17 @@ def _render_delivered_charts_html(rows):
             "New vs Modified Lines Added by User",
             categories,
             [
-                ("New Lines Added", [r[7] for r in user_rows]),
-                ("Modified Lines Added", [r[8] for r in user_rows]),
+                ("New Lines Added", [r[8] for r in user_rows]),
+                ("Modified Lines Added", [r[9] for r in user_rows]),
             ],
             stacked=True,
+        )
+    )
+    out.append(
+        svg_bar_chart(
+            "Average Delivered Lines per PR by User",
+            categories,
+            [("Avg Delivered Lines/PR", [r[6] for r in user_rows])],
         )
     )
 
@@ -110,7 +117,7 @@ def render_html(rows, charts=False):
     """Renders the same three sections as the XLSX workbook (main report
     table, Delivered Summary, Legend) as a standalone HTML document, with
     the same shading/link colors as the XLSX output. With charts=True,
-    also adds the same four charts as the XLSX Delivered sheet, as inline
+    also adds the same five charts as the XLSX Delivered sheet, as inline
     SVG so the HTML stays a single self-contained file.
     """
     out = [_HTML_HEAD, "<body>\n<h1>LOC Report</h1>\n"]
@@ -139,14 +146,14 @@ def render_html(rows, charts=False):
     for h in delivered_summary_headers():
         out.append(f"<th>{_html_escape(h)}</th>")
     out.append("</tr></thead>\n<tbody>\n")
-    for user, prs, added, removed, net, total_change, closed, new_added, mod_added in (
-        delivered_summary_rows(rows)
-    ):
+    for (
+        user, prs, added, removed, net, total_change, avg_per_pr, closed, new_added, mod_added,
+    ) in delivered_summary_rows(rows):
         class_attr = ' class="grand-total"' if user == "GRAND TOTAL" else ""
         out.append(
             f"<tr{class_attr}><td>{_html_escape(user)}</td><td>{prs}</td><td>{added}</td>"
-            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{closed}</td>"
-            f"<td>{new_added}</td><td>{mod_added}</td></tr>\n"
+            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1f}</td>"
+            f"<td>{closed}</td><td>{new_added}</td><td>{mod_added}</td></tr>\n"
         )
     out.append("</tbody>\n</table>\n")
 

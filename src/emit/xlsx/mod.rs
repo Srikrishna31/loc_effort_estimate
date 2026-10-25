@@ -1,5 +1,5 @@
 //! The `--output xlsx` renderer: a three-sheet workbook (LOC Report,
-//! Legend, Delivered), optionally with the four native charts from
+//! Legend, Delivered), optionally with the five native charts from
 //! `xlsx_charts.rs` on the Delivered sheet.
 #[cfg(test)]
 mod tests;
@@ -7,7 +7,8 @@ mod tests;
 use super::legend::legend_columns;
 use super::shared::main_table_headers;
 use super::xlsx_cells::{
-    write_cell_i64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
+    write_cell_i64, write_cell_opt_f64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64,
+    write_cell_str,
 };
 use super::xlsx_charts::write_delivered_charts;
 use crate::rows::{Row, RowType};
@@ -148,6 +149,7 @@ fn write_delivered_sheet(
         "Delivered Lines Removed",
         "Delivered Lines Net",
         "Delivered Total Change",
+        "Avg Delivered Lines/PR",
         "Closed PRs",
         "New Lines Added",
         "Modified Lines Added",
@@ -159,17 +161,25 @@ fn write_delivered_sheet(
     let mut next_row = 1u32;
     let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
+        let delivered_prs = r.delivered_prs.unwrap_or(0);
+        let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
+        let avg_delivered_lines_per_pr = if delivered_prs > 0 {
+            Some(delivered_lines_added as f64 / delivered_prs as f64)
+        } else {
+            None
+        };
         write_cell_str(sheet, next_row, 0, &r.user, None)?;
         write_cell_opt_u64(sheet, next_row, 1, r.delivered_prs, None)?;
         write_cell_opt_i64(sheet, next_row, 2, r.delivered_lines_added, None)?;
         write_cell_opt_i64(sheet, next_row, 3, r.delivered_lines_removed, None)?;
         write_cell_opt_i64(sheet, next_row, 4, r.delivered_lines_net, None)?;
         write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_total_change, None)?;
-        write_cell_opt_u64(sheet, next_row, 6, r.closed_prs, None)?;
-        write_cell_opt_i64(sheet, next_row, 7, r.lines_added_new, None)?;
-        write_cell_opt_i64(sheet, next_row, 8, r.lines_added_modified, None)?;
-        grand.0 += r.delivered_prs.unwrap_or(0);
-        grand.1 += r.delivered_lines_added.unwrap_or(0);
+        write_cell_opt_f64(sheet, next_row, 6, avg_delivered_lines_per_pr, None)?;
+        write_cell_opt_u64(sheet, next_row, 7, r.closed_prs, None)?;
+        write_cell_opt_i64(sheet, next_row, 8, r.lines_added_new, None)?;
+        write_cell_opt_i64(sheet, next_row, 9, r.lines_added_modified, None)?;
+        grand.0 += delivered_prs;
+        grand.1 += delivered_lines_added;
         grand.2 += r.delivered_lines_removed.unwrap_or(0);
         grand.3 += r.delivered_lines_net.unwrap_or(0);
         grand.4 += r.delivered_lines_total_change.unwrap_or(0);
@@ -183,17 +193,23 @@ fn write_delivered_sheet(
     // much larger bar/slice distorting the scale.
     let last_user_row = next_row - 1;
 
+    let grand_avg = if grand.0 > 0 {
+        Some(grand.1 as f64 / grand.0 as f64)
+    } else {
+        None
+    };
     write_cell_str(sheet, next_row, 0, "GRAND TOTAL", Some(grand_total_fmt))?;
     write_cell_opt_u64(sheet, next_row, 1, Some(grand.0), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 2, Some(grand.1), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 3, Some(grand.2), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 4, Some(grand.3), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 5, Some(grand.4), Some(grand_total_fmt))?;
-    write_cell_opt_u64(sheet, next_row, 6, Some(grand.5), Some(grand_total_fmt))?;
-    write_cell_opt_i64(sheet, next_row, 7, Some(grand.6), Some(grand_total_fmt))?;
-    write_cell_opt_i64(sheet, next_row, 8, Some(grand.7), Some(grand_total_fmt))?;
+    write_cell_opt_f64(sheet, next_row, 6, grand_avg, Some(grand_total_fmt))?;
+    write_cell_opt_u64(sheet, next_row, 7, Some(grand.5), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 8, Some(grand.6), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 9, Some(grand.7), Some(grand_total_fmt))?;
 
-    let widths: [f64; 9] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 12.0, 16.0, 18.0];
+    let widths: [f64; 10] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }

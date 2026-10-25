@@ -77,12 +77,12 @@ def row_style_class(row_type):
 
 
 def delivered_summary_headers():
-    """The 9 columns of the Delivered (Merged) Summary table, matching the
+    """The 10 columns of the Delivered (Merged) Summary table, matching the
     XLSX Delivered sheet.
     """
     return [
         "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
-        "Delivered Lines Net", "Delivered Total Change",
+        "Delivered Lines Net", "Delivered Total Change", "Avg Delivered Lines/PR",
         "Closed PRs", "New Lines Added", "Modified Lines Added",
     ]
 
@@ -90,17 +90,29 @@ def delivered_summary_headers():
 def delivered_summary_rows(rows):
     """One row per user's merged-only totals (pulled from each "total" row,
     same source data as the XLSX Delivered sheet), followed by a final
-    "GRAND TOTAL" row summing every user. Shared by render_markdown and
+    "GRAND TOTAL" row summing every user. "Avg Delivered Lines/PR" is
+    derived here (not stored on the row dict) as delivered_lines_added /
+    delivered_prs, guarding divide-by-zero -- a reviewer-workload signal,
+    since the same total delivered LOC spread across fewer, larger PRs is
+    harder to review than many small ones. Shared by render_markdown and
     render_html.
     """
     result = []
+    # [prs, added, removed, net, total_change, closed, new_added, mod_added];
+    # avg_delivered_lines_per_pr is derived from grand[0]/grand[1] afterwards,
+    # not accumulated directly (summing per-user averages would be wrong).
     grand = [0, 0, 0, 0, 0, 0, 0, 0]
     for r in rows:
         if r["row_type"] != "total":
             continue
-        values = [
-            r["delivered_prs"] or 0,
-            r["delivered_lines_added"] or 0,
+        delivered_prs = r["delivered_prs"] or 0
+        delivered_lines_added = r["delivered_lines_added"] or 0
+        avg_delivered_lines_per_pr = (
+            delivered_lines_added / delivered_prs if delivered_prs > 0 else 0.0
+        )
+        summable = [
+            delivered_prs,
+            delivered_lines_added,
             r["delivered_lines_removed"] or 0,
             r["delivered_lines_net"] or 0,
             r["delivered_lines_total_change"] or 0,
@@ -108,8 +120,11 @@ def delivered_summary_rows(rows):
             r["lines_added_new"] or 0,
             r["lines_added_modified"] or 0,
         ]
-        for i, v in enumerate(values):
+        for i, v in enumerate(summable):
             grand[i] += v
-        result.append((r["user"], *values))
-    result.append(("GRAND TOTAL", *grand))
+        result.append((
+            r["user"], *summable[:5], avg_delivered_lines_per_pr, *summable[5:],
+        ))
+    grand_avg = grand[1] / grand[0] if grand[0] > 0 else 0.0
+    result.append(("GRAND TOTAL", *grand[:5], grand_avg, *grand[5:]))
     return result

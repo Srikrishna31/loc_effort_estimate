@@ -1,4 +1,4 @@
-"""The --output xlsx renderer: a three-sheet workbook (LOC Report, Legend,
+"""The .xlsx outfile renderer: a three-sheet workbook (LOC Report, Legend,
 Delivered), optionally with the six native charts on the Delivered sheet.
 Requires openpyxl.
 """
@@ -17,7 +17,7 @@ def write_xlsx(rows, outfile, charts=False):
         from openpyxl.styles import Font, PatternFill
     except ImportError:
         print(
-            "ERROR: --output xlsx requires the 'openpyxl' package "
+            "ERROR: --outfile ending in .xlsx requires the 'openpyxl' package "
             "(pip install openpyxl)",
             file=sys.stderr,
         )

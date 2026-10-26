@@ -1,4 +1,4 @@
-//! The `--output csv` renderer: one row per `Row`, every field as its own
+//! The `.csv` outfile renderer: one row per `Row`, every field as its own
 //! column (the only format that exposes delivered/closed columns
 //! alongside the headline figures in a single flat table).
 use super::shared::{opt_i64, opt_u64};

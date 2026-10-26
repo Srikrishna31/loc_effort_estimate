@@ -1,4 +1,4 @@
-"""The --output html renderer: a standalone HTML document mirroring the
+"""The .html/.htm outfile renderer: a standalone HTML document mirroring the
 XLSX workbook's three sections (Report, Delivered Summary, Legend), plus
 the same six charts as the XLSX Delivered sheet (as inline SVG) when
 --charts is set.

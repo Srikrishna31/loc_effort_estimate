@@ -1,5 +1,6 @@
-//! The plain-text `--output table` renderer: one indented block per
-//! user/repo/PR, ending with a grand total and the legend.
+//! The plain-text table renderer (the default, or `.txt`/`.text` outfile):
+//! one indented block per user/repo/PR, ending with a grand total and the
+//! legend.
 use super::legend::legend;
 use crate::rows::{Row, RowType};
 

@@ -1,6 +1,8 @@
-use clap::{Parser, ValueEnum};
+use clap::Parser;
+use std::fmt;
+use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
     Table,
     Csv,
@@ -10,21 +12,85 @@ pub enum OutputFormat {
     Html,
 }
 
+impl OutputFormat {
+    /// Map a file extension (as returned by `Path::extension`, without the
+    /// leading dot, already lowercased) to its output format. Returns `None`
+    /// for an extension this tool doesn't know how to write.
+    fn from_extension(ext: &str) -> Option<Self> {
+        match ext {
+            "csv" => Some(Self::Csv),
+            "json" => Some(Self::Json),
+            "xlsx" => Some(Self::Xlsx),
+            "md" | "markdown" => Some(Self::Markdown),
+            "html" | "htm" => Some(Self::Html),
+            "txt" | "text" => Some(Self::Table),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for OutputFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::Table => "table",
+            Self::Csv => "csv",
+            Self::Json => "json",
+            Self::Xlsx => "xlsx",
+            Self::Markdown => "markdown",
+            Self::Html => "html",
+        };
+        write!(f, "{name}")
+    }
+}
+
+/// Resolve the output format from `--outfile`'s extension: no `--outfile`
+/// defaults to the plain-text table on stdout; a recognized extension picks
+/// that format; an unrecognized or missing extension is an error so a typo
+/// never silently produces the wrong file shape.
+pub fn resolve_output_format(outfile: Option<&str>) -> Result<OutputFormat, String> {
+    let Some(path) = outfile else {
+        return Ok(OutputFormat::Table);
+    };
+
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase);
+
+    match ext {
+        Some(ext) => OutputFormat::from_extension(&ext).ok_or_else(|| {
+            format!(
+                "unsupported --outfile extension '.{ext}' (expected one of: \
+                 .csv, .json, .xlsx, .md/.markdown, .html/.htm, .txt)"
+            )
+        }),
+        None => Err(format!(
+            "--outfile '{path}' has no file extension, so the output format \
+             can't be determined (expected one of: .csv, .json, .xlsx, \
+             .md/.markdown, .html/.htm, .txt)"
+        )),
+    }
+}
+
 /// Calculate lines-of-code changed from merged Bitbucket Cloud PRs, for a given
 /// list of users across a given list of repos.
 ///
 /// Auth: set BB_API_TOKEN in the environment. The token is sent as a Bearer
 /// token (scope needed: `pullrequest`, read-only).
 ///
+/// The output format is deciphered from --outfile's extension (.csv, .json,
+/// .xlsx, .md/.markdown, .html/.htm, .txt); with no --outfile, the plain
+/// table format is printed to stdout.
+///
 /// Usage:
 ///   export BB_API_TOKEN=xxxxx
-///   bb_loc_report --config report_settings.yaml --output csv
+///   bb_loc_report --config report_settings.yaml --outfile report.csv
 ///
 ///   # resolve usernames to UUIDs for report_settings.yaml (needs 'account' scope)
 ///   bb_loc_report --config report_settings.yaml --list-members --filter bhargav
 ///
 ///   # export to Excel
-///   bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx
+///   bb_loc_report --config report_settings.yaml --outfile report.xlsx
 #[derive(Debug, Parser)]
 #[command(author, version, about, long_about = None, verbatim_doc_comment)]
 pub struct Args {
@@ -39,10 +105,9 @@ pub struct Args {
     #[arg(long)]
     pub until: Option<String>,
 
-    #[arg(long, value_enum, default_value = "table")]
-    pub output: OutputFormat,
-
-    /// write output to this file (required for --output xlsx)
+    /// write output to this file; its extension picks the format (.csv,
+    /// .json, .xlsx, .md/.markdown, .html/.htm, .txt); with no --outfile,
+    /// the plain table format is printed to stdout
     #[arg(long)]
     pub outfile: Option<String>,
 
@@ -86,9 +151,9 @@ pub struct Args {
     pub line_stats: bool,
 
     /// add charts (lines added/removed, PR split, contribution share,
-    /// new-vs-modified, avg lines/PR) to --output xlsx's Delivered sheet or
-    /// --output html's report; off by default since charts increase file
-    /// size and generation time
+    /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
+    /// or an .html outfile's report; off by default since charts increase
+    /// file size and generation time
     #[arg(long)]
     pub charts: bool,
 }
@@ -103,7 +168,6 @@ mod tests {
     fn defaults_match_python_argparse_defaults() {
         let args = Args::parse_from(["bb_loc_report"]);
         assert_eq!(args.config, "report_settings.yaml");
-        assert_eq!(args.output, OutputFormat::Table);
         assert_eq!(args.since, None);
         assert_eq!(args.until, None);
         assert_eq!(args.outfile, None);
@@ -127,8 +191,6 @@ mod tests {
             "2026-01-01",
             "--until",
             "2026-06-30",
-            "--output",
-            "xlsx",
             "--outfile",
             "report.xlsx",
             "--cache",
@@ -137,7 +199,6 @@ mod tests {
         assert_eq!(args.config, "custom.yaml");
         assert_eq!(args.since.as_deref(), Some("2026-01-01"));
         assert_eq!(args.until.as_deref(), Some("2026-06-30"));
-        assert_eq!(args.output, OutputFormat::Xlsx);
         assert_eq!(args.outfile.as_deref(), Some("report.xlsx"));
         assert_eq!(args.cache.as_deref(), Some("cache.json"));
     }
@@ -190,23 +251,39 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_output_format() {
-        let result = Args::try_parse_from(["bb_loc_report", "--output", "yaml"]);
-        assert!(result.is_err());
+    fn no_outfile_defaults_to_table() {
+        assert_eq!(resolve_output_format(None).unwrap(), OutputFormat::Table);
     }
 
     #[test]
-    fn all_output_format_values_are_accepted() {
-        for (flag, expected) in [
-            ("table", OutputFormat::Table),
-            ("csv", OutputFormat::Csv),
-            ("json", OutputFormat::Json),
-            ("xlsx", OutputFormat::Xlsx),
-            ("markdown", OutputFormat::Markdown),
-            ("html", OutputFormat::Html),
+    fn every_known_extension_resolves_to_its_format() {
+        for (path, expected) in [
+            ("report.csv", OutputFormat::Csv),
+            ("report.json", OutputFormat::Json),
+            ("report.xlsx", OutputFormat::Xlsx),
+            ("report.md", OutputFormat::Markdown),
+            ("report.markdown", OutputFormat::Markdown),
+            ("report.html", OutputFormat::Html),
+            ("report.htm", OutputFormat::Html),
+            ("report.txt", OutputFormat::Table),
+            ("REPORT.CSV", OutputFormat::Csv),
+            ("dir/with.dots/report.XLSX", OutputFormat::Xlsx),
         ] {
-            let args = Args::parse_from(["bb_loc_report", "--output", flag]);
-            assert_eq!(args.output, expected);
+            assert_eq!(resolve_output_format(Some(path)).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn rejects_unknown_extension() {
+        let result = resolve_output_format(Some("report.yaml"));
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("unsupported"));
+    }
+
+    #[test]
+    fn rejects_outfile_with_no_extension() {
+        let result = resolve_output_format(Some("report"));
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("no file extension"));
     }
 }

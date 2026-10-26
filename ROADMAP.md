@@ -530,8 +530,9 @@ valid" (useful if wired into a CI pre-check step).
 ## 5. Output / integration
 
 ### 5.1 Markdown output format
-**What:** A `--output markdown` mode producing a GitHub/Bitbucket-flavored
-Markdown table, suitable for pasting into a wiki page or PR description.
+**What:** A Markdown output mode (selected via a `.md`/`.markdown`
+`--outfile`) producing a GitHub/Bitbucket-flavored Markdown table, suitable
+for pasting into a wiki page or PR description.
 
 **Why:** The existing `table` format is plain-text/monospace and not
 renderable as a table outside a code block; `csv`/`json` need external

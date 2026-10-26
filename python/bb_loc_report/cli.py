@@ -1,7 +1,49 @@
 """Argument parsing."""
 import argparse
+import os
 
 from .filters import DEFAULT_EXCLUDE_PATTERNS, DEFAULT_TEST_FILE_PATTERNS
+
+_EXTENSION_TO_FORMAT = {
+    "csv": "csv",
+    "json": "json",
+    "xlsx": "xlsx",
+    "md": "markdown",
+    "markdown": "markdown",
+    "html": "html",
+    "htm": "html",
+    "txt": "table",
+    "text": "table",
+}
+
+
+def resolve_output_format(outfile):
+    """Decipher the output format from `outfile`'s extension: no `outfile`
+    defaults to the plain-text table on stdout; a recognized extension picks
+    that format; an unrecognized or missing extension raises ValueError so a
+    typo never silently produces the wrong file shape.
+    """
+    if not outfile:
+        return "table"
+
+    _, ext = os.path.splitext(outfile)
+    ext = ext[1:].lower()  # drop the leading "."
+
+    if not ext:
+        raise ValueError(
+            f"--outfile '{outfile}' has no file extension, so the output "
+            "format can't be determined (expected one of: .csv, .json, "
+            ".xlsx, .md/.markdown, .html/.htm, .txt)"
+        )
+
+    fmt = _EXTENSION_TO_FORMAT.get(ext)
+    if fmt is None:
+        raise ValueError(
+            f"unsupported --outfile extension '.{ext}' (expected one of: "
+            ".csv, .json, .xlsx, .md/.markdown, .html/.htm, .txt)"
+        )
+    return fmt
+
 
 _DOC = """
 Calculate lines-of-code changed from merged Bitbucket Cloud PRs, for a given
@@ -10,15 +52,19 @@ list of users across a given list of repos.
 Auth: set BB_API_TOKEN in the environment. The token is sent as a Bearer
 token (scope needed: `pullrequest`, read-only).
 
+The output format is deciphered from --outfile's extension (.csv, .json,
+.xlsx, .md/.markdown, .html/.htm, .txt); with no --outfile, the plain
+table format is printed to stdout.
+
 Usage:
     export BB_API_TOKEN=xxxxx
-    python3 -m bb_loc_report --config report_settings.yaml --output csv
+    python3 -m bb_loc_report --config report_settings.yaml --outfile report.csv
 
     # resolve usernames to UUIDs for report_settings.yaml (needs 'account' scope)
     python3 -m bb_loc_report --config report_settings.yaml --list-members --filter bhargav
 
     # export to Excel (needs the 'openpyxl' package: pip install openpyxl)
-    python3 -m bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx
+    python3 -m bb_loc_report --config report_settings.yaml --outfile report.xlsx
 
     # include per-file rows, with extra build-system patterns excluded
     python3 -m bb_loc_report --config report_settings.yaml --file-details --exclude "*.generated.go"
@@ -31,14 +77,11 @@ def parse_args():
     p.add_argument("--since", default=None, help="ISO date, overrides config")
     p.add_argument("--until", default=None, help="ISO date, overrides config")
     p.add_argument(
-        "--output",
-        choices=["table", "csv", "json", "xlsx", "markdown", "html"],
-        default="table",
-    )
-    p.add_argument(
         "--outfile",
         default=None,
-        help="write output to this file (required for --output xlsx)",
+        help="write output to this file; its extension picks the format "
+        "(.csv, .json, .xlsx, .md/.markdown, .html/.htm, .txt); with no "
+        "--outfile, the plain table format is printed to stdout",
     )
     p.add_argument(
         "--cache", default=None, help="path to a JSON cache file for PR diffstats"
@@ -91,8 +134,8 @@ def parse_args():
         "--charts",
         action="store_true",
         help="add charts (lines added/removed, PR split, contribution share, "
-        "new-vs-modified, avg lines/PR) to --output xlsx's Delivered sheet or "
-        "--output html's report; off by default since charts increase file "
-        "size and generation time",
+        "new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered "
+        "sheet or an .html outfile's report; off by default since charts "
+        "increase file size and generation time",
     )
     return p.parse_args()

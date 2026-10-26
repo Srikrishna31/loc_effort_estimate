@@ -1,4 +1,4 @@
-//! The `--output xlsx` renderer: a three-sheet workbook (LOC Report,
+//! The `.xlsx` outfile renderer: a three-sheet workbook (LOC Report,
 //! Legend, Delivered), optionally with the five native charts from
 //! `xlsx_charts.rs` on the Delivered sheet.
 #[cfg(test)]

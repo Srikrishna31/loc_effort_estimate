@@ -199,8 +199,7 @@ Both implementations accept the same flags:
 | `--config PATH` | Path to the YAML config (default: `report_settings.yaml`) |
 | `--since DATE` | ISO date, overrides `since` from config |
 | `--until DATE` | ISO date, overrides `until` from config |
-| `--output {table,csv,json,xlsx,markdown,html}` | Output format (default: `table`) |
-| `--outfile PATH` | Write output to this file instead of stdout (**required** for `--output xlsx`) |
+| `--outfile PATH` | Write output to this file; its extension picks the format (`.csv`, `.json`, `.xlsx`, `.md`/`.markdown`, `.html`/`.htm`, `.txt`). With no `--outfile`, the plain table format is printed to stdout. An unsupported or missing extension is an error. |
 | `--cache PATH` | Path to a JSON file used to cache diffstats across runs |
 | `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
 | `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
@@ -208,7 +207,16 @@ Both implementations accept the same flags:
 | `--test-pattern PATTERN` | Glob pattern of file paths to classify as test files; repeatable, appended on top of `test_file_patterns` from config |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
-| `--charts` | With `--output xlsx` or `--output html`, add charts covering the Delivered summary (see below); off by default |
+| `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
+
+The output format is no longer chosen with a separate flag: it's deciphered
+from `--outfile`'s extension, so `--outfile report.csv` writes CSV,
+`--outfile report.xlsx` writes an Excel workbook, and so on. Omitting
+`--outfile` prints the plain table format to stdout. Passing an extension
+this tool doesn't know how to write (e.g. `.yaml`) or a path with no
+extension at all is an error — it's reported immediately (before any
+Bitbucket API calls) rather than silently falling back to some default
+format.
 
 ### Examples
 
@@ -217,13 +225,13 @@ Both implementations accept the same flags:
 bb_loc_report --config report_settings.yaml
 
 # CSV report, filtered to a custom date range
-bb_loc_report --config report_settings.yaml --since 2025-01-01 --until 2025-12-31 --output csv --outfile report.csv
+bb_loc_report --config report_settings.yaml --since 2025-01-01 --until 2025-12-31 --outfile report.csv
 
 # JSON report
-bb_loc_report --config report_settings.yaml --output json --outfile report.json
+bb_loc_report --config report_settings.yaml --outfile report.json
 
 # Excel report (bold header row, shaded subtotal/total rows)
-bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx
+bb_loc_report --config report_settings.yaml --outfile report.xlsx
 
 # Speed up repeat runs by caching diffstats
 bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
@@ -238,13 +246,13 @@ bb_loc_report --config report_settings.yaml --file-details --exclude "*.generate
 bb_loc_report --config report_settings.yaml --line-stats
 
 # Excel report with charts on the Delivered sheet
-bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx --charts
+bb_loc_report --config report_settings.yaml --outfile report.xlsx --charts
 
 # Markdown report (e.g. for a wiki page or PR description)
-bb_loc_report --config report_settings.yaml --output markdown --outfile report.md
+bb_loc_report --config report_settings.yaml --outfile report.md
 
 # Standalone styled HTML report
-bb_loc_report --config report_settings.yaml --output html --outfile report.html
+bb_loc_report --config report_settings.yaml --outfile report.html
 ```
 
 ### Sample table output
@@ -379,18 +387,18 @@ needed:
 Charts are off by default since they increase file size and generation
 time; without `--charts`, the Delivered sheet is data-only.
 
-`--output html` renders the same six charts as inline SVG (no JS, no
+An `.html` `--outfile` renders the same six charts as inline SVG (no JS, no
 external resources, so the HTML report stays a single self-contained
 file) when `--charts` is passed — same titles, same data (GRAND TOTAL
 excluded), visually matching the XLSX versions (same accent colors).
-`--output markdown` has no chart support, since plain Markdown tables have
-no native way to embed a chart.
+A `.md`/`.markdown` `--outfile` has no chart support, since plain Markdown
+tables have no native way to embed a chart.
 
 ### Markdown and HTML output
 
-`--output markdown` and `--output html` both mirror the XLSX workbook's
-structure as three sections in a single document, rather than one flat
-table or one table per user:
+A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both
+mirror the XLSX workbook's structure as three sections in a single
+document, rather than one flat table or one table per user:
 
 1. **Report** — the main PR/file/subtotal/total/grand-total table (same 27
    columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
@@ -416,7 +424,9 @@ rows shaded light grey, and the PR Link rendered as a blue underlined
 colors used by the XLSX writer.
 
 Both formats write to stdout by default (same as `table`/`csv`/`json`);
-`--outfile` is optional, unlike `--output xlsx` which requires it.
+`--outfile` is optional for them, unlike a `.xlsx` extension (there's no
+sensible way to write a binary XLSX workbook to stdout) — see "Notes &
+limitations" below.
 
 The report always ends with one **grand total** row — the sum of every
 user's `TOTAL` row (PRs, lines added/removed/net/total-change, new/modified
@@ -510,7 +520,7 @@ export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
 Or run directly without a separate build step:
 
 ```bash
-cargo run --release -- --config report_settings.yaml --output csv --outfile report.csv
+cargo run --release -- --config report_settings.yaml --outfile report.csv
 ```
 
 Opening the repo root in an IDE (VS Code + rust-analyzer, RustRover, etc.)
@@ -579,7 +589,9 @@ The test suite (95 tests) covers every module:
   boundaries.
 - **`cli.rs`** — default values, all long flags, `--list-members`/`--filter`,
   repeated `--exclude` + `--file-details`, repeated `--test-pattern`,
-  valid/invalid `--output` values.
+  `resolve_output_format`'s extension → format mapping (every known
+  extension, case-insensitively, plus the no-`--outfile`/unknown-extension/
+  no-extension error paths).
 - **`emit.rs`** — table rendering (new/modified annotations, indented file
   rows, the trailing grand-total line), CSV header + row count (including
   `file` and `grand_total` rows), JSON round-trip, Markdown/HTML structure
@@ -628,7 +640,7 @@ cd bb_loc_report/python
 pip install -r <(python3 -c "import tomllib,sys; d=tomllib.load(open('pyproject.toml','rb')); print('\n'.join(d['project']['dependencies']))")
 # or simply:
 pip install requests PyYAML
-pip install openpyxl   # only needed for --output xlsx
+pip install openpyxl   # only needed for an .xlsx --outfile
 
 export BB_API_TOKEN=xxxxxxxxxxxxxxxxxxxx
 python3 -m bb_loc_report --config ../report_settings.yaml
@@ -667,7 +679,7 @@ bb-loc-report --config ../report_settings.yaml
 Dependencies (`python/pyproject.toml`):
 - `requests` — HTTP client
 - `PyYAML` — config parsing
-- `openpyxl` (optional) — only required for `--output xlsx`
+- `openpyxl` (optional) — only required for an `.xlsx` `--outfile`
 
 ---
 
@@ -681,8 +693,11 @@ Dependencies (`python/pyproject.toml`):
 - Rate limiting (HTTP 429) and transient server errors (5xx) are retried
   with exponential backoff (and `Retry-After` is honored when Bitbucket sends
   it) — up to 5 attempts before giving up.
-- `--output xlsx` requires `--outfile` in both implementations (there's no
-  sensible way to write a binary XLSX workbook to stdout).
+- An `.xlsx` `--outfile` obviously can't be skipped in favor of stdout in
+  either implementation (there's no sensible way to write a binary XLSX
+  workbook to stdout) — but since the format comes from `--outfile`'s
+  extension, this isn't a special case to remember: omit `--outfile` and
+  you get the table format, give it a `.xlsx` path and you get Excel.
 - The diffstat cache stores the **raw, unfiltered per-file diffstat
   entries** per PR (`{"workspace/repo/pr_id": {"v": 2, "files": [...]}}`),
   not a pre-summed total — so changing `exclude_patterns`/`--exclude`

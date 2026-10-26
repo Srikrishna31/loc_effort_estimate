@@ -1,7 +1,9 @@
-//! Render `Row`s into any of the supported `--output` formats and write
-//! them to stdout or `--outfile`. Each format has its own submodule;
-//! `shared.rs`/`legend.rs` hold the layout data every renderer draws from
-//! so headers/columns/descriptions stay in sync across formats.
+//! Render `Row`s into any of the supported output formats and write them to
+//! stdout or `--outfile` (the format is deciphered from `--outfile`'s
+//! extension by `cli::resolve_output_format`; no `--outfile` means plain
+//! table on stdout). Each format has its own submodule; `shared.rs`/
+//! `legend.rs` hold the layout data every renderer draws from so headers/
+//! columns/descriptions stay in sync across formats.
 mod charts_svg;
 mod csv;
 mod html;
@@ -23,9 +25,11 @@ use std::fs;
 pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool) -> Result<()> {
     match fmt {
         OutputFormat::Xlsx => {
+            // `cli::resolve_output_format` only ever returns `Xlsx` when
+            // `outfile` has a `.xlsx` extension, so `outfile` is always
+            // `Some` here.
             let Some(path) = outfile else {
-                eprintln!("ERROR: --outfile is required for --output xlsx");
-                std::process::exit(1);
+                unreachable!("xlsx format implies an outfile");
             };
             xlsx::write_xlsx(rows, path, charts)?;
             eprintln!("Written to {path}");

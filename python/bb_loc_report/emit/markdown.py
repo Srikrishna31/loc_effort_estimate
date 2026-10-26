@@ -1,4 +1,4 @@
-"""The --output markdown renderer: GitHub/Bitbucket-flavored Markdown
+"""The .md/.markdown outfile renderer: GitHub/Bitbucket-flavored Markdown
 mirroring the XLSX workbook's three sections (Report, Delivered Summary,
 Legend). No chart support (Markdown has no inline-image-free way to draw
 one).

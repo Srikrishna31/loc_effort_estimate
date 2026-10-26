@@ -6,13 +6,13 @@ token (scope needed: `pullrequest`, read-only).
 
 Usage:
     export BB_API_TOKEN=xxxxx
-    python3 -m bb_loc_report --config report_settings.yaml --output csv
+    python3 -m bb_loc_report --config report_settings.yaml --outfile report.csv
 
     # resolve usernames to UUIDs for report_settings.yaml (needs 'account' scope)
     python3 -m bb_loc_report --config report_settings.yaml --list-members --filter bhargav
 
     # export to Excel (needs the 'openpyxl' package: pip install openpyxl)
-    python3 -m bb_loc_report --config report_settings.yaml --output xlsx --outfile report.xlsx
+    python3 -m bb_loc_report --config report_settings.yaml --outfile report.xlsx
 
     # include per-file rows, with extra build-system patterns excluded
     python3 -m bb_loc_report --config report_settings.yaml --file-details --exclude "*.generated.go"
@@ -26,7 +26,7 @@ import requests
 from .bitbucket import BitbucketClient
 from .build_rows import build_rows
 from .cache import load_cache, save_cache
-from .cli import parse_args
+from .cli import parse_args, resolve_output_format
 from .comments import build_comment_style_tables
 from .config import load_config
 from .dateutil_ import to_utc_dt
@@ -44,6 +44,13 @@ __all__ = ["main"]
 def main():
     start = time.perf_counter()
     args = parse_args()
+
+    try:
+        output_format = resolve_output_format(args.outfile)
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+
     config = load_config(args.config)
 
     token = os.environ.get("BB_API_TOKEN")
@@ -122,7 +129,7 @@ def main():
     elapsed = time.perf_counter() - start
     print(f"Total time: {format_duration(elapsed)}", file=sys.stderr)
 
-    emit(rows, args.output, args.outfile, args.charts)
+    emit(rows, output_format, args.outfile, args.charts)
 
 
 if __name__ == "__main__":

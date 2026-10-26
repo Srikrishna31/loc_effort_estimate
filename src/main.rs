@@ -43,6 +43,15 @@ fn main() {
 fn run() -> Result<()> {
     let start = Instant::now();
     let args = Args::parse();
+
+    let fmt = match cli::resolve_output_format(args.outfile.as_deref()) {
+        Ok(fmt) => fmt,
+        Err(e) => {
+            eprintln!("ERROR: {e}");
+            std::process::exit(1);
+        }
+    };
+
     let config = config::load_config(&args.config)?;
 
     let token = std::env::var("BB_API_TOKEN").ok();
@@ -133,6 +142,6 @@ fn run() -> Result<()> {
         format_duration(start.elapsed().as_secs_f64())
     );
 
-    emit::emit(&rows, args.output, args.outfile.as_deref(), args.charts)?;
+    emit::emit(&rows, fmt, args.outfile.as_deref(), args.charts)?;
     Ok(())
 }

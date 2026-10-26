@@ -1,7 +1,9 @@
-"""Render output rows into any of the supported --output formats and write
-them to stdout or --outfile. Each format has its own submodule; shared.py/
-legend.py hold the layout data every renderer draws from so headers/
-columns/descriptions stay in sync across formats.
+"""Render output rows into any of the supported output formats and write
+them to stdout or --outfile (the format is deciphered from --outfile's
+extension by cli.resolve_output_format; no --outfile means plain table on
+stdout). Each format has its own submodule; shared.py/legend.py hold the
+layout data every renderer draws from so headers/columns/descriptions stay
+in sync across formats.
 """
 import csv
 import io
@@ -16,9 +18,8 @@ from .xlsx import write_xlsx
 
 def emit(rows, fmt, outfile, charts=False):
     if fmt == "xlsx":
-        if not outfile:
-            print("ERROR: --outfile is required for --output xlsx", file=sys.stderr)
-            sys.exit(1)
+        # cli.resolve_output_format only ever returns "xlsx" when outfile
+        # has a .xlsx extension, so outfile is always set here.
         write_xlsx(rows, outfile, charts)
         print(f"Written to {outfile}", file=sys.stderr)
         return

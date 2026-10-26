@@ -1,0 +1,291 @@
+import json
+import sys
+
+import pytest
+import responses
+
+from bb_loc_report import main
+from bb_loc_report.bitbucket import API_ROOT
+
+WORKSPACE = "aevainc"
+REPO = "eve"
+
+
+def _config_yaml(path, **overrides):
+    content = {
+        "workspace": WORKSPACE,
+        "repos": [REPO],
+        "users": ["{alice-uuid}"],
+    }
+    content.update(overrides)
+    import yaml
+
+    with open(path, "w") as f:
+        yaml.safe_dump(content, f)
+
+
+def _mock_bitbucket_backend(pr_dest_branch="main"):
+    responses.add(
+        responses.GET,
+        f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests",
+        json={
+            "values": [
+                {
+                    "id": 1,
+                    "state": "MERGED",
+                    "updated_on": "2026-01-01T00:00:00Z",
+                    "title": "Add feature",
+                    "author": {"uuid": "{alice-uuid}", "display_name": "Alice"},
+                    "destination": {"branch": {"name": pr_dest_branch}},
+                }
+            ]
+        },
+        status=200,
+    )
+    responses.add(
+        responses.GET,
+        f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests/1/diffstat",
+        json={
+            "values": [
+                {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "src/a.py"}},
+            ]
+        },
+        status=200,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _bb_token(monkeypatch):
+    monkeypatch.setenv("BB_API_TOKEN", "dummy-token")
+
+
+def _run_main(args, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["bb_loc_report"] + args)
+    main()
+
+
+class TestMainEndToEnd:
+    @responses.activate
+    def test_default_table_output_to_stdout(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+        _mock_bitbucket_backend()
+
+        _run_main(["--config", config_path, "--quiet"], monkeypatch)
+
+        out = capsys.readouterr().out
+        assert "Alice" in out
+        assert "Add feature" in out
+        assert "GRAND TOTAL:" in out
+
+    @responses.activate
+    def test_json_outfile_end_to_end(self, tmp_path, monkeypatch):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(config_path)
+        _mock_bitbucket_backend()
+
+        _run_main(["--config", config_path, "--outfile", outfile, "--quiet"], monkeypatch)
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        assert any(r["row_type"] == "pr" and r["title"] == "Add feature" for r in rows)
+        grand_total = next(r for r in rows if r["row_type"] == "grand_total")
+        assert grand_total["lines_added"] == 20
+
+    @responses.activate
+    def test_csv_outfile_end_to_end(self, tmp_path, monkeypatch):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.csv")
+        _config_yaml(config_path)
+        _mock_bitbucket_backend()
+
+        _run_main(["--config", config_path, "--outfile", outfile, "--quiet"], monkeypatch)
+
+        with open(outfile) as f:
+            text = f.read()
+        assert "Add feature" in text
+        assert text.startswith("row_type,user,repo")
+
+    @responses.activate
+    def test_dest_branch_filter_excludes_non_matching_pr(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+        _mock_bitbucket_backend(pr_dest_branch="feature/other")
+        responses.add(
+            responses.GET, f"{API_ROOT}/users/%7Balice-uuid%7D",
+            json={"uuid": "{alice-uuid}", "display_name": "Alice"}, status=200,
+        )
+
+        _run_main(
+            ["--config", config_path, "--dest-branch", "main", "--quiet"], monkeypatch,
+        )
+
+        out = capsys.readouterr().out
+        assert "Add feature" not in out
+
+    @responses.activate
+    def test_exclude_pattern_drops_matching_file_from_totals(self, tmp_path, monkeypatch):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(config_path)
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests",
+            json={
+                "values": [
+                    {
+                        "id": 1, "state": "MERGED", "updated_on": "2026-01-01T00:00:00Z",
+                        "title": "Add feature",
+                        "author": {"uuid": "{alice-uuid}", "display_name": "Alice"},
+                        "destination": {"branch": {"name": "main"}},
+                    }
+                ]
+            },
+            status=200,
+        )
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests/1/diffstat",
+            json={
+                "values": [
+                    {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "src/a.py"}},
+                    {"status": "modified", "lines_added": 100, "lines_removed": 50, "new": {"path": "BUILD"}},
+                ]
+            },
+            status=200,
+        )
+
+        _run_main(
+            ["--config", config_path, "--outfile", outfile, "--exclude", "BUILD", "--quiet"],
+            monkeypatch,
+        )
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        grand_total = next(r for r in rows if r["row_type"] == "grand_total")
+        assert grand_total["lines_added"] == 20
+
+    @responses.activate
+    def test_verbose_flag_prints_extra_detail(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+        _mock_bitbucket_backend()
+
+        _run_main(["--config", config_path, "--verbose"], monkeypatch)
+
+        err = capsys.readouterr().err
+        assert "Total time" in err
+
+    def test_missing_token_exits_with_error(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.delenv("BB_API_TOKEN", raising=False)
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_main(["--config", config_path], monkeypatch)
+        assert exc_info.value.code == 1
+        assert "BB_API_TOKEN" in capsys.readouterr().err
+
+    def test_bad_outfile_extension_exits_with_error(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_main(["--config", config_path, "--outfile", "report.yaml"], monkeypatch)
+        assert exc_info.value.code == 1
+        assert "unsupported" in capsys.readouterr().err
+
+    @responses.activate
+    def test_list_members_mode_exits_before_scanning(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path)
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/workspaces/{WORKSPACE}/members",
+            json={"values": [{"user": {"display_name": "Alice", "username": "alice", "uuid": "{a}"}}]},
+            status=200,
+        )
+
+        _run_main(["--config", config_path, "--list-members"], monkeypatch)
+
+        out = capsys.readouterr().out
+        assert "Alice" in out
+        # No pullrequests endpoint should have been hit.
+        assert not any("pullrequests" in c.request.url for c in responses.calls)
+
+    @responses.activate
+    def test_unresolvable_user_aborts(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path, users=["totally-unknown-user"])
+        responses.add(
+            responses.GET, f"{API_ROOT}/users/totally-unknown-user", status=404,
+        )
+        responses.add(
+            responses.GET, f"{API_ROOT}/workspaces/{WORKSPACE}/members",
+            json={"values": []}, status=200,
+        )
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_main(["--config", config_path], monkeypatch)
+        assert exc_info.value.code == 1
+        assert "no users could be resolved" in capsys.readouterr().err
+
+    @responses.activate
+    def test_invalid_comment_styles_config_exits_with_error(self, tmp_path, monkeypatch, capsys):
+        config_path = str(tmp_path / "report_settings.yaml")
+        _config_yaml(config_path, comment_styles={".bad": {}})
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_main(["--config", config_path], monkeypatch)
+        assert exc_info.value.code == 1
+        assert "invalid config" in capsys.readouterr().err
+
+    @responses.activate
+    def test_raw_uuid_best_effort_lookup_404_falls_back_to_uuid_string(
+        self, tmp_path, monkeypatch
+    ):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(config_path, users=["{alice-uuid}"])
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests",
+            json={"values": []},
+            status=200,
+        )
+        responses.add(
+            responses.GET, f"{API_ROOT}/users/%7Balice-uuid%7D", status=404,
+        )
+
+        _run_main(["--config", config_path, "--outfile", outfile, "--quiet"], monkeypatch)
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        total_row = next(r for r in rows if r["row_type"] == "total")
+        assert total_row["user"] == "{alice-uuid}"
+
+    @responses.activate
+    def test_raw_uuid_identifier_gets_best_effort_name_lookup_when_zero_prs_matched(
+        self, tmp_path, monkeypatch
+    ):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(config_path, users=["{alice-uuid}"])
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests",
+            json={"values": []},
+            status=200,
+        )
+        responses.add(
+            responses.GET, f"{API_ROOT}/users/%7Balice-uuid%7D",
+            json={"uuid": "{alice-uuid}", "display_name": "Alice Real Name"}, status=200,
+        )
+
+        _run_main(["--config", config_path, "--outfile", outfile, "--quiet"], monkeypatch)
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        total_row = next(r for r in rows if r["row_type"] == "total")
+        assert total_row["user"] == "Alice Real Name"

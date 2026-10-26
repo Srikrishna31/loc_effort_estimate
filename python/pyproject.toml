@@ -10,6 +10,12 @@ dependencies = [
 
 [project.optional-dependencies]
 xlsx = ["openpyxl>=3.1,<4"]
+test = [
+    "pytest>=7",
+    "pytest-cov>=4",
+    "responses>=0.23",
+    "openpyxl>=3.1,<4",
+]
 
 [project.scripts]
 bb-loc-report = "bb_loc_report:main"
@@ -21,3 +27,17 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["bb_loc_report*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=bb_loc_report --cov-report=term-missing --cov-report=html"
+
+[tool.coverage.run]
+source = ["bb_loc_report"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]

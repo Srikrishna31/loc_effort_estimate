@@ -1,5 +1,5 @@
 """The --output xlsx renderer: a three-sheet workbook (LOC Report, Legend,
-Delivered), optionally with the five native charts on the Delivered sheet.
+Delivered), optionally with the six native charts on the Delivered sheet.
 Requires openpyxl.
 """
 import sys
@@ -32,6 +32,8 @@ def write_xlsx(rows, outfile, charts=False):
         "PRs", "Lines Added", "Lines Removed", "Lines Net", "Total Change",
         "Added (New Files)", "Removed (New Files)",
         "Added (Modified Files)", "Removed (Modified Files)",
+        "Added (Test)", "Removed (Test)",
+        "Added (Production)", "Removed (Production)",
         "Comment Lines Added", "Comment Lines Removed",
         "Source Lines Added", "Source Lines Removed",
         "Blank Lines Added", "Blank Lines Removed",
@@ -68,6 +70,10 @@ def write_xlsx(rows, outfile, charts=False):
                 r.get("lines_removed_new"),
                 r.get("lines_added_modified"),
                 r.get("lines_removed_modified"),
+                r.get("lines_added_test"),
+                r.get("lines_removed_test"),
+                r.get("lines_added_production"),
+                r.get("lines_removed_production"),
                 r.get("comment_lines_added"),
                 r.get("comment_lines_removed"),
                 r.get("source_lines_added"),
@@ -96,7 +102,7 @@ def write_xlsx(rows, outfile, charts=False):
             link_cell.font = link_font
 
     widths = [
-        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12,
+        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12,
         40,
     ]
     for i, w in enumerate(widths, start=1):
@@ -133,12 +139,13 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
         "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
         "Delivered Lines Net", "Delivered Total Change", "Avg Delivered Lines/PR",
         "Closed PRs", "New Lines Added", "Modified Lines Added",
+        "Test Lines Added", "Production Lines Added",
     ]
     ws.append(headers)
     for cell in ws[1]:
         cell.font = Font(bold=True)
 
-    grand = [0, 0, 0, 0, 0, 0, 0, 0]
+    grand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     for r in rows:
         if r["row_type"] != "total":
             continue
@@ -156,6 +163,8 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
             r["closed_prs"] or 0,
             r["lines_added_new"] or 0,
             r["lines_added_modified"] or 0,
+            r.get("lines_added_test") or 0,
+            r.get("lines_added_production") or 0,
         ]
         ws.append([r["user"], *summable[:5], avg_delivered_lines_per_pr, *summable[5:]])
         for i, v in enumerate(summable):
@@ -172,7 +181,7 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
         cell.font = Font(bold=True)
         cell.fill = grand_total_fill
 
-    widths = [20, 14, 18, 18, 16, 18, 18, 12, 16, 18]
+    widths = [20, 14, 18, 18, 16, 18, 18, 12, 16, 18, 16, 20]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
@@ -181,18 +190,38 @@ def _write_delivered_sheet(wb, rows, grand_total_fill, charts=False):
 
 
 def _write_delivered_charts(ws, last_user_row):
-    """Five charts covering different aspects of the same per-user
+    """Six charts covering different aspects of the same per-user
     Delivered data, stacked vertically starting at column K: added-vs-
     removed volume, merged-vs-closed PR split, each user's share of total
-    delivered effort, a new-vs-modified breakdown of what they added, and
-    average delivered lines per PR (reviewer-workload signal). All exclude
-    the GRAND TOTAL row so per-user bars/slices aren't dwarfed by the sum
-    of everyone.
+    delivered effort, a new-vs-modified breakdown of what they added,
+    average delivered lines per PR (reviewer-workload signal), and a
+    test-vs-production breakdown of what they added. All exclude the
+    GRAND TOTAL row so per-user bars/slices aren't dwarfed by the sum of
+    everyone.
     """
     from openpyxl.chart import BarChart, PieChart, Reference
     from openpyxl.chart.label import DataLabelList
 
     categories = Reference(ws, min_col=1, min_row=2, max_row=last_user_row)
+
+    def _data_labels(num_format):
+        # openpyxl leaves showCatName/showSerName/showLegendKey as None
+        # (unset), which some viewers (Excel/LibreOffice) then render as
+        # "category; value"-style labels instead of the bare value --
+        # pin them to False so only the (numFmt-formatted) value shows.
+        labels = DataLabelList()
+        labels.showVal = True
+        labels.showCatName = False
+        labels.showSerName = False
+        labels.showLegendKey = False
+        labels.showBubbleSize = False
+        labels.numFmt = num_format
+        return labels
+
+    def _set_axes(chart, x_title, y_title, y_num_format):
+        chart.x_axis.title = x_title
+        chart.y_axis.title = y_title
+        chart.y_axis.number_format = y_num_format
 
     added_vs_removed = BarChart()
     added_vs_removed.type = "col"
@@ -203,6 +232,8 @@ def _write_delivered_charts(ws, last_user_row):
     added_vs_removed.add_data(added, titles_from_data=True)
     added_vs_removed.add_data(removed, titles_from_data=True)
     added_vs_removed.set_categories(categories)
+    added_vs_removed.dataLabels = _data_labels("#,##0")
+    _set_axes(added_vs_removed, "User", "Lines of Code", "#,##0")
     ws.add_chart(added_vs_removed, "K1")
 
     pr_split = BarChart()
@@ -214,6 +245,8 @@ def _write_delivered_charts(ws, last_user_row):
     pr_split.add_data(delivered_prs, titles_from_data=True)
     pr_split.add_data(closed_prs, titles_from_data=True)
     pr_split.set_categories(categories)
+    pr_split.dataLabels = _data_labels("0")
+    _set_axes(pr_split, "User", "PR Count", "0")
     ws.add_chart(pr_split, "K17")
 
     contribution_share = PieChart()
@@ -221,8 +254,17 @@ def _write_delivered_charts(ws, last_user_row):
     total_change = Reference(ws, min_col=6, min_row=1, max_row=last_user_row)
     contribution_share.add_data(total_change, titles_from_data=True)
     contribution_share.set_categories(categories)
+    # No numFmt here: Excel/LibreOffice apply a data label's numFmt to BOTH
+    # showVal and showPercent, so a plain "#,##0" format mangles the 0-1
+    # percentage fraction (e.g. 0.75 rounds down to "1") instead of leaving
+    # the percentage in its own default "0%"-style format.
     contribution_share.dataLabels = DataLabelList()
     contribution_share.dataLabels.showPercent = True
+    contribution_share.dataLabels.showVal = True
+    contribution_share.dataLabels.showCatName = False
+    contribution_share.dataLabels.showSerName = False
+    contribution_share.dataLabels.showLegendKey = False
+    contribution_share.dataLabels.showBubbleSize = False
     ws.add_chart(contribution_share, "K33")
 
     new_vs_modified = BarChart()
@@ -236,6 +278,8 @@ def _write_delivered_charts(ws, last_user_row):
     new_vs_modified.add_data(new_added, titles_from_data=True)
     new_vs_modified.add_data(modified_added, titles_from_data=True)
     new_vs_modified.set_categories(categories)
+    new_vs_modified.dataLabels = _data_labels("#,##0")
+    _set_axes(new_vs_modified, "User", "Lines of Code", "#,##0")
     ws.add_chart(new_vs_modified, "K49")
 
     avg_lines_per_pr = BarChart()
@@ -245,4 +289,21 @@ def _write_delivered_charts(ws, last_user_row):
     avg_col = Reference(ws, min_col=7, min_row=1, max_row=last_user_row)
     avg_lines_per_pr.add_data(avg_col, titles_from_data=True)
     avg_lines_per_pr.set_categories(categories)
+    avg_lines_per_pr.dataLabels = _data_labels("0.0")
+    _set_axes(avg_lines_per_pr, "User", "Lines per PR", "0.0")
     ws.add_chart(avg_lines_per_pr, "K65")
+
+    test_vs_production = BarChart()
+    test_vs_production.type = "col"
+    test_vs_production.grouping = "stacked"
+    test_vs_production.overlap = 100
+    test_vs_production.title = "Test vs Production Lines Added by User"
+    test_vs_production.legend.position = "b"
+    test_added = Reference(ws, min_col=11, min_row=1, max_row=last_user_row)
+    production_added = Reference(ws, min_col=12, min_row=1, max_row=last_user_row)
+    test_vs_production.add_data(test_added, titles_from_data=True)
+    test_vs_production.add_data(production_added, titles_from_data=True)
+    test_vs_production.set_categories(categories)
+    test_vs_production.dataLabels = _data_labels("#,##0")
+    _set_axes(test_vs_production, "User", "Lines of Code", "#,##0")
+    ws.add_chart(test_vs_production, "K81")

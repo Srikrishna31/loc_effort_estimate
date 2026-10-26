@@ -18,6 +18,12 @@ pub struct Config {
     /// `filters::resolve_exclude_patterns` falls back to a built-in default.
     #[serde(default)]
     pub exclude_patterns: Option<Vec<String>>,
+    /// Glob patterns of file paths classified as "test" files (as opposed
+    /// to "production"), splitting Lines Added/Removed into Test/Production
+    /// totals. When omitted, `filters::resolve_test_file_patterns` falls
+    /// back to a built-in default.
+    #[serde(default)]
+    pub test_file_patterns: Option<Vec<String>>,
     /// Extension (key starts with `.`, e.g. `.myext`) or special-filename
     /// (e.g. `dockerfile`) overrides merged on top of the built-in
     /// `--line-stats` comment-style table at startup. See `LINE_STATS.md`
@@ -94,6 +100,32 @@ mod tests {
             config.exclude_patterns,
             Some(vec!["BUILD".to_string(), "*.generated.go".to_string()])
         );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_test_file_patterns_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_test_patterns.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             test_file_patterns:\n  - \"*_itest.py\"\n  - \"fixtures/**\"\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            config.test_file_patterns,
+            Some(vec!["*_itest.py".to_string(), "fixtures/**".to_string()])
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_file_patterns_defaults_to_none_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_no_test_patterns.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(config.test_file_patterns, None);
         let _ = fs::remove_file(&path);
     }
 

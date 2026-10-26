@@ -36,3 +36,46 @@ def is_excluded(path: str, patterns: list[str]) -> bool:
         if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(basename, pattern):
             return True
     return False
+
+
+# Files matching any of these glob patterns are classified as "test" files
+# (as opposed to "production") when splitting Lines Added/Removed into the
+# Test/Production columns. A deliberately broad, cross-language default:
+# common per-file test-naming conventions (*_test.*, test_*, *.test.*,
+# *.spec.*, JUnit's *Test(s).java) plus common test-directory conventions
+# (test/, tests/, __tests__/, spec/). Overridable via `test_file_patterns`
+# in the config, or appended to via --test-pattern.
+DEFAULT_TEST_FILE_PATTERNS = [
+    "*_test.*",
+    "*_tests.*",
+    "test_*",
+    "*.test.*",
+    "*.spec.*",
+    "*_spec.*",
+    "*Test.java",
+    "*Tests.java",
+    "**/test/**",
+    "**/tests/**",
+    "**/__tests__/**",
+    "**/spec/**",
+]
+
+
+def resolve_test_file_patterns(config: dict, cli_patterns: list[str] | None) -> list[str]:
+    """Config's `test_file_patterns` replaces the built-in default list
+    when given; --test-pattern always appends on top of whichever list
+    that resolves to -- the same override shape as resolve_exclude_patterns.
+    """
+    base = config.get("test_file_patterns")
+    patterns = list(base) if base else list(DEFAULT_TEST_FILE_PATTERNS)
+    patterns.extend(cli_patterns or [])
+    return patterns
+
+
+def is_test_file(path: str, patterns: list[str]) -> bool:
+    """Same matching rules as is_excluded, against an independently
+    configured pattern list (see DEFAULT_TEST_FILE_PATTERNS) -- a separate
+    pattern list is built from resolve_test_file_patterns, so this is just
+    a readability alias for is_excluded with that list.
+    """
+    return is_excluded(path, patterns)

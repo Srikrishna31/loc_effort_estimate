@@ -37,6 +37,7 @@ def scan_repo(
     since,
     until,
     exclude_patterns: list[str],
+    test_file_patterns: list[str],
     comment_styles,
     comment_special_filenames,
     cache: dict,
@@ -61,10 +62,13 @@ def scan_repo(
     pr_index = {}  # (author_uuid, pr_id) -> dict just appended to pr_rows[author_uuid][repo]
 
     def apply_pr(author_uuid, pr_id, title, merge_ts, pr_state, raw_files):
-        summary = summarize_diffstat(raw_files, exclude_patterns)
+        summary = summarize_diffstat(raw_files, exclude_patterns, test_file_patterns)
         bucket = results[author_uuid][repo][pr_state]
         bucket["prs"] += 1
-        for key in ("added", "removed", "added_new", "removed_new", "added_modified", "removed_modified"):
+        for key in (
+            "added", "removed", "added_new", "removed_new", "added_modified", "removed_modified",
+            "added_test", "removed_test", "added_production", "removed_production",
+        ):
             bucket[key] += summary[key]
         pr_rows[author_uuid][repo].append(
             {
@@ -80,6 +84,10 @@ def scan_repo(
                 "removed_new": summary["removed_new"],
                 "added_modified": summary["added_modified"],
                 "removed_modified": summary["removed_modified"],
+                "added_test": summary["added_test"],
+                "removed_test": summary["removed_test"],
+                "added_production": summary["added_production"],
+                "removed_production": summary["removed_production"],
                 "files": summary["files"],
                 # Filled in below by apply_line_stats when --line-stats is
                 # set; stays None otherwise so output doesn't imply a real

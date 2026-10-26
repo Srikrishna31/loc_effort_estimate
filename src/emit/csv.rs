@@ -27,6 +27,10 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
         "lines_removed_new",
         "lines_added_modified",
         "lines_removed_modified",
+        "lines_added_test",
+        "lines_removed_test",
+        "lines_added_production",
+        "lines_removed_production",
         "comment_lines_added",
         "comment_lines_removed",
         "source_lines_added",
@@ -72,6 +76,10 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             opt_i64(r.lines_removed_new),
             opt_i64(r.lines_added_modified),
             opt_i64(r.lines_removed_modified),
+            opt_i64(r.lines_added_test),
+            opt_i64(r.lines_removed_test),
+            opt_i64(r.lines_added_production),
+            opt_i64(r.lines_removed_production),
             opt_i64(r.comment_lines_added),
             opt_i64(r.comment_lines_removed),
             opt_i64(r.source_lines_added),
@@ -106,7 +114,7 @@ mod tests {
         let mut lines = text.lines();
         assert_eq!(
             lines.next().unwrap(),
-            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change"
+            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,lines_added_test,lines_removed_test,lines_added_production,lines_removed_production,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change"
         );
         assert_eq!(lines.clone().count(), 7);
         assert!(lines.clone().any(|l| l.starts_with("file,")));

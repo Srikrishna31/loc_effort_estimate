@@ -201,39 +201,93 @@ is rejected at config-load time as invalid, in both implementations.
 
 ---
 
-### 2.2 Test-file detection (separate test vs. production LOC)
+### 2.2 Test-file detection (separate test vs. production LOC) — ✅ implemented
 **What:** Classify files matching a configurable test-path pattern (e.g.
 `*_test.*`, `test_*.py`, `**/tests/**`) as "test" files, and report
 test-LOC vs. production-LOC as separate totals, orthogonal to the existing
-comment/source/blank split.
+new/modified split and the `--line-stats` comment/source/blank split.
 
 **Why:** "Production code changed" and "test code changed" are tracked
 differently in most process frameworks (including ASPICE unit-test
 traceability); lumping them together under one added/removed total hides
 whether a PR's size came from new tests or new features.
 
-**Design sketch:** This doesn't need `--line-stats`'s full-diff fetch at
-all — it only needs the file **path**, which is already present in the
-diffstat response the tool fetches by default. Add a
-`test_file_patterns` config list (defaulting to a sensible built-in list,
-same pattern as `exclude_patterns`), reuse the existing `ExcludeMatcher`/
-glob-matching machinery to test each diffstat file's path against it, and
-split `added`/`removed` into `added_test`/`added_production` (and
-`removed_*`) at the same point `summarize_diffstat` currently splits
-new-vs-modified.
+Implemented exactly per the design sketch: no new diff fetch, since it
+only needs the file **path** already present in the default diffstat
+response. A `test_file_patterns` config list (same override shape as
+`exclude_patterns`: config replaces the built-in default when given,
+`--test-pattern` on the CLI always appends) resolves to a pattern list fed
+into a second, independent `ExcludeMatcher` instance (the glob-matching
+machinery is reused verbatim — same struct, same `matches()` body, just a
+differently-named public method and a different pattern list). `added`/
+`removed` are split into `added_test`/`added_production` (and
+`removed_test`/`removed_production`) at the same point
+`summarize_diffstat` already splits new-vs-modified, over the same
+post-exclude `kept` file list — the two splits are computed independently
+side by side, not nested or cross-tabulated. Merged-only (not computed for
+closed PRs), same as the new/modified split; `None`/blank on file-detail
+rows.
 
-**Effort:** 🟢 small-to-🟡 medium — reuses the existing glob-matcher
-infrastructure (`filters.rs`/`resolve_exclude_patterns`) almost verbatim,
-just as a second independent classifier run over the same file list; the
-work is mostly plumbing through `Stats`/`Row`/all four emitters again
-(the same shape of change `--line-stats`'s 6 fields already went through).
+**Open questions resolved:** A file matching both an exclude pattern and a
+test pattern is excluded entirely (dropped from `kept` before either split
+runs) — consistent with existing exclude-pattern behavior, not special-cased.
+The built-in default pattern list is `*_test.*`, `*_tests.*`, `test_*`,
+`*.test.*`, `*.spec.*`, `*_spec.*`, `*Test.java`, `*Tests.java`,
+`**/test/**`, `**/tests/**`, `**/__tests__/**`, `**/spec/**` — a
+deliberately broad, cross-language default covering common per-file
+naming conventions plus common test-directory conventions. The new
+columns (`Added (Test)`/`Removed (Test)`/`Added (Production)`/`Removed
+(Production)`) were placed on the **main report table only** (table/CSV/
+JSON/Markdown/HTML/XLSX `LOC Report` sheet), right after `Added (Modified
+Files)`/`Removed (Modified Files)` and before the `--line-stats` columns
+— not duplicated onto the Delivered (Merged) Summary table/sheet, which
+stays as-is.
 
-**Open questions:** Should a file matching both an exclude pattern and a
-test pattern be excluded entirely (consistent with current behavior) or
-still counted under test LOC? Default pattern list (e.g.
-`["*_test.*", "test_*", "**/test/**", "**/tests/**", "*.spec.*"]`) needs
-picking a sensible cross-language default, same tension `exclude_patterns`
-already has for build files.
+Later extended with a **Delivered-summary feeder pair and chart**: two
+new merged-only columns, `Test Lines Added`/`Production Lines Added`
+(summed from the per-PR `added_test`/`added_production` split over
+merged PRs only, mirroring how the existing `New Lines Added`/`Modified
+Lines Added` feeder columns are themselves merged-only aggregates), were
+added to the Delivered (Merged) Summary table/sheet purely to drive a new
+6th chart, **"Test vs Production Lines Added by User"** (stacked column,
+same visual style as the existing "New vs Modified Lines Added by User"
+chart), on both the XLSX Delivered sheet and the HTML charts section.
+Markdown gets the 2 new summary columns (same as every other
+Delivered-summary column) but no chart, consistent with Markdown's
+existing no-chart-support design.
+
+- Rust: `DEFAULT_TEST_FILE_PATTERNS`/`resolve_test_file_patterns`/
+  `ExcludeMatcher::is_test_file` (`src/filters.rs`);
+  `Config.test_file_patterns` (`src/config.rs`); `--test-pattern`
+  (`src/cli.rs`); `DiffstatSummary`'s 4 new fields and the second matcher
+  argument to `summarize_diffstat` (`src/summarize.rs`); `PrDetail`/`Stats`
+  fold-in (`src/stats.rs`); `Row`'s 4 new fields (`src/rows.rs`,
+  `src/row_builders.rs`); matcher threaded through `fetch_diffstats`/
+  `scan_repo`/`main` (`src/fetch.rs`, `src/scan.rs`, `src/main.rs`);
+  rendered in `src/emit/shared.rs` (headers/cells), `src/emit/csv.rs`,
+  `src/emit/table.rs` (`push_test_split()`), `src/emit/legend.rs`,
+  `src/emit/xlsx/mod.rs` (LOC Report sheet only). Delivered-summary
+  feeder columns and 6th chart: `delivered_summary_headers()`/
+  `delivered_summary_rows()` (`src/emit/shared.rs`), Delivered sheet cells
+  and widths (`src/emit/xlsx/mod.rs`), new `Chart` in
+  `write_delivered_charts()` (`src/emit/xlsx_charts.rs`), matching inline
+  SVG chart (`src/emit/html.rs`), column rendering in
+  `src/emit/markdown.rs`.
+- Python: `DEFAULT_TEST_FILE_PATTERNS`/`resolve_test_file_patterns`/
+  `is_test_file()` (`filters.py`); `test_file_patterns` read directly off
+  the generic YAML config dict; `--test-pattern`
+  (`cli.py`); `summarize_diffstat`'s 4 new dict keys and second
+  `test_patterns` argument (`fetch.py`); bucket fold-in
+  (`row_builders.py`'s `new_bucket()`/`accumulate()`); row-dict builders'
+  4 new keys (`row_builders.py`); matcher patterns threaded through
+  `scan.py`/`__init__.py`; rendered in `emit/shared.py`, `emit/__init__.py`
+  (CSV), `emit/table.py` (`_push_test_split()`), `emit/legend.py`,
+  `emit/xlsx.py` (LOC Report sheet only; Delivered sheet untouched).
+  Delivered-summary feeder columns and 6th chart: `delivered_summary_headers()`/
+  `delivered_summary_rows()` (`emit/shared.py`), Delivered sheet cells and
+  widths plus new `BarChart` in `_write_delivered_charts()`
+  (`emit/xlsx.py`), matching inline SVG chart (`emit/html.py`), column
+  rendering in `emit/markdown.py`.
 
 ---
 
@@ -664,7 +718,7 @@ flag is simpler and safer to start with.
 | 1.4 | Churn rate | 🔴 | Yes (per-file history) | Maybe (git access) |
 | 1.5 | Average PR size | 🟢 | No | No |
 | 2.1 | Config-driven comment styles | 🟡 | No | No |
-| 2.2 | Test-file detection | 🟢/🟡 | No | No |
+| 2.2 | Test-file detection | ✅ implemented | No | No |
 | 2.3 | Generated-file heuristic | 🟡/🔴 | Maybe | No |
 | 3.1 | Per-repo exclude patterns | 🟢 | No | No |
 | 3.2 | Include-only patterns | 🟢 | No | No |

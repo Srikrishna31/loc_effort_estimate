@@ -38,11 +38,13 @@ def render_markdown(rows):
     out.append(_md_table_header(delivered_summary_headers()))
     for (
         user, prs, added, removed, net, total_change, avg_per_pr, closed, new_added, mod_added,
+        test_added, production_added,
     ) in delivered_summary_rows(rows):
         user_cell = f"**{_md_escape(user)}**" if user == "GRAND TOTAL" else _md_escape(user)
         out.append(
             f"| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | "
-            f"{avg_per_pr:.1f} | {closed} | {new_added} | {mod_added} |\n"
+            f"{avg_per_pr:.1f} | {closed} | {new_added} | {mod_added} | "
+            f"{test_added} | {production_added} |\n"
         )
 
     out.append("\n## Legend\n\n")

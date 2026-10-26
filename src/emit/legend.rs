@@ -59,6 +59,14 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
             "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed.",
         ),
         (
+            "Added (Test) / Removed (Test)",
+            "the subset of Lines Added/Removed in files matching a test-file pattern (test_file_patterns in config, or a built-in default covering common test-naming/test-directory conventions). Independent of the New/Modified split above (both are computed from the same file list, not nested). Merged-only; blank unless computed.",
+        ),
+        (
+            "Added (Production) / Removed (Production)",
+            "the complement of Added/Removed (Test): everything not matching a test-file pattern. Test + Production always sum back to Lines Added/Removed. Merged-only; blank unless computed.",
+        ),
+        (
             "Comment/Source/Blank Lines Added/Removed",
             "--line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used.",
         ),

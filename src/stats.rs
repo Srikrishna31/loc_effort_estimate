@@ -20,6 +20,10 @@ pub(crate) struct PrDetail {
     pub(crate) removed_new: i64,
     pub(crate) added_modified: i64,
     pub(crate) removed_modified: i64,
+    pub(crate) added_test: i64,
+    pub(crate) removed_test: i64,
+    pub(crate) added_production: i64,
+    pub(crate) removed_production: i64,
     pub(crate) files: Vec<DiffstatFile>,
     /// Filled in by `apply_line_stats` when --line-stats is set; stays
     /// `None` otherwise so output doesn't imply a real (possibly zero)
@@ -36,6 +40,10 @@ pub(crate) struct Stats {
     pub(crate) removed_new: i64,
     pub(crate) added_modified: i64,
     pub(crate) removed_modified: i64,
+    pub(crate) added_test: i64,
+    pub(crate) removed_test: i64,
+    pub(crate) added_production: i64,
+    pub(crate) removed_production: i64,
     pub(crate) comment_added: i64,
     pub(crate) comment_removed: i64,
     pub(crate) source_added: i64,
@@ -88,6 +96,10 @@ pub(crate) fn apply_diffstat(
     stats.removed_new += summary.removed_new;
     stats.added_modified += summary.added_modified;
     stats.removed_modified += summary.removed_modified;
+    stats.added_test += summary.added_test;
+    stats.removed_test += summary.removed_test;
+    stats.added_production += summary.added_production;
+    stats.removed_production += summary.removed_production;
 
     pr_details
         .entry(mp.author_uuid.clone())
@@ -106,6 +118,10 @@ pub(crate) fn apply_diffstat(
             removed_new: summary.removed_new,
             added_modified: summary.added_modified,
             removed_modified: summary.removed_modified,
+            added_test: summary.added_test,
+            removed_test: summary.removed_test,
+            added_production: summary.added_production,
+            removed_production: summary.removed_production,
             files: summary.files,
             line_stats: None,
         });
@@ -155,6 +171,10 @@ pub(crate) fn accumulate(mut acc: Stats, stats: &Stats) -> Stats {
     acc.removed_new += stats.removed_new;
     acc.added_modified += stats.added_modified;
     acc.removed_modified += stats.removed_modified;
+    acc.added_test += stats.added_test;
+    acc.removed_test += stats.removed_test;
+    acc.added_production += stats.added_production;
+    acc.removed_production += stats.removed_production;
     acc.comment_added += stats.comment_added;
     acc.comment_removed += stats.comment_removed;
     acc.source_added += stats.source_added;

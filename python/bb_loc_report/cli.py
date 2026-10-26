@@ -1,7 +1,7 @@
 """Argument parsing."""
 import argparse
 
-from .filters import DEFAULT_EXCLUDE_PATTERNS
+from .filters import DEFAULT_EXCLUDE_PATTERNS, DEFAULT_TEST_FILE_PATTERNS
 
 _DOC = """
 Calculate lines-of-code changed from merged Bitbucket Cloud PRs, for a given
@@ -63,6 +63,16 @@ def parse_args():
         help="glob pattern of file paths to exclude from LOC totals (repeatable); "
         "added on top of exclude_patterns from config, which itself defaults to "
         f"{DEFAULT_EXCLUDE_PATTERNS!r}",
+    )
+    p.add_argument(
+        "--test-pattern",
+        action="append",
+        default=None,
+        dest="test_pattern",
+        metavar="PATTERN",
+        help="glob pattern of file paths to classify as test files (repeatable); "
+        "added on top of test_file_patterns from config, which itself defaults to "
+        f"{DEFAULT_TEST_FILE_PATTERNS!r}",
     )
     p.add_argument(
         "--file-details",

@@ -23,12 +23,14 @@ const MAX_WORKERS: usize = 8;
 /// the current exclude patterns happens on every load (cache hit or miss
 /// alike) so a cached PR is re-summarized correctly if the exclude list
 /// has changed since it was cached.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_diffstats(
     client: &BitbucketClient,
     workspace: &str,
     repo: &str,
     matched_prs: &[MatchedPr],
     matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
@@ -37,7 +39,7 @@ pub(crate) fn fetch_diffstats(
     for mp in matched_prs.iter().cloned() {
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
         if let Some(files) = cache::cached_files(cache, &cache_key) {
-            let summary = summarize_diffstat(&files, matcher);
+            let summary = summarize_diffstat(&files, matcher, test_matcher);
             apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         } else {
             to_fetch.push(mp);
@@ -68,7 +70,7 @@ pub(crate) fn fetch_diffstats(
         let files = result?;
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
         cache::store_cache_files(cache, cache_key, files.clone());
-        let summary = summarize_diffstat(&files, matcher);
+        let summary = summarize_diffstat(&files, matcher, test_matcher);
         apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         done_count += 1;
         progress(&format!(

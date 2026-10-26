@@ -76,6 +76,10 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
             "Removed (New Files)",
             "Added (Modified Files)",
             "Removed (Modified Files)",
+            "Added (Test)",
+            "Removed (Test)",
+            "Added (Production)",
+            "Removed (Production)",
             "Comment Lines Added",
             "Comment Lines Removed",
             "Source Lines Added",
@@ -114,6 +118,8 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
             "Closed PRs",
             "New Lines Added",
             "Modified Lines Added",
+            "Test Lines Added",
+            "Production Lines Added",
         ]
     );
 
@@ -133,6 +139,8 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(krishna[7].as_i64(), Some(1));
     assert_eq!(krishna[8].as_i64(), Some(50));
     assert_eq!(krishna[9].as_i64(), Some(100));
+    assert_eq!(krishna[10].as_i64(), Some(30));
+    assert_eq!(krishna[11].as_i64(), Some(120));
 
     let grand = &rows[2];
     assert_eq!(grand[0].to_string(), "GRAND TOTAL");
@@ -145,6 +153,8 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(grand[7].as_i64(), Some(1));
     assert_eq!(grand[8].as_i64(), Some(50));
     assert_eq!(grand[9].as_i64(), Some(100));
+    assert_eq!(grand[10].as_i64(), Some(30));
+    assert_eq!(grand[11].as_i64(), Some(120));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -212,6 +222,7 @@ fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
     assert!(chart_xml.contains("Share of Total Delivered Effort by User"));
     assert!(chart_xml.contains("New vs Modified Lines Added by User"));
     assert!(chart_xml.contains("Average Delivered Lines per PR by User"));
+    assert!(chart_xml.contains("Test vs Production Lines Added by User"));
 
     let _ = std::fs::remove_file(&path);
 }

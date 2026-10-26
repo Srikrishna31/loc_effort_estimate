@@ -33,6 +33,8 @@ def emit(rows, fmt, outfile, charts=False):
             "prs", "lines_added", "lines_removed", "lines_net", "lines_total_change",
             "lines_added_new", "lines_removed_new",
             "lines_added_modified", "lines_removed_modified",
+            "lines_added_test", "lines_removed_test",
+            "lines_added_production", "lines_removed_production",
             "comment_lines_added", "comment_lines_removed",
             "source_lines_added", "source_lines_removed",
             "blank_lines_added", "blank_lines_removed",

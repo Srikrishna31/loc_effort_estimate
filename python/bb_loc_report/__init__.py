@@ -31,7 +31,7 @@ from .comments import build_comment_style_tables
 from .config import load_config
 from .dateutil_ import to_utc_dt
 from .emit import emit
-from .filters import resolve_exclude_patterns
+from .filters import resolve_exclude_patterns, resolve_test_file_patterns
 from .list_members import list_members
 from .progress import format_duration
 from .resolve_users import resolve_users
@@ -55,6 +55,7 @@ def main():
     repos = config["repos"]
     user_identifiers = config["users"]
     exclude_patterns = resolve_exclude_patterns(config, args.exclude)
+    test_file_patterns = resolve_test_file_patterns(config, args.test_pattern)
     try:
         comment_styles, comment_special_filenames = build_comment_style_tables(config)
     except ValueError as e:
@@ -94,6 +95,7 @@ def main():
             since,
             until,
             exclude_patterns,
+            test_file_patterns,
             comment_styles,
             comment_special_filenames,
             cache,

@@ -66,6 +66,13 @@ pub struct Args {
     #[arg(long)]
     pub exclude: Vec<String>,
 
+    /// glob pattern of file paths to classify as test files (repeatable);
+    /// added on top of test_file_patterns from config, which itself
+    /// defaults to a built-in list of common test-naming/test-directory
+    /// conventions
+    #[arg(long = "test-pattern")]
+    pub test_pattern: Vec<String>,
+
     /// include one row per changed file (path, status, lines added/removed)
     /// under each PR, in addition to the PR/subtotal/total rows
     #[arg(long)]
@@ -104,6 +111,7 @@ mod tests {
         assert!(!args.list_members);
         assert_eq!(args.filter, None);
         assert!(args.exclude.is_empty());
+        assert!(args.test_pattern.is_empty());
         assert!(!args.file_details);
         assert!(!args.line_stats);
         assert!(!args.charts);
@@ -158,6 +166,21 @@ mod tests {
         );
         assert!(args.file_details);
         assert!(args.line_stats);
+    }
+
+    #[test]
+    fn parses_repeated_test_pattern() {
+        let args = Args::parse_from([
+            "bb_loc_report",
+            "--test-pattern",
+            "*_itest.py",
+            "--test-pattern",
+            "fixtures/**",
+        ]);
+        assert_eq!(
+            args.test_pattern,
+            vec!["*_itest.py".to_string(), "fixtures/**".to_string()]
+        );
     }
 
     #[test]

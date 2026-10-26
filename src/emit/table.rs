@@ -17,6 +17,18 @@ fn push_line_stats(lines: &mut Vec<String>, indent: &str, r: &Row) {
     }
 }
 
+fn push_test_split(lines: &mut Vec<String>, indent: &str, r: &Row) {
+    if r.lines_added_test.is_some() {
+        lines.push(format!(
+            "{indent}test +{}/-{}, production +{}/-{}",
+            r.lines_added_test.unwrap_or(0),
+            r.lines_removed_test.unwrap_or(0),
+            r.lines_added_production.unwrap_or(0),
+            r.lines_removed_production.unwrap_or(0),
+        ));
+    }
+}
+
 fn push_grand_total(lines: &mut Vec<String>, r: &Row) {
     lines.push(String::new());
     lines.push(format!(
@@ -31,6 +43,7 @@ fn push_grand_total(lines: &mut Vec<String>, r: &Row) {
         r.lines_added_modified.unwrap_or(0),
         r.lines_removed_modified.unwrap_or(0),
     ));
+    push_test_split(lines, "  ", r);
     push_line_stats(lines, "  ", r);
     lines.push(format!(
         "  delivered (merged): {} PR(s), +{} -{} net {} total {}",
@@ -78,6 +91,7 @@ fn push_pr_row(lines: &mut Vec<String>, r: &Row) {
         state_tag,
         title
     ));
+    push_test_split(lines, "        ", r);
     push_line_stats(lines, "        ", r);
     if let Some(url) = r.pr_url.as_deref() {
         lines.push(format!("        {url}"));
@@ -107,6 +121,7 @@ fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
         r.lines_added_modified.unwrap_or(0),
         r.lines_removed_modified.unwrap_or(0),
     ));
+    push_test_split(lines, "      ", r);
     push_line_stats(lines, "      ", r);
     lines.push(format!(
         "      delivered (merged): {} PR(s), +{} -{} net {} total {}",
@@ -141,6 +156,7 @@ fn push_total_row(lines: &mut Vec<String>, r: &Row) {
         r.lines_added_modified.unwrap_or(0),
         r.lines_removed_modified.unwrap_or(0),
     ));
+    push_test_split(lines, "    ", r);
     push_line_stats(lines, "    ", r);
     lines.push(format!(
         "    delivered (merged): {} PR(s), +{} -{} net {} total {}",
@@ -226,6 +242,7 @@ mod tests {
         assert!(text.contains("TOTAL across repos: 0 PR(s) (merged + closed)"));
         assert!(text.contains("PR          Merged"));
         assert!(text.contains("(new +50/-0, mod +10/-4)"));
+        assert!(text.contains("test +15/-1, production +45/-3"));
         assert!(text.contains("lines: comment +8/-1, source +45/-3, blank +7/-0"));
         assert!(text.contains("https://bitbucket.org/aevainc/eve/pull-requests/101"));
         assert!(text.contains("total 64"));
@@ -251,6 +268,7 @@ mod tests {
         assert!(text.contains(
             "GRAND TOTAL: 3 PR(s) (merged + closed), +155 -47 net 108 total 202  (new +50/-0, mod +100/-45)"
         ));
+        assert!(text.contains("test +30/-3, production +120/-42"));
         assert!(text.contains("lines: comment +8/-1, source +130/-40, blank +12/-4"));
         assert!(text.contains("delivered (merged): 2 PR(s), +150 -45 net 105 total 195"));
         assert!(text.contains("closed: 1 PR(s), +5 -2 net 3 total 7"));

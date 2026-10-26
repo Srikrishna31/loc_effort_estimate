@@ -78,25 +78,29 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         write_cell_opt_i64(worksheet, row, 13, r.lines_removed_new, fmt)?;
         write_cell_opt_i64(worksheet, row, 14, r.lines_added_modified, fmt)?;
         write_cell_opt_i64(worksheet, row, 15, r.lines_removed_modified, fmt)?;
-        write_cell_opt_i64(worksheet, row, 16, r.comment_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 17, r.comment_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 18, r.source_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 19, r.source_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 20, r.blank_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 21, r.blank_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, 16, r.lines_added_test, fmt)?;
+        write_cell_opt_i64(worksheet, row, 17, r.lines_removed_test, fmt)?;
+        write_cell_opt_i64(worksheet, row, 18, r.lines_added_production, fmt)?;
+        write_cell_opt_i64(worksheet, row, 19, r.lines_removed_production, fmt)?;
+        write_cell_opt_i64(worksheet, row, 20, r.comment_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 21, r.comment_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, 22, r.source_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 23, r.source_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, 24, r.blank_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, 25, r.blank_lines_removed, fmt)?;
         match r.pr_url.as_deref() {
             Some(url) => {
-                worksheet.write_url_with_format(row, 22, url, &link_fmt)?;
+                worksheet.write_url_with_format(row, 26, url, &link_fmt)?;
             }
             None => {
-                write_cell_str(worksheet, row, 22, "", fmt)?;
+                write_cell_str(worksheet, row, 26, "", fmt)?;
             }
         }
     }
 
-    let widths: [f64; 23] = [
+    let widths: [f64; 27] = [
         20.0, 12.0, 8.0, 50.0, 10.0, 12.0, 10.0, 6.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0,
-        10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 40.0,
+        10.0, 10.0, 10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 40.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         worksheet.set_column_width(col as u16, *w)?;
@@ -153,13 +157,15 @@ fn write_delivered_sheet(
         "Closed PRs",
         "New Lines Added",
         "Modified Lines Added",
+        "Test Lines Added",
+        "Production Lines Added",
     ];
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
     }
 
     let mut next_row = 1u32;
-    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64);
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         let delivered_prs = r.delivered_prs.unwrap_or(0);
         let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
@@ -178,6 +184,8 @@ fn write_delivered_sheet(
         write_cell_opt_u64(sheet, next_row, 7, r.closed_prs, None)?;
         write_cell_opt_i64(sheet, next_row, 8, r.lines_added_new, None)?;
         write_cell_opt_i64(sheet, next_row, 9, r.lines_added_modified, None)?;
+        write_cell_opt_i64(sheet, next_row, 10, r.lines_added_test, None)?;
+        write_cell_opt_i64(sheet, next_row, 11, r.lines_added_production, None)?;
         grand.0 += delivered_prs;
         grand.1 += delivered_lines_added;
         grand.2 += r.delivered_lines_removed.unwrap_or(0);
@@ -186,6 +194,8 @@ fn write_delivered_sheet(
         grand.5 += r.closed_prs.unwrap_or(0);
         grand.6 += r.lines_added_new.unwrap_or(0);
         grand.7 += r.lines_added_modified.unwrap_or(0);
+        grand.8 += r.lines_added_test.unwrap_or(0);
+        grand.9 += r.lines_added_production.unwrap_or(0);
         next_row += 1;
     }
     // Capture the per-user row range before writing GRAND TOTAL underneath,
@@ -208,8 +218,12 @@ fn write_delivered_sheet(
     write_cell_opt_u64(sheet, next_row, 7, Some(grand.5), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 8, Some(grand.6), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 9, Some(grand.7), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 10, Some(grand.8), Some(grand_total_fmt))?;
+    write_cell_opt_i64(sheet, next_row, 11, Some(grand.9), Some(grand_total_fmt))?;
 
-    let widths: [f64; 10] = [20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0];
+    let widths: [f64; 12] = [
+        20.0, 14.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0, 16.0, 20.0,
+    ];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }

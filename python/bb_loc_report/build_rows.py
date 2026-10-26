@@ -56,6 +56,10 @@ def build_rows(uuid_to_name, results, pr_rows, file_details, line_stats):
             grand_merged["removed_new"] += r["lines_removed_new"]
             grand_merged["added_modified"] += r["lines_added_modified"]
             grand_merged["removed_modified"] += r["lines_removed_modified"]
+            grand_merged["added_test"] += r["lines_added_test"]
+            grand_merged["removed_test"] += r["lines_removed_test"]
+            grand_merged["added_production"] += r["lines_added_production"]
+            grand_merged["removed_production"] += r["lines_removed_production"]
             if line_stats:
                 grand_merged["comment_added"] += r["comment_lines_added"] or 0
                 grand_merged["comment_removed"] += r["comment_lines_removed"] or 0

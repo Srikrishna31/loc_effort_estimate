@@ -112,6 +112,29 @@ until: null   # e.g. "2025-12-31"
 #   - WORKSPACE
 #   - WORKSPACE.bazel
 
+# Optional: glob patterns of file paths to classify as "test" files (as
+# opposed to "production") when splitting Lines Added/Removed into the
+# Added (Test)/Removed (Test) and Added (Production)/Removed (Production)
+# columns. Same matching rules and override shape as exclude_patterns
+# above (full path or basename, fnmatch/.gitignore-style wildcards;
+# setting this key REPLACES the built-in default list below; --test-pattern
+# on the CLI always appends on top). Omitting this key keeps the built-in
+# default, which covers common cross-language test-naming/test-directory
+# conventions.
+# test_file_patterns:
+#   - "*_test.*"
+#   - "*_tests.*"
+#   - "test_*"
+#   - "*.test.*"
+#   - "*.spec.*"
+#   - "*_spec.*"
+#   - "*Test.java"
+#   - "*Tests.java"
+#   - "**/test/**"
+#   - "**/tests/**"
+#   - "**/__tests__/**"
+#   - "**/spec/**"
+
 # Optional: add or override --line-stats comment-style classification for
 # specific extensions/filenames, on top of the built-in table (see
 # LINE_STATS.md §3 for the full built-in list). A key starting with "."
@@ -144,6 +167,19 @@ until: null   # e.g. "2025-12-31"
   omitted. Setting this key replaces the default list; `--exclude` on the
   CLI always appends to whichever list results, so it's the right way to
   add a pattern for a single run without touching the config.
+- `test_file_patterns` — optional list of glob patterns for file paths to
+  classify as "test" (vs. "production") when splitting `Lines Added`/
+  `Lines Removed` into the `Added (Test)`/`Removed (Test)` and
+  `Added (Production)`/`Removed (Production)` columns. Independent of
+  `exclude_patterns`: a different pattern list, matched the same way
+  (full path or basename). Defaults to a built-in list covering common
+  cross-language test-naming conventions (`*_test.*`, `test_*`,
+  `*.spec.*`, `*Test.java`, etc.) and test-directory conventions
+  (`**/test/**`, `**/tests/**`, `**/__tests__/**`, `**/spec/**`) when
+  omitted — see `report_settings.yaml` above for the full default list.
+  Setting this key replaces the default list; `--test-pattern` on the CLI
+  always appends to whichever list results, same override shape as
+  `exclude_patterns`/`--exclude`.
 - `comment_styles` — optional map of extension (`.myext`) or special
   filename (`Jenkinsfile`) to a comment style, used only by `--line-stats`.
   Merges on top of the built-in table (see [`LINE_STATS.md`](./LINE_STATS.md#3-the-comment-style-table-whats-configurable-whats-not)
@@ -169,6 +205,7 @@ Both implementations accept the same flags:
 | `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
 | `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
+| `--test-pattern PATTERN` | Glob pattern of file paths to classify as test files; repeatable, appended on top of `test_file_patterns` from config |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
 | `--charts` | With `--output xlsx` or `--output html`, add charts covering the Delivered summary (see below); off by default |
@@ -218,25 +255,31 @@ Krishna Addepalli
   [eve]
     PR          Merged       Added    Removed       Net  Title
     PR #101      2026-09-10   +60      -4        net      56 total 64   (new +50/-0, mod +10/-4)  Fix sensor fusion race condition
+        test +15/-1, production +45/-3
         https://bitbucket.org/aevainc/eve/pull-requests/101
     PR #98       2026-08-02   +30      -5        net      25 total 35   (new +0/-0, mod +30/-5)  Add unit tests
+        test +30/-5, production +0/-0
         https://bitbucket.org/aevainc/eve/pull-requests/98
     PR #95       2026-07-20   +5       -2        net       3 total 7    (new +0/-0, mod +5/-2)  [closed] Try alternate retry strategy
         https://bitbucket.org/aevainc/eve/pull-requests/95
     subtotal: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+      test +45/-6, production +45/-3
       delivered (merged): 2 PR(s), +90 -9 net 81 total 99
       closed: 1 PR(s), +5 -2 net 3 total 7
   TOTAL across repos: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+    test +45/-6, production +45/-3
     delivered (merged): 2 PR(s), +90 -9 net 81 total 99
     closed: 1 PR(s), +5 -2 net 3 total 7
 
 Bhargav Nammi
 =============
   TOTAL across repos: 0 PR(s) (merged + closed), +0 -0 net 0 total 0  (new +0/-0, mod +0/-0)
+    test +0/-0, production +0/-0
     delivered (merged): 0 PR(s), +0 -0 net 0 total 0
     closed: 0 PR(s), +0 -0 net 0 total 0
 
 GRAND TOTAL: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, mod +45/-11)
+  test +45/-6, production +45/-3
   delivered (merged): 2 PR(s), +90 -9 net 81 total 99
   closed: 1 PR(s), +5 -2 net 3 total 7
 
@@ -255,6 +298,8 @@ Lines Net: Lines Added minus Lines Removed.
 Total Change: Lines Added plus Lines Removed — diff volume regardless of direction.
 Added (New Files) / Removed (New Files): the subset of Lines Added/Removed that came from brand-new files. Merged-only; blank unless computed.
 Added (Modified Files) / Removed (Modified Files): the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. Merged-only; blank unless computed.
+Added (Test) / Removed (Test): the subset of Lines Added/Removed in files matching a test-file pattern (see --test-pattern). Merged-only; blank unless computed.
+Added (Production) / Removed (Production): the subset from files not matching a test-file pattern. Test + Production always sum back to Lines Added/Removed. Merged-only; blank unless computed.
 Comment/Source/Blank Lines Added/Removed: --line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used.
 Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change: the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — XLSX has a separate Delivered sheet instead of these columns on the LOC Report sheet).
 Avg Delivered Lines/PR: average Delivered Lines Added per PR, per user (Delivered Lines Added ÷ Delivered PRs) — flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review. On the Delivered (Merged) Summary table/sheet only.
@@ -304,12 +349,13 @@ XLSX output.
 XLSX output also includes a **Delivered** sheet: one row per user with
 their merged-only (`delivered_*`) PRs/added/removed/net/total-change
 figures, plus `Avg Delivered Lines/PR`, `Closed PRs`/`New Lines Added`/
-`Modified Lines Added` for context, and a single grand-total row
-underneath, so "what each person actually shipped" is readable at a
-glance without wading through the merged+closed headline, per-repo
-subtotals, or file-detail rows on the main `LOC Report` sheet.
+`Modified Lines Added`/`Test Lines Added`/`Production Lines Added` for
+context, and a single grand-total row underneath, so "what each person
+actually shipped" is readable at a glance without wading through the
+merged+closed headline, per-repo subtotals, or file-detail rows on the
+main `LOC Report` sheet.
 
-Passing `--charts` additionally adds five charts to the Delivered sheet
+Passing `--charts` additionally adds six charts to the Delivered sheet
 (all excluding the GRAND TOTAL row so a per-user bar/slice isn't dwarfed
 by the sum of everyone) — useful when the summary gets shared onward
 (e.g. screenshotted into a slide) and the row-level detail isn't what's
@@ -326,11 +372,14 @@ needed:
 - **Average Delivered Lines per PR by User** — column chart of
   `Avg Delivered Lines/PR`, a reviewer-workload signal (same total LOC
   spread across fewer, larger PRs is harder to review).
+- **Test vs Production Lines Added by User** — stacked column, how much
+  of each person's delivered added lines landed in test files vs
+  production files (see `--test-pattern`).
 
 Charts are off by default since they increase file size and generation
 time; without `--charts`, the Delivered sheet is data-only.
 
-`--output html` renders the same five charts as inline SVG (no JS, no
+`--output html` renders the same six charts as inline SVG (no JS, no
 external resources, so the HTML report stays a single self-contained
 file) when `--charts` is passed — same titles, same data (GRAND TOTAL
 excluded), visually matching the XLSX versions (same accent colors).
@@ -343,13 +392,13 @@ no native way to embed a chart.
 structure as three sections in a single document, rather than one flat
 table or one table per user:
 
-1. **Report** — the main PR/file/subtotal/total/grand-total table (same 23
+1. **Report** — the main PR/file/subtotal/total/grand-total table (same 27
    columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
    Blank Lines` columns when `--line-stats` is used; no `Delivered
    (Merged)`/`Closed` columns — see the next section instead).
 2. **Delivered (Merged) Summary** — one row per user's merged-only totals
    plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet. HTML
-   additionally gets the same five charts as XLSX when `--charts` is
+   additionally gets the same six charts as XLSX when `--charts` is
    passed (see above); Markdown never does.
 3. **Legend** — the same column-by-column `Column`/`Meaning` table as the
    XLSX **Legend** sheet.
@@ -395,6 +444,23 @@ changed file under each PR row, e.g.:
 
 Files matching an exclude pattern never appear in `--file-details` output
 and never contribute to any total, subtotal, or PR-level count.
+
+`test +A/-B, production +C/-D` independently splits the same PR/subtotal/
+total's added/removed lines by whether the file's path matches a
+test-file pattern (`test_file_patterns` in config, or `--test-pattern` on
+the CLI — see the config walkthrough above for the built-in default
+list). This is a second, orthogonal classifier over the same kept file
+list — it is not nested under the new-file/modified-file split above, so
+`test + production` and `new + mod` are two independent ways of summing
+back to the same `Lines Added`/`Lines Removed` total, not a 2×2 cross-
+tabulation. It appears as its own indented line under each PR, subtotal,
+total, and grand-total row in the table view, and as four extra columns
+in CSV/JSON (`lines_added_test`, `lines_removed_test`,
+`lines_added_production`, `lines_removed_production`) and XLSX (`Added
+(Test)`, `Removed (Test)`, `Added (Production)`, `Removed (Production)`,
+inserted right after the `Added (Modified Files)`/`Removed (Modified
+Files)` columns). Like the new/modified split, it's merged-only (not
+computed for closed PRs) and never appears on file-detail rows.
 
 See [`LINE_STATS.md`](./LINE_STATS.md) for a full write-up of the
 classification algorithm (the comment-style table, in-block-comment state
@@ -459,8 +525,8 @@ needed.
 | `cli.rs` | Command-line argument parsing (`clap`) |
 | `config.rs` | YAML config loading (`serde_yaml`) |
 | `bitbucket.rs` | `BitbucketClient` — auth, retry/backoff on 429/5xx, pagination, user resolution, member index, raw per-file diffstat fetch, BBQL author-filter probe |
-| `filters.rs` | `exclude_patterns` resolution (config + `--exclude`) and glob-based path/basename matching (`globset`) |
-| `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file |
+| `filters.rs` | `exclude_patterns`/`test_file_patterns` resolution (config + `--exclude`/`--test-pattern`) and glob-based path/basename matching (`globset`) |
+| `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file, and independently by test-file vs production-file |
 | `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
 | `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total) |
 | `emit.rs` | Output renderers: table, CSV, JSON, Markdown, HTML, XLSX (`rust_xlsxwriter`) |
@@ -483,7 +549,7 @@ cargo test                   # unit + mocked-HTTP integration tests
 cargo clippy --all-targets   # lints
 ```
 
-The test suite (76 tests) covers every module:
+The test suite (95 tests) covers every module:
 
 - **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
   auth/Accept headers, identifier URL-encoding, 404 → client-error
@@ -495,11 +561,13 @@ The test suite (76 tests) covers every module:
   including `null` fields on binary files).
 - **`filters.rs`** — default-vs-config-vs-CLI exclude-pattern resolution,
   bare-pattern matching against nested paths and basenames, full-path glob
-  patterns.
-- **`summarize.rs`** — new-file vs modified-file LOC split, exclusion
-  applied before totals, empty input.
+  patterns; the same default-vs-config-vs-CLI resolution and matching
+  coverage independently for `test_file_patterns`/`--test-pattern`.
+- **`summarize.rs`** — new-file vs modified-file LOC split, test-file vs
+  production-file LOC split, exclusion applied before totals, empty input.
 - **`config.rs`** — full and minimal valid YAML, missing file, malformed
-  YAML, `exclude_patterns` present/absent.
+  YAML, `exclude_patterns` present/absent, `test_file_patterns`
+  present/absent.
 - **`cache.rs`** — no path, nonexistent path, no-op save, save/load
   round-trip of raw per-file entries, legacy v1 `[added, removed]` entries
   treated as a cache miss rather than an error, and `line_stats`
@@ -510,7 +578,8 @@ The test suite (76 tests) covers every module:
 - **`progress.rs`** — `format_duration` across the seconds/minutes/hours
   boundaries.
 - **`cli.rs`** — default values, all long flags, `--list-members`/`--filter`,
-  repeated `--exclude` + `--file-details`, valid/invalid `--output` values.
+  repeated `--exclude` + `--file-details`, repeated `--test-pattern`,
+  valid/invalid `--output` values.
 - **`emit.rs`** — table rendering (new/modified annotations, indented file
   rows, the trailing grand-total line), CSV header + row count (including
   `file` and `grand_total` rows), JSON round-trip, Markdown/HTML structure
@@ -581,8 +650,8 @@ bb-loc-report --config ../report_settings.yaml
 | `cli.py` | Command-line argument parsing (`argparse`) |
 | `config.py` | YAML config loading (`PyYAML`) |
 | `bitbucket.py` | `BitbucketClient` — auth, retry/backoff on 429/5xx, pagination, user resolution, member index, BBQL author-filter probe |
-| `fetch.py` | Raw per-file diffstat fetch, PR-diff fetch for `--line-stats`, diffstat summarization (new-file vs modified-file split) |
-| `filters.py` | `exclude_patterns` resolution (config + `--exclude`) and glob-based path/basename matching |
+| `fetch.py` | Raw per-file diffstat fetch, PR-diff fetch for `--line-stats`, diffstat summarization (new-file vs modified-file split, and test-file vs production-file split) |
+| `filters.py` | `exclude_patterns`/`test_file_patterns` resolution (config + `--exclude`/`--test-pattern`) and glob-based path/basename matching |
 | `comments.py` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
 | `row_builders.py` | Row-dict builders (PR / file / subtotal / total / grand_total) and the running-totals bucket helpers |
 | `stats.py` | Per-user/repo running-totals bucket factories |

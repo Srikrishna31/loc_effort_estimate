@@ -4,12 +4,12 @@
 //! Summary table rows, and generic `Option<i64/u64>` cell formatting.
 use crate::rows::{Row, RowType};
 
-/// The 23 columns of the main report table, in the same order as the XLSX
+/// The 27 columns of the main report table, in the same order as the XLSX
 /// `LOC Report` sheet (no `Delivered (Merged)`/`Closed` columns — those
 /// live in the separate Delivered summary, mirroring the XLSX design).
 /// Shared by `write_xlsx`, `render_markdown`, and `render_html` so the
 /// three stay in sync.
-pub(super) fn main_table_headers() -> [&'static str; 23] {
+pub(super) fn main_table_headers() -> [&'static str; 27] {
     [
         "User",
         "Repo",
@@ -27,6 +27,10 @@ pub(super) fn main_table_headers() -> [&'static str; 23] {
         "Removed (New Files)",
         "Added (Modified Files)",
         "Removed (Modified Files)",
+        "Added (Test)",
+        "Removed (Test)",
+        "Added (Production)",
+        "Removed (Production)",
         "Comment Lines Added",
         "Comment Lines Removed",
         "Source Lines Added",
@@ -37,7 +41,7 @@ pub(super) fn main_table_headers() -> [&'static str; 23] {
     ]
 }
 
-/// The 22 non-link cell values for one row of the main report table (as
+/// The 26 non-link cell values for one row of the main report table (as
 /// display strings, matching the table/CSV conventions), plus the raw PR
 /// URL (if any) so each renderer can format the final "PR Link" column in
 /// its own link syntax.
@@ -70,6 +74,10 @@ pub(super) fn main_row_values(r: &Row) -> (Vec<String>, Option<String>) {
         opt_i64(r.lines_removed_new),
         opt_i64(r.lines_added_modified),
         opt_i64(r.lines_removed_modified),
+        opt_i64(r.lines_added_test),
+        opt_i64(r.lines_removed_test),
+        opt_i64(r.lines_added_production),
+        opt_i64(r.lines_removed_production),
         opt_i64(r.comment_lines_added),
         opt_i64(r.comment_lines_removed),
         opt_i64(r.source_lines_added),
@@ -93,9 +101,9 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
     }
 }
 
-/// The 10 columns of the Delivered (Merged) Summary table, matching the
+/// The 12 columns of the Delivered (Merged) Summary table, matching the
 /// XLSX Delivered sheet.
-pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
+pub(super) fn delivered_summary_headers() -> [&'static str; 12] {
     [
         "User",
         "Delivered PRs",
@@ -107,6 +115,8 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
         "Closed PRs",
         "New Lines Added",
         "Modified Lines Added",
+        "Test Lines Added",
+        "Production Lines Added",
     ]
 }
 
@@ -121,9 +131,22 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
 #[allow(clippy::type_complexity)]
 pub(super) fn delivered_summary_rows(
     rows: &[Row],
-) -> Vec<(String, u64, i64, i64, i64, i64, f64, u64, i64, i64)> {
+) -> Vec<(
+    String,
+    u64,
+    i64,
+    i64,
+    i64,
+    i64,
+    f64,
+    u64,
+    i64,
+    i64,
+    i64,
+    i64,
+)> {
     let mut result = Vec::new();
-    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64);
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         let delivered_prs = r.delivered_prs.unwrap_or(0);
         let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
@@ -143,6 +166,8 @@ pub(super) fn delivered_summary_rows(
             r.closed_prs.unwrap_or(0),
             r.lines_added_new.unwrap_or(0),
             r.lines_added_modified.unwrap_or(0),
+            r.lines_added_test.unwrap_or(0),
+            r.lines_added_production.unwrap_or(0),
         );
         grand.0 += entry.1;
         grand.1 += entry.2;
@@ -152,6 +177,8 @@ pub(super) fn delivered_summary_rows(
         grand.5 += entry.7;
         grand.6 += entry.8;
         grand.7 += entry.9;
+        grand.8 += entry.10;
+        grand.9 += entry.11;
         result.push(entry);
     }
     let grand_avg = if grand.0 > 0 {
@@ -170,6 +197,8 @@ pub(super) fn delivered_summary_rows(
         grand.5,
         grand.6,
         grand.7,
+        grand.8,
+        grand.9,
     ));
     result
 }

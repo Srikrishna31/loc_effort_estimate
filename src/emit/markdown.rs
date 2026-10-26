@@ -48,8 +48,20 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
 
     out.push_str("\n## Delivered (Merged) Summary\n\n");
     out.push_str(&md_table_header(&delivered_summary_headers()));
-    for (user, prs, added, removed, net, total_change, avg_per_pr, closed, new_added, mod_added) in
-        delivered_summary_rows(rows)
+    for (
+        user,
+        prs,
+        added,
+        removed,
+        net,
+        total_change,
+        avg_per_pr,
+        closed,
+        new_added,
+        mod_added,
+        test_added,
+        production_added,
+    ) in delivered_summary_rows(rows)
     {
         let user_cell = if user == "GRAND TOTAL" {
             format!("**{}**", md_escape(&user))
@@ -57,7 +69,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             md_escape(&user)
         };
         out.push_str(&format!(
-            "| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} | {new_added} | {mod_added} |\n"
+            "| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} | {new_added} | {mod_added} | {test_added} | {production_added} |\n"
         ));
     }
 
@@ -84,17 +96,18 @@ mod tests {
         // Main report table: header row, a PR row, a file row, no
         // Delivered/Closed columns (those are their own section).
         assert!(text.contains("| User | Repo | PR # | Title / File |"));
+        assert!(text.contains("| Added (Test) | Removed (Test) |"));
         assert!(!text.contains("| Delivered PRs |") || text.contains("## Delivered"));
         assert!(text.contains("| 101 |"));
         assert!(text.contains("[View PR](https://bitbucket.org/aevainc/eve/pull-requests/101)"));
         assert!(text.contains("src/new_file.py"));
         // Delivered summary: one row per user (merged-only), GRAND TOTAL bolded.
-        assert!(
-            text.contains("| Krishna Addepalli | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 |")
-        );
-        assert!(
-            text.contains("| **GRAND TOTAL** | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 |")
-        );
+        assert!(text.contains(
+            "| Krishna Addepalli | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 | 30 | 120 |"
+        ));
+        assert!(text.contains(
+            "| **GRAND TOTAL** | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 | 30 | 120 |"
+        ));
         // Legend covers every column, same shared data as the table/XLSX legend.
         assert!(text.contains("| Row types |"));
         assert!(text.contains("| PR Link |"));

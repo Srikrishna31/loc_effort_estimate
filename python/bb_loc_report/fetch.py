@@ -3,7 +3,7 @@
 """
 from .bitbucket import API_ROOT, BitbucketClient, PAGELEN
 from .comments import parse_unified_diff_line_stats
-from .filters import is_excluded
+from .filters import is_excluded, is_test_file
 
 
 def pr_url(workspace: str, repo: str, pr_id: int) -> str:
@@ -37,16 +37,22 @@ def fetch_diffstat_entries(client: BitbucketClient, workspace: str, repo: str, p
     return [extract_diffstat_file(entry) for entry in client.paginate(url, {"pagelen": PAGELEN})]
 
 
-def summarize_diffstat(files: list[dict], patterns: list[str]) -> dict:
-    """Apply exclusion patterns, then total lines added/removed overall and
+def summarize_diffstat(files: list[dict], patterns: list[str], test_patterns: list[str]) -> dict:
+    """Apply exclusion patterns, then total lines added/removed overall,
     split by whether the file is brand-new ("added" status) or an edit to
-    an existing file (modified/removed/renamed).
+    an existing file (modified/removed/renamed), and independently split
+    by whether the file's path matches a test-file pattern (test vs.
+    production code). The new-vs-modified split and the test-vs-production
+    split are orthogonal classifiers run over the same kept file list, not
+    nested under each other.
     """
     kept = [f for f in files if not is_excluded(f["path"], patterns)]
     added = sum(f["lines_added"] for f in kept)
     removed = sum(f["lines_removed"] for f in kept)
     added_new = sum(f["lines_added"] for f in kept if f["status"] == "added")
     removed_new = sum(f["lines_removed"] for f in kept if f["status"] == "added")
+    added_test = sum(f["lines_added"] for f in kept if is_test_file(f["path"], test_patterns))
+    removed_test = sum(f["lines_removed"] for f in kept if is_test_file(f["path"], test_patterns))
     return {
         "files": kept,
         "added": added,
@@ -55,6 +61,10 @@ def summarize_diffstat(files: list[dict], patterns: list[str]) -> dict:
         "removed_new": removed_new,
         "added_modified": added - added_new,
         "removed_modified": removed - removed_new,
+        "added_test": added_test,
+        "removed_test": removed_test,
+        "added_production": added - added_test,
+        "removed_production": removed - removed_test,
     }
 
 

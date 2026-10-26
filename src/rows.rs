@@ -43,6 +43,17 @@ pub struct Row {
     pub lines_removed_new: Option<i64>,
     pub lines_added_modified: Option<i64>,
     pub lines_removed_modified: Option<i64>,
+    /// Lines added/removed in files matching a test-file pattern (see
+    /// `filters::DEFAULT_TEST_FILE_PATTERNS`/`test_file_patterns` config),
+    /// vs. everything else ("production"). Independent of, and not nested
+    /// under, the New/Modified split above — both are computed from the
+    /// same diffstat file list. Set on `Pr` rows and, merged-only, on
+    /// subtotal/total/grand_total rows; `None` on `File` rows, matching
+    /// the New/Modified split above.
+    pub lines_added_test: Option<i64>,
+    pub lines_removed_test: Option<i64>,
+    pub lines_added_production: Option<i64>,
+    pub lines_removed_production: Option<i64>,
     /// Comment/source/blank added/removed counts (--line-stats); `None`
     /// when --line-stats wasn't requested, or on `File` rows (never
     /// computed per-file, only per-PR/subtotal/total). On subtotal/total/

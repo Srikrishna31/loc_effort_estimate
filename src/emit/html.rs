@@ -1,6 +1,6 @@
 //! The `--output html` renderer: a standalone HTML document mirroring the
 //! XLSX workbook's three sections (Report, Delivered Summary, Legend),
-//! plus the same five charts as the XLSX Delivered sheet (as inline SVG)
+//! plus the same six charts as the XLSX Delivered sheet (as inline SVG)
 //! when `--charts` is set.
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::legend_columns;
@@ -39,7 +39,7 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 </head>
 "#;
 
-/// The same five charts as the XLSX Delivered sheet (see
+/// The same six charts as the XLSX Delivered sheet (see
 /// `write_delivered_charts`), rendered as inline SVG instead of XLSX
 /// native charts: added-vs-removed volume, merged-vs-closed PR split,
 /// each user's share of total delivered effort, and a new-vs-modified
@@ -71,6 +71,8 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             ),
         ],
         false,
+        "Lines of Code",
+        0,
     ));
 
     out.push_str(&svg_bar_chart(
@@ -84,6 +86,8 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             ("Closed PRs", user_rows.iter().map(|r| r.7 as f64).collect()),
         ],
         false,
+        "PR Count",
+        0,
     ));
 
     out.push_str(&svg_pie_chart(
@@ -106,6 +110,8 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             ),
         ],
         true,
+        "Lines of Code",
+        0,
     ));
 
     out.push_str(&svg_bar_chart(
@@ -116,6 +122,26 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             user_rows.iter().map(|r| r.6).collect(),
         )],
         false,
+        "Lines per PR",
+        1,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Test vs Production Lines Added by User",
+        &categories,
+        &[
+            (
+                "Test Lines Added",
+                user_rows.iter().map(|r| r.10 as f64).collect(),
+            ),
+            (
+                "Production Lines Added",
+                user_rows.iter().map(|r| r.11 as f64).collect(),
+            ),
+        ],
+        true,
+        "Lines of Code",
+        0,
     ));
 
     out.push_str("</div>\n");
@@ -125,7 +151,7 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
 /// Renders the same three sections as the XLSX workbook (main report
 /// table, Delivered Summary, Legend) as a standalone HTML document, with
 /// the same shading/link colors as the XLSX output. With `charts: true`,
-/// also adds the same five charts as the XLSX Delivered sheet, as inline
+/// also adds the same six charts as the XLSX Delivered sheet, as inline
 /// SVG so the HTML stays a single self-contained file.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut out = String::new();
@@ -162,8 +188,20 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str(&format!("<th>{}</th>", html_escape(h)));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
-    for (user, prs, added, removed, net, total_change, avg_per_pr, closed, new_added, mod_added) in
-        delivered_summary_rows(rows)
+    for (
+        user,
+        prs,
+        added,
+        removed,
+        net,
+        total_change,
+        avg_per_pr,
+        closed,
+        new_added,
+        mod_added,
+        test_added,
+        production_added,
+    ) in delivered_summary_rows(rows)
     {
         let class_attr = if user == "GRAND TOTAL" {
             " class=\"grand-total\""
@@ -171,7 +209,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
             ""
         };
         out.push_str(&format!(
-            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1}</td><td>{closed}</td><td>{new_added}</td><td>{mod_added}</td></tr>\n",
+            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1}</td><td>{closed}</td><td>{new_added}</td><td>{mod_added}</td><td>{test_added}</td><td>{production_added}</td></tr>\n",
             html_escape(&user)
         ));
     }
@@ -209,6 +247,8 @@ mod tests {
         assert!(text.contains("<h2>Delivered (Merged) Summary</h2>"));
         assert!(text.contains("<h2>Legend</h2>"));
         assert!(text.contains("<th>User</th>"));
+        assert!(text.contains("<th>Added (Test)</th>"));
+        assert!(text.contains("<th>Added (Production)</th>"));
         assert!(text.contains("<td>101</td>"));
         assert!(
             text.contains(
@@ -252,6 +292,7 @@ mod tests {
         assert!(text.contains("Share of Total Delivered Effort by User"));
         assert!(text.contains("New vs Modified Lines Added by User"));
         assert!(text.contains("Average Delivered Lines per PR by User"));
+        assert!(text.contains("Test vs Production Lines Added by User"));
         // Charts come before the Legend and after the Delivered Summary,
         // same ordering as the XLSX Delivered sheet relative to Legend.
         let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();

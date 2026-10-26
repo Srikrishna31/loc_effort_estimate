@@ -4,6 +4,14 @@ user/repo/PR, ending with a grand total and the legend.
 from .legend import legend_lines
 
 
+def _push_test_split(lines, indent, r):
+    if r.get("lines_added_test") is not None:
+        lines.append(
+            f"{indent}test +{r['lines_added_test']}/-{r['lines_removed_test']}, "
+            f"production +{r['lines_added_production']}/-{r['lines_removed_production']}"
+        )
+
+
 def render_table(rows):
     lines = []
     last_user = last_repo = None
@@ -17,6 +25,7 @@ def render_table(rows):
                 f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
                 f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
             )
+            _push_test_split(lines, "  ", r)
             if r.get("comment_lines_added") is not None:
                 lines.append(
                     f"  lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
@@ -60,6 +69,7 @@ def render_table(rows):
                 f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
                 f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})  {state_tag}{title}"
             )
+            _push_test_split(lines, "        ", r)
             if r.get("comment_lines_added") is not None:
                 lines.append(
                     f"        lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
@@ -81,6 +91,7 @@ def render_table(rows):
                 f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
                 f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
             )
+            _push_test_split(lines, "      ", r)
             if r.get("comment_lines_added") is not None:
                 lines.append(
                     f"      lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
@@ -106,6 +117,7 @@ def render_table(rows):
                 f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
                 f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
             )
+            _push_test_split(lines, "    ", r)
             if r.get("comment_lines_added") is not None:
                 lines.append(
                     f"    lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "

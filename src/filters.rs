@@ -120,6 +120,31 @@ impl ExcludeMatcher {
     pub fn is_test_file(&self, path: &str) -> bool {
         self.matches(path)
     }
+
+    /// Same matching rules as `is_excluded`, against an independently
+    /// configured pattern list (see `resolve_dest_branch_patterns`) — used
+    /// by the `--dest-branch` filter, where the matched value is a branch
+    /// name rather than a file path. A readability alias, like
+    /// `is_test_file`.
+    pub fn matches_branch(&self, branch: &str) -> bool {
+        self.matches(branch)
+    }
+}
+
+/// `--dest-branch` (and/or config's `dest_branch_patterns`) restricts
+/// matched PRs to those merged/declined into a destination branch matching
+/// one of these patterns. Unlike `exclude_patterns`/`test_file_patterns`,
+/// there is no built-in default list: an empty result means "no filter",
+/// so omitting this entirely is fully backward compatible. Config and
+/// `--dest-branch` are both additive (not override-and-replace like the
+/// other two resolvers), since there's no built-in list to override.
+pub fn resolve_dest_branch_patterns(
+    config_patterns: Option<&[String]>,
+    cli_patterns: &[String],
+) -> Vec<String> {
+    let mut patterns: Vec<String> = config_patterns.map(<[String]>::to_vec).unwrap_or_default();
+    patterns.extend(cli_patterns.iter().cloned());
+    patterns
 }
 
 #[cfg(test)]
@@ -237,5 +262,42 @@ mod tests {
         assert!(!matcher.is_test_file("src/main.rs"));
         assert!(!matcher.is_test_file("src/contest.py"));
         assert!(!matcher.is_test_file(""));
+    }
+
+    #[test]
+    fn resolve_dest_branch_patterns_with_neither_config_nor_cli_is_empty() {
+        assert_eq!(
+            resolve_dest_branch_patterns(None, &[]),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn resolve_dest_branch_patterns_is_additive_not_override() {
+        let config = vec!["main".to_string()];
+        let cli = vec!["release/*".to_string()];
+        let patterns = resolve_dest_branch_patterns(Some(&config), &cli);
+        assert_eq!(patterns, vec!["main".to_string(), "release/*".to_string()]);
+    }
+
+    #[test]
+    fn empty_dest_branch_config_list_stays_empty_unless_cli_adds_to_it() {
+        assert_eq!(
+            resolve_dest_branch_patterns(Some(&[]), &[]),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            resolve_dest_branch_patterns(Some(&[]), &["main".to_string()]),
+            vec!["main".to_string()]
+        );
+    }
+
+    #[test]
+    fn matches_branch_uses_same_glob_semantics_as_is_excluded() {
+        let matcher = ExcludeMatcher::new(&["main".to_string(), "release/*".to_string()]).unwrap();
+        assert!(matcher.matches_branch("main"));
+        assert!(matcher.matches_branch("release/release/2026.1"));
+        assert!(!matcher.matches_branch("feature/foo"));
+        assert!(!matcher.matches_branch(""));
     }
 }

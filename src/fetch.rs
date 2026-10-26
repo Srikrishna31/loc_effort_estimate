@@ -8,12 +8,13 @@ use crate::cache::{self, Cache};
 use crate::comments::{CommentStyleTable, parse_unified_diff_line_stats, summarize_line_stats};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::MatchedPr;
-use crate::progress::{progress, progress_done};
+use crate::progress::{progress, progress_done, verbose};
 use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats};
 use crate::summarize::summarize_diffstat;
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::mpsc;
+use std::time::Instant;
 use threadpool::ThreadPool;
 
 const MAX_WORKERS: usize = 8;
@@ -59,20 +60,26 @@ pub(crate) fn fetch_diffstats(
         let repo_s = repo.to_string();
         let tx = tx.clone();
         pool.execute(move || {
+            let fetch_start = Instant::now();
             let result = client.fetch_diffstat_entries(&workspace, &repo_s, mp.pr_id);
-            let _ = tx.send((mp, result));
+            let elapsed = fetch_start.elapsed().as_secs_f64();
+            let _ = tx.send((mp, result, elapsed));
         });
     }
     drop(tx);
 
     let mut done_count = 0usize;
-    for (mp, result) in rx {
+    for (mp, result, elapsed) in rx {
         let files = result?;
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
         cache::store_cache_files(cache, cache_key, files.clone());
         let summary = summarize_diffstat(&files, matcher, test_matcher);
         apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         done_count += 1;
+        verbose(&format!(
+            "  [{repo}] PR {} diffstat fetched in {elapsed:.2}s",
+            mp.pr_id
+        ));
         progress(&format!(
             "  [{repo}] diffstats fetched: {done_count}/{total}"
         ));
@@ -128,14 +135,16 @@ pub(crate) fn fetch_line_stats(
         let repo_s = repo.to_string();
         let tx = tx.clone();
         pool.execute(move || {
+            let fetch_start = Instant::now();
             let result = client.fetch_pr_diff(&workspace, &repo_s, mp.pr_id);
-            let _ = tx.send((mp, result));
+            let elapsed = fetch_start.elapsed().as_secs_f64();
+            let _ = tx.send((mp, result, elapsed));
         });
     }
     drop(tx);
 
     let mut done_count = 0usize;
-    for (mp, result) in rx {
+    for (mp, result, elapsed) in rx {
         let text = result?;
         let files = parse_unified_diff_line_stats(&text, styles);
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
@@ -151,6 +160,10 @@ pub(crate) fn fetch_line_stats(
             summary,
         );
         done_count += 1;
+        verbose(&format!(
+            "  [{repo}] PR {} diff fetched in {elapsed:.2}s",
+            mp.pr_id
+        ));
         progress(&format!("  [{repo}] diffs fetched: {done_count}/{total}"));
     }
     progress_done();

@@ -6,7 +6,6 @@ full diffs for --line-stats) for every match. Mirrors the Rust
 since Python's GIL-bound thread pool is cheap enough not to warrant its
 own module split).
 """
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -16,7 +15,8 @@ from .cache import cached_files, cached_line_stats, store_cache_files, store_cac
 from .dateutil_ import within_window
 from .fetch import fetch_diffstat_entries, fetch_line_stats as fetch_line_stats_for_pr, pr_url, summarize_diffstat
 from .comments import summarize_line_stats
-from .progress import format_duration, progress, progress_done
+from .filters import matches_branch
+from .progress import format_duration, progress, progress_done, status, verbose
 
 MAX_WORKERS = 8  # concurrent diffstat/diff fetches; keep modest to avoid tripping rate limits
 
@@ -38,6 +38,7 @@ def scan_repo(
     until,
     exclude_patterns: list[str],
     test_file_patterns: list[str],
+    dest_branch_patterns: list[str],
     comment_styles,
     comment_special_filenames,
     cache: dict,
@@ -47,16 +48,16 @@ def scan_repo(
     line_stats: bool,
 ):
     repo_start = time.perf_counter()
-    print(f"Scanning repo {workspace}/{repo} ...", file=sys.stderr)
+    status(f"Scanning repo {workspace}/{repo} ...")
 
     matched_prs = _match_prs_in_repo(
-        client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until
+        client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until,
+        dest_branch_patterns,
     )
 
     progress_done()
-    print(
-        f"  [{repo}] {len(matched_prs)} matching PR(s) (merged + closed), fetching diffstats...",
-        file=sys.stderr,
+    status(
+        f"  [{repo}] {len(matched_prs)} matching PR(s) (merged + closed), fetching diffstats..."
     )
 
     pr_index = {}  # (author_uuid, pr_id) -> dict just appended to pr_rows[author_uuid][repo]
@@ -122,20 +123,26 @@ def scan_repo(
     def render_diffstat():
         progress(f"  [{repo}] diffstats fetched: {done_count}/{len(to_fetch)}")
 
+    def _timed_fetch_diffstat(pr_id):
+        fetch_start = time.perf_counter()
+        result = fetch_diffstat_entries(client, workspace, repo, pr_id)
+        return result, time.perf_counter() - fetch_start
+
     if to_fetch:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             futures = {
-                pool.submit(fetch_diffstat_entries, client, workspace, repo, pr_id): (
+                pool.submit(_timed_fetch_diffstat, pr_id): (
                     author_uuid, pr_id, title, merge_ts, pr_state, cache_key,
                 )
                 for author_uuid, pr_id, title, merge_ts, pr_state, cache_key in to_fetch
             }
             for future in as_completed(futures):
                 author_uuid, pr_id, title, merge_ts, pr_state, cache_key = futures[future]
-                raw_files = future.result()
+                raw_files, elapsed = future.result()
                 store_cache_files(cache, cache_key, raw_files)
                 apply_pr(author_uuid, pr_id, title, merge_ts, pr_state, raw_files)
                 done_count += 1
+                verbose(f"  [{repo}] PR {pr_id} diffstat fetched in {elapsed:.2f}s")
                 render_diffstat()
         progress_done()
 
@@ -158,29 +165,38 @@ def scan_repo(
         def render_line_stats():
             progress(f"  [{repo}] diffs fetched: {ls_done_count}/{len(ls_to_fetch)}")
 
+        def _timed_fetch_line_stats(pr_id):
+            fetch_start = time.perf_counter()
+            result = fetch_line_stats_for_pr(
+                client, workspace, repo, pr_id, comment_styles, comment_special_filenames,
+            )
+            return result, time.perf_counter() - fetch_start
+
         if ls_to_fetch:
             with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
                 futures = {
-                    pool.submit(
-                        fetch_line_stats_for_pr,
-                        client, workspace, repo, pr_id,
-                        comment_styles, comment_special_filenames,
-                    ): (author_uuid, pr_id, pr_state, cache_key)
+                    pool.submit(_timed_fetch_line_stats, pr_id): (
+                        author_uuid, pr_id, pr_state, cache_key,
+                    )
                     for author_uuid, pr_id, pr_state, cache_key in ls_to_fetch
                 }
                 for future in as_completed(futures):
                     author_uuid, pr_id, pr_state, cache_key = futures[future]
-                    raw_line_stats = future.result()
+                    raw_line_stats, elapsed = future.result()
                     store_cache_line_stats(cache, cache_key, raw_line_stats)
                     apply_line_stats_result(author_uuid, pr_id, pr_state, raw_line_stats)
                     ls_done_count += 1
+                    verbose(f"  [{repo}] PR {pr_id} diff fetched in {elapsed:.2f}s")
                     render_line_stats()
             progress_done()
 
-    print(f"  [{repo}] done in {format_duration(time.perf_counter() - repo_start)}", file=sys.stderr)
+    status(f"  [{repo}] done in {format_duration(time.perf_counter() - repo_start)}")
 
 
-def _match_prs_in_repo(client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until):
+def _match_prs_in_repo(
+    client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until,
+    dest_branch_patterns,
+):
     """List a repo's merged+closed PRs (narrowed server-side to the
     tracked authors wherever the instance accepts a BBQL `q` filter) and
     match them against tracked UUIDs within the since/until window.
@@ -200,12 +216,9 @@ def _match_prs_in_repo(client, workspace, repo, tracked_uuids, uuid_to_name, raw
     if client.supports_author_query(workspace, repo, tracked_uuids):
         author_q = " OR ".join(f'author.uuid="{u}"' for u in tracked_uuids)
         params["q"] = author_q
-        print(f"  [{repo}] using server-side author filter", file=sys.stderr)
+        status(f"  [{repo}] using server-side author filter")
     else:
-        print(
-            f"  [{repo}] author filter not supported here; scanning all merged PRs",
-            file=sys.stderr,
-        )
+        status(f"  [{repo}] author filter not supported here; scanning all merged PRs")
 
     state = {"pr_fetched": 0, "total": None, "matched": 0}
 
@@ -226,6 +239,15 @@ def _match_prs_in_repo(client, workspace, repo, tracked_uuids, uuid_to_name, raw
         pr_state = _STATE_MAP.get(pr.get("state"))
         if pr_state is None:
             continue
+
+        # Bitbucket Cloud's PR objects already include the destination
+        # branch in the same response used for state/author/etc, so
+        # --dest-branch costs no extra API call -- just one more field
+        # read and filter condition here.
+        if dest_branch_patterns:
+            dest_branch = ((pr.get("destination") or {}).get("branch") or {}).get("name", "")
+            if not matches_branch(dest_branch, dest_branch_patterns):
+                continue
 
         author = pr.get("author") or {}
         author_uuid = author.get("uuid")

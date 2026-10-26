@@ -73,4 +73,12 @@ impl BitbucketClient {
     pub fn for_tests(token: &str, base_url: &str) -> Result<Self> {
         Self::with_base_url(token, base_url)
     }
+
+    /// This client's configured base URL (`API_ROOT` in production, a
+    /// mock server's URL under `for_tests`), so callers outside this
+    /// module (e.g. `scan::match_prs_in_repo`) can build request URLs
+    /// without hardcoding `API_ROOT` and silently bypassing test mocking.
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base_url
+    }
 }

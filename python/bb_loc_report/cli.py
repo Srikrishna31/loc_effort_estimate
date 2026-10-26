@@ -118,6 +118,18 @@ def parse_args():
         f"{DEFAULT_TEST_FILE_PATTERNS!r}",
     )
     p.add_argument(
+        "--dest-branch",
+        action="append",
+        default=None,
+        dest="dest_branch",
+        metavar="PATTERN",
+        help="glob pattern restricting matched PRs to those merged/declined into a "
+        "matching destination branch (repeatable; e.g. \"main\" or \"release/*\"); "
+        "added on top of dest_branch_patterns from config. No default: with "
+        "neither given, every destination branch is matched (fully backward "
+        "compatible)",
+    )
+    p.add_argument(
         "--file-details",
         action="store_true",
         help="include one row per changed file (path, status, lines added/removed) "
@@ -137,5 +149,19 @@ def parse_args():
         "new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered "
         "sheet or an .html outfile's report; off by default since charts "
         "increase file size and generation time",
+    )
+    verbosity = p.add_mutually_exclusive_group()
+    verbosity.add_argument(
+        "--quiet",
+        action="store_true",
+        help="suppress progress/status output on stderr (fatal errors and "
+        "warnings are still shown); the report itself (stdout, or --outfile) "
+        "is unaffected either way",
+    )
+    verbosity.add_argument(
+        "--verbose",
+        action="store_true",
+        help="show extra detail on stderr beyond the default progress output "
+        "(currently: per-PR fetch timing)",
     )
     return p.parse_args()

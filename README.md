@@ -180,6 +180,14 @@ until: null   # e.g. "2025-12-31"
   Setting this key replaces the default list; `--test-pattern` on the CLI
   always appends to whichever list results, same override shape as
   `exclude_patterns`/`--exclude`.
+- `dest_branch_patterns` — optional list of glob patterns restricting
+  matched PRs to those merged/declined into a matching destination branch
+  (e.g. `main`, `release/*`). Unlike `exclude_patterns`/
+  `test_file_patterns`, there's no built-in default: omitted (and no
+  `--dest-branch` given either) means every destination branch is
+  matched, so this is purely additive and fully backward compatible.
+  `--dest-branch` on the CLI appends to this list (not an override), since
+  there's no default list to replace.
 - `comment_styles` — optional map of extension (`.myext`) or special
   filename (`Jenkinsfile`) to a comment style, used only by `--line-stats`.
   Merges on top of the built-in table (see [`LINE_STATS.md`](./LINE_STATS.md#3-the-comment-style-table-whats-configurable-whats-not)
@@ -205,9 +213,12 @@ Both implementations accept the same flags:
 | `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
 | `--test-pattern PATTERN` | Glob pattern of file paths to classify as test files; repeatable, appended on top of `test_file_patterns` from config |
+| `--dest-branch PATTERN` | Glob pattern restricting matched PRs to those merged/declined into a matching destination branch (e.g. `main`, `release/*`); repeatable, appended on top of `dest_branch_patterns` from config. No default: with neither given, every destination branch is matched |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
 | `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
+| `--quiet` | Suppress progress/status output on stderr (fatal errors and warnings are still shown); the report itself (stdout, or `--outfile`) is unaffected either way. Mutually exclusive with `--verbose` |
+| `--verbose` | Show extra detail on stderr beyond the default progress output (currently: per-PR fetch timing). Mutually exclusive with `--quiet` |
 
 The output format is no longer chosen with a separate flag: it's deciphered
 from `--outfile`'s extension, so `--outfile report.csv` writes CSV,

@@ -6,6 +6,7 @@ import sys
 import requests
 
 from .bitbucket import BitbucketClient
+from .progress import status
 
 
 def resolve_users(client: BitbucketClient, workspace: str, user_identifiers: list[str]):
@@ -19,7 +20,7 @@ def resolve_users(client: BitbucketClient, workspace: str, user_identifiers: lis
     Returns (uuid_to_name, raw_uuid_idents) where raw_uuid_idents is the
     set of UUIDs given as-is in config, pending a real display name.
     """
-    print(f"Resolving {len(user_identifiers)} user(s)...", file=sys.stderr)
+    status(f"Resolving {len(user_identifiers)} user(s)...")
     uuid_to_name = {}
     raw_uuid_idents = set()
     member_index = None  # built lazily, only if a plain username needs it
@@ -41,7 +42,7 @@ def resolve_users(client: BitbucketClient, workspace: str, user_identifiers: lis
         # Fall back to a case-insensitive search across workspace members,
         # built once and reused for every identifier that needs it.
         if member_index is None:
-            print("  direct lookup failed; fetching workspace members to search by name...", file=sys.stderr)
+            status("  direct lookup failed; fetching workspace members to search by name...")
             member_index = client.build_member_index(workspace)
 
         member = member_index.get(ident.lower())

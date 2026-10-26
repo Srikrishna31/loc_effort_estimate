@@ -2,14 +2,14 @@
 //! PRs (optionally server-side author-filtered), match them against
 //! tracked UUIDs within the since/until window, then fetch diffstats (and
 //! optionally full diffs for --line-stats) for every match.
-use crate::bitbucket::{self, BitbucketClient, PAGELEN};
+use crate::bitbucket::{BitbucketClient, PAGELEN};
 use crate::cache::Cache;
 use crate::comments::CommentStyleTable;
 use crate::dateutil::{parse_bb_ts, within_window};
 use crate::fetch::{fetch_diffstats, fetch_line_stats};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::{MatchedPr, PrState};
-use crate::progress::{format_duration, progress, progress_done};
+use crate::progress::{format_duration, progress, progress_done, status};
 use crate::stats::{PrDetail, RepoStats};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -29,6 +29,7 @@ pub(crate) fn scan_repo(
     until: Option<DateTime<Utc>>,
     matcher: &ExcludeMatcher,
     test_matcher: &ExcludeMatcher,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
     styles: &CommentStyleTable,
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
@@ -36,7 +37,7 @@ pub(crate) fn scan_repo(
     line_stats: bool,
 ) -> Result<()> {
     let repo_start = Instant::now();
-    eprintln!("Scanning repo {workspace}/{repo} ...");
+    status(&format!("Scanning repo {workspace}/{repo} ..."));
 
     let matched_prs = match_prs_in_repo(
         client,
@@ -47,13 +48,14 @@ pub(crate) fn scan_repo(
         raw_uuid_idents,
         since,
         until,
+        dest_branch_matcher,
     )?;
 
     progress_done();
-    eprintln!(
+    status(&format!(
         "  [{repo}] {} matching PR(s) (merged + closed), fetching diffstats...",
         matched_prs.len()
-    );
+    ));
 
     fetch_diffstats(
         client,
@@ -81,10 +83,10 @@ pub(crate) fn scan_repo(
         )?;
     }
 
-    eprintln!(
+    status(&format!(
         "  [{repo}] done in {}",
         format_duration(repo_start.elapsed().as_secs_f64())
-    );
+    ));
     Ok(())
 }
 
@@ -100,10 +102,11 @@ fn match_prs_in_repo(
     raw_uuid_idents: &mut HashSet<String>,
     since: Option<DateTime<Utc>>,
     until: Option<DateTime<Utc>>,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
 ) -> Result<Vec<MatchedPr>> {
     let url = format!(
         "{}/repositories/{workspace}/{repo}/pullrequests",
-        bitbucket::API_ROOT
+        client.base_url()
     );
 
     // Bitbucket Cloud's pullrequests endpoint accepts a repeated `state`
@@ -127,9 +130,11 @@ fn match_prs_in_repo(
             .collect::<Vec<_>>()
             .join(" OR ");
         params.push(("q", author_q));
-        eprintln!("  [{repo}] using server-side author filter");
+        status(&format!("  [{repo}] using server-side author filter"));
     } else {
-        eprintln!("  [{repo}] author filter not supported here; scanning all merged PRs");
+        status(&format!(
+            "  [{repo}] author filter not supported here; scanning all merged PRs"
+        ));
     }
 
     let mut matched_prs: Vec<MatchedPr> = Vec::new();
@@ -157,6 +162,22 @@ fn match_prs_in_repo(
                 Some("DECLINED") => PrState::Closed,
                 _ => return true,
             };
+
+            // Bitbucket Cloud's PR objects already include the destination
+            // branch in the same response used for state/author/etc, so
+            // `--dest-branch` costs no extra API call — just one more
+            // field read and filter condition here.
+            if let Some(dest_matcher) = dest_branch_matcher {
+                let dest_branch = pr
+                    .get("destination")
+                    .and_then(|d| d.get("branch"))
+                    .and_then(|b| b.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !dest_matcher.matches_branch(dest_branch) {
+                    return true;
+                }
+            }
 
             let author = pr.get("author").cloned().unwrap_or(Value::Null);
             let author_uuid = match author.get("uuid").and_then(|v| v.as_str()) {
@@ -223,4 +244,117 @@ fn match_prs_in_repo(
     )?;
 
     Ok(matched_prs)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use mockito::Server;
+
+    #[test]
+    fn dest_branch_filter_keeps_only_matching_destination() {
+        let mut server = Server::new();
+        let _probe = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "q".into(),
+                "author.uuid=\"{alice}\"".into(),
+            ))
+            .with_status(400)
+            .with_body("BBQL not supported")
+            .create();
+        let _list = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "MERGED", "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}},
+                    {"id": 2, "state": "MERGED", "updated_on": "2026-01-02T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "feature/x"}}},
+                    {"id": 3, "state": "MERGED", "updated_on": "2026-01-03T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "release/2026.1"}}}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+
+        let dest_matcher =
+            ExcludeMatcher::new(&["main".to_string(), "release/*".to_string()]).unwrap();
+
+        let matched = match_prs_in_repo(
+            &client,
+            "ws",
+            "repo",
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            Some(&dest_matcher),
+        )
+        .unwrap();
+
+        let ids: Vec<u64> = matched.iter().map(|m| m.pr_id).collect();
+        assert_eq!(ids, vec![1, 3], "only PRs into main/release/* should match");
+    }
+
+    #[test]
+    fn no_dest_branch_filter_matches_every_destination() {
+        let mut server = Server::new();
+        let _probe = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "q".into(),
+                "author.uuid=\"{alice}\"".into(),
+            ))
+            .with_status(400)
+            .with_body("BBQL not supported")
+            .create();
+        let _list = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "MERGED", "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}},
+                    {"id": 2, "state": "MERGED", "updated_on": "2026-01-02T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "feature/x"}}}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+
+        let matched = match_prs_in_repo(
+            &client,
+            "ws",
+            "repo",
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+
+        let ids: Vec<u64> = matched.iter().map(|m| m.pr_id).collect();
+        assert_eq!(ids, vec![1, 2]);
+    }
 }

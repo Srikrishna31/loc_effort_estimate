@@ -24,6 +24,12 @@ pub struct Config {
     /// back to a built-in default.
     #[serde(default)]
     pub test_file_patterns: Option<Vec<String>>,
+    /// Glob patterns restricting matched PRs to those merged/declined into
+    /// a matching destination branch (e.g. "main", "release/*"). When
+    /// omitted (and `--dest-branch` isn't given either), every destination
+    /// branch is matched — see `filters::resolve_dest_branch_patterns`.
+    #[serde(default)]
+    pub dest_branch_patterns: Option<Vec<String>>,
     /// Extension (key starts with `.`, e.g. `.myext`) or special-filename
     /// (e.g. `dockerfile`) overrides merged on top of the built-in
     /// `--line-stats` comment-style table at startup. See `LINE_STATS.md`
@@ -126,6 +132,32 @@ mod tests {
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
         assert_eq!(config.test_file_patterns, None);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_dest_branch_patterns_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_dest_branch_patterns.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             dest_branch_patterns:\n  - main\n  - \"release/*\"\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(
+            config.dest_branch_patterns,
+            Some(vec!["main".to_string(), "release/*".to_string()])
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn dest_branch_patterns_defaults_to_none_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_no_dest_branch_patterns.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert_eq!(config.dest_branch_patterns, None);
         let _ = fs::remove_file(&path);
     }
 

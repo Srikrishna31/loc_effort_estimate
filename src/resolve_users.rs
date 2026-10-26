@@ -2,6 +2,7 @@
 //! UUIDs so PR authors can be matched reliably.
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
+use crate::progress::status;
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -16,7 +17,7 @@ pub(crate) fn resolve_users(
     client: &BitbucketClient,
     config: &Config,
 ) -> Result<(HashMap<String, String>, HashSet<String>)> {
-    eprintln!("Resolving {} user(s)...", config.users.len());
+    status(&format!("Resolving {} user(s)...", config.users.len()));
     let mut uuid_to_name: HashMap<String, String> = HashMap::new();
     let mut raw_uuid_idents: HashSet<String> = HashSet::new();
     let mut member_index: Option<HashMap<String, Value>> = None;
@@ -45,8 +46,8 @@ pub(crate) fn resolve_users(
             }
             Err(e) => {
                 if member_index.is_none() {
-                    eprintln!(
-                        "  direct lookup failed; fetching workspace members to search by name..."
+                    status(
+                        "  direct lookup failed; fetching workspace members to search by name...",
                     );
                     member_index = Some(client.build_member_index(&config.workspace)?);
                 }

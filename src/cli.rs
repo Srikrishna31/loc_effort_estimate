@@ -138,6 +138,14 @@ pub struct Args {
     #[arg(long = "test-pattern")]
     pub test_pattern: Vec<String>,
 
+    /// glob pattern restricting matched PRs to those merged/declined into a
+    /// matching destination branch (repeatable; e.g. "main" or
+    /// "release/*"); added on top of dest_branch_patterns from config. No
+    /// default: with neither given, every destination branch is matched
+    /// (fully backward compatible)
+    #[arg(long = "dest-branch")]
+    pub dest_branch: Vec<String>,
+
     /// include one row per changed file (path, status, lines added/removed)
     /// under each PR, in addition to the PR/subtotal/total rows
     #[arg(long)]
@@ -156,6 +164,17 @@ pub struct Args {
     /// file size and generation time
     #[arg(long)]
     pub charts: bool,
+
+    /// suppress progress/status output on stderr (fatal errors and
+    /// warnings are still shown); the report itself (stdout, or --outfile)
+    /// is unaffected either way
+    #[arg(long, conflicts_with = "verbose")]
+    pub quiet: bool,
+
+    /// show extra detail on stderr beyond the default progress output
+    /// (currently: per-PR fetch timing)
+    #[arg(long, conflicts_with = "quiet")]
+    pub verbose: bool,
 }
 
 #[cfg(test)]
@@ -176,9 +195,12 @@ mod tests {
         assert_eq!(args.filter, None);
         assert!(args.exclude.is_empty());
         assert!(args.test_pattern.is_empty());
+        assert!(args.dest_branch.is_empty());
         assert!(!args.file_details);
         assert!(!args.line_stats);
         assert!(!args.charts);
+        assert!(!args.quiet);
+        assert!(!args.verbose);
     }
 
     #[test]
@@ -248,6 +270,38 @@ mod tests {
     fn parses_charts_flag() {
         let args = Args::parse_from(["bb_loc_report", "--charts"]);
         assert!(args.charts);
+    }
+
+    #[test]
+    fn parses_repeated_dest_branch() {
+        let args = Args::parse_from([
+            "bb_loc_report",
+            "--dest-branch",
+            "main",
+            "--dest-branch",
+            "release/*",
+        ]);
+        assert_eq!(
+            args.dest_branch,
+            vec!["main".to_string(), "release/*".to_string()]
+        );
+    }
+
+    #[test]
+    fn parses_quiet_and_verbose_flags() {
+        let args = Args::parse_from(["bb_loc_report", "--quiet"]);
+        assert!(args.quiet);
+        assert!(!args.verbose);
+
+        let args = Args::parse_from(["bb_loc_report", "--verbose"]);
+        assert!(!args.quiet);
+        assert!(args.verbose);
+    }
+
+    #[test]
+    fn quiet_and_verbose_are_mutually_exclusive() {
+        let result = Args::try_parse_from(["bb_loc_report", "--quiet", "--verbose"]);
+        assert!(result.is_err());
     }
 
     #[test]

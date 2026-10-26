@@ -6,7 +6,7 @@ import sys
 import requests
 
 from .bitbucket import BitbucketClient
-from .progress import progress, progress_done
+from .progress import progress, progress_done, status
 
 
 def list_members(client: BitbucketClient, workspace: str, name_filter: str | None):
@@ -14,7 +14,7 @@ def list_members(client: BitbucketClient, workspace: str, name_filter: str | Non
     they can be copied into report_settings.yaml's `users:` list. Requires
     the 'account' scope on BB_API_TOKEN.
     """
-    print(f"Listing members of workspace '{workspace}'...", file=sys.stderr)
+    status(f"Listing members of workspace '{workspace}'...")
     state = {"fetched": 0, "total": None}
 
     def on_page(fetched, total):
@@ -45,4 +45,4 @@ def list_members(client: BitbucketClient, workspace: str, name_filter: str | Non
         shown += 1
         print(f"{display_name:<30} {username:<25} {uuid}")
 
-    print(f"\n{shown}/{len(members)} member(s) shown.", file=sys.stderr)
+    status(f"\n{shown}/{len(members)} member(s) shown.")

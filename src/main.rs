@@ -25,8 +25,11 @@ use clap::Parser;
 use cli::Args;
 use comments::CommentStyleTable;
 use dateutil::to_utc_dt;
-use filters::{ExcludeMatcher, resolve_exclude_patterns, resolve_test_file_patterns};
-use progress::format_duration;
+use filters::{
+    ExcludeMatcher, resolve_dest_branch_patterns, resolve_exclude_patterns,
+    resolve_test_file_patterns,
+};
+use progress::{format_duration, set_verbosity, status};
 use resolve_users::resolve_users;
 use scan::scan_repo;
 use stats::{PrDetail, RepoStats};
@@ -43,6 +46,7 @@ fn main() {
 fn run() -> Result<()> {
     let start = Instant::now();
     let args = Args::parse();
+    set_verbosity(args.quiet, args.verbose);
 
     let fmt = match cli::resolve_output_format(args.outfile.as_deref()) {
         Ok(fmt) => fmt,
@@ -76,6 +80,13 @@ fn run() -> Result<()> {
     let test_file_patterns =
         resolve_test_file_patterns(config.test_file_patterns.as_deref(), &args.test_pattern);
     let test_matcher = ExcludeMatcher::new(&test_file_patterns)?;
+    let dest_branch_patterns =
+        resolve_dest_branch_patterns(config.dest_branch_patterns.as_deref(), &args.dest_branch);
+    let dest_branch_matcher = if dest_branch_patterns.is_empty() {
+        None
+    } else {
+        Some(ExcludeMatcher::new(&dest_branch_patterns)?)
+    };
     let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
 
     let mut cache = cache::load_cache(args.cache.as_deref())?;
@@ -105,6 +116,7 @@ fn run() -> Result<()> {
             until,
             &matcher,
             &test_matcher,
+            dest_branch_matcher.as_ref(),
             &comment_styles,
             &mut cache,
             &mut results,
@@ -137,10 +149,10 @@ fn run() -> Result<()> {
         args.line_stats,
     );
 
-    eprintln!(
+    status(&format!(
         "Total time: {}",
         format_duration(start.elapsed().as_secs_f64())
-    );
+    ));
 
     emit::emit(&rows, fmt, args.outfile.as_deref(), args.charts)?;
     Ok(())

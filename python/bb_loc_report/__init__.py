@@ -31,9 +31,9 @@ from .comments import build_comment_style_tables
 from .config import load_config
 from .dateutil_ import to_utc_dt
 from .emit import emit
-from .filters import resolve_exclude_patterns, resolve_test_file_patterns
+from .filters import resolve_dest_branch_patterns, resolve_exclude_patterns, resolve_test_file_patterns
 from .list_members import list_members
-from .progress import format_duration
+from .progress import format_duration, set_verbosity, status
 from .resolve_users import resolve_users
 from .scan import scan_repo
 from .stats import new_pr_rows, new_results
@@ -44,6 +44,7 @@ __all__ = ["main"]
 def main():
     start = time.perf_counter()
     args = parse_args()
+    set_verbosity(args.quiet, args.verbose)
 
     try:
         output_format = resolve_output_format(args.outfile)
@@ -63,6 +64,7 @@ def main():
     user_identifiers = config["users"]
     exclude_patterns = resolve_exclude_patterns(config, args.exclude)
     test_file_patterns = resolve_test_file_patterns(config, args.test_pattern)
+    dest_branch_patterns = resolve_dest_branch_patterns(config, args.dest_branch)
     try:
         comment_styles, comment_special_filenames = build_comment_style_tables(config)
     except ValueError as e:
@@ -103,6 +105,7 @@ def main():
             until,
             exclude_patterns,
             test_file_patterns,
+            dest_branch_patterns,
             comment_styles,
             comment_special_filenames,
             cache,
@@ -127,7 +130,7 @@ def main():
     rows = build_rows(uuid_to_name, results, pr_rows, args.file_details, args.line_stats)
 
     elapsed = time.perf_counter() - start
-    print(f"Total time: {format_duration(elapsed)}", file=sys.stderr)
+    status(f"Total time: {format_duration(elapsed)}")
 
     emit(rows, output_format, args.outfile, args.charts)
 

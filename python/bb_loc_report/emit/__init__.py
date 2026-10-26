@@ -8,8 +8,8 @@ in sync across formats.
 import csv
 import io
 import json
-import sys
 
+from ..progress import status
 from .html import render_html
 from .markdown import render_markdown
 from .table import render_table
@@ -21,7 +21,7 @@ def emit(rows, fmt, outfile, charts=False):
         # cli.resolve_output_format only ever returns "xlsx" when outfile
         # has a .xlsx extension, so outfile is always set here.
         write_xlsx(rows, outfile, charts)
-        print(f"Written to {outfile}", file=sys.stderr)
+        status(f"Written to {outfile}")
         return
     if fmt == "json":
         text = json.dumps(rows, indent=2)
@@ -60,6 +60,6 @@ def _write(text, outfile):
     if outfile:
         with open(outfile, "w") as f:
             f.write(text + "\n")
-        print(f"Written to {outfile}", file=sys.stderr)
+        status(f"Written to {outfile}")
     else:
         print(text)

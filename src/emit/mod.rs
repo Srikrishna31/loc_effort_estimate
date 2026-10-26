@@ -18,6 +18,7 @@ mod xlsx_cells;
 mod xlsx_charts;
 
 use crate::cli::OutputFormat;
+use crate::progress::status;
 use crate::rows::Row;
 use anyhow::Result;
 use std::fs;
@@ -32,7 +33,7 @@ pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool
                 unreachable!("xlsx format implies an outfile");
             };
             xlsx::write_xlsx(rows, path, charts)?;
-            eprintln!("Written to {path}");
+            status(&format!("Written to {path}"));
         }
         OutputFormat::Json => {
             let text = serde_json::to_string_pretty(rows)?;
@@ -62,7 +63,7 @@ fn write_text(text: &str, outfile: Option<&str>) -> Result<()> {
     match outfile {
         Some(path) => {
             fs::write(path, format!("{text}\n"))?;
-            eprintln!("Written to {path}");
+            status(&format!("Written to {path}"));
         }
         None => println!("{text}"),
     }

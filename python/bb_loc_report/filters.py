@@ -79,3 +79,27 @@ def is_test_file(path: str, patterns: list[str]) -> bool:
     a readability alias for is_excluded with that list.
     """
     return is_excluded(path, patterns)
+
+
+def resolve_dest_branch_patterns(config: dict, cli_patterns: list[str] | None) -> list[str]:
+    """--dest-branch (and/or config's dest_branch_patterns) restricts
+    matched PRs to those merged/declined into a destination branch
+    matching one of these patterns. Unlike exclude_patterns/
+    test_file_patterns, there is no built-in default list: an empty
+    result means "no filter", so omitting this entirely is fully backward
+    compatible. Config and --dest-branch are both additive (not
+    override-and-replace like the other two resolvers), since there's no
+    built-in list to override.
+    """
+    patterns = list(config.get("dest_branch_patterns") or [])
+    patterns.extend(cli_patterns or [])
+    return patterns
+
+
+def matches_branch(branch: str, patterns: list[str]) -> bool:
+    """Same matching rules as is_excluded, against an independently
+    configured pattern list (see resolve_dest_branch_patterns) -- used by
+    the --dest-branch filter, where the matched value is a branch name
+    rather than a file path. A readability alias, like is_test_file.
+    """
+    return is_excluded(branch, patterns)

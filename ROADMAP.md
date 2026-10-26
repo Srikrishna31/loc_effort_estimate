@@ -377,7 +377,7 @@ an exclude list (recommend: exclude wins, since excludes are meant to be
 
 ---
 
-### 3.3 Destination-branch filter
+### 3.3 Destination-branch filter — ✅ implemented
 **What:** Restrict matched PRs to those merged into a specific destination
 branch (e.g. only `main`/`master`, or `release/*`), instead of all merged
 PRs regardless of target branch.
@@ -388,25 +388,28 @@ every merge inflates LOC for work that's really one logical change
 merged multiple times. Scoping to "merged into main only" (or "into this
 specific release branch only") gives a cleaner signal.
 
-**Design sketch:** Bitbucket's PR-list response already includes a
-`destination.branch.name` field; add a `--dest-branch PATTERN` CLI flag
-(and/or config key), compared with the same glob matching used elsewhere,
-applied as an extra filter alongside the existing `state=MERGED` check
-when deciding whether a PR is "matched". No new API calls — the field is
-already present in data already fetched.
-
-**Effort:** 🟢 small — the field is already in the API response; this is
-mostly "read one more field and add one more filter condition" plus a CLI
-flag and its parsing/tests.
-
-**Open questions:** Default behavior when unset — no filter, i.e. fully
-backward compatible (recommended), so this is purely additive.
+Implemented exactly per the design sketch: no new API call, since
+Bitbucket's PR-list response already includes `destination.branch.name`.
+A `dest_branch_patterns` config list (additive, not override-and-replace,
+since there's no built-in default list) plus a repeatable `--dest-branch`
+CLI flag resolve to a pattern list fed into the same `ExcludeMatcher`
+glob machinery used for `exclude_patterns`/`test_file_patterns` (a
+`matches_branch` alias, matching the `is_test_file` pattern). The filter
+is applied client-side alongside the existing `state=MERGED`/`DECLINED`
+check when deciding whether a PR is "matched". Unset (both config and
+CLI) means no filter — fully backward compatible.
+- Rust: `filters::resolve_dest_branch_patterns`/`ExcludeMatcher::matches_branch`
+  (`src/filters.rs`), `Config.dest_branch_patterns` (`src/config.rs`),
+  applied in `match_prs_in_repo` (`src/scan.rs`).
+- Python: `filters.resolve_dest_branch_patterns`/`filters.matches_branch`
+  (`python/bb_loc_report/filters.py`), applied in `_match_prs_in_repo`
+  (`python/bb_loc_report/scan.py`).
 
 ---
 
 ## 4. Operational / usability
 
-### 4.1 `--quiet` / `--verbose` flags
+### 4.1 `--quiet` / `--verbose` flags — ✅ implemented
 **What:** Control how much progress gets written to stderr — currently
 a fixed amount (per-repo "Scanning..." lines, a live-updating fetch
 progress counter, and a final "Total time" line) with no way to suppress
@@ -417,17 +420,22 @@ designed for a TTY) is noisy when captured to a non-interactive log file;
 conversely, debugging a slow run benefits from more detail (e.g. per-PR
 fetch timing) than is shown today.
 
-**Design sketch:** `--quiet` suppresses everything except fatal errors
-(the tool already checks `isatty`-equivalent for the live progress bar in
-both languages — `--quiet` would just skip even the non-TTY fallback
-lines). `--verbose` would add timing per PR fetch, not just per repo.
-Both are pure plumbing through the existing `progress.rs`/the Python
-progress helper, no new data model.
-
-**Effort:** 🟢 small.
-
-**Open questions:** None significant — mostly deciding the exact verbosity
-levels wanted.
+Implemented exactly per the design sketch, plus a `status()` helper
+alongside `progress()`/`progress_done()` for one-off informational lines
+(as opposed to the repeated progress counter) that also respects
+`--quiet`: fatal errors and author-resolution warnings are printed
+directly instead, so `--quiet` never hides those. `--verbose` adds
+per-PR fetch timing (diffstat and, with `--line-stats`, diff fetch) via
+a new `verbose()` helper. `--quiet`/`--verbose` are mutually exclusive
+CLI flags in both implementations.
+- Rust: process-wide verbosity flag (`progress::set_verbosity`/`status`/
+  `verbose`, `src/progress.rs`), set once in `main.rs` from the parsed
+  `Args`; `--quiet`/`--verbose` as `conflicts_with` clap flags
+  (`src/cli.rs`).
+- Python: module-level verbosity flag (`progress.set_verbosity`/`status`/
+  `verbose`, `python/bb_loc_report/progress.py`), set once in `main()`;
+  `--quiet`/`--verbose` as an argparse mutually exclusive group
+  (`python/bb_loc_report/cli.py`).
 
 ---
 

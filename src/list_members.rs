@@ -1,8 +1,8 @@
 use crate::bitbucket::{BitbucketClient, HttpError};
-use crate::progress::{progress, progress_done};
+use crate::progress::{progress, progress_done, status};
 
 pub fn list_members(client: &BitbucketClient, workspace: &str, name_filter: Option<&str>) {
-    eprintln!("Listing members of workspace '{workspace}'...");
+    status(&format!("Listing members of workspace '{workspace}'..."));
 
     let members = match client.list_workspace_members(workspace, |fetched, total| {
         let total_str = total
@@ -51,5 +51,5 @@ pub fn list_members(client: &BitbucketClient, workspace: &str, name_filter: Opti
         println!("{display_name:<30} {username:<25} {uuid}");
     }
 
-    eprintln!("\n{shown}/{} member(s) shown.", sorted.len());
+    status(&format!("\n{shown}/{} member(s) shown.", sorted.len()));
 }

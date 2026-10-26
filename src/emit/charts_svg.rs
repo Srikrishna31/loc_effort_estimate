@@ -84,13 +84,35 @@ pub(super) fn svg_bar_chart(
     decimals: usize,
 ) -> String {
     let width = 640.0_f64;
-    let height = 380.0_f64;
     let margin_left = 70.0_f64;
     let margin_right = 20.0_f64;
     let margin_top = 40.0_f64;
-    let margin_bottom = 90.0_f64;
+    let base_margin_bottom = 90.0_f64;
     let plot_w = width - margin_left - margin_right;
-    let plot_h = height - margin_top - margin_bottom;
+    // The drawable bar area height is fixed regardless of label length; a
+    // long category name only grows the bottom whitespace below it (see
+    // margin_bottom below), never shrinks the chart itself.
+    let plot_h = 380.0_f64 - margin_top - base_margin_bottom;
+
+    // Category labels are rotated -30deg and anchored just below the axis
+    // (see label_y below), so a long name's far end swings further *down*
+    // from that anchor, not just sideways -- for long user names this used
+    // to reach past a fixed-height legend row and overlap it. Size the
+    // bottom margin to the longest label so that never happens, growing
+    // the whole chart downward (rather than shrinking the plot area) when
+    // needed; base_margin_bottom is kept as a floor so short labels render
+    // exactly as before.
+    let longest_label_chars = categories
+        .iter()
+        .map(|c| c.chars().count())
+        .max()
+        .unwrap_or(0);
+    // ~6.5px/char average glyph advance at font-size 10
+    let approx_label_px = longest_label_chars as f64 * 6.5;
+    let rotated_label_drop = approx_label_px * 30f64.to_radians().sin();
+    let margin_bottom =
+        (base_margin_bottom).max(14.0 + rotated_label_drop + 6.0 + 10.0 + 20.0 + 8.0);
+    let height = margin_top + plot_h + margin_bottom;
 
     let n = categories.len().max(1);
     let raw_max_val = if stacked {

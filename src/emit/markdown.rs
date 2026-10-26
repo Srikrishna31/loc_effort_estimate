@@ -4,7 +4,8 @@
 //! way to draw one).
 use super::legend::legend_columns;
 use super::shared::{
-    delivered_summary_headers, delivered_summary_rows, main_row_values, main_table_headers,
+    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
+    main_row_values, main_table_headers,
 };
 use crate::rows::Row;
 
@@ -33,16 +34,20 @@ fn md_table_header(headers: &[&str]) -> String {
 pub(super) fn render_markdown(rows: &[Row]) -> String {
     let mut out = String::new();
     out.push_str("# LOC Report\n\n");
+    let include_file_status = has_file_rows(rows);
+    let serials = compute_serial_numbers(rows);
 
     out.push_str("## Report\n\n");
-    out.push_str(&md_table_header(&main_table_headers()));
-    for r in rows {
-        let (cells, pr_url) = main_row_values(r);
+    out.push_str(&md_table_header(&main_table_headers(include_file_status)));
+    for (r, serial) in rows.iter().zip(serials.iter()) {
+        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
         let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
-        cell_strs.push(match pr_url {
-            Some(url) => format!("[View PR]({url})"),
-            None => String::new(),
-        });
+        // "Title / File" is cell index 2; when a PR URL exists, make the
+        // title itself the clickable link straight through to Bitbucket,
+        // rather than a separate trailing link column.
+        if let Some(url) = pr_url {
+            cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
+        }
         out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
     }
 
@@ -84,6 +89,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::super::test_fixtures::sample_rows;
     use super::*;
 
@@ -94,12 +100,15 @@ mod tests {
         assert!(text.contains("## Delivered (Merged) Summary"));
         assert!(text.contains("## Legend"));
         // Main report table: header row, a PR row, a file row, no
-        // Delivered/Closed columns (those are their own section).
-        assert!(text.contains("| User | Repo | PR # | Title / File |"));
+        // Delivered/Closed columns (those are their own section), and no
+        // separate "PR #"/"PR Link" columns -- the PR title cell itself
+        // is the hyperlink.
+        assert!(text.contains("| S.No | User | Title / File |"));
         assert!(text.contains("| Added (Test) | Removed (Test) |"));
         assert!(!text.contains("| Delivered PRs |") || text.contains("## Delivered"));
-        assert!(text.contains("| 101 |"));
-        assert!(text.contains("[View PR](https://bitbucket.org/aevainc/eve/pull-requests/101)"));
+        assert!(text.contains(
+            "[Fix sensor fusion race condition](https://bitbucket.org/aevainc/eve/pull-requests/101)"
+        ));
         assert!(text.contains("src/new_file.py"));
         // Delivered summary: one row per user (merged-only), GRAND TOTAL bolded.
         assert!(text.contains(
@@ -119,5 +128,18 @@ mod tests {
         rows[0].title = Some("Fix | pipe in title".to_string());
         let text = render_markdown(&rows);
         assert!(text.contains("Fix \\| pipe in title"));
+    }
+
+    #[test]
+    fn file_status_column_omitted_without_file_details() {
+        use crate::rows::RowType;
+        let rows: Vec<Row> = sample_rows()
+            .into_iter()
+            .filter(|r| !matches!(r.row_type, RowType::File))
+            .collect();
+        let text = render_markdown(&rows);
+        let header_line = text.lines().find(|l| l.starts_with("| S.No |")).unwrap();
+        assert!(!header_line.contains("File Status"));
+        assert!(header_line.starts_with("| S.No | User | Title / File | Merged On |"));
     }
 }

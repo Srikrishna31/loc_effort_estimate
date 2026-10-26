@@ -4,7 +4,14 @@ Legend). No chart support (Markdown has no inline-image-free way to draw
 one).
 """
 from .legend import legend_columns
-from .shared import delivered_summary_headers, delivered_summary_rows, main_row_values, main_table_headers
+from .shared import (
+    compute_serial_numbers,
+    delivered_summary_headers,
+    delivered_summary_rows,
+    has_file_rows,
+    main_row_values,
+    main_table_headers,
+)
 
 
 def _md_escape(s):
@@ -25,13 +32,19 @@ def render_markdown(rows):
     Markdown, suitable for pasting into a wiki page or PR description.
     """
     out = ["# LOC Report\n\n"]
+    include_file_status = has_file_rows(rows)
+    serials = compute_serial_numbers(rows)
 
     out.append("## Report\n\n")
-    out.append(_md_table_header(main_table_headers()))
-    for r in rows:
-        cells, pr_url = main_row_values(r)
+    out.append(_md_table_header(main_table_headers(include_file_status)))
+    for r, serial in zip(rows, serials):
+        cells, pr_url = main_row_values(r, include_file_status, serial)
         cell_strs = [_md_escape(c) for c in cells]
-        cell_strs.append(f"[View PR]({pr_url})" if pr_url else "")
+        # "Title / File" is cell index 2; when a PR URL exists, make the
+        # title itself the clickable link straight through to Bitbucket,
+        # rather than a separate trailing link column.
+        if pr_url:
+            cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
         out.append("| " + " | ".join(cell_strs) + " |\n")
 
     out.append("\n## Delivered (Merged) Summary\n\n")

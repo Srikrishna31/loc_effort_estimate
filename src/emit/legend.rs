@@ -13,21 +13,20 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
             "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.",
         ),
         (
+            "S.No",
+            "Markdown/HTML/XLSX only: a per-user serial number, restarting at 1 for each new user and incrementing on PR rows only -- File/subtotal/total/grand_total rows leave this blank, since they aren't a PR entry in their own right.",
+        ),
+        (
             "User",
             "the PR/file author, or \"GRAND TOTAL\" on the final row.",
         ),
         (
-            "Repo",
-            "the repository slug, or \"TOTAL\" on a user's across-repo row.",
-        ),
-        ("PR #", "the Bitbucket pull request ID (PR rows only)."),
-        (
             "Title / File",
-            "the PR title (PR rows) or the changed file's path (File rows).",
+            "the PR title (PR rows) or the changed file's path (File rows). On PR rows (Markdown/HTML/XLSX only), this cell is itself a hyperlink straight through to the PR on Bitbucket -- there is no separate \"PR #\"/\"PR Link\" column.",
         ),
         (
             "File Status",
-            "how the file changed: added, modified, removed, etc. (File rows only).",
+            "how the file changed: added, modified, removed, etc. (File rows only). Markdown/HTML/XLSX omit this column entirely when the report has no File rows (--file-details wasn't used), rather than showing it blank on every row.",
         ),
         (
             "Merged On",
@@ -39,7 +38,11 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "PRs",
-            "pull request count; blank on PR/File rows. On subtotal/total/grand_total rows this is total effort: merged + closed combined.",
+            "pull request count. On the Delivered (Merged) Summary table/sheet only -- the main report table dropped this column since every row there is already one PR/file/summary entry; Repo there instead doubles as a row-type cue (\"TOTAL\" on across-repo rows).",
+        ),
+        (
+            "Repo",
+            "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User).",
         ),
         (
             "Lines Added / Lines Removed",
@@ -82,7 +85,10 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
             "Closed PRs/Lines Added/Removed/Net/Total Change",
             "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline.",
         ),
-        ("PR Link", "Bitbucket's web URL for the PR (PR rows only)."),
+        (
+            "PR Link",
+            "Bitbucket's web URL for the PR (PR rows only). CSV/JSON only, as its own field (pr_url); the plain table view prints it on its own line under the PR. Markdown/HTML/XLSX have no separate PR Link field/column — the \"Title / File\" cell/column is the hyperlink instead.",
+        ),
     ]
 }
 

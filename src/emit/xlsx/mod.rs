@@ -5,7 +5,7 @@
 mod tests;
 
 use super::legend::legend_columns;
-use super::shared::main_table_headers;
+use super::shared::{compute_serial_numbers, has_file_rows, main_table_headers};
 use super::xlsx_cells::{
     write_cell_i64, write_cell_opt_f64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64,
     write_cell_str,
@@ -13,7 +13,7 @@ use super::xlsx_cells::{
 use super::xlsx_charts::write_delivered_charts;
 use crate::rows::{Row, RowType};
 use anyhow::Result;
-use rust_xlsxwriter::{Color, Format, Workbook};
+use rust_xlsxwriter::{Color, Format, Url, Workbook};
 
 pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
     let mut workbook = Workbook::new();
@@ -35,10 +35,23 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         .set_font_color(Color::RGB(0x0563C1))
         .set_underline(rust_xlsxwriter::FormatUnderline::Single);
 
-    let headers = main_table_headers();
+    // "File Status" is only ever populated on `File` rows (--file-details);
+    // with no file rows it would be blank on every row, so drop the column
+    // entirely rather than show empty noise.
+    let include_file_status = has_file_rows(rows);
+    let serials = compute_serial_numbers(rows);
+
+    let headers = main_table_headers(include_file_status);
     for (col, h) in headers.iter().enumerate() {
         worksheet.write_with_format(0, col as u16, *h, &header_fmt)?;
     }
+
+    // Column indices of "S.No" (0), "User" (1), and "Title / File" (2) are
+    // fixed; "File Status" (3) is present only when `include_file_status`.
+    // Everything from "Merged On" onward is computed off `base`, and
+    // "Repo" trails every other column (see `main_table_headers`).
+    let file_status_col: u16 = 3;
+    let base: u16 = if include_file_status { 4 } else { 3 };
 
     for (idx, r) in rows.iter().enumerate() {
         let row = (idx + 1) as u32;
@@ -62,46 +75,60 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
             RowType::Pr => None,
         };
 
-        write_cell_str(worksheet, row, 0, &r.user, fmt)?;
-        write_cell_str(worksheet, row, 1, &r.repo, fmt)?;
-        write_cell_opt_u64(worksheet, row, 2, r.pr_id, fmt)?;
-        write_cell_opt_str(worksheet, row, 3, title_or_file, fmt)?;
-        write_cell_opt_str(worksheet, row, 4, r.file_status.as_deref(), fmt)?;
-        write_cell_str(worksheet, row, 5, merged, fmt)?;
-        write_cell_opt_str(worksheet, row, 6, r.pr_state.as_deref(), fmt)?;
-        write_cell_opt_u64(worksheet, row, 7, r.prs, fmt)?;
-        write_cell_i64(worksheet, row, 8, r.lines_added, fmt)?;
-        write_cell_i64(worksheet, row, 9, r.lines_removed, fmt)?;
-        write_cell_i64(worksheet, row, 10, r.lines_net, fmt)?;
-        write_cell_i64(worksheet, row, 11, r.lines_total_change, fmt)?;
-        write_cell_opt_i64(worksheet, row, 12, r.lines_added_new, fmt)?;
-        write_cell_opt_i64(worksheet, row, 13, r.lines_removed_new, fmt)?;
-        write_cell_opt_i64(worksheet, row, 14, r.lines_added_modified, fmt)?;
-        write_cell_opt_i64(worksheet, row, 15, r.lines_removed_modified, fmt)?;
-        write_cell_opt_i64(worksheet, row, 16, r.lines_added_test, fmt)?;
-        write_cell_opt_i64(worksheet, row, 17, r.lines_removed_test, fmt)?;
-        write_cell_opt_i64(worksheet, row, 18, r.lines_added_production, fmt)?;
-        write_cell_opt_i64(worksheet, row, 19, r.lines_removed_production, fmt)?;
-        write_cell_opt_i64(worksheet, row, 20, r.comment_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 21, r.comment_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 22, r.source_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 23, r.source_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, 24, r.blank_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, 25, r.blank_lines_removed, fmt)?;
+        write_cell_opt_u64(worksheet, row, 0, serials[idx], fmt)?;
+        write_cell_str(worksheet, row, 1, &r.user, fmt)?;
+        // "Title / File" (column 2) is itself the clickable hyperlink
+        // straight through to Bitbucket when a PR URL exists, rather than
+        // a separate trailing "PR Link"/"PR #" column.
         match r.pr_url.as_deref() {
             Some(url) => {
-                worksheet.write_url_with_format(row, 26, url, &link_fmt)?;
+                let link = Url::new(url).set_text(title_or_file.unwrap_or(""));
+                worksheet.write_url_with_format(row, 2, link, &link_fmt)?;
             }
             None => {
-                write_cell_str(worksheet, row, 26, "", fmt)?;
+                write_cell_opt_str(worksheet, row, 2, title_or_file, fmt)?;
             }
         }
+        if include_file_status {
+            write_cell_opt_str(
+                worksheet,
+                row,
+                file_status_col,
+                r.file_status.as_deref(),
+                fmt,
+            )?;
+        }
+        write_cell_str(worksheet, row, base, merged, fmt)?;
+        write_cell_opt_str(worksheet, row, base + 1, r.pr_state.as_deref(), fmt)?;
+        write_cell_i64(worksheet, row, base + 2, r.lines_added, fmt)?;
+        write_cell_i64(worksheet, row, base + 3, r.lines_removed, fmt)?;
+        write_cell_i64(worksheet, row, base + 4, r.lines_net, fmt)?;
+        write_cell_i64(worksheet, row, base + 5, r.lines_total_change, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 6, r.lines_added_new, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 7, r.lines_removed_new, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 8, r.lines_added_modified, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 9, r.lines_removed_modified, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 10, r.lines_added_test, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 11, r.lines_removed_test, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 12, r.lines_added_production, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 13, r.lines_removed_production, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 14, r.comment_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 15, r.comment_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 16, r.source_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 17, r.source_lines_removed, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 18, r.blank_lines_added, fmt)?;
+        write_cell_opt_i64(worksheet, row, base + 19, r.blank_lines_removed, fmt)?;
+        write_cell_str(worksheet, row, base + 20, &r.repo, fmt)?;
     }
 
-    let widths: [f64; 27] = [
-        20.0, 12.0, 8.0, 50.0, 10.0, 12.0, 10.0, 6.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0,
-        10.0, 10.0, 10.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 40.0,
-    ];
+    let mut widths: Vec<f64> = vec![8.0, 20.0, 50.0];
+    if include_file_status {
+        widths.push(10.0);
+    }
+    widths.extend_from_slice(&[
+        12.0, 10.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 12.0, 12.0,
+        12.0, 12.0, 12.0, 12.0, 12.0,
+    ]);
     for (col, w) in widths.iter().enumerate() {
         worksheet.set_column_width(col as u16, *w)?;
     }

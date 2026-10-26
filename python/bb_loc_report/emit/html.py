@@ -6,8 +6,10 @@ the same six charts as the XLSX Delivered sheet (as inline SVG) when
 from .charts_svg import svg_bar_chart, svg_pie_chart
 from .legend import legend_columns
 from .shared import (
+    compute_serial_numbers,
     delivered_summary_headers,
     delivered_summary_rows,
+    has_file_rows,
     main_row_values,
     main_table_headers,
     row_style_class,
@@ -142,24 +144,29 @@ def render_html(rows, charts=False):
     SVG so the HTML stays a single self-contained file.
     """
     out = [_HTML_HEAD, "<body>\n<h1>LOC Report</h1>\n"]
+    include_file_status = has_file_rows(rows)
+    serials = compute_serial_numbers(rows)
 
     out.append("<h2>Report</h2>\n<table>\n<thead><tr>")
-    for h in main_table_headers():
+    for h in main_table_headers(include_file_status):
         out.append(f"<th>{_html_escape(h)}</th>")
     out.append("</tr></thead>\n<tbody>\n")
-    for r in rows:
+    for r, serial in zip(rows, serials):
         cls = row_style_class(r["row_type"])
         class_attr = f' class="{cls}"' if cls else ""
         out.append(f"<tr{class_attr}>")
-        cells, pr_url = main_row_values(r)
-        for c in cells:
-            out.append(f"<td>{_html_escape(c)}</td>")
-        if pr_url:
-            out.append(
-                f'<td><a class="pr-link" href="{_html_escape(pr_url)}">View PR</a></td>'
-            )
-        else:
-            out.append("<td></td>")
+        cells, pr_url = main_row_values(r, include_file_status, serial)
+        for i, c in enumerate(cells):
+            # "Title / File" is cell index 2; when a PR URL exists, make
+            # the title itself the clickable link straight through to
+            # Bitbucket, rather than a separate trailing link column.
+            if i == 2 and pr_url:
+                out.append(
+                    f'<td><a class="pr-link" href="{_html_escape(pr_url)}">'
+                    f"{_html_escape(c)}</a></td>"
+                )
+            else:
+                out.append(f"<td>{_html_escape(c)}</td>")
         out.append("</tr>\n")
     out.append("</tbody>\n</table>\n")
 

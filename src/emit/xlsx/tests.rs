@@ -60,14 +60,12 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
     assert_eq!(
         headers,
         vec![
+            "S.No",
             "User",
-            "Repo",
-            "PR #",
             "Title / File",
             "File Status",
             "Merged On",
             "PR State",
-            "PRs",
             "Lines Added",
             "Lines Removed",
             "Lines Net",
@@ -86,7 +84,7 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
             "Source Lines Removed",
             "Blank Lines Added",
             "Blank Lines Removed",
-            "PR Link",
+            "Repo",
         ]
     );
     assert!(
@@ -95,6 +93,27 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
             .all(|h| !h.contains("Delivered") && !h.contains("Closed")),
         "LOC Report sheet must not carry Delivered/Closed columns: {headers:?}"
     );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_report_sheet_serial_numbers_and_trailing_repo() {
+    use calamine::{DataType, Reader};
+    let path = std::env::temp_dir().join("bb_loc_report_test_serial.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let range = workbook.worksheet_range("LOC Report").unwrap();
+    let data_rows: Vec<Vec<calamine::Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    // First row is Krishna's PR row: S.No=1, User, ..., trailing Repo="eve".
+    assert_eq!(data_rows[0][0].as_i64(), Some(1));
+    assert_eq!(data_rows[0][1].to_string(), "Krishna Addepalli");
+    assert_eq!(
+        data_rows[0][2].to_string(),
+        "Fix sensor fusion race condition"
+    );
+    assert_eq!(data_rows[0].last().unwrap().to_string(), "eve");
+    // File rows (non-PR) leave S.No blank.
+    assert!(data_rows[1][0].is_empty());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -155,6 +174,23 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(grand[9].as_i64(), Some(100));
     assert_eq!(grand[10].as_i64(), Some(30));
     assert_eq!(grand[11].as_i64(), Some(120));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_file_status_column_omitted_without_file_details() {
+    use crate::rows::RowType;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_file_status.xlsx");
+    let rows: Vec<_> = sample_rows()
+        .into_iter()
+        .filter(|r| !matches!(r.row_type, RowType::File))
+        .collect();
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "LOC Report");
+    assert!(!headers.contains(&"File Status".to_string()));
+    assert_eq!(headers[..4], ["S.No", "User", "Title / File", "Merged On"]);
+    assert_eq!(headers.last().unwrap(), "Repo");
     let _ = std::fs::remove_file(&path);
 }
 

@@ -304,14 +304,15 @@ GRAND TOTAL: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, m
 
 Legend:
 Row types: a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.
+S.No: Markdown/HTML/XLSX only: a per-user serial number, restarting at 1 for each new user and incrementing on PR rows only -- File/subtotal/total/grand_total rows leave this blank, since they aren't a PR entry in their own right.
 User: the PR/file author, or "GRAND TOTAL" on the final row.
-Repo: the repository slug, or "TOTAL" on a user's across-repo row.
 PR #: the Bitbucket pull request ID (PR rows only).
-Title / File: the PR title (PR rows) or the changed file's path (File rows).
-File Status: how the file changed: added, modified, removed, etc. (File rows only).
+Title / File: the PR title (PR rows) or the changed file's path (File rows). On PR rows (Markdown/HTML/XLSX only), this cell is itself a hyperlink straight through to the PR on Bitbucket -- there is no separate "PR #"/"PR Link" column.
+File Status: how the file changed: added, modified, removed, etc. (File rows only). Markdown/HTML/XLSX omit this column entirely when the report has no File rows (--file-details wasn't used), rather than showing it blank on every row.
 Merged On: the date the PR merged, YYYY-MM-DD (PR rows only; blank for closed PRs, which never merged).
 PR State: "merged" or "closed" (declined) (PR/File rows only).
-PRs: pull request count; blank on PR/File rows. On subtotal/total/grand_total rows this is total effort: merged + closed combined.
+PRs: pull request count. On the Delivered (Merged) Summary table/sheet only -- the main report table (Markdown/HTML/XLSX) dropped this column since every row there is already one PR/file/summary entry; the table/CSV/JSON views still carry it on subtotal/total/grand_total rows (total effort: merged + closed combined).
+Repo: the repository slug, or "TOTAL" on a user's across-repo row. Trails the main report table in Markdown/HTML/XLSX (CSV/JSON/table keep it right after User).
 Lines Added / Lines Removed: lines added/removed by this row. On summary rows, total effort (merged + closed) combined.
 Lines Net: Lines Added minus Lines Removed.
 Total Change: Lines Added plus Lines Removed — diff volume regardless of direction.
@@ -411,10 +412,12 @@ A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both
 mirror the XLSX workbook's structure as three sections in a single
 document, rather than one flat table or one table per user:
 
-1. **Report** — the main PR/file/subtotal/total/grand-total table (same 27
+1. **Report** — the main PR/file/subtotal/total/grand-total table (same 25
    columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
    Blank Lines` columns when `--line-stats` is used; no `Delivered
-   (Merged)`/`Closed` columns — see the next section instead).
+   (Merged)`/`Closed`/`PRs` columns — `PRs` is the Delivered (Merged)
+   Summary's instead; see the next section). `S.No` leads the table
+   (a per-user serial number, PR rows only) and `Repo` trails it.
 2. **Delivered (Merged) Summary** — one row per user's merged-only totals
    plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet. HTML
    additionally gets the same six charts as XLSX when `--charts` is
@@ -424,15 +427,16 @@ document, rather than one flat table or one table per user:
 
 Markdown output is plain GitHub/Bitbucket-flavored tables (`| cell | cell
 |`), with literal `|` characters in cell values backslash-escaped so they
-don't split a cell, and the `PR Link` column rendered as a
-`[View PR](url)` link. HTML output is a standalone, self-contained
-document (inline `<style>`, no external stylesheet or JS) styled to match
-the XLSX color scheme: the header row shaded light grey, subtotal/total/
-grand-total rows shaded and bolded with the same blue tones as XLSX
-(progressively darker for subtotal → total → grand total), file-detail
-rows shaded light grey, and the PR Link rendered as a blue underlined
-`<a>` tag — the same `#DCE6F1`/`#B8CCE4`/`#8EA9DB`/`#F2F2F2`/`#0563C1`
-colors used by the XLSX writer.
+don't split a cell, and the `Title / File` cell itself rendered as a
+`[title](url)` link on PR rows (no separate `PR Link` column). HTML
+output is a standalone, self-contained document (inline `<style>`, no
+external stylesheet or JS) styled to match the XLSX color scheme: the
+header row shaded light grey, subtotal/total/grand-total rows shaded and
+bolded with the same blue tones as XLSX (progressively darker for
+subtotal → total → grand total), file-detail rows shaded light grey, and
+the `Title / File` cell on PR rows rendered as a blue underlined `<a>`
+tag — the same `#DCE6F1`/`#B8CCE4`/`#8EA9DB`/`#F2F2F2`/`#0563C1` colors
+used by the XLSX writer.
 
 Both formats write to stdout by default (same as `table`/`csv`/`json`);
 `--outfile` is optional for them, unlike a `.xlsx` extension (there's no
@@ -450,7 +454,9 @@ Every `pr` row carries a `pr_url` — Bitbucket Cloud's web URL for the PR
 directly from the workspace/repo/PR-id rather than fetched from the API
 (Bitbucket Cloud's URL scheme is stable, so no extra API call is needed).
 It's shown as an indented line under the PR in the table view, as a `pr_url`
-column in CSV/JSON, and as a clickable **PR Link** hyperlink cell in XLSX.
+column in CSV/JSON, and (Markdown/HTML/XLSX) as a hyperlink on the
+`Title / File` cell itself — there is no separate `PR Link` column in
+any of those three formats.
 
 `(new +A/-B, mod +C/-D)` splits each PR/subtotal/total's added/removed lines
 by whether they came from a brand-new file (`new`) or an edit to an existing

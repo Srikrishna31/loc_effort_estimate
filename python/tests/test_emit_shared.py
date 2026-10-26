@@ -1,6 +1,8 @@
 from bb_loc_report.emit.shared import (
+    compute_serial_numbers,
     delivered_summary_headers,
     delivered_summary_rows,
+    has_file_rows,
     main_row_values,
     main_table_headers,
     row_style_class,
@@ -9,32 +11,89 @@ from bb_loc_report.emit.shared import (
 from .emit_fixtures import sample_rows
 
 
+class TestHasFileRows:
+    def test_true_when_file_rows_present(self):
+        assert has_file_rows(sample_rows()) is True
+
+    def test_false_when_no_file_rows(self):
+        rows = [r for r in sample_rows() if r["row_type"] != "file"]
+        assert has_file_rows(rows) is False
+
+
+class TestComputeSerialNumbers:
+    def test_restarts_per_user_and_counts_pr_rows_only(self):
+        rows = sample_rows()
+        # rows: [pr(Krishna), file, file, subtotal, total(Krishna),
+        #        total(Bhargav), grand_total(GRAND TOTAL)]
+        serials = compute_serial_numbers(rows)
+        assert serials == [1, None, None, None, None, None, None]
+
+    def test_second_pr_for_same_user_increments(self):
+        rows = sample_rows()
+        extra_pr = dict(rows[0])
+        rows.insert(1, extra_pr)
+        serials = compute_serial_numbers(rows)
+        assert serials[0] == 1
+        assert serials[1] == 2
+
+    def test_new_user_restarts_at_one(self):
+        rows = sample_rows()
+        serials = compute_serial_numbers(rows)
+        # Bhargav's total row (index 5) has no PRs in the fixture, so
+        # nothing to assert a serial on there; confirm a PR row added for
+        # Bhargav would restart at 1 regardless of Krishna's count.
+        bhargav_pr = dict(rows[0])
+        bhargav_pr["user"] = "Bhargav Nammi"
+        rows.append(bhargav_pr)
+        serials = compute_serial_numbers(rows)
+        assert serials[-1] == 1
+
+
 class TestMainTableHeaders:
-    def test_returns_27_columns(self):
+    def test_returns_25_columns(self):
         headers = main_table_headers()
-        assert len(headers) == 27
-        assert headers[0] == "User"
-        assert headers[-1] == "PR Link"
+        assert len(headers) == 25
+        assert headers[0] == "S.No"
+        assert headers[1] == "User"
+        assert headers[2] == "Title / File"
+        assert headers[3] == "File Status"
+        assert headers[-1] == "Repo"
+        assert "PRs" not in headers
+        assert "PR #" not in headers
+        assert "PR Link" not in headers
+
+    def test_omits_file_status_when_requested(self):
+        headers = main_table_headers(include_file_status=False)
+        assert len(headers) == 24
+        assert "File Status" not in headers
+        assert headers[2] == "Title / File"
+        assert headers[3] == "Merged On"
+        assert headers[-1] == "Repo"
 
 
 class TestMainRowValues:
     def test_pr_row_values(self):
         rows = sample_rows()
         pr = rows[0]
-        cells, pr_url = main_row_values(pr)
-        assert cells[0] == "Krishna Addepalli"
-        assert cells[1] == "eve"
-        assert cells[2] == "101"
-        assert cells[3] == "Fix sensor fusion race condition"
-        assert cells[5] == "2026-09-10"  # merged date truncated to 10 chars
+        cells, pr_url = main_row_values(pr, serial=1)
+        assert cells[0] == "1"
+        assert cells[1] == "Krishna Addepalli"
+        assert cells[2] == "Fix sensor fusion race condition"
+        assert cells[4] == "2026-09-10"  # merged date truncated to 10 chars
+        assert cells[-1] == "eve"
         assert pr_url == "https://bitbucket.org/aevainc/eve/pull-requests/101"
+
+    def test_serial_none_renders_as_empty_string(self):
+        rows = sample_rows()
+        cells, _ = main_row_values(rows[3], serial=None)  # subtotal row
+        assert cells[0] == ""
 
     def test_file_row_uses_file_path_as_title_column(self):
         rows = sample_rows()
         file_row = rows[1]
         cells, pr_url = main_row_values(file_row)
-        assert cells[3] == "src/new_file.py"
-        assert cells[4] == "added"
+        assert cells[2] == "src/new_file.py"
+        assert cells[3] == "added"
         assert pr_url is None
 
     def test_none_values_render_as_empty_string(self):
@@ -42,13 +101,22 @@ class TestMainRowValues:
         total_row = rows[5]  # Bhargav's zero-PR total row
         cells, _ = main_row_values(total_row)
         # lines_added_new is 0 (not None) for Bhargav -> "0", not ""
-        assert cells[12] == "0"
+        assert cells[10] == "0"
 
     def test_subtotal_row_has_no_pr_url(self):
         rows = sample_rows()
         subtotal = rows[3]
         _, pr_url = main_row_values(subtotal)
         assert pr_url is None
+
+    def test_omits_file_status_cell_when_requested(self):
+        rows = sample_rows()
+        pr = rows[0]
+        cells, _ = main_row_values(pr, include_file_status=False)
+        assert len(cells) == 24
+        assert cells[2] == "Fix sensor fusion race condition"
+        assert cells[3] == "2026-09-10"  # merged date, not file status
+        assert cells[-1] == "eve"
 
 
 class TestRowStyleClass:

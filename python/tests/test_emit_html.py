@@ -18,7 +18,7 @@ class TestRenderHtml:
     def test_pr_row_has_link(self):
         html = render_html(sample_rows())
         assert 'href="https://bitbucket.org/aevainc/eve/pull-requests/101"' in html
-        assert "View PR" in html
+        assert "Fix sensor fusion race condition</a>" in html
 
     def test_subtotal_row_gets_css_class(self):
         html = render_html(sample_rows())
@@ -49,6 +49,12 @@ class TestRenderHtml:
         assert "&lt;script&gt;" in html
         assert "&amp;" in html
         assert "&quot;" in html
+
+    def test_file_status_column_omitted_without_file_details(self):
+        rows = [r for r in sample_rows() if r["row_type"] != "file"]
+        html = render_html(rows)
+        assert "<th>File Status</th>" not in html
+        assert "<th>S.No</th><th>User</th><th>Title / File</th><th>Merged On</th>" in html
 
     def test_charts_with_no_users_renders_nothing(self):
         # Only a GRAND TOTAL row (len(summary) <= 1 branch in

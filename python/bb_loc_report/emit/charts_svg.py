@@ -66,11 +66,31 @@ def svg_bar_chart(title, categories, series, stacked=False, y_axis_label="", dec
     and tick/data-label formatting, matching the XLSX chart's axis
     title/number_format in xlsx.py for the same series.
     """
-    width, height = 640.0, 380.0
+    width = 640.0
     margin_left, margin_right = 70.0, 20.0
-    margin_top, margin_bottom = 40.0, 90.0
+    margin_top, base_margin_bottom = 40.0, 90.0
     plot_w = width - margin_left - margin_right
-    plot_h = height - margin_top - margin_bottom
+    # The drawable bar area height is fixed regardless of label length; a
+    # long category name only grows the bottom whitespace below it (see
+    # margin_bottom below), never shrinks the chart itself.
+    plot_h = 380.0 - margin_top - base_margin_bottom
+
+    # Category labels are rotated -30deg and anchored just below the axis
+    # (see label_y below), so a long name's far end swings further *down*
+    # from that anchor, not just sideways -- for long user names this used
+    # to reach past a fixed-height legend row and overlap it. Size the
+    # bottom margin to the longest label so that never happens, growing
+    # the whole chart downward (rather than shrinking the plot area) when
+    # needed; base_margin_bottom is kept as a floor so short labels render
+    # exactly as before.
+    longest_label_chars = max((len(cat) for cat in categories), default=0)
+    approx_label_px = longest_label_chars * 6.5  # ~6.5px/char average glyph advance at font-size 10
+    rotated_label_drop = approx_label_px * math.sin(math.radians(30))
+    margin_bottom = max(
+        base_margin_bottom,
+        14.0 + rotated_label_drop + 6.0 + 10.0 + 20.0 + 8.0,
+    )
+    height = margin_top + plot_h + margin_bottom
 
     n = max(len(categories), 1)
     if stacked:

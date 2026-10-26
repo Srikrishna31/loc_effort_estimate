@@ -5,16 +5,63 @@ Summary table rows.
 """
 
 
-def main_table_headers():
-    """The 27 columns of the main report table, in the same order as the
-    XLSX "LOC Report" sheet (no Delivered (Merged)/Closed columns -- those
-    live in the separate Delivered summary, mirroring the XLSX design).
-    Shared by write_xlsx, render_markdown, and render_html so the three
-    stay in sync.
+def has_file_rows(rows):
+    """True if `rows` contains at least one File row (i.e. --file-details
+    was used). The main report table's "File Status" column is only ever
+    populated on File rows, so when this is False every row would show an
+    empty cell for it -- noise with no meaning. Renderers use this to
+    decide whether to include the column at all.
     """
-    return [
-        "User", "Repo", "PR #", "Title / File", "File Status", "Merged On", "PR State",
-        "PRs", "Lines Added", "Lines Removed", "Lines Net", "Total Change",
+    return any(r["row_type"] == "file" for r in rows)
+
+
+def compute_serial_numbers(rows):
+    """Per-user serial number for each PR row, aligned index-for-index with
+    `rows`: restarts at 1 for every new user (by `user` field) and
+    increments only on "pr" rows. `None` for every other row type (File/
+    subtotal/total/grand_total), which get a blank "S.No" cell -- they
+    aren't a PR entry in their own right. Shared by write_xlsx,
+    render_markdown, and render_html so the numbering stays in sync.
+    """
+    serials = []
+    current_user = None
+    counter = 0
+    for r in rows:
+        if r["user"] != current_user:
+            current_user = r["user"]
+            counter = 0
+        if r["row_type"] == "pr":
+            counter += 1
+            serials.append(counter)
+        else:
+            serials.append(None)
+    return serials
+
+
+def main_table_headers(include_file_status=True):
+    """The columns of the main report table (25 with "File Status", 24
+    without), in the same order as the XLSX "LOC Report" sheet (no
+    Delivered (Merged)/Closed columns -- those live in the separate
+    Delivered summary, mirroring the XLSX design; "PRs" likewise lives
+    only in the Delivered summary now, since every row here already is
+    one PR/file/summary entry). No standalone "PR #"/"PR Link" columns:
+    the PR id is implicit in the PR's Bitbucket URL, which is instead
+    attached directly to "Title / File" as a hyperlink (see
+    main_row_values), so a reader can click straight through to the PR
+    without a separate column eating width. "S.No" leads the table (see
+    compute_serial_numbers) and "Repo" trails it, after the user asked
+    for repo to move to the end. `include_file_status` should be
+    `has_file_rows(rows)` -- callers drop the column entirely when the
+    report has no file rows (--file-details wasn't used), since it would
+    otherwise be blank on every row. Shared by write_xlsx,
+    render_markdown, and render_html so the three stay in sync.
+    """
+    headers = ["S.No", "User", "Title / File"]
+    if include_file_status:
+        headers.append("File Status")
+    headers += [
+        "Merged On", "PR State",
+        "Lines Added", "Lines Removed", "Lines Net", "Total Change",
         "Added (New Files)", "Removed (New Files)",
         "Added (Modified Files)", "Removed (Modified Files)",
         "Added (Test)", "Removed (Test)",
@@ -22,15 +69,20 @@ def main_table_headers():
         "Comment Lines Added", "Comment Lines Removed",
         "Source Lines Added", "Source Lines Removed",
         "Blank Lines Added", "Blank Lines Removed",
-        "PR Link",
+        "Repo",
     ]
+    return headers
 
 
-def main_row_values(r):
-    """The 26 non-link cell values for one row of the main report table (as
-    display strings, matching the table/CSV conventions), plus the raw PR
-    URL (if any) so each renderer can format the final "PR Link" column in
-    its own link syntax.
+def main_row_values(r, include_file_status=True, serial=None):
+    """The cell values for one row of the main report table (as display
+    strings, matching the table/CSV conventions), plus the raw PR URL (if
+    any) so each renderer can turn the "Title / File" cell itself (index
+    2) into a hyperlink in its own link syntax, instead of a separate
+    trailing link column. `include_file_status` must match whatever was
+    passed to main_table_headers so cells line up with headers. `serial`
+    should be the matching entry from compute_serial_numbers(rows) (None
+    renders as a blank "S.No" cell, for non-PR rows).
     """
     merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
     title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
@@ -39,14 +91,15 @@ def main_row_values(r):
         return "" if v is None else str(v)
 
     cells = [
+        s(serial),
         r["user"],
-        r["repo"],
-        s(r["pr_id"]),
         s(title_or_file),
-        s(r["file_status"]),
+    ]
+    if include_file_status:
+        cells.append(s(r["file_status"]))
+    cells += [
         merged,
         s(r.get("pr_state")),
-        s(r.get("prs")),
         s(r["lines_added"]),
         s(r["lines_removed"]),
         s(r["lines_net"]),
@@ -65,6 +118,7 @@ def main_row_values(r):
         s(r.get("source_lines_removed")),
         s(r.get("blank_lines_added")),
         s(r.get("blank_lines_removed")),
+        r["repo"],
     ]
     return cells, r.get("pr_url")
 

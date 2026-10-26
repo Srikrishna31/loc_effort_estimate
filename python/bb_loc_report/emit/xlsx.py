@@ -5,6 +5,7 @@ Requires openpyxl.
 import sys
 
 from .legend import legend_columns
+from .shared import compute_serial_numbers, has_file_rows
 
 
 def write_xlsx(rows, outfile, charts=False):
@@ -27,9 +28,18 @@ def write_xlsx(rows, outfile, charts=False):
     ws = wb.active
     ws.title = "LOC Report"
 
-    headers = [
-        "User", "Repo", "PR #", "Title / File", "File Status", "Merged On", "PR State",
-        "PRs", "Lines Added", "Lines Removed", "Lines Net", "Total Change",
+    # "File Status" is only ever populated on File rows (--file-details);
+    # with no file rows it would be blank on every row, so drop the column
+    # entirely rather than show empty noise.
+    include_file_status = has_file_rows(rows)
+    serials = compute_serial_numbers(rows)
+
+    headers = ["S.No", "User", "Title / File"]
+    if include_file_status:
+        headers.append("File Status")
+    headers += [
+        "Merged On", "PR State",
+        "Lines Added", "Lines Removed", "Lines Net", "Total Change",
         "Added (New Files)", "Removed (New Files)",
         "Added (Modified Files)", "Removed (Modified Files)",
         "Added (Test)", "Removed (Test)",
@@ -37,7 +47,7 @@ def write_xlsx(rows, outfile, charts=False):
         "Comment Lines Added", "Comment Lines Removed",
         "Source Lines Added", "Source Lines Removed",
         "Blank Lines Added", "Blank Lines Removed",
-        "PR Link",
+        "Repo",
     ]
     ws.append(headers)
     for cell in ws[1]:
@@ -49,40 +59,42 @@ def write_xlsx(rows, outfile, charts=False):
     file_fill = PatternFill("solid", start_color="F2F2F2", end_color="F2F2F2")
     link_font = Font(color="0563C1", underline="single")
 
-    for r in rows:
+    # "Title / File" is column 3 (1-indexed, after "S.No"/"User"); when a
+    # PR URL exists, that cell itself becomes the clickable hyperlink
+    # straight through to Bitbucket, rather than a separate trailing
+    # "PR Link"/"PR #" column.
+    title_col = 3
+
+    for r, serial in zip(rows, serials):
         merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
         title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
-        ws.append(
-            [
-                r["user"],
-                r["repo"],
-                r["pr_id"],
-                title_or_file,
-                r["file_status"],
-                merged,
-                r.get("pr_state"),
-                r.get("prs"),
-                r["lines_added"],
-                r["lines_removed"],
-                r["lines_net"],
-                r["lines_total_change"],
-                r.get("lines_added_new"),
-                r.get("lines_removed_new"),
-                r.get("lines_added_modified"),
-                r.get("lines_removed_modified"),
-                r.get("lines_added_test"),
-                r.get("lines_removed_test"),
-                r.get("lines_added_production"),
-                r.get("lines_removed_production"),
-                r.get("comment_lines_added"),
-                r.get("comment_lines_removed"),
-                r.get("source_lines_added"),
-                r.get("source_lines_removed"),
-                r.get("blank_lines_added"),
-                r.get("blank_lines_removed"),
-                r.get("pr_url") or "",
-            ]
-        )
+        row_values = [serial, r["user"], title_or_file]
+        if include_file_status:
+            row_values.append(r["file_status"])
+        row_values += [
+            merged,
+            r.get("pr_state"),
+            r["lines_added"],
+            r["lines_removed"],
+            r["lines_net"],
+            r["lines_total_change"],
+            r.get("lines_added_new"),
+            r.get("lines_removed_new"),
+            r.get("lines_added_modified"),
+            r.get("lines_removed_modified"),
+            r.get("lines_added_test"),
+            r.get("lines_removed_test"),
+            r.get("lines_added_production"),
+            r.get("lines_removed_production"),
+            r.get("comment_lines_added"),
+            r.get("comment_lines_removed"),
+            r.get("source_lines_added"),
+            r.get("source_lines_removed"),
+            r.get("blank_lines_added"),
+            r.get("blank_lines_removed"),
+            r["repo"],
+        ]
+        ws.append(row_values)
         row_idx = ws.max_row
         if r["row_type"] in ("subtotal", "total", "grand_total"):
             fill = (
@@ -97,14 +109,14 @@ def write_xlsx(rows, outfile, charts=False):
             for cell in ws[row_idx]:
                 cell.fill = file_fill
         if r.get("pr_url"):
-            link_cell = ws.cell(row=row_idx, column=len(headers))
-            link_cell.hyperlink = r["pr_url"]
-            link_cell.font = link_font
+            title_cell = ws.cell(row=row_idx, column=title_col)
+            title_cell.hyperlink = r["pr_url"]
+            title_cell.font = link_font
 
-    widths = [
-        20, 12, 8, 50, 10, 12, 10, 6, 12, 14, 10, 12, 10, 10, 10, 10, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12,
-        40,
-    ]
+    widths = [8, 20, 50]
+    if include_file_status:
+        widths.append(10)
+    widths += [12, 10, 12, 14, 10, 12, 10, 10, 10, 10, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12, 12]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 

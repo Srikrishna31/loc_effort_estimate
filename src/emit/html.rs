@@ -5,8 +5,8 @@
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::legend_columns;
 use super::shared::{
-    delivered_summary_headers, delivered_summary_rows, main_row_values, main_table_headers,
-    row_style_class,
+    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
+    main_row_values, main_table_headers, row_style_class,
 };
 use crate::rows::Row;
 
@@ -157,27 +157,35 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut out = String::new();
     out.push_str(HTML_HEAD);
     out.push_str("<body>\n<h1>LOC Report</h1>\n");
+    let include_file_status = has_file_rows(rows);
+    let serials = compute_serial_numbers(rows);
 
     out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
-    for h in main_table_headers() {
+    for h in main_table_headers(include_file_status) {
         out.push_str(&format!("<th>{}</th>", html_escape(h)));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
-    for r in rows {
+    for (r, serial) in rows.iter().zip(serials.iter()) {
         let class_attr = row_style_class(r.row_type)
             .map(|c| format!(" class=\"{c}\""))
             .unwrap_or_default();
         out.push_str(&format!("<tr{class_attr}>"));
-        let (cells, pr_url) = main_row_values(r);
-        for c in &cells {
+        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
+        for (i, c) in cells.iter().enumerate() {
+            // "Title / File" is cell index 2; when a PR URL exists, make
+            // the title itself the clickable link straight through to
+            // Bitbucket, rather than a separate trailing link column.
+            if i == 2 {
+                if let Some(url) = &pr_url {
+                    out.push_str(&format!(
+                        "<td><a class=\"pr-link\" href=\"{}\">{}</a></td>",
+                        html_escape(url),
+                        html_escape(c)
+                    ));
+                    continue;
+                }
+            }
             out.push_str(&format!("<td>{}</td>", html_escape(c)));
-        }
-        match pr_url {
-            Some(url) => out.push_str(&format!(
-                "<td><a class=\"pr-link\" href=\"{}\">View PR</a></td>",
-                html_escape(&url)
-            )),
-            None => out.push_str("<td></td>"),
         }
         out.push_str("</tr>\n");
     }
@@ -249,10 +257,13 @@ mod tests {
         assert!(text.contains("<th>User</th>"));
         assert!(text.contains("<th>Added (Test)</th>"));
         assert!(text.contains("<th>Added (Production)</th>"));
-        assert!(text.contains("<td>101</td>"));
+        // No separate "PR #"/"PR Link" columns -- the PR title cell
+        // itself is the hyperlink straight through to Bitbucket.
+        assert!(!text.contains("<th>PR #</th>"));
+        assert!(!text.contains("<th>PR Link</th>"));
         assert!(
             text.contains(
-                "<a class=\"pr-link\" href=\"https://bitbucket.org/aevainc/eve/pull-requests/101\">View PR</a>"
+                "<a class=\"pr-link\" href=\"https://bitbucket.org/aevainc/eve/pull-requests/101\">Fix sensor fusion race condition</a>"
             )
         );
         assert!(text.contains("src/new_file.py"));
@@ -263,6 +274,18 @@ mod tests {
         assert!(text.contains("class=\"file-row\""));
         assert!(text.contains("<td>GRAND TOTAL</td>"));
         assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
+    }
+
+    #[test]
+    fn file_status_column_omitted_without_file_details() {
+        use crate::rows::RowType;
+        let rows: Vec<Row> = sample_rows()
+            .into_iter()
+            .filter(|r| !matches!(r.row_type, RowType::File))
+            .collect();
+        let text = render_html(&rows, false);
+        assert!(!text.contains("<th>File Status</th>"));
+        assert!(text.contains("<th>S.No</th><th>User</th><th>Title / File</th><th>Merged On</th>"));
     }
 
     #[test]

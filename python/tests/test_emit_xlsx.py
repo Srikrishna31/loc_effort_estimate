@@ -20,8 +20,14 @@ class TestWriteXlsx:
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
-        assert ws.cell(row=1, column=1).value == "User"
-        assert ws.cell(row=1, column=27).value == "PR Link"
+        assert ws.cell(row=1, column=1).value == "S.No"
+        assert ws.cell(row=1, column=2).value == "User"
+        assert ws.cell(row=1, column=3).value == "Title / File"
+        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        assert "PR #" not in headers
+        assert "PR Link" not in headers
+        assert "PRs" not in headers
+        assert headers[-1] == "Repo"
 
     def test_loc_report_data_rows_match_input(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -30,17 +36,33 @@ class TestWriteXlsx:
         ws = wb["LOC Report"]
         # header + 6 sample rows
         assert ws.max_row == 1 + len(sample_rows())
-        assert ws.cell(row=2, column=1).value == "Krishna Addepalli"
-        assert ws.cell(row=2, column=3).value == 101
+        assert ws.cell(row=2, column=1).value == 1
+        assert ws.cell(row=2, column=2).value == "Krishna Addepalli"
+        assert ws.cell(row=2, column=3).value == "Fix sensor fusion race condition"
+        assert ws.cell(row=2, column=ws.max_column).value == "eve"
 
     def test_pr_link_hyperlink_set(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
-        link_cell = ws.cell(row=2, column=27)
+        # "Title / File" (column 3) is itself the hyperlink now, no
+        # separate "PR Link" column.
+        link_cell = ws.cell(row=2, column=3)
+        assert link_cell.value == "Fix sensor fusion race condition"
         assert link_cell.hyperlink is not None
         assert link_cell.hyperlink.target == "https://bitbucket.org/aevainc/eve/pull-requests/101"
+
+    def test_file_status_column_omitted_without_file_details(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = [r for r in sample_rows() if r["row_type"] != "file"]
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["LOC Report"]
+        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        assert "File Status" not in headers
+        assert headers[:4] == ["S.No", "User", "Title / File", "Merged On"]
+        assert headers[-1] == "Repo"
 
     def test_legend_sheet_has_column_and_meaning_header(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")

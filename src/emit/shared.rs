@@ -4,21 +4,64 @@
 //! Summary table rows, and generic `Option<i64/u64>` cell formatting.
 use crate::rows::{Row, RowType};
 
-/// The 27 columns of the main report table, in the same order as the XLSX
-/// `LOC Report` sheet (no `Delivered (Merged)`/`Closed` columns — those
-/// live in the separate Delivered summary, mirroring the XLSX design).
-/// Shared by `write_xlsx`, `render_markdown`, and `render_html` so the
-/// three stay in sync.
-pub(super) fn main_table_headers() -> [&'static str; 27] {
-    [
-        "User",
-        "Repo",
-        "PR #",
-        "Title / File",
-        "File Status",
+/// True if `rows` contains at least one `File` row (i.e. `--file-details`
+/// was used). The main report table's "File Status" column is only ever
+/// populated on `File` rows, so when this is `false` every row would show
+/// an empty cell for it — noise with no meaning. Renderers use this to
+/// decide whether to include the column at all.
+pub(super) fn has_file_rows(rows: &[Row]) -> bool {
+    rows.iter().any(|r| matches!(r.row_type, RowType::File))
+}
+
+/// Per-user serial number for each PR row, aligned index-for-index with
+/// `rows`: restarts at 1 for every new user (by `user` field) and
+/// increments only on `Pr` rows. `None` for every other row type (File/
+/// subtotal/total/grand_total), which get a blank "S.No" cell — they
+/// aren't a PR entry in their own right. Shared by `write_xlsx`,
+/// `render_markdown`, and `render_html` so the numbering stays in sync.
+pub(super) fn compute_serial_numbers(rows: &[Row]) -> Vec<Option<u64>> {
+    let mut serials = Vec::with_capacity(rows.len());
+    let mut current_user: Option<&str> = None;
+    let mut counter = 0u64;
+    for r in rows {
+        if current_user != Some(r.user.as_str()) {
+            current_user = Some(r.user.as_str());
+            counter = 0;
+        }
+        if matches!(r.row_type, RowType::Pr) {
+            counter += 1;
+            serials.push(Some(counter));
+        } else {
+            serials.push(None);
+        }
+    }
+    serials
+}
+
+/// The columns of the main report table (25 with "File Status", 24
+/// without), in the same order as the XLSX `LOC Report` sheet (no
+/// `Delivered (Merged)`/`Closed` columns — those live in the separate
+/// Delivered summary, mirroring the XLSX design; `PRs` likewise lives
+/// only in the Delivered summary now, since every row here already is one
+/// PR/file/summary entry). No standalone `PR #`/`PR Link` columns: the PR
+/// id is implicit in the PR's Bitbucket URL, which is instead attached
+/// directly to `Title / File` as a hyperlink (see `main_row_values`), so a
+/// reader can click straight through to the PR without a separate column
+/// eating width. `S.No` leads the table (see `compute_serial_numbers`)
+/// and `Repo` trails it, after the user asked for repo to move to the
+/// end. `include_file_status` should be `has_file_rows(rows)` — callers
+/// drop the column entirely when the report has no file rows
+/// (`--file-details` wasn't used), since it would otherwise be blank on
+/// every row. Shared by `write_xlsx`, `render_markdown`, and
+/// `render_html` so the three stay in sync.
+pub(super) fn main_table_headers(include_file_status: bool) -> Vec<&'static str> {
+    let mut headers = vec!["S.No", "User", "Title / File"];
+    if include_file_status {
+        headers.push("File Status");
+    }
+    headers.extend_from_slice(&[
         "Merged On",
         "PR State",
-        "PRs",
         "Lines Added",
         "Lines Removed",
         "Lines Net",
@@ -37,15 +80,24 @@ pub(super) fn main_table_headers() -> [&'static str; 27] {
         "Source Lines Removed",
         "Blank Lines Added",
         "Blank Lines Removed",
-        "PR Link",
-    ]
+        "Repo",
+    ]);
+    headers
 }
 
-/// The 26 non-link cell values for one row of the main report table (as
-/// display strings, matching the table/CSV conventions), plus the raw PR
-/// URL (if any) so each renderer can format the final "PR Link" column in
-/// its own link syntax.
-pub(super) fn main_row_values(r: &Row) -> (Vec<String>, Option<String>) {
+/// The cell values for one row of the main report table (as display
+/// strings, matching the table/CSV conventions), plus the raw PR URL (if
+/// any) so each renderer can turn the "Title / File" cell itself (index
+/// 2) into a hyperlink in its own link syntax, instead of a separate
+/// trailing link column. `include_file_status` must match whatever was
+/// passed to `main_table_headers` so cells line up with headers. `serial`
+/// should be the matching entry from `compute_serial_numbers(rows)`
+/// (`None` renders as a blank "S.No" cell, for non-PR rows).
+pub(super) fn main_row_values(
+    r: &Row,
+    include_file_status: bool,
+    serial: Option<u64>,
+) -> (Vec<String>, Option<String>) {
     let merged = if matches!(r.row_type, RowType::Pr) {
         r.merged_on.as_deref().unwrap_or("")
     } else {
@@ -57,15 +109,17 @@ pub(super) fn main_row_values(r: &Row) -> (Vec<String>, Option<String>) {
     } else {
         r.title.as_deref()
     };
-    let cells = vec![
+    let mut cells = vec![
+        opt_u64(serial),
         r.user.clone(),
-        r.repo.clone(),
-        opt_u64(r.pr_id),
         title_or_file.unwrap_or("").to_string(),
-        r.file_status.clone().unwrap_or_default(),
+    ];
+    if include_file_status {
+        cells.push(r.file_status.clone().unwrap_or_default());
+    }
+    cells.extend([
         merged.to_string(),
         r.pr_state.clone().unwrap_or_default(),
-        opt_u64(r.prs),
         r.lines_added.to_string(),
         r.lines_removed.to_string(),
         r.lines_net.to_string(),
@@ -84,7 +138,8 @@ pub(super) fn main_row_values(r: &Row) -> (Vec<String>, Option<String>) {
         opt_i64(r.source_lines_removed),
         opt_i64(r.blank_lines_added),
         opt_i64(r.blank_lines_removed),
-    ];
+        r.repo.clone(),
+    ]);
     (cells, r.pr_url.clone())
 }
 
@@ -209,4 +264,119 @@ pub(super) fn opt_i64(v: Option<i64>) -> String {
 
 pub(super) fn opt_u64(v: Option<u64>) -> String {
     v.map(|v| v.to_string()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::super::test_fixtures::sample_rows;
+    use super::*;
+
+    #[test]
+    fn has_file_rows_true_when_file_rows_present() {
+        assert!(has_file_rows(&sample_rows()));
+    }
+
+    #[test]
+    fn has_file_rows_false_when_no_file_rows() {
+        let rows: Vec<Row> = sample_rows()
+            .into_iter()
+            .filter(|r| !matches!(r.row_type, RowType::File))
+            .collect();
+        assert!(!has_file_rows(&rows));
+    }
+
+    #[test]
+    fn main_table_headers_returns_25_columns() {
+        let headers = main_table_headers(true);
+        assert_eq!(headers.len(), 25);
+        assert_eq!(headers[0], "S.No");
+        assert_eq!(headers[1], "User");
+        assert_eq!(headers[2], "Title / File");
+        assert_eq!(headers[3], "File Status");
+        assert_eq!(headers[headers.len() - 1], "Repo");
+        assert!(!headers.contains(&"PRs"));
+    }
+
+    #[test]
+    fn main_table_headers_omits_file_status_when_requested() {
+        let headers = main_table_headers(false);
+        assert_eq!(headers.len(), 24);
+        assert!(!headers.contains(&"File Status"));
+        assert_eq!(headers[2], "Title / File");
+        assert_eq!(headers[3], "Merged On");
+        assert_eq!(headers[headers.len() - 1], "Repo");
+    }
+
+    #[test]
+    fn main_row_values_pr_row_has_serial_and_trailing_repo() {
+        let rows = sample_rows();
+        let (cells, pr_url) = main_row_values(&rows[0], true, Some(1));
+        assert_eq!(cells[0], "1");
+        assert_eq!(cells[1], "Krishna Addepalli");
+        assert_eq!(cells[2], "Fix sensor fusion race condition");
+        assert_eq!(cells[cells.len() - 1], "eve");
+        assert!(pr_url.is_some());
+    }
+
+    #[test]
+    fn main_row_values_none_serial_renders_as_empty_string() {
+        let rows = sample_rows();
+        let subtotal = rows
+            .iter()
+            .find(|r| matches!(r.row_type, RowType::Subtotal))
+            .unwrap();
+        let (cells, _) = main_row_values(subtotal, true, None);
+        assert_eq!(cells[0], "");
+    }
+
+    #[test]
+    fn main_row_values_omits_file_status_cell_when_requested() {
+        let rows = sample_rows();
+        let (cells, _) = main_row_values(&rows[0], false, Some(1));
+        assert_eq!(cells.len(), 24);
+        assert_eq!(cells[2], "Fix sensor fusion race condition");
+        assert_eq!(cells[3], "2026-09-10");
+        assert_eq!(cells[cells.len() - 1], "eve");
+    }
+
+    #[test]
+    fn compute_serial_numbers_restarts_per_user_and_counts_pr_rows_only() {
+        let rows = sample_rows();
+        let serials = compute_serial_numbers(&rows);
+        let pr_serials: Vec<Option<u64>> = rows
+            .iter()
+            .zip(serials.iter())
+            .filter(|(r, _)| !matches!(r.row_type, RowType::Pr))
+            .map(|(_, s)| *s)
+            .collect();
+        assert!(pr_serials.iter().all(|s| s.is_none()));
+        assert_eq!(
+            serials[rows
+                .iter()
+                .position(|r| matches!(r.row_type, RowType::Pr))
+                .unwrap()],
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn compute_serial_numbers_second_pr_for_same_user_increments() {
+        let mut rows = sample_rows();
+        let extra_pr = rows[0].clone();
+        rows.insert(1, extra_pr);
+        let serials = compute_serial_numbers(&rows);
+        assert_eq!(serials[0], Some(1));
+        assert_eq!(serials[1], Some(2));
+    }
+
+    #[test]
+    fn compute_serial_numbers_new_user_restarts_at_one() {
+        let mut rows = sample_rows();
+        let mut other_user_pr = rows[0].clone();
+        other_user_pr.user = "Bhargav Nammi".to_string();
+        rows.push(other_user_pr);
+        let serials = compute_serial_numbers(&rows);
+        assert_eq!(serials[serials.len() - 1], Some(1));
+    }
 }

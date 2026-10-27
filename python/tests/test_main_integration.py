@@ -2,6 +2,7 @@ import json
 import sys
 
 import pytest
+import requests
 import responses
 
 from bb_loc_report import main
@@ -289,3 +290,49 @@ class TestMainEndToEnd:
             rows = json.load(f)
         total_row = next(r for r in rows if r["row_type"] == "total")
         assert total_row["user"] == "Alice Real Name"
+
+    @responses.activate
+    def test_cache_flushed_per_repo_survives_a_later_repo_crashing(
+        self, tmp_path, monkeypatch
+    ):
+        """Regression test for retry/resume on partial failure: if a later
+        repo's scan raises, the cache file on disk must already contain
+        every earlier repo's diffstats, not just whatever `save_cache`
+        would have written from a single end-of-run call.
+        """
+        config_path = str(tmp_path / "report_settings.yaml")
+        cache_path = str(tmp_path / "cache.json")
+        _config_yaml(config_path, repos=["good", "bad"])
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/good/pullrequests",
+            json={
+                "values": [
+                    {
+                        "id": 1, "state": "MERGED", "updated_on": "2026-01-01T00:00:00Z",
+                        "title": "Add feature",
+                        "author": {"uuid": "{alice-uuid}", "display_name": "Alice"},
+                        "destination": {"branch": {"name": "main"}},
+                    }
+                ]
+            },
+            status=200,
+        )
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/good/pullrequests/1/diffstat",
+            json={"values": [{"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}]},
+            status=200,
+        )
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/{WORKSPACE}/bad/pullrequests",
+            status=400,
+        )
+
+        with pytest.raises(requests.HTTPError):
+            _run_main(["--config", config_path, "--cache", cache_path, "--quiet"], monkeypatch)
+
+        with open(cache_path) as f:
+            cache = json.load(f)
+        assert f"{WORKSPACE}/good/1" in cache

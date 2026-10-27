@@ -31,7 +31,7 @@ use filters::{
 };
 use progress::{format_duration, set_verbosity, status};
 use resolve_users::resolve_users;
-use scan::scan_repo;
+use scan::scan_all_repos;
 use stats::{PrDetail, RepoStats};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -104,28 +104,25 @@ fn run() -> Result<()> {
 
     let tracked_uuids: Vec<String> = uuid_to_name.keys().cloned().collect();
 
-    for repo in &config.repos {
-        scan_repo(
-            &client,
-            &config.workspace,
-            repo,
-            &tracked_uuids,
-            &mut uuid_to_name,
-            &mut raw_uuid_idents,
-            since,
-            until,
-            &matcher,
-            &test_matcher,
-            dest_branch_matcher.as_ref(),
-            &comment_styles,
-            &mut cache,
-            &mut results,
-            &mut pr_details,
-            args.line_stats,
-        )?;
-    }
-
-    cache::save_cache(args.cache.as_deref(), &cache)?;
+    scan_all_repos(
+        &client,
+        &config.workspace,
+        &config.repos,
+        &tracked_uuids,
+        &mut uuid_to_name,
+        &mut raw_uuid_idents,
+        since,
+        until,
+        &matcher,
+        &test_matcher,
+        dest_branch_matcher.as_ref(),
+        &comment_styles,
+        &mut cache,
+        &mut results,
+        &mut pr_details,
+        args.line_stats,
+        |cache| cache::save_cache(args.cache.as_deref(), cache),
+    )?;
 
     // Any UUID with zero matching merged PRs never got a display_name from
     // an author object. Try one best-effort lookup (needs the 'account'

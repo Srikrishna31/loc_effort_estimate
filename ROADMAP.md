@@ -475,37 +475,41 @@ simultaneous requests against the same rate limit.
 
 ---
 
-### 4.3 Retry/resume on partial failure
+### 4.3 Retry/resume on partial failure — ✅ implemented
 **What:** If a run fails partway through (network error, Ctrl-C), persist
 enough state to resume from where it left off on the next run, beyond
 what the existing `--cache` file already provides.
 
 **Why:** `--cache` already makes re-runs fast (completed PRs' diffstats/
 line-stats are skipped on the next run), so a naive re-run already
-"resumes" at the PR level for free. The gap is coarser: if a run is
-killed mid-repo-scan, the user-resolution step and repo-list/PR-list
-walking for repos not yet reached have to restart from scratch, and any
-work buffered in memory but not yet cache-flushed (`save_cache` currently
-runs once per repo, so a crash mid-PR-fetch for a repo does lose that
-repo's progress since the last flush) is lost.
+"resumes" at the PR level for free. The gap was coarser: `save_cache`
+was called exactly **once, at the very end of the whole multi-repo scan**
+(confirmed by reading `run()`/`main()` directly, not once per repo as an
+earlier draft of this note guessed), so a crash or Ctrl-C partway through
+a multi-repo scan lost *every* repo's cached diffstats/line-stats, even
+ones that had already completed successfully — despite the in-memory
+cache already being fully populated for those repos.
 
-**Design sketch:** This is less a new feature than a robustness
-improvement to existing caching: flush `save_cache` more frequently
-(e.g. after each repo, not just once at the very end — actually, re-check:
-current code does call `save_cache` once per repo in the loop already;
-confirm this before scoping further) and treat a crash as "just re-run
-the same command", relying entirely on the existing cache rather than
-building new resume-state tracking.
+**Implementation:** The cache is now flushed to disk immediately after
+*every* repo's scan, success or failure, instead of only once at the end.
+- Rust: the per-repo loop was extracted into `scan::scan_all_repos()`
+  (`src/scan.rs`), which calls a `flush_cache` callback after each repo
+  (including the one that fails) before propagating that repo's error.
+  `main.rs`'s `run()` now calls `scan_all_repos(..., |cache|
+  cache::save_cache(args.cache.as_deref(), cache))`. Regression test:
+  `scan::tests::scan_all_repos_flushes_cache_after_each_repo_even_when_a_later_repo_fails`.
+- Python: `main()`'s per-repo loop in `python/bb_loc_report/__init__.py`
+  wraps each `scan_repo(...)` call in `try/finally`, calling `save_cache`
+  in the `finally` block. Regression test:
+  `tests/test_main_integration.py::TestMainEndToEnd::test_cache_flushed_per_repo_survives_a_later_repo_crashing`.
 
-**Effort:** 🟢 small, *if* it turns out to mostly be "verify/tighten
-existing cache-flush frequency" rather than new state. 🟡 medium if a
-genuinely new checkpoint file (recording "which repos/PRs are fully done"
-independent of the diffstat cache) is wanted.
+A crash is still just "re-run the same command" — no new checkpoint file
+or resume-state tracking was added; the existing `--cache` file is now
+simply kept up to date as the run progresses instead of only at the end.
 
-**Open questions:** Is this worth a distinct feature at all, or does
-documenting "just re-run it, the cache makes re-runs fast" in the README
-cover the actual need? Worth validating the real pain point before
-designing further.
+**Effort:** 🟢 small — turned out to be exactly the "tighten existing
+cache-flush frequency" case the design sketch called out, not a new
+checkpoint-file design.
 
 ---
 
@@ -730,7 +734,7 @@ flag is simpler and safer to start with.
 | 3.3 | Destination-branch filter | 🟢 | No | No |
 | 4.1 | `--quiet`/`--verbose` | 🟢 | No | No |
 | 4.2 | Parallel repo scanning | 🟡 | No | No |
-| 4.3 | Retry/resume | 🟢/🟡 | No | No |
+| 4.3 | Retry/resume | ✅ implemented | No | No |
 | 4.4 | `--check-config` | 🟢 | Yes (cheap, pre-flight) | No |
 | 5.1 | Markdown output | ✅ implemented | No | No |
 | 5.2 | Per-user XLSX sheets | 🟢/🟡 | No | No |
@@ -766,7 +770,7 @@ flag is simpler and safer to start with.
 
 ## 9. Suggested starting order
 
-Done so far: 1.5, 2.1, 2.2, 3.3, 4.1, 5.1, 5.3 (✅ above). Of what
+Done so far: 1.5, 2.1, 2.2, 3.3, 4.1, 4.3, 5.1, 5.3 (✅ above). Of what
 remains, by effort-to-value:
 
 1. **6.2 Safety-critical file flag** and **1.3 PR review turnaround** —
@@ -776,9 +780,8 @@ remains, by effort-to-value:
    independent of each other, good "fill-in" work alongside anything else.
 3. **3.1/3.2 per-repo exclude / include-only patterns** — 🟢, same
    glob-matcher pattern reused again.
-4. **5.2 Per-user XLSX sheets** and **4.3 Retry/resume** — 🟢/🟡, worth
-   validating the real pain point (see each section's open questions)
-   before committing to a design.
+4. **5.2 Per-user XLSX sheets** — 🟢/🟡, worth validating the real pain
+   point (see its open questions) before committing to a design.
 5. Everything else, scoped in more detail once there's a concrete need
    driving it (especially 1.2, 1.4, 2.3, 4.2, 5.4, and 6.1, which are 🟡/🔴
    or need external data/tooling decisions made before design can really

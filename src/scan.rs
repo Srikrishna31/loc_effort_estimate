@@ -17,6 +17,62 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+/// Scan every configured repo in turn, flushing `cache` (via `flush_cache`)
+/// immediately after each repo -- success or failure -- instead of only
+/// once at the very end. This way a crash partway through a multi-repo
+/// scan (network error, a repo that fails outright) never discards
+/// completed repos' (or a failed repo's already-fetched PRs') diffstats,
+/// which were already paid for with real API calls; the next run picks up
+/// exactly where this one left off, cache-hit by cache-hit.
+///
+/// Stops at the first repo that errors (after flushing its partial
+/// progress) and returns that error, matching the previous behavior of a
+/// plain `for repo in repos { scan_repo(...)?; }` loop.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scan_all_repos(
+    client: &BitbucketClient,
+    workspace: &str,
+    repos: &[String],
+    tracked_uuids: &[String],
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
+    styles: &CommentStyleTable,
+    cache: &mut Cache,
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    line_stats: bool,
+    mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+) -> Result<()> {
+    for repo in repos {
+        let scan_result = scan_repo(
+            client,
+            workspace,
+            repo,
+            tracked_uuids,
+            uuid_to_name,
+            raw_uuid_idents,
+            since,
+            until,
+            matcher,
+            test_matcher,
+            dest_branch_matcher,
+            styles,
+            cache,
+            results,
+            pr_details,
+            line_stats,
+        );
+        flush_cache(cache)?;
+        scan_result?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_repo(
     client: &BitbucketClient,
@@ -250,6 +306,7 @@ fn match_prs_in_repo(
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    use crate::comments::CommentStyleTable;
     use mockito::Server;
 
     #[test]
@@ -356,5 +413,101 @@ mod tests {
 
         let ids: Vec<u64> = matched.iter().map(|m| m.pr_id).collect();
         assert_eq!(ids, vec![1, 2]);
+    }
+
+    /// Regression test for the retry/resume fix: if a later repo in a
+    /// multi-repo scan fails outright, the cache must already have been
+    /// flushed for every repo that completed before it -- not just once
+    /// at the very end, which would otherwise discard that completed
+    /// work on a crash.
+    #[test]
+    fn scan_all_repos_flushes_cache_after_each_repo_even_when_a_later_repo_fails() {
+        let mut server = Server::new();
+        let _good_list = server
+            .mock("GET", "/repositories/ws/good/pullrequests")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "MERGED", "updated_on": "2026-01-01T00:00:00Z",
+                     "title": "Add feature",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )
+            .create();
+        let _good_diffstat = server
+            .mock("GET", "/repositories/ws/good/pullrequests/1/diffstat")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"status": "added", "lines_added": 5, "lines_removed": 0, "new": {"path": "a.py"}}
+                ]}"#,
+            )
+            .create();
+        // "bad" repo's PR list fails outright (400, not 429/5xx, so no
+        // retry/backoff delay -- fails on the first attempt).
+        let _bad_list = server
+            .mock("GET", "/repositories/ws/bad/pullrequests")
+            .match_query(mockito::Matcher::Any)
+            .with_status(400)
+            .with_body("repo not found")
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+        let matcher = ExcludeMatcher::new(&[]).unwrap();
+        let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+        let styles = CommentStyleTable::built_in();
+        let mut cache: Cache = HashMap::new();
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+        let mut flush_snapshots: Vec<Cache> = Vec::new();
+        let repos = vec!["good".to_string(), "bad".to_string()];
+
+        let outcome = scan_all_repos(
+            &client,
+            "ws",
+            &repos,
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            &matcher,
+            &test_matcher,
+            None,
+            &styles,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            false,
+            |c| {
+                flush_snapshots.push(c.clone());
+                Ok(())
+            },
+        );
+
+        assert!(
+            outcome.is_err(),
+            "the bad repo's failure must still propagate"
+        );
+        assert_eq!(
+            flush_snapshots.len(),
+            2,
+            "cache must be flushed once per repo, including the failing one"
+        );
+        assert!(
+            flush_snapshots[0].contains_key("ws/good/1"),
+            "the good repo's diffstat must already be flushed before the bad repo runs"
+        );
+        // The in-memory cache handed to scan_all_repos is also left with
+        // the good repo's work intact for the caller to inspect/flush
+        // again if it wants, even though the overall call errored.
+        assert!(cache.contains_key("ws/good/1"));
     }
 }

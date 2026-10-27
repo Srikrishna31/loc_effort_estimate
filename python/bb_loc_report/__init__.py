@@ -94,28 +94,35 @@ def main():
     tracked_uuids = list(uuid_to_name.keys())
 
     for repo in repos:
-        scan_repo(
-            client,
-            workspace,
-            repo,
-            tracked_uuids,
-            uuid_to_name,
-            raw_uuid_idents,
-            since,
-            until,
-            exclude_patterns,
-            test_file_patterns,
-            dest_branch_patterns,
-            comment_styles,
-            comment_special_filenames,
-            cache,
-            results,
-            pr_rows,
-            args.file_details,
-            args.line_stats,
-        )
-
-    save_cache(args.cache, cache)
+        try:
+            scan_repo(
+                client,
+                workspace,
+                repo,
+                tracked_uuids,
+                uuid_to_name,
+                raw_uuid_idents,
+                since,
+                until,
+                exclude_patterns,
+                test_file_patterns,
+                dest_branch_patterns,
+                comment_styles,
+                comment_special_filenames,
+                cache,
+                results,
+                pr_rows,
+                args.file_details,
+                args.line_stats,
+            )
+        finally:
+            # Flush whatever was fetched so far immediately after every
+            # repo, success or failure -- not just once at the very end --
+            # so a crash partway through a multi-repo scan (network error,
+            # a repo that fails outright) never discards completed repos'
+            # (or a failed repo's already-fetched PRs') diffstats, which
+            # were already paid for with real API calls.
+            save_cache(args.cache, cache)
 
     # Any UUID with zero matching merged PRs never got a display_name from
     # an author object. Try one best-effort lookup (needs the 'account'

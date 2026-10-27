@@ -18,6 +18,20 @@ class TestRenderMarkdown:
         assert "PR Link" not in header_line
         assert "| PRs |" not in header_line
 
+    def test_sections_appear_delivered_summary_first(self):
+        text = render_markdown(sample_rows())
+        summary_idx = text.index("## Delivered (Merged) Summary")
+        report_idx = text.index("## Report")
+        legend_idx = text.index("## Legend")
+        assert summary_idx < report_idx < legend_idx
+
+    def test_delivered_summary_header_order_and_no_new_modified(self):
+        text = render_markdown(sample_rows())
+        header_line = next(l for l in text.splitlines() if l.startswith("| User |"))
+        assert header_line == "| User | Delivered PRs | Production Lines Added | Test Lines Added | Delivered Lines Added | Delivered Lines Removed | Delivered Lines Net | Delivered Total Change | Avg Delivered Lines/PR | Closed PRs |"
+        assert "New Lines Added" not in header_line
+        assert "Modified Lines Added" not in header_line
+
     def test_pr_row_rendered_with_link(self):
         text = render_markdown(sample_rows())
         assert (

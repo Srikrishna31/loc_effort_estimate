@@ -12,6 +12,11 @@ def build_rows(uuid_to_name, results, pr_rows, file_details, line_stats):
         name = uuid_to_name[uuid]
         total_merged = new_bucket()
         total_closed = new_bucket()
+        # A per-repo "subtotal" row only earns its keep when a user touched
+        # more than one repo -- with exactly one, "subtotal" and "TOTAL
+        # across repos" would carry identical numbers, showing up as a
+        # seemingly duplicated total row.
+        show_subtotals = len(per_repo) > 1
         for repo, repo_stats in per_repo.items():
             # Merged PRs first, closed PRs after (per the requested
             # ordering); newest-first within each group.
@@ -30,9 +35,10 @@ def build_rows(uuid_to_name, results, pr_rows, file_details, line_stats):
                 if file_details:
                     for f in pr["files"]:
                         rows.append(file_row(name, repo, pr["id"], pr["state"], f))
-            rows.append(
-                summary_row("subtotal", name, repo, repo_stats["merged"], repo_stats["closed"], line_stats)
-            )
+            if show_subtotals:
+                rows.append(
+                    summary_row("subtotal", name, repo, repo_stats["merged"], repo_stats["closed"], line_stats)
+                )
             total_merged = accumulate(total_merged, repo_stats["merged"])
             total_closed = accumulate(total_closed, repo_stats["closed"])
         rows.append(summary_row("total", name, "TOTAL", total_merged, total_closed, line_stats))

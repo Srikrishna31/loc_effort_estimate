@@ -156,23 +156,80 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
     }
 }
 
-/// The 12 columns of the Delivered (Merged) Summary table, matching the
-/// XLSX Delivered sheet.
-pub(super) fn delivered_summary_headers() -> [&'static str; 12] {
+/// The 10 visible columns of the Delivered (Merged) Summary table (used by
+/// `render_markdown`/`render_html`; the XLSX Delivered sheet keeps its own
+/// header list since it additionally carries "New Lines Added"/"Modified
+/// Lines Added" as hidden chart-source columns, see `xlsx/mod.rs`).
+/// "Production Lines Added" and "Test Lines Added" (Production first) sit
+/// right after "Delivered PRs" per the user's requested order; "New Lines
+/// Added"/"Modified Lines Added" are dropped from display entirely (still
+/// computed in `delivered_summary_rows` for the XLSX/HTML "New vs Modified
+/// Lines Added by User" chart, via `delivered_summary_display_values`
+/// below).
+pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     [
         "User",
         "Delivered PRs",
+        "Production Lines Added",
+        "Test Lines Added",
         "Delivered Lines Added",
         "Delivered Lines Removed",
         "Delivered Lines Net",
         "Delivered Total Change",
         "Avg Delivered Lines/PR",
         "Closed PRs",
-        "New Lines Added",
-        "Modified Lines Added",
-        "Test Lines Added",
-        "Production Lines Added",
     ]
+}
+
+/// Projects one full `delivered_summary_rows()` entry (12 fields,
+/// including the New/Modified Lines Added pair kept only for the
+/// New-vs-Modified chart) onto the 10 visible columns/order from
+/// `delivered_summary_headers`: User, Delivered PRs, Production Lines
+/// Added, Test Lines Added, then the Delivered Lines figures, Avg
+/// Delivered Lines/PR, Closed PRs.
+#[allow(clippy::type_complexity)]
+pub(super) fn delivered_summary_display_values(
+    entry: &(
+        String,
+        u64,
+        i64,
+        i64,
+        i64,
+        i64,
+        f64,
+        u64,
+        i64,
+        i64,
+        i64,
+        i64,
+    ),
+) -> (String, u64, i64, i64, i64, i64, i64, i64, f64, u64) {
+    let (
+        user,
+        prs,
+        added,
+        removed,
+        net,
+        total_change,
+        avg_per_pr,
+        closed,
+        _new_added,
+        _mod_added,
+        test_added,
+        production_added,
+    ) = entry;
+    (
+        user.clone(),
+        *prs,
+        *production_added,
+        *test_added,
+        *added,
+        *removed,
+        *net,
+        *total_change,
+        *avg_per_pr,
+        *closed,
+    )
 }
 
 /// One row per user's merged-only totals (pulled from each `Total` row,
@@ -378,5 +435,44 @@ mod tests {
         rows.push(other_user_pr);
         let serials = compute_serial_numbers(&rows);
         assert_eq!(serials[serials.len() - 1], Some(1));
+    }
+
+    #[test]
+    fn delivered_summary_headers_returns_10_columns_in_order() {
+        let headers = delivered_summary_headers();
+        assert_eq!(headers.len(), 10);
+        assert_eq!(headers[0], "User");
+        assert_eq!(headers[1], "Delivered PRs");
+        assert_eq!(headers[2], "Production Lines Added");
+        assert_eq!(headers[3], "Test Lines Added");
+        assert_eq!(headers[8], "Avg Delivered Lines/PR");
+        assert!(!headers.contains(&"New Lines Added"));
+        assert!(!headers.contains(&"Modified Lines Added"));
+    }
+
+    #[test]
+    fn delivered_summary_display_values_projects_onto_10_visible_columns() {
+        let rows = sample_rows();
+        let summary = delivered_summary_rows(&rows);
+        let krishna = summary.iter().find(|r| r.0 == "Krishna Addepalli").unwrap();
+        let (
+            user,
+            prs,
+            production_added,
+            test_added,
+            added,
+            _removed,
+            _net,
+            _total_change,
+            avg_per_pr,
+            closed,
+        ) = delivered_summary_display_values(krishna);
+        assert_eq!(user, "Krishna Addepalli");
+        assert_eq!(prs, 2);
+        assert_eq!(production_added, 120);
+        assert_eq!(test_added, 30);
+        assert_eq!(added, 150);
+        assert_eq!(avg_per_pr, 75.0);
+        assert_eq!(closed, 1);
     }
 }

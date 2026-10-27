@@ -10,7 +10,7 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             "Row types",
-            "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.",
+            "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo (omitted when the user only has activity in a single repo, since it would then be identical to their TOTAL row); TOTAL sums a user across all repos; GRAND TOTAL sums every user.",
         ),
         (
             "S.No",

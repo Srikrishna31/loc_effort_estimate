@@ -137,15 +137,36 @@ def row_style_class(row_type):
 
 
 def delivered_summary_headers():
-    """The 12 columns of the Delivered (Merged) Summary table, matching the
-    XLSX Delivered sheet.
+    """The 10 visible columns of the Delivered (Merged) Summary table (used
+    by Markdown/HTML; the XLSX Delivered sheet keeps its own header list
+    since it additionally carries "New Lines Added"/"Modified Lines Added"
+    as hidden chart-source columns, see xlsx.py). "Production Lines Added"
+    and "Test Lines Added" (Production first) sit right after "Delivered
+    PRs" per the user's requested order; "New Lines Added"/"Modified Lines
+    Added" are dropped from display entirely (still computed in
+    delivered_summary_rows for the XLSX/HTML "New vs Modified Lines Added
+    by User" chart, via delivered_summary_display_values below).
     """
     return [
-        "User", "Delivered PRs", "Delivered Lines Added", "Delivered Lines Removed",
-        "Delivered Lines Net", "Delivered Total Change", "Avg Delivered Lines/PR",
-        "Closed PRs", "New Lines Added", "Modified Lines Added",
-        "Test Lines Added", "Production Lines Added",
+        "User", "Delivered PRs", "Production Lines Added", "Test Lines Added",
+        "Delivered Lines Added", "Delivered Lines Removed",
+        "Delivered Lines Net", "Delivered Total Change",
+        "Avg Delivered Lines/PR", "Closed PRs",
     ]
+
+
+def delivered_summary_display_values(entry):
+    """Projects one full delivered_summary_rows() entry (12 fields, including
+    the New/Modified Lines Added pair kept only for the New-vs-Modified
+    chart) onto the 10 visible columns/order from delivered_summary_headers:
+    User, Delivered PRs, Production Lines Added, Test Lines Added, then the
+    Delivered Lines figures, Avg Delivered Lines/PR, Closed PRs.
+    """
+    (
+        user, prs, added, removed, net, total_change, avg_per_pr, closed,
+        _new_added, _mod_added, test_added, production_added,
+    ) = entry
+    return (user, prs, production_added, test_added, added, removed, net, total_change, avg_per_pr, closed)
 
 
 def delivered_summary_rows(rows):

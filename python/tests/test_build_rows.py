@@ -66,14 +66,17 @@ class TestBuildRows:
         assert pr_row_types[0]["pr_state"] == "merged"
         assert pr_row_types[1]["pr_state"] == "closed"
 
-    def test_subtotal_row_present_per_repo(self):
+    def test_single_repo_user_gets_no_subtotal_row(self):
+        # With only one repo, "subtotal" and "TOTAL across repos" would
+        # carry identical numbers, so the subtotal row is skipped entirely
+        # to avoid showing what looks like a duplicated total row.
         uuid_to_name, results, pr_rows = _build_scenario()
         rows = build_rows(uuid_to_name, results, pr_rows, file_details=False, line_stats=False)
-        subtotal = next(r for r in rows if r["row_type"] == "subtotal")
-        assert subtotal["user"] == "Alice"
-        assert subtotal["repo"] == "eve"
-        assert subtotal["prs"] == 2  # merged + closed
-        assert subtotal["lines_added"] == 105
+        assert all(r["row_type"] != "subtotal" for r in rows)
+        total = next(r for r in rows if r["row_type"] == "total" and r["user"] == "Alice")
+        assert total["repo"] == "TOTAL"
+        assert total["prs"] == 2  # merged + closed
+        assert total["lines_added"] == 105
 
     def test_total_row_present_per_user(self):
         uuid_to_name, results, pr_rows = _build_scenario()

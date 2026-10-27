@@ -4,8 +4,8 @@
 //! way to draw one).
 use super::legend::legend_columns;
 use super::shared::{
-    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
-    main_row_values, main_table_headers,
+    compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
+    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers,
 };
 use crate::rows::Row;
 
@@ -28,16 +28,42 @@ fn md_table_header(headers: &[&str]) -> String {
     s
 }
 
-/// Renders the same three sections as the XLSX workbook (main report
-/// table, Delivered Summary, Legend) as GitHub/Bitbucket-flavored
-/// Markdown, suitable for pasting into a wiki page or PR description.
+/// Renders the same three sections as the XLSX workbook (Delivered
+/// Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
+/// sheet/HTML section order) as GitHub/Bitbucket-flavored Markdown,
+/// suitable for pasting into a wiki page or PR description.
 pub(super) fn render_markdown(rows: &[Row]) -> String {
     let mut out = String::new();
     out.push_str("# LOC Report\n\n");
     let include_file_status = has_file_rows(rows);
     let serials = compute_serial_numbers(rows);
 
-    out.push_str("## Report\n\n");
+    out.push_str("## Delivered (Merged) Summary\n\n");
+    out.push_str(&md_table_header(&delivered_summary_headers()));
+    for entry in delivered_summary_rows(rows) {
+        let (
+            user,
+            prs,
+            production_added,
+            test_added,
+            added,
+            removed,
+            net,
+            total_change,
+            avg_per_pr,
+            closed,
+        ) = delivered_summary_display_values(&entry);
+        let user_cell = if user == "GRAND TOTAL" {
+            format!("**{}**", md_escape(&user))
+        } else {
+            md_escape(&user)
+        };
+        out.push_str(&format!(
+            "| {user_cell} | {prs} | {production_added} | {test_added} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} |\n"
+        ));
+    }
+
+    out.push_str("\n## Report\n\n");
     out.push_str(&md_table_header(&main_table_headers(include_file_status)));
     for (r, serial) in rows.iter().zip(serials.iter()) {
         let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
@@ -49,33 +75,6 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
         }
         out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
-    }
-
-    out.push_str("\n## Delivered (Merged) Summary\n\n");
-    out.push_str(&md_table_header(&delivered_summary_headers()));
-    for (
-        user,
-        prs,
-        added,
-        removed,
-        net,
-        total_change,
-        avg_per_pr,
-        closed,
-        new_added,
-        mod_added,
-        test_added,
-        production_added,
-    ) in delivered_summary_rows(rows)
-    {
-        let user_cell = if user == "GRAND TOTAL" {
-            format!("**{}**", md_escape(&user))
-        } else {
-            md_escape(&user)
-        };
-        out.push_str(&format!(
-            "| {user_cell} | {prs} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} | {new_added} | {mod_added} | {test_added} | {production_added} |\n"
-        ));
     }
 
     out.push_str("\n## Legend\n\n");
@@ -110,13 +109,21 @@ mod tests {
             "[Fix sensor fusion race condition](https://bitbucket.org/aevainc/eve/pull-requests/101)"
         ));
         assert!(text.contains("src/new_file.py"));
-        // Delivered summary: one row per user (merged-only), GRAND TOTAL bolded.
-        assert!(text.contains(
-            "| Krishna Addepalli | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 | 30 | 120 |"
-        ));
-        assert!(text.contains(
-            "| **GRAND TOTAL** | 2 | 150 | 45 | 105 | 195 | 75.0 | 1 | 50 | 100 | 30 | 120 |"
-        ));
+        // Delivered summary: one row per user (merged-only), GRAND TOTAL
+        // bolded; Production/Test right after Delivered PRs, no New/Modified
+        // Lines Added columns.
+        assert!(
+            text.contains("| Krishna Addepalli | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.0 | 1 |")
+        );
+        assert!(
+            text.contains("| **GRAND TOTAL** | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.0 | 1 |")
+        );
+        // Delivered Summary leads the document, ahead of Report/Legend.
+        let summary_idx = text.find("## Delivered (Merged) Summary").unwrap();
+        let report_idx = text.find("## Report").unwrap();
+        let legend_idx = text.find("## Legend").unwrap();
+        assert!(summary_idx < report_idx);
+        assert!(report_idx < legend_idx);
         // Legend covers every column, same shared data as the table/XLSX legend.
         assert!(text.contains("| Row types |"));
         assert!(text.contains("| PR Link |"));

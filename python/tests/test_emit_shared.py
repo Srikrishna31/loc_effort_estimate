@@ -1,5 +1,6 @@
 from bb_loc_report.emit.shared import (
     compute_serial_numbers,
+    delivered_summary_display_values,
     delivered_summary_headers,
     delivered_summary_rows,
     has_file_rows,
@@ -137,11 +138,16 @@ class TestRowStyleClass:
 
 
 class TestDeliveredSummaryHeaders:
-    def test_returns_12_columns(self):
+    def test_returns_10_columns(self):
         headers = delivered_summary_headers()
-        assert len(headers) == 12
+        assert len(headers) == 10
         assert headers[0] == "User"
-        assert headers[6] == "Avg Delivered Lines/PR"
+        assert headers[1] == "Delivered PRs"
+        assert headers[2] == "Production Lines Added"
+        assert headers[3] == "Test Lines Added"
+        assert headers[8] == "Avg Delivered Lines/PR"
+        assert "New Lines Added" not in headers
+        assert "Modified Lines Added" not in headers
 
 
 class TestDeliveredSummaryRows:
@@ -179,3 +185,24 @@ class TestDeliveredSummaryRows:
         # grand delivered_lines_added=150, grand delivered_prs=2 -> 75.0,
         # NOT the sum of each user's own average.
         assert grand[6] == 75.0
+
+
+class TestDeliveredSummaryDisplayValues:
+    def test_projects_onto_10_visible_columns_in_header_order(self):
+        rows = sample_rows()
+        krishna = next(r for r in delivered_summary_rows(rows) if r[0] == "Krishna Addepalli")
+        (
+            user, prs, production_added, test_added, added, removed, net, total_change,
+            avg_per_pr, closed,
+        ) = delivered_summary_display_values(krishna)
+        assert user == "Krishna Addepalli"
+        assert prs == 2
+        assert production_added == 120
+        assert test_added == 30
+        assert added == 150
+        assert avg_per_pr == 75.0
+        assert closed == 1
+        # New/Modified Lines Added are dropped from the display tuple
+        # entirely -- confirm the remaining values don't silently include
+        # them (10 fields, not 12).
+        assert len((user, prs, production_added, test_added, added, removed, net, total_change, avg_per_pr, closed)) == 10

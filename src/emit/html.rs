@@ -5,8 +5,8 @@
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::legend_columns;
 use super::shared::{
-    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
-    main_row_values, main_table_headers, row_style_class,
+    compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
+    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, row_style_class,
 };
 use crate::rows::Row;
 
@@ -148,17 +148,52 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     out
 }
 
-/// Renders the same three sections as the XLSX workbook (main report
-/// table, Delivered Summary, Legend) as a standalone HTML document, with
-/// the same shading/link colors as the XLSX output. With `charts: true`,
-/// also adds the same six charts as the XLSX Delivered sheet, as inline
-/// SVG so the HTML stays a single self-contained file.
+/// Renders the same three sections as the XLSX workbook (Delivered
+/// Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
+/// sheet order) as a standalone HTML document, with the same shading/link
+/// colors as the XLSX output. With `charts: true`, also adds the same six
+/// charts as the XLSX Delivered sheet (right after the Delivered Summary
+/// table), as inline SVG so the HTML stays a single self-contained file.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut out = String::new();
     out.push_str(HTML_HEAD);
     out.push_str("<body>\n<h1>LOC Report</h1>\n");
     let include_file_status = has_file_rows(rows);
     let serials = compute_serial_numbers(rows);
+
+    out.push_str("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>");
+    for h in delivered_summary_headers() {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for entry in delivered_summary_rows(rows) {
+        let (
+            user,
+            prs,
+            production_added,
+            test_added,
+            added,
+            removed,
+            net,
+            total_change,
+            avg_per_pr,
+            closed,
+        ) = delivered_summary_display_values(&entry);
+        let class_attr = if user == "GRAND TOTAL" {
+            " class=\"grand-total\""
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{production_added}</td><td>{test_added}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1}</td><td>{closed}</td></tr>\n",
+            html_escape(&user)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+
+    if charts {
+        out.push_str(&render_delivered_charts_html(rows));
+    }
 
     out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
     for h in main_table_headers(include_file_status) {
@@ -190,42 +225,6 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str("</tr>\n");
     }
     out.push_str("</tbody>\n</table>\n");
-
-    out.push_str("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>");
-    for h in delivered_summary_headers() {
-        out.push_str(&format!("<th>{}</th>", html_escape(h)));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for (
-        user,
-        prs,
-        added,
-        removed,
-        net,
-        total_change,
-        avg_per_pr,
-        closed,
-        new_added,
-        mod_added,
-        test_added,
-        production_added,
-    ) in delivered_summary_rows(rows)
-    {
-        let class_attr = if user == "GRAND TOTAL" {
-            " class=\"grand-total\""
-        } else {
-            ""
-        };
-        out.push_str(&format!(
-            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1}</td><td>{closed}</td><td>{new_added}</td><td>{mod_added}</td><td>{test_added}</td><td>{production_added}</td></tr>\n",
-            html_escape(&user)
-        ));
-    }
-    out.push_str("</tbody>\n</table>\n");
-
-    if charts {
-        out.push_str(&render_delivered_charts_html(rows));
-    }
 
     out.push_str(
         "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
@@ -274,6 +273,20 @@ mod tests {
         assert!(text.contains("class=\"file-row\""));
         assert!(text.contains("<td>GRAND TOTAL</td>"));
         assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
+        // Delivered Summary leads the document, ahead of Report/Legend.
+        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
+        assert!(summary_idx < report_idx);
+        assert!(report_idx < legend_idx);
+        // Delivered Summary headers: Production/Test right after Delivered
+        // PRs, no New/Modified Lines Added columns.
+        let summary_section = &text[summary_idx..report_idx];
+        assert!(summary_section.contains(
+            "<th>User</th><th>Delivered PRs</th><th>Production Lines Added</th><th>Test Lines Added</th>"
+        ));
+        assert!(!summary_section.contains("New Lines Added"));
+        assert!(!summary_section.contains("Modified Lines Added"));
     }
 
     #[test]
@@ -316,16 +329,20 @@ mod tests {
         assert!(text.contains("New vs Modified Lines Added by User"));
         assert!(text.contains("Average Delivered Lines per PR by User"));
         assert!(text.contains("Test vs Production Lines Added by User"));
-        // Charts come before the Legend and after the Delivered Summary,
-        // same ordering as the XLSX Delivered sheet relative to Legend.
+        // Charts come right after the Delivered Summary and before Report/
+        // Legend, same ordering as the XLSX Delivered sheet.
         let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
         let charts_idx = text.find("<h3>Charts</h3>").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
         let legend_idx = text.find("<h2>Legend</h2>").unwrap();
         assert!(summary_idx < charts_idx);
-        assert!(charts_idx < legend_idx);
+        assert!(charts_idx < report_idx);
+        assert!(report_idx < legend_idx);
         // GRAND TOTAL row is excluded from the charts, same as XLSX, so
         // only the two real users' names appear as SVG legend/axis labels.
-        let charts_section = &text[charts_idx..legend_idx];
+        // (The Report table's own GRAND TOTAL row lives after the charts
+        // section, so bounding at `report_idx` keeps it out of scope here.)
+        let charts_section = &text[charts_idx..report_idx];
         assert!(charts_section.contains("Krishna Addepalli"));
         assert!(charts_section.contains("Bhargav Nammi"));
         assert!(!charts_section.contains("GRAND TOTAL"));

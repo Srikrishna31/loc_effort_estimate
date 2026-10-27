@@ -25,13 +25,13 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Delivered Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 2, last_user_row, 2))
+        .set_values(("Delivered", 1, 4, last_user_row, 4))
         .set_data_label(&lines_of_code_label);
     added_vs_removed
         .add_series()
         .set_name("Delivered Lines Removed")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 3, last_user_row, 3))
+        .set_values(("Delivered", 1, 5, last_user_row, 5))
         .set_data_label(&lines_of_code_label);
     added_vs_removed
         .title()
@@ -60,7 +60,7 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Closed PRs")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 7, last_user_row, 7))
+        .set_values(("Delivered", 1, 9, last_user_row, 9))
         .set_data_label(&pr_count_label);
     pr_split.title().set_name("Merged vs Closed PRs by User");
     pr_split.legend().set_position(ChartLegendPosition::Bottom);
@@ -81,7 +81,7 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Delivered Total Change")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 5, last_user_row, 5))
+        .set_values(("Delivered", 1, 7, last_user_row, 7))
         .set_data_label(&contribution_share_label);
     contribution_share
         .title()
@@ -93,13 +93,13 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("New Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 8, last_user_row, 8))
+        .set_values(("Delivered", 1, 10, last_user_row, 10))
         .set_data_label(&lines_of_code_label);
     new_vs_modified
         .add_series()
         .set_name("Modified Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 9, last_user_row, 9))
+        .set_values(("Delivered", 1, 11, last_user_row, 11))
         .set_data_label(&lines_of_code_label);
     new_vs_modified
         .title()
@@ -122,7 +122,7 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Avg Delivered Lines/PR")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 6, last_user_row, 6))
+        .set_values(("Delivered", 1, 8, last_user_row, 8))
         .set_data_label(&avg_lines_per_pr_label);
     avg_lines_per_pr
         .title()
@@ -142,13 +142,13 @@ pub(super) fn write_delivered_charts(
         .add_series()
         .set_name("Test Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 10, last_user_row, 10))
+        .set_values(("Delivered", 1, 3, last_user_row, 3))
         .set_data_label(&lines_of_code_label);
     test_vs_production
         .add_series()
         .set_name("Production Lines Added")
         .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 11, last_user_row, 11))
+        .set_values(("Delivered", 1, 2, last_user_row, 2))
         .set_data_label(&lines_of_code_label);
     test_vs_production
         .title()

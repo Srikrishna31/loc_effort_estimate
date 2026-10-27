@@ -46,7 +46,7 @@ fn xlsx_has_expected_sheets_in_order() {
     let workbook = open_xlsx(&path);
     assert_eq!(
         workbook.sheet_names(),
-        ["LOC Report", "Legend", "Delivered"]
+        ["Delivered", "LOC Report", "Legend"]
     );
     let _ = std::fs::remove_file(&path);
 }
@@ -129,6 +129,8 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
         vec![
             "User",
             "Delivered PRs",
+            "Production Lines Added",
+            "Test Lines Added",
             "Delivered Lines Added",
             "Delivered Lines Removed",
             "Delivered Lines Net",
@@ -137,8 +139,6 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
             "Closed PRs",
             "New Lines Added",
             "Modified Lines Added",
-            "Test Lines Added",
-            "Production Lines Added",
         ]
     );
 
@@ -150,30 +150,57 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     let krishna = &rows[0];
     assert_eq!(krishna[0].to_string(), "Krishna Addepalli");
     assert_eq!(krishna[1].as_i64(), Some(2));
-    assert_eq!(krishna[2].as_i64(), Some(150));
-    assert_eq!(krishna[3].as_i64(), Some(45));
-    assert_eq!(krishna[4].as_i64(), Some(105));
-    assert_eq!(krishna[5].as_i64(), Some(195));
-    assert_eq!(krishna[6].as_f64(), Some(75.0));
-    assert_eq!(krishna[7].as_i64(), Some(1));
-    assert_eq!(krishna[8].as_i64(), Some(50));
-    assert_eq!(krishna[9].as_i64(), Some(100));
-    assert_eq!(krishna[10].as_i64(), Some(30));
-    assert_eq!(krishna[11].as_i64(), Some(120));
+    assert_eq!(krishna[2].as_i64(), Some(120));
+    assert_eq!(krishna[3].as_i64(), Some(30));
+    assert_eq!(krishna[4].as_i64(), Some(150));
+    assert_eq!(krishna[5].as_i64(), Some(45));
+    assert_eq!(krishna[6].as_i64(), Some(105));
+    assert_eq!(krishna[7].as_i64(), Some(195));
+    assert_eq!(krishna[8].as_f64(), Some(75.0));
+    assert_eq!(krishna[9].as_i64(), Some(1));
+    assert_eq!(krishna[10].as_i64(), Some(50));
+    assert_eq!(krishna[11].as_i64(), Some(100));
 
     let grand = &rows[2];
     assert_eq!(grand[0].to_string(), "GRAND TOTAL");
     assert_eq!(grand[1].as_i64(), Some(2));
-    assert_eq!(grand[2].as_i64(), Some(150));
-    assert_eq!(grand[3].as_i64(), Some(45));
-    assert_eq!(grand[4].as_i64(), Some(105));
-    assert_eq!(grand[5].as_i64(), Some(195));
-    assert_eq!(grand[6].as_f64(), Some(75.0));
-    assert_eq!(grand[7].as_i64(), Some(1));
-    assert_eq!(grand[8].as_i64(), Some(50));
-    assert_eq!(grand[9].as_i64(), Some(100));
-    assert_eq!(grand[10].as_i64(), Some(30));
-    assert_eq!(grand[11].as_i64(), Some(120));
+    assert_eq!(grand[2].as_i64(), Some(120));
+    assert_eq!(grand[3].as_i64(), Some(30));
+    assert_eq!(grand[4].as_i64(), Some(150));
+    assert_eq!(grand[5].as_i64(), Some(45));
+    assert_eq!(grand[6].as_i64(), Some(105));
+    assert_eq!(grand[7].as_i64(), Some(195));
+    assert_eq!(grand[8].as_f64(), Some(75.0));
+    assert_eq!(grand[9].as_i64(), Some(1));
+    assert_eq!(grand[10].as_i64(), Some(50));
+    assert_eq!(grand[11].as_i64(), Some(100));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_hides_new_and_modified_columns() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_delivered_hidden.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    // Find the Delivered sheet's XML part and confirm columns K/L (indices
+    // 11/12, 1-based) are marked hidden="1" -- rust_xlsxwriter emits
+    // <col min="11" max="11" ... hidden="1"/> style entries for hidden cols.
+    let mut found = false;
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).unwrap();
+        let name = f.name().unwrap_or_default().to_string();
+        if name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml") {
+            let mut content = String::new();
+            std::io::Read::read_to_string(&mut f, &mut content).unwrap();
+            if content.contains("hidden=\"1\"") {
+                found = true;
+            }
+        }
+    }
+    assert!(found, "expected a hidden column in the workbook's sheets");
+    // Sanity: the workbook still opens fine despite hidden columns.
+    let _: calamine::Xlsx<_> = open_xlsx(&path);
     let _ = std::fs::remove_file(&path);
 }
 

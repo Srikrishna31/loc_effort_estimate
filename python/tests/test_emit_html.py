@@ -15,6 +15,25 @@ class TestRenderHtml:
         assert "<h2>Delivered (Merged) Summary</h2>" in html
         assert "<h2>Legend</h2>" in html
 
+    def test_delivered_summary_section_comes_first(self):
+        html = render_html(sample_rows())
+        summary_idx = html.index("<h2>Delivered (Merged) Summary</h2>")
+        report_idx = html.index("<h2>Report</h2>")
+        legend_idx = html.index("<h2>Legend</h2>")
+        assert summary_idx < report_idx < legend_idx
+
+    def test_delivered_summary_headers_reordered_and_no_new_modified(self):
+        html = render_html(sample_rows())
+        summary_idx = html.index("<h2>Delivered (Merged) Summary</h2>")
+        report_idx = html.index("<h2>Report</h2>")
+        summary_section = html[summary_idx:report_idx]
+        assert (
+            "<th>User</th><th>Delivered PRs</th><th>Production Lines Added</th>"
+            "<th>Test Lines Added</th>" in summary_section
+        )
+        assert "New Lines Added" not in summary_section
+        assert "Modified Lines Added" not in summary_section
+
     def test_pr_row_has_link(self):
         html = render_html(sample_rows())
         assert 'href="https://bitbucket.org/aevainc/eve/pull-requests/101"' in html

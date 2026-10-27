@@ -23,16 +23,23 @@ pub(crate) fn build_rows(
         let mut total_merged = Stats::default();
         let mut total_closed = Stats::default();
 
+        // A per-repo "subtotal" row only earns its keep when a user
+        // touched more than one repo -- with exactly one, "subtotal" and
+        // "TOTAL across repos" would carry identical numbers, showing up
+        // as a seemingly duplicated total row.
+        let show_subtotals = per_repo.len() > 1;
         for (repo, repo_stats) in per_repo {
             push_pr_and_file_rows(&mut rows, uuid, repo, &name, pr_details, file_details);
-            rows.push(summary_row(
-                RowType::Subtotal,
-                &name,
-                repo,
-                &repo_stats.merged,
-                &repo_stats.closed,
-                line_stats,
-            ));
+            if show_subtotals {
+                rows.push(summary_row(
+                    RowType::Subtotal,
+                    &name,
+                    repo,
+                    &repo_stats.merged,
+                    &repo_stats.closed,
+                    line_stats,
+                ));
+            }
             total_merged = accumulate(total_merged, &repo_stats.merged);
             total_closed = accumulate(total_closed, &repo_stats.closed);
         }

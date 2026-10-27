@@ -7,6 +7,7 @@ from .charts_svg import svg_bar_chart, svg_pie_chart
 from .legend import legend_columns
 from .shared import (
     compute_serial_numbers,
+    delivered_summary_display_values,
     delivered_summary_headers,
     delivered_summary_rows,
     has_file_rows,
@@ -137,15 +138,38 @@ def _render_delivered_charts_html(rows):
 
 
 def render_html(rows, charts=False):
-    """Renders the same three sections as the XLSX workbook (main report
-    table, Delivered Summary, Legend) as a standalone HTML document, with
-    the same shading/link colors as the XLSX output. With charts=True,
-    also adds the same six charts as the XLSX Delivered sheet, as inline
-    SVG so the HTML stays a single self-contained file.
+    """Renders the same three sections as the XLSX workbook (Delivered
+    Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
+    sheet order) as a standalone HTML document, with the same
+    shading/link colors as the XLSX output. With charts=True, also adds
+    the same six charts as the XLSX Delivered sheet (right after the
+    Delivered Summary table), as inline SVG so the HTML stays a single
+    self-contained file.
     """
     out = [_HTML_HEAD, "<body>\n<h1>LOC Report</h1>\n"]
     include_file_status = has_file_rows(rows)
     serials = compute_serial_numbers(rows)
+
+    out.append("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>")
+    for h in delivered_summary_headers():
+        out.append(f"<th>{_html_escape(h)}</th>")
+    out.append("</tr></thead>\n<tbody>\n")
+    for entry in delivered_summary_rows(rows):
+        (
+            user, prs, production_added, test_added, added, removed, net, total_change,
+            avg_per_pr, closed,
+        ) = delivered_summary_display_values(entry)
+        class_attr = ' class="grand-total"' if user == "GRAND TOTAL" else ""
+        out.append(
+            f"<tr{class_attr}><td>{_html_escape(user)}</td><td>{prs}</td>"
+            f"<td>{production_added}</td><td>{test_added}</td><td>{added}</td>"
+            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1f}</td>"
+            f"<td>{closed}</td></tr>\n"
+        )
+    out.append("</tbody>\n</table>\n")
+
+    if charts:
+        out.append(_render_delivered_charts_html(rows))
 
     out.append("<h2>Report</h2>\n<table>\n<thead><tr>")
     for h in main_table_headers(include_file_status):
@@ -169,26 +193,6 @@ def render_html(rows, charts=False):
                 out.append(f"<td>{_html_escape(c)}</td>")
         out.append("</tr>\n")
     out.append("</tbody>\n</table>\n")
-
-    out.append("<h2>Delivered (Merged) Summary</h2>\n<table>\n<thead><tr>")
-    for h in delivered_summary_headers():
-        out.append(f"<th>{_html_escape(h)}</th>")
-    out.append("</tr></thead>\n<tbody>\n")
-    for (
-        user, prs, added, removed, net, total_change, avg_per_pr, closed, new_added, mod_added,
-        test_added, production_added,
-    ) in delivered_summary_rows(rows):
-        class_attr = ' class="grand-total"' if user == "GRAND TOTAL" else ""
-        out.append(
-            f"<tr{class_attr}><td>{_html_escape(user)}</td><td>{prs}</td><td>{added}</td>"
-            f"<td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1f}</td>"
-            f"<td>{closed}</td><td>{new_added}</td><td>{mod_added}</td>"
-            f"<td>{test_added}</td><td>{production_added}</td></tr>\n"
-        )
-    out.append("</tbody>\n</table>\n")
-
-    if charts:
-        out.append(_render_delivered_charts_html(rows))
 
     out.append(
         "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n"

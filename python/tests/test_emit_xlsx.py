@@ -13,7 +13,7 @@ class TestWriteXlsx:
         outfile = str(tmp_path / "report.xlsx")
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
-        assert wb.sheetnames == ["LOC Report", "Legend", "Delivered"]
+        assert wb.sheetnames == ["Delivered", "LOC Report", "Legend"]
 
     def test_loc_report_header_row(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -84,6 +84,29 @@ class TestWriteXlsx:
         assert "Bhargav Nammi" in names
         assert names[-1] == "GRAND TOTAL"
 
+    def test_delivered_sheet_header_order_production_test_after_prs(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        write_xlsx(sample_rows(), outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Delivered"]
+        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        assert headers[:4] == ["User", "Delivered PRs", "Production Lines Added", "Test Lines Added"]
+        # New/Modified Lines Added are chart-only now: present as hidden
+        # trailing columns (K/L), not deleted outright.
+        assert headers[-2:] == ["New Lines Added", "Modified Lines Added"]
+        assert ws.column_dimensions["K"].hidden is True
+        assert ws.column_dimensions["L"].hidden is True
+
+    def test_delivered_sheet_production_and_test_values_match_input(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        write_xlsx(sample_rows(), outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Delivered"]
+        for r in range(2, ws.max_row + 1):
+            if ws.cell(row=r, column=1).value == "Krishna Addepalli":
+                assert ws.cell(row=r, column=3).value == 120  # Production Lines Added
+                assert ws.cell(row=r, column=4).value == 30  # Test Lines Added
+
     def test_delivered_avg_lines_per_pr_computed(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
         write_xlsx(sample_rows(), outfile, charts=False)
@@ -91,7 +114,7 @@ class TestWriteXlsx:
         ws = wb["Delivered"]
         for r in range(2, ws.max_row + 1):
             if ws.cell(row=r, column=1).value == "Krishna Addepalli":
-                assert ws.cell(row=r, column=7).value == 75.0
+                assert ws.cell(row=r, column=9).value == 75.0
 
     def test_delivered_zero_pr_user_avg_is_none(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -100,7 +123,7 @@ class TestWriteXlsx:
         ws = wb["Delivered"]
         for r in range(2, ws.max_row + 1):
             if ws.cell(row=r, column=1).value == "Bhargav Nammi":
-                assert ws.cell(row=r, column=7).value is None
+                assert ws.cell(row=r, column=9).value is None
 
     def test_charts_true_adds_charts_to_delivered_sheet(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")

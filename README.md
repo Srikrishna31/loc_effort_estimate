@@ -303,7 +303,7 @@ GRAND TOTAL: 3 PR(s) (merged + closed), +95 -11 net 84 total 106  (new +50/-0, m
   closed: 1 PR(s), +5 -2 net 3 total 7
 
 Legend:
-Row types: a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo; TOTAL sums a user across all repos; GRAND TOTAL sums every user.
+Row types: a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo (omitted when the user only has activity in a single repo, since it would then be identical to their TOTAL row); TOTAL sums a user across all repos; GRAND TOTAL sums every user.
 S.No: Markdown/HTML/XLSX only: a per-user serial number, restarting at 1 for each new user and incrementing on PR rows only -- File/subtotal/total/grand_total rows leave this blank, since they aren't a PR entry in their own right.
 User: the PR/file author, or "GRAND TOTAL" on the final row.
 PR #: the Bitbucket pull request ID (PR rows only).
@@ -366,14 +366,19 @@ columns, PR Link, all of it) is appended once after the grand total in the
 table view, and as a two-column (`Column`/`Meaning`) **Legend** sheet in
 XLSX output.
 
-XLSX output also includes a **Delivered** sheet: one row per user with
-their merged-only (`delivered_*`) PRs/added/removed/net/total-change
-figures, plus `Avg Delivered Lines/PR`, `Closed PRs`/`New Lines Added`/
-`Modified Lines Added`/`Test Lines Added`/`Production Lines Added` for
-context, and a single grand-total row underneath, so "what each person
-actually shipped" is readable at a glance without wading through the
-merged+closed headline, per-repo subtotals, or file-detail rows on the
-main `LOC Report` sheet.
+XLSX output also includes a **Delivered** sheet — it's the **first sheet**
+in the workbook, ahead of `LOC Report` and `Legend` — with one row per
+user: `Delivered PRs`, then `Production Lines Added`/`Test Lines Added`
+(Production first), then the merged-only (`delivered_*`)
+added/removed/net/total-change figures, `Avg Delivered Lines/PR`, and
+`Closed PRs`, plus a single grand-total row underneath, so "what each
+person actually shipped" is readable at a glance without wading through
+the merged+closed headline, per-repo subtotals, or file-detail rows on the
+main `LOC Report` sheet. `New Lines Added`/`Modified Lines Added` are not
+shown as visible columns (the "New vs Modified Lines Added by User" chart
+below made that split easy to misread as part of the headline numbers);
+their values are still present as two **hidden** trailing columns so the
+chart keeps working.
 
 Passing `--charts` additionally adds six charts to the Delivered sheet
 (all excluding the GRAND TOTAL row so a per-user bar/slice isn't dwarfed
@@ -410,18 +415,25 @@ tables have no native way to embed a chart.
 
 A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both
 mirror the XLSX workbook's structure as three sections in a single
-document, rather than one flat table or one table per user:
+document, rather than one flat table or one table per user. **Delivered
+Summary leads**, matching the XLSX workbook's sheet order:
 
-1. **Report** — the main PR/file/subtotal/total/grand-total table (same 25
+1. **Delivered (Merged) Summary** — one row per user's merged-only totals
+   plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet's visible
+   columns: `User`, `Delivered PRs`, `Production Lines Added`, `Test Lines
+   Added`, then the Delivered Lines Added/Removed/Net/Total Change
+   figures, `Avg Delivered Lines/PR`, `Closed PRs` — no `New Lines Added`/
+   `Modified Lines Added` columns (Markdown/HTML have no hidden-column
+   concept, so those two are simply left off the display here; the XLSX
+   sheet alone keeps them as hidden chart-source columns). HTML
+   additionally gets the same six charts as XLSX, right after this table,
+   when `--charts` is passed (see above); Markdown never does.
+2. **Report** — the main PR/file/subtotal/total/grand-total table (same 25
    columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
    Blank Lines` columns when `--line-stats` is used; no `Delivered
    (Merged)`/`Closed`/`PRs` columns — `PRs` is the Delivered (Merged)
-   Summary's instead; see the next section). `S.No` leads the table
-   (a per-user serial number, PR rows only) and `Repo` trails it.
-2. **Delivered (Merged) Summary** — one row per user's merged-only totals
-   plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet. HTML
-   additionally gets the same six charts as XLSX when `--charts` is
-   passed (see above); Markdown never does.
+   Summary's instead; see above). `S.No` leads the table (a per-user
+   serial number, PR rows only) and `Repo` trails it.
 3. **Legend** — the same column-by-column `Column`/`Meaning` table as the
    XLSX **Legend** sheet.
 

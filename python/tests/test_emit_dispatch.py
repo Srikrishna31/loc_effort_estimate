@@ -60,7 +60,7 @@ class TestEmitDispatch:
         outfile = str(tmp_path / "report.xlsx")
         emit(sample_rows(), "xlsx", outfile)
         wb = openpyxl.load_workbook(outfile)
-        assert wb.sheetnames == ["LOC Report", "Legend", "Delivered"]
+        assert wb.sheetnames == ["Delivered", "LOC Report", "Legend"]
         assert "Written to" in capsys.readouterr().err
 
     def test_write_to_outfile_appends_trailing_newline(self, tmp_path):

@@ -537,7 +537,7 @@ valid" (useful if wired into a CI pre-check step).
 
 ## 5. Output / integration
 
-### 5.1 Markdown output format
+### 5.1 Markdown output format — ✅ implemented
 **What:** A Markdown output mode (selected via a `.md`/`.markdown`
 `--outfile`) producing a GitHub/Bitbucket-flavored Markdown table, suitable
 for pasting into a wiki page or PR description.
@@ -547,19 +547,15 @@ renderable as a table outside a code block; `csv`/`json` need external
 tooling to view; `markdown` sits in between — human-readable and
 renderable directly in most wikis/PR description fields.
 
-**Design sketch:** A new function alongside `render_table`/`render_csv`
-in `emit.rs` (Python: alongside the `table`/`csv` branches in `emit()`),
-producing one Markdown table per user (or one big table with a `User`
-column) using the same `Row` data already assembled — purely a new
-renderer, no new data model.
-
-**Effort:** 🟢 small — same shape of work as adding any new output
-format, which the codebase already supports cleanly via the
-`OutputFormat` enum/`fmt` dispatch.
-
-**Open questions:** One table per user (matches today's table/XLSX
-grouping) or one flat table with a `User` column (easier to paste as a
-single block, matches CSV/JSON row shape)?
+Implemented as `OutputFormat::Markdown` (Rust) / `"markdown"` (Python),
+selected automatically from a `.md`/`.markdown` `--outfile` extension.
+Renders the Delivered Summary table first, then one Markdown table per
+user for the main report (PR/file/subtotal/total rows), then the Legend
+— same section order as HTML/XLSX. Reuses the same `Row`
+data/`delivered_summary_rows()` as every other emitter; no new data
+model.
+- Rust: `src/emit/markdown.rs`.
+- Python: `python/bb_loc_report/emit/markdown.py`.
 
 ---
 
@@ -591,7 +587,7 @@ display names will collide or need truncation/escaping.
 
 ---
 
-### 5.3 Charts in XLSX
+### 5.3 Charts in XLSX — ✅ implemented
 **What:** Add a simple bar chart (lines added per user, or per repo) to
 the XLSX output, using `rust_xlsxwriter`'s or `openpyxl`'s chart APIs.
 
@@ -599,20 +595,20 @@ the XLSX output, using `rust_xlsxwriter`'s or `openpyxl`'s chart APIs.
 screenshotted into a slide) even when the row-level detail is what's
 actually used for reference.
 
-**Design sketch:** Both libraries already in use support charts
-natively (`rust_xlsxwriter::Chart`, `openpyxl.chart.BarChart`) — no new
-dependency needed. Add a dedicated "Summary" sheet with one row per user
-(name + total lines added/removed, pulled straight from the existing
-grand-total-adjacent per-user `Total` rows) and a bar chart referencing
-that range.
-
-**Effort:** 🟢 small — no new dependency, charts are data-driven off
-rows already computed; the only work is picking which rows feed the
-chart and the chart's visual config.
-
-**Open questions:** What's charted by default (lines added, PR count,
-both as a combo chart) — probably worth a quick user preference check
-before picking one.
+Implemented somewhat differently from the original design sketch: rather
+than a dedicated standalone "Summary" sheet, charts are attached directly
+to the existing Delivered (Merged) Summary sheet/table (one row per user
+already lives there) and gated behind the existing `--charts` flag
+(off by default, since charts increase output size) rather than always
+included. Six charts total today, built up across this item and 1.5/2.2:
+Delivered Lines Added/Removed by User, New vs Modified Lines Added by
+User, Average Delivered Lines per PR by User, Delivered PRs by User, and
+Test vs Production Lines Added by User. Both the XLSX Delivered sheet
+(native chart objects) and the HTML report (inline SVG, hand-rolled
+equivalents) get all six; Markdown has no chart support by design.
+- Rust: `src/emit/xlsx_charts.rs` (XLSX), `src/emit/html.rs` (SVG).
+- Python: `_write_delivered_charts()` (`emit/xlsx.py`),
+  `_render_delivered_charts_html()` (`emit/html.py`).
 
 ---
 
@@ -736,9 +732,9 @@ flag is simpler and safer to start with.
 | 4.2 | Parallel repo scanning | 🟡 | No | No |
 | 4.3 | Retry/resume | 🟢/🟡 | No | No |
 | 4.4 | `--check-config` | 🟢 | Yes (cheap, pre-flight) | No |
-| 5.1 | Markdown output | 🟢 | No | No |
+| 5.1 | Markdown output | ✅ implemented | No | No |
 | 5.2 | Per-user XLSX sheets | 🟢/🟡 | No | No |
-| 5.3 | XLSX charts | 🟢 | No | No |
+| 5.3 | XLSX charts | ✅ implemented (as part of 1.5/2.2) | No | No |
 | 5.4 | Webhook summary | 🟢 | Yes (non-Bitbucket) | No |
 | 6.1 | MISRA/SARIF correlation | 🔴 | No (external input) | Yes (SARIF parser) |
 | 6.2 | Safety-critical file flag | 🟢 | No | No |
@@ -770,16 +766,20 @@ flag is simpler and safer to start with.
 
 ## 9. Suggested starting order
 
-If picking a next feature to actually implement, by effort-to-value:
+Done so far: 1.5, 2.1, 2.2, 3.3, 4.1, 5.1, 5.3 (✅ above). Of what
+remains, by effort-to-value:
 
-1. **1.5 Average PR size** and **6.2 Safety-critical file flag** — both
-   🟢, reuse existing infrastructure almost entirely, no new API calls.
-2. **3.3 Destination-branch filter** and **1.3 PR review turnaround** —
-   🟢, data already fetched and simply discarded today.
-3. **2.2 Test-file detection** and **3.1/3.2 exclude/include patterns** —
-   🟢/🟡, same glob-matcher pattern reused three more times.
-4. **5.1 Markdown output** and **4.4 `--check-config`** — 🟢, independent
-   of each other, good "fill-in" work alongside anything else.
+1. **6.2 Safety-critical file flag** and **1.3 PR review turnaround** —
+   both 🟢, reuse existing infrastructure almost entirely (glob matcher,
+   or a field already fetched and currently discarded), no new API calls.
+2. **1.1 Per-repo grand totals** and **4.4 `--check-config`** — 🟢,
+   independent of each other, good "fill-in" work alongside anything else.
+3. **3.1/3.2 per-repo exclude / include-only patterns** — 🟢, same
+   glob-matcher pattern reused again.
+4. **5.2 Per-user XLSX sheets** and **4.3 Retry/resume** — 🟢/🟡, worth
+   validating the real pain point (see each section's open questions)
+   before committing to a design.
 5. Everything else, scoped in more detail once there's a concrete need
-   driving it (especially 1.4 and 6.1, which need external
-   data/tooling decisions made before design can really start).
+   driving it (especially 1.2, 1.4, 2.3, 4.2, 5.4, and 6.1, which are 🟡/🔴
+   or need external data/tooling decisions made before design can really
+   start).

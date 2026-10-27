@@ -104,6 +104,47 @@ class TestBuildRows:
         assert grand["closed_prs"] == 1
         assert grand["closed_lines_added"] == 5
 
+    def test_grand_total_sums_test_and_production_columns(self):
+        # Regression test: the grand total must sum each user's
+        # test/production split, not leave it at 0.
+        results = new_results()
+        pr_rows = new_pr_rows()
+        uuid_to_name = {"uuid-1": "Alice", "uuid-2": "Bob"}
+
+        alice_pr = _pr(1, "x", "2026-01-01T00:00:00Z", "merged", 100, 10)
+        pr_rows["uuid-1"]["eve"].append(alice_pr)
+        alice_bucket = results["uuid-1"]["eve"]["merged"]
+        alice_bucket["prs"] = 1
+        alice_bucket["added"] = 100
+        alice_bucket["removed"] = 10
+        alice_bucket["added_test"] = 30
+        alice_bucket["removed_test"] = 3
+        alice_bucket["added_production"] = 70
+        alice_bucket["removed_production"] = 7
+
+        bob_pr = _pr(2, "y", "2026-01-01T00:00:00Z", "merged", 50, 5)
+        pr_rows["uuid-2"]["eve"].append(bob_pr)
+        bob_bucket = results["uuid-2"]["eve"]["merged"]
+        bob_bucket["prs"] = 1
+        bob_bucket["added"] = 50
+        bob_bucket["removed"] = 5
+        bob_bucket["added_test"] = 20
+        bob_bucket["removed_test"] = 2
+        bob_bucket["added_production"] = 30
+        bob_bucket["removed_production"] = 3
+
+        rows = build_rows(uuid_to_name, results, pr_rows, file_details=False, line_stats=False)
+        grand = rows[-1]
+        assert grand["row_type"] == "grand_total"
+        assert grand["lines_added_test"] == 50  # 30 (Alice) + 20 (Bob)
+        assert grand["lines_removed_test"] == 5  # 3 (Alice) + 2 (Bob)
+        assert grand["lines_added_production"] == 100  # 70 (Alice) + 30 (Bob)
+        assert grand["lines_removed_production"] == 10  # 7 (Alice) + 3 (Bob)
+        # Cross-check: test + production must equal the plain added/removed
+        # total on every row, including GRAND TOTAL.
+        assert grand["lines_added_test"] + grand["lines_added_production"] == grand["lines_added"]
+        assert grand["lines_removed_test"] + grand["lines_removed_production"] == grand["lines_removed"]
+
     def test_file_details_adds_file_rows_after_pr(self):
         uuid_to_name, results, pr_rows = _build_scenario()
         pr_rows["uuid-1"]["eve"][0]["files"] = [

@@ -130,6 +130,10 @@ fn compute_grand_total(rows: &[Row], line_stats: bool) -> Row {
         grand_merged.removed_new += r.lines_removed_new.unwrap_or(0);
         grand_merged.added_modified += r.lines_added_modified.unwrap_or(0);
         grand_merged.removed_modified += r.lines_removed_modified.unwrap_or(0);
+        grand_merged.added_test += r.lines_added_test.unwrap_or(0);
+        grand_merged.removed_test += r.lines_removed_test.unwrap_or(0);
+        grand_merged.added_production += r.lines_added_production.unwrap_or(0);
+        grand_merged.removed_production += r.lines_removed_production.unwrap_or(0);
         if line_stats {
             grand_merged.comment_added += r.comment_lines_added.unwrap_or(0);
             grand_merged.comment_removed += r.comment_lines_removed.unwrap_or(0);
@@ -150,4 +154,115 @@ fn compute_grand_total(rows: &[Row], line_stats: bool) -> Row {
         &grand_closed,
         line_stats,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::pr_state::PrState;
+
+    fn pr_detail(
+        id: u64,
+        added: i64,
+        removed: i64,
+        test_added: i64,
+        test_removed: i64,
+    ) -> PrDetail {
+        PrDetail {
+            id,
+            title: "x".to_string(),
+            merged_on: "2026-01-01T00:00:00Z".to_string(),
+            state: PrState::Merged,
+            url: "https://example.com".to_string(),
+            added,
+            removed,
+            added_new: added,
+            removed_new: 0,
+            added_modified: 0,
+            removed_modified: removed,
+            added_test: test_added,
+            removed_test: test_removed,
+            added_production: added - test_added,
+            removed_production: removed - test_removed,
+            files: vec![],
+            line_stats: None,
+        }
+    }
+
+    /// Regression test for a grand-total bug: `compute_grand_total` summed
+    /// `added_new`/`removed_new`/`added_modified`/`removed_modified` from
+    /// every user's TOTAL row, but forgot `added_test`/`removed_test`/
+    /// `added_production`/`removed_production`, so those four columns
+    /// always showed 0 on the GRAND TOTAL row regardless of the per-user
+    /// totals above it.
+    #[test]
+    fn grand_total_sums_test_and_production_columns() {
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("uuid-1".to_string(), "Alice".to_string());
+        uuid_to_name.insert("uuid-2".to_string(), "Bob".to_string());
+
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+        let mut alice_repo = RepoStats::default();
+        alice_repo.merged.prs = 1;
+        alice_repo.merged.added = 100;
+        alice_repo.merged.removed = 10;
+        alice_repo.merged.added_test = 30;
+        alice_repo.merged.removed_test = 3;
+        alice_repo.merged.added_production = 70;
+        alice_repo.merged.removed_production = 7;
+        results
+            .entry("uuid-1".to_string())
+            .or_default()
+            .insert("eve".to_string(), alice_repo);
+        pr_details
+            .entry("uuid-1".to_string())
+            .or_default()
+            .insert("eve".to_string(), vec![pr_detail(1, 100, 10, 30, 3)]);
+
+        let mut bob_repo = RepoStats::default();
+        bob_repo.merged.prs = 1;
+        bob_repo.merged.added = 50;
+        bob_repo.merged.removed = 5;
+        bob_repo.merged.added_test = 20;
+        bob_repo.merged.removed_test = 2;
+        bob_repo.merged.added_production = 30;
+        bob_repo.merged.removed_production = 3;
+        results
+            .entry("uuid-2".to_string())
+            .or_default()
+            .insert("eve".to_string(), bob_repo);
+        pr_details
+            .entry("uuid-2".to_string())
+            .or_default()
+            .insert("eve".to_string(), vec![pr_detail(2, 50, 5, 20, 2)]);
+
+        let rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false);
+        let grand = rows.last().unwrap();
+        assert!(matches!(grand.row_type, RowType::GrandTotal));
+        assert_eq!(grand.lines_added_test, Some(50), "30 (Alice) + 20 (Bob)");
+        assert_eq!(grand.lines_removed_test, Some(5), "3 (Alice) + 2 (Bob)");
+        assert_eq!(
+            grand.lines_added_production,
+            Some(100),
+            "70 (Alice) + 30 (Bob)"
+        );
+        assert_eq!(
+            grand.lines_removed_production,
+            Some(10),
+            "7 (Alice) + 3 (Bob)"
+        );
+        // Cross-check: test + production must equal the plain added/removed
+        // total on every row, including GRAND TOTAL.
+        assert_eq!(
+            grand.lines_added_test.unwrap() + grand.lines_added_production.unwrap(),
+            grand.lines_added
+        );
+        assert_eq!(
+            grand.lines_removed_test.unwrap() + grand.lines_removed_production.unwrap(),
+            grand.lines_removed
+        );
+    }
 }

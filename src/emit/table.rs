@@ -144,6 +144,21 @@ fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
     }
 }
 
+/// Renders one numeric field for the plain-text Module Summary: the value
+/// if present, or "N/A" for a pre-seeded no-activity module (see
+/// `Row::module_no_activity`) -- this renderer has no color concept, so a
+/// `[NO ACTIVITY]` tag on the module's own line (see below) stands in for
+/// every other renderer's red highlight.
+fn module_field(v: Option<i64>) -> String {
+    v.map(|v| v.to_string())
+        .unwrap_or_else(|| "N/A".to_string())
+}
+
+fn module_field_u(v: Option<u64>) -> String {
+    v.map(|v| v.to_string())
+        .unwrap_or_else(|| "N/A".to_string())
+}
+
 fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
     let module_rows: Vec<&Row> = rows
         .iter()
@@ -169,24 +184,29 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
     let mut grand_closed_total = 0i64;
 
     for r in &module_rows {
+        let no_activity_tag = if r.module_no_activity {
+            "  [NO ACTIVITY]"
+        } else {
+            ""
+        };
         lines.push(format!(
-            "  {:<20} delivered (merged): {} PR(s), {} file(s), +{} -{} net {} total {}",
+            "  {:<20} delivered (merged): {} PR(s), {} file(s), +{} -{} net {} total {}{no_activity_tag}",
             r.module.as_deref().unwrap_or(""),
-            r.module_delivered_prs.unwrap_or(0),
-            r.module_delivered_file_count.unwrap_or(0),
-            r.module_delivered_lines_added.unwrap_or(0),
-            r.module_delivered_lines_removed.unwrap_or(0),
-            r.module_delivered_lines_net.unwrap_or(0),
-            r.module_delivered_lines_total_change.unwrap_or(0),
+            module_field_u(r.module_delivered_prs),
+            module_field_u(r.module_delivered_file_count),
+            module_field(r.module_delivered_lines_added),
+            module_field(r.module_delivered_lines_removed),
+            module_field(r.module_delivered_lines_net),
+            module_field(r.module_delivered_lines_total_change),
         ));
         lines.push(format!(
             "  {:<20}   closed: {} PR(s), +{} -{} net {} total {}",
             "",
-            r.module_closed_prs.unwrap_or(0),
-            r.module_closed_lines_added.unwrap_or(0),
-            r.module_closed_lines_removed.unwrap_or(0),
-            r.module_closed_lines_net.unwrap_or(0),
-            r.module_closed_lines_total_change.unwrap_or(0),
+            module_field_u(r.module_closed_prs),
+            module_field(r.module_closed_lines_added),
+            module_field(r.module_closed_lines_removed),
+            module_field(r.module_closed_lines_net),
+            module_field(r.module_closed_lines_total_change),
         ));
         grand_delivered_prs += r.module_delivered_prs.unwrap_or(0);
         grand_delivered_files += r.module_delivered_file_count.unwrap_or(0);
@@ -401,6 +421,19 @@ mod tests {
         let comms_idx = text.find("Comms").unwrap();
         let grand_idx = text.rfind("GRAND TOTAL").unwrap();
         assert!(grand_idx > comms_idx);
+    }
+
+    #[test]
+    fn table_renders_no_activity_module_as_na_with_tag() {
+        use crate::row_builders::module_row_no_activity;
+        let mut rows = sample_rows();
+        rows.push(module_row_no_activity("Util"));
+
+        let text = render_table(&rows);
+        assert!(text.contains(
+            "Util                 delivered (merged): N/A PR(s), N/A file(s), +N/A -N/A net N/A total N/A  [NO ACTIVITY]"
+        ));
+        assert!(text.contains("closed: N/A PR(s), +N/A -N/A net N/A total N/A"));
     }
 
     #[test]

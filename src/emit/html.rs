@@ -6,8 +6,9 @@ use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::legend_columns;
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers,
-    module_summary_headers, module_summary_rows, row_style_class,
+    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
+    module_cell_u64, module_row_style_class, module_summary_headers, module_summary_rows,
+    row_style_class,
 };
 use crate::rows::{Row, RowType};
 
@@ -33,6 +34,7 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
   tr.total td { font-weight: bold; background-color: #B8CCE4; }
   tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
   tr.file-row td { background-color: #F2F2F2; }
+  tr.module-no-activity td { color: #B00000; background-color: #FDECEA; }
   a.pr-link { color: #0563C1; text-decoration: underline; }
   div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
   div.charts svg { border: 1px solid #ccc; }
@@ -238,27 +240,22 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
             out.push_str(&format!("<th>{}</th>", html_escape(h)));
         }
         out.push_str("</tr></thead>\n<tbody>\n");
-        for (
-            module,
-            delivered_prs,
-            delivered_files,
-            delivered_added,
-            delivered_removed,
-            delivered_net,
-            closed_prs,
-            total_added,
-            total_removed,
-            total_net,
-        ) in module_rows
-        {
-            let class_attr = if module == "GRAND TOTAL" {
-                " class=\"grand-total\""
-            } else {
-                ""
-            };
+        for entry in &module_rows {
+            let class_attr = module_row_style_class(entry)
+                .map(|c| format!(" class=\"{c}\""))
+                .unwrap_or_default();
+            let delivered_prs = module_cell_u64(entry.delivered_prs);
+            let delivered_files = module_cell_u64(entry.delivered_files);
+            let delivered_added = module_cell_i64(entry.delivered_added);
+            let delivered_removed = module_cell_i64(entry.delivered_removed);
+            let delivered_net = module_cell_i64(entry.delivered_net);
+            let closed_prs = module_cell_u64(entry.closed_prs);
+            let total_added = module_cell_i64(entry.closed_added);
+            let total_removed = module_cell_i64(entry.closed_removed);
+            let total_net = module_cell_i64(entry.closed_net);
             out.push_str(&format!(
                 "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
-                html_escape(&module)
+                html_escape(&entry.module)
             ));
         }
         out.push_str("</tbody>\n</table>\n");
@@ -380,6 +377,19 @@ mod tests {
         assert!(module_idx < legend_idx);
         let report_section = &text[report_idx..module_idx];
         assert!(!report_section.contains("Comms"));
+    }
+
+    #[test]
+    fn html_renders_no_activity_module_as_na_with_red_class() {
+        use crate::row_builders::module_row_no_activity;
+        let mut rows = sample_rows();
+        rows.push(module_row_no_activity("Util"));
+
+        let text = render_html(&rows, false);
+        assert!(text.contains(
+            "<tr class=\"module-no-activity\"><td>Util</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>"
+        ));
+        assert!(text.contains("tr.module-no-activity"));
     }
 
     #[test]

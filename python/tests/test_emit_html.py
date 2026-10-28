@@ -1,4 +1,5 @@
 from bb_loc_report.emit.html import render_html
+from bb_loc_report.row_builders import module_row_no_activity
 
 from .emit_fixtures import base_row, sample_rows
 
@@ -146,3 +147,13 @@ class TestRenderHtml:
         html = render_html(rows)
         report_section = html[html.index("<h2>Report</h2>"):html.index("<h2>Module Summary</h2>")]
         assert "Comms" not in report_section
+
+    def test_renders_no_activity_module_as_na_with_red_class(self):
+        rows = sample_rows() + [module_row_no_activity("Util")]
+        html = render_html(rows)
+        assert (
+            '<tr class="module-no-activity"><td>Util</td><td>N/A</td><td>N/A</td>'
+            "<td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td>"
+            "<td>N/A</td></tr>" in html
+        )
+        assert "tr.module-no-activity" in html

@@ -12,6 +12,7 @@ from .shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_cell as _module_cell,
     module_summary_headers,
     module_summary_rows,
 )
@@ -70,15 +71,24 @@ def render_markdown(rows):
     if module_rows:
         out.append("\n## Module Summary\n\n")
         out.append(_md_table_header(module_summary_headers()))
-        for (
-            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
-            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
-        ) in module_rows:
-            module_cell = f"**{_md_escape(module)}**" if module == "GRAND TOTAL" else _md_escape(module)
+        for entry in module_rows:
+            # GFM tables allow raw inline HTML in a cell; there's no plain
+            # Markdown syntax for color, so a pre-seeded no-activity module
+            # (see row_builders.module_row_no_activity) gets a red <span>
+            # around its name instead, the same "red highlight" request as
+            # every other renderer.
+            if entry["no_activity"]:
+                module_cell = f'<span style="color:red">{_md_escape(entry["module"])}</span>'
+            elif entry["module"] == "GRAND TOTAL":
+                module_cell = f"**{_md_escape(entry['module'])}**"
+            else:
+                module_cell = _md_escape(entry["module"])
             out.append(
-                f"| {module_cell} | {delivered_prs} | {delivered_files} | "
-                f"{delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | "
-                f"{closed_added} | {closed_removed} | {closed_net} |\n"
+                f"| {module_cell} | {_module_cell(entry['delivered_prs'])} | "
+                f"{_module_cell(entry['delivered_files'])} | {_module_cell(entry['delivered_added'])} | "
+                f"{_module_cell(entry['delivered_removed'])} | {_module_cell(entry['delivered_net'])} | "
+                f"{_module_cell(entry['closed_prs'])} | {_module_cell(entry['closed_added'])} | "
+                f"{_module_cell(entry['closed_removed'])} | {_module_cell(entry['closed_net'])} |\n"
             )
 
     out.append("\n## Legend\n\n")

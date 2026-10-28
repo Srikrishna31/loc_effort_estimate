@@ -30,6 +30,8 @@ def write_xlsx(rows, outfile, charts=False):
     total_fill = PatternFill("solid", start_color="B8CCE4", end_color="B8CCE4")
     grand_total_fill = PatternFill("solid", start_color="8EA9DB", end_color="8EA9DB")
     file_fill = PatternFill("solid", start_color="F2F2F2", end_color="F2F2F2")
+    module_no_activity_fill = PatternFill("solid", start_color="FDECEA", end_color="FDECEA")
+    module_no_activity_font = Font(color="B00000")
 
     # Workbook() starts with one default active sheet; reuse it for
     # "Delivered" (rather than wb.create_sheet(), which would leave that
@@ -133,7 +135,9 @@ def write_xlsx(rows, outfile, charts=False):
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
-    _write_module_summary_sheet(wb, rows, Font, grand_total_fill)
+    _write_module_summary_sheet(
+        wb, rows, Font, grand_total_fill, module_no_activity_fill, module_no_activity_font
+    )
 
     legend_ws = wb.create_sheet("Legend")
     legend_ws.column_dimensions["A"].width = 42
@@ -148,7 +152,9 @@ def write_xlsx(rows, outfile, charts=False):
     wb.save(outfile)
 
 
-def _write_module_summary_sheet(wb, rows, Font, grand_total_fill):
+def _write_module_summary_sheet(
+    wb, rows, Font, grand_total_fill, module_no_activity_fill, module_no_activity_font
+):
     """The optional "Module Summary" sheet (only added when at least one
     "module" row is present, i.e. `modules:` was configured -- see
     config.load_config/module_stats.build_module_rows): one row per
@@ -157,7 +163,11 @@ def _write_module_summary_sheet(wb, rows, Font, grand_total_fill):
     "Delivered" sheet's merged/closed split, followed by a final
     "GRAND TOTAL" row summing every module (see module_summary_rows),
     same pattern as the "Delivered" sheet's trailing grand total. No
-    "Worked On" column group: it's always exactly Delivered + Closed.
+    "Worked On" column group: it's always exactly Delivered + Closed. A
+    pre-seeded no-activity module (see row_builders.module_row_no_activity)
+    writes literal "N/A" string cells for its 9 numeric columns and gets
+    the red font/fill, overriding the grand-total styling (mutually
+    exclusive anyway: a no-activity row is never the GRAND TOTAL row).
     """
     module_rows = module_summary_rows(rows)
     if not module_rows:
@@ -169,15 +179,23 @@ def _write_module_summary_sheet(wb, rows, Font, grand_total_fill):
     for cell in sheet[1]:
         cell.font = Font(bold=True)
 
-    for (
-        module, delivered_prs, delivered_files, delivered_added, delivered_removed,
-        delivered_net, closed_prs, closed_added, closed_removed, closed_net,
-    ) in module_rows:
-        sheet.append([
-            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
-            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
-        ])
-        if module == "GRAND TOTAL":
+    fields = [
+        "delivered_prs", "delivered_files", "delivered_added", "delivered_removed",
+        "delivered_net", "closed_prs", "closed_added", "closed_removed", "closed_net",
+    ]
+    for entry in module_rows:
+        # Real values stay native numbers (not stringified) so Excel still
+        # treats them numerically; only a pre-seeded no-activity row's
+        # `None` fields become the literal string "N/A" -- see module_cell.
+        sheet.append(
+            [entry["module"]]
+            + [v if (v := entry[f]) is not None else "N/A" for f in fields]
+        )
+        if entry["no_activity"]:
+            for cell in sheet[sheet.max_row]:
+                cell.font = module_no_activity_font
+                cell.fill = module_no_activity_fill
+        elif entry["module"] == "GRAND TOTAL":
             for cell in sheet[sheet.max_row]:
                 cell.font = Font(bold=True)
                 cell.fill = grand_total_fill

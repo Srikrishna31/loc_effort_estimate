@@ -13,6 +13,8 @@ from .shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_cell,
+    module_row_style_class,
     module_summary_headers,
     module_summary_rows,
     row_style_class,
@@ -43,6 +45,7 @@ _HTML_HEAD = """<!DOCTYPE html>
   tr.total td { font-weight: bold; background-color: #B8CCE4; }
   tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
   tr.file-row td { background-color: #F2F2F2; }
+  tr.module-no-activity td { color: #B00000; background-color: #FDECEA; }
   a.pr-link { color: #0563C1; text-decoration: underline; }
   div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
   div.charts svg { border: 1px solid #ccc; }
@@ -204,17 +207,20 @@ def render_html(rows, charts=False):
         for h in module_summary_headers():
             out.append(f"<th>{_html_escape(h)}</th>")
         out.append("</tr></thead>\n<tbody>\n")
-        for (
-            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
-            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
-        ) in module_rows:
-            class_attr = ' class="grand-total"' if module == "GRAND TOTAL" else ""
+        for entry in module_rows:
+            cls = module_row_style_class(entry)
+            class_attr = f' class="{cls}"' if cls else ""
             out.append(
-                f"<tr{class_attr}><td>{_html_escape(module)}</td><td>{delivered_prs}</td>"
-                f"<td>{delivered_files}</td><td>{delivered_added}</td>"
-                f"<td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td>"
-                f"<td>{closed_added}</td><td>{closed_removed}</td>"
-                f"<td>{closed_net}</td></tr>\n"
+                f"<tr{class_attr}><td>{_html_escape(entry['module'])}</td>"
+                f"<td>{module_cell(entry['delivered_prs'])}</td>"
+                f"<td>{module_cell(entry['delivered_files'])}</td>"
+                f"<td>{module_cell(entry['delivered_added'])}</td>"
+                f"<td>{module_cell(entry['delivered_removed'])}</td>"
+                f"<td>{module_cell(entry['delivered_net'])}</td>"
+                f"<td>{module_cell(entry['closed_prs'])}</td>"
+                f"<td>{module_cell(entry['closed_added'])}</td>"
+                f"<td>{module_cell(entry['closed_removed'])}</td>"
+                f"<td>{module_cell(entry['closed_net'])}</td></tr>\n"
             )
         out.append("</tbody>\n</table>\n")
 

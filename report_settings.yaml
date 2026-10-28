@@ -50,10 +50,12 @@ modules:
   - name: Core
     patterns: ["aeva/**/core/**"]
   - name: Util
-    patterns: ["aeva/**/util/**"]
+    patterns: ["aeva/util/**", "aeva/safe/lib/util/**"]
   - name: Meta
     patterns: ["aeva/**/meta/**"]
   - name: Gems
     patterns: ["aeva/**/gems/**"]
   - name: Lidar
     patterns: ["aeva/**/lidar/**"]
+  - name: MBOS Adapter
+    patterns: ["aeva/**/mbos/**"]

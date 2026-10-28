@@ -104,9 +104,14 @@ class TestBuildModuleRows:
         pr_rows = {"alice": {"eve": [_pr(1, "merged", [_file("src/misc/util.c", 7, 0)])]}}
 
         rows = build_module_rows(pr_rows, matchers)
-        assert len(rows) == 1
+        # The real "(other)" row plus a pre-seeded no-activity "Comms" row
+        # (configured but never matched a file in this data).
+        assert len(rows) == 2
         assert rows[0]["module"] == "(other)"
         assert rows[0]["lines_added"] == 7
+        assert rows[0]["module_no_activity"] is False
+        assert rows[1]["module"] == "Comms"
+        assert rows[1]["module_no_activity"] is True
 
     def test_other_bucket_always_sorts_last_even_when_encountered_first(self):
         rules = [
@@ -147,3 +152,50 @@ class TestBuildModuleRows:
         rows = build_module_rows(pr_rows, matchers)
         assert rows[0]["module_prs"] == 1
         assert rows[0]["module_file_count"] == 2
+
+    def test_configured_module_with_zero_files_is_pre_seeded_as_no_activity(self):
+        rules = [
+            {"name": "Comms", "patterns": ["src/comms/**"]},
+            {"name": "Util", "patterns": ["src/util/**"]},
+        ]
+        matchers = build_module_matchers(rules)
+
+        pr_rows = {"alice": {"eve": [_pr(1, "merged", [_file("src/comms/a.c", 1, 0)])]}}
+
+        rows = build_module_rows(pr_rows, matchers)
+        names = [r["module"] for r in rows]
+        assert names == ["Comms", "Util"]
+        util = rows[1]
+        assert util["module_no_activity"] is True
+        assert util["module_prs"] is None
+        assert util["module_file_count"] is None
+        assert util["module_delivered_prs"] is None
+        assert util["module_delivered_lines_added"] is None
+        assert util["module_closed_prs"] is None
+        assert rows[0]["module_no_activity"] is False
+
+    def test_no_activity_module_sorts_after_other_bucket(self):
+        rules = [
+            {"name": "Comms", "patterns": ["src/comms/**"]},
+            {"name": "Util", "patterns": ["src/util/**"]},
+        ]
+        matchers = build_module_matchers(rules)
+
+        pr_rows = {"alice": {"eve": [_pr(1, "merged", [_file("src/misc/util.c", 1, 0)])]}}
+
+        rows = build_module_rows(pr_rows, matchers)
+        names = [r["module"] for r in rows]
+        # "src/misc/util.c" matches neither configured rule, so it falls
+        # into "(other)"; both "Comms" and "Util" matched zero files and
+        # are pre-seeded as trailing no-activity rows, in config order.
+        assert names == ["(other)", "Comms", "Util"]
+
+    def test_all_configured_modules_with_activity_yields_no_pre_seeded_rows(self):
+        rules = [{"name": "Comms", "patterns": ["src/comms/**"]}]
+        matchers = build_module_matchers(rules)
+
+        pr_rows = {"alice": {"eve": [_pr(1, "merged", [_file("src/comms/a.c", 1, 0)])]}}
+
+        rows = build_module_rows(pr_rows, matchers)
+        assert len(rows) == 1
+        assert rows[0]["module_no_activity"] is False

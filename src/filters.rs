@@ -162,6 +162,16 @@ pub struct ModuleMatcher {
     matcher: ExcludeMatcher,
 }
 
+impl ModuleMatcher {
+    /// This rule's configured module name (see `config::ModuleRule::name`),
+    /// used by `module_stats::build_module_rows` to pre-seed every
+    /// configured module into the Module Summary output even when it
+    /// matched zero files.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 /// Compile config's `modules:` list (if present) into matchers ready for
 /// `classify_module`. Returns an empty `Vec` when `modules` is absent or
 /// empty, which `classify_module`/callers treat as "no module

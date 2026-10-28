@@ -51,7 +51,11 @@ def emit(rows, fmt, outfile, charts=False):
             "module_closed_lines_added", "module_closed_lines_removed",
             "module_closed_lines_net", "module_closed_lines_total_change",
         ]
-        writer = csv.DictWriter(buf, fieldnames=fieldnames)
+        # extrasaction="ignore": row dicts carry internal-only fields (e.g.
+        # module_no_activity) that aren't part of this flat CSV dump --
+        # mirrors Rust's csv.rs, which only ever writes this fixed column
+        # list regardless of what else `Row` carries.
+        writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
         _write(buf.getvalue(), outfile)

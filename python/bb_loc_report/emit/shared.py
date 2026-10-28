@@ -136,6 +136,20 @@ def row_style_class(row_type):
     }.get(row_type)
 
 
+def module_row_style_class(entry):
+    """CSS class for one module_summary_rows entry in the Module Summary
+    table: red highlighting for a pre-seeded no-activity module (see
+    row_builders.module_row_no_activity), "grand-total" shading for the
+    trailing sum row (matching the main table's grand-total styling), or
+    None for a plain module row with real activity.
+    """
+    if entry["no_activity"]:
+        return "module-no-activity"
+    if entry["module"] == "GRAND TOTAL":
+        return "grand-total"
+    return None
+
+
 def module_summary_headers():
     """The columns of the optional per-module LOC summary (only rendered
     when at least one "module" row is present, i.e. `modules:` was
@@ -155,38 +169,62 @@ def module_summary_headers():
 
 def module_summary_rows(rows):
     """"module" rows in the order they appear in `rows` (already
-    deterministic from module_stats.build_module_rows), projected onto
-    module_summary_headers' column order, followed by a final
-    "GRAND TOTAL" entry summing every module -- same pattern as
-    delivered_summary_rows' trailing grand total. Shared by
-    render_markdown, render_html, and the XLSX "Module Summary" sheet.
-    Returns an empty list (no grand total appended either) when there are
-    no "module" rows at all, so callers' existing emptiness checks still
-    work unchanged.
+    deterministic from module_stats.build_module_rows: real modules in
+    config/first-seen order, "(other)" always last among real rows, then
+    any configured module that matched zero files as a trailing
+    `no_activity: True` entry), projected onto module_summary_headers'
+    column order, followed by a final "GRAND TOTAL" entry summing every
+    *real* module (no-activity rows contribute nothing, since their
+    fields are None, not 0) -- same pattern as delivered_summary_rows'
+    trailing grand total. Shared by render_markdown, render_html, and the
+    XLSX "Module Summary" sheet. Returns an empty list (no grand total
+    appended either) when there are no "module" rows at all, so callers'
+    existing emptiness checks still work unchanged.
     """
     result = [
-        (
-            r["module"] or "",
-            r["module_delivered_prs"] or 0,
-            r["module_delivered_file_count"] or 0,
-            r["module_delivered_lines_added"] or 0,
-            r["module_delivered_lines_removed"] or 0,
-            r["module_delivered_lines_net"] or 0,
-            r["module_closed_prs"] or 0,
-            r["module_closed_lines_added"] or 0,
-            r["module_closed_lines_removed"] or 0,
-            r["module_closed_lines_net"] or 0,
-        )
+        {
+            "module": r["module"] or "",
+            "no_activity": r["module_no_activity"],
+            "delivered_prs": r["module_delivered_prs"],
+            "delivered_files": r["module_delivered_file_count"],
+            "delivered_added": r["module_delivered_lines_added"],
+            "delivered_removed": r["module_delivered_lines_removed"],
+            "delivered_net": r["module_delivered_lines_net"],
+            "closed_prs": r["module_closed_prs"],
+            "closed_added": r["module_closed_lines_added"],
+            "closed_removed": r["module_closed_lines_removed"],
+            "closed_net": r["module_closed_lines_net"],
+        }
         for r in rows
         if r["row_type"] == "module"
     ]
     if result:
-        grand = [0] * 9
+        fields = [
+            "delivered_prs", "delivered_files", "delivered_added", "delivered_removed",
+            "delivered_net", "closed_prs", "closed_added", "closed_removed", "closed_net",
+        ]
+        grand = dict.fromkeys(fields, 0)
         for entry in result:
-            for i, v in enumerate(entry[1:]):
-                grand[i] += v
-        result.append(("GRAND TOTAL", *grand))
+            if entry["no_activity"]:
+                continue
+            for f in fields:
+                grand[f] += entry[f] or 0
+        result.append({"module": "GRAND TOTAL", "no_activity": False, **grand})
     return result
+
+
+def module_cell(v):
+    """Renders a Module Summary numeric cell: the value if present, or the
+    literal text "N/A" for a pre-seeded no-activity module row (see
+    row_builders.module_row_no_activity) -- distinct from main_row_values'
+    `s()` helper's blank-for-None, which is used elsewhere (e.g. the main
+    table's merged-only columns on File/PR rows) and must not change,
+    since blank there just means "not computed for this row type", not
+    "this module has zero recorded activity". Mirrors Rust's
+    module_cell_i64/module_cell_u64 (one helper suffices here since Python
+    doesn't distinguish signed/unsigned).
+    """
+    return "N/A" if v is None else str(v)
 
 
 def delivered_summary_headers():

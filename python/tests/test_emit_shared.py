@@ -6,10 +6,13 @@ from bb_loc_report.emit.shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_cell,
+    module_row_style_class,
     module_summary_headers,
     module_summary_rows,
     row_style_class,
 )
+from bb_loc_report.row_builders import module_row_no_activity
 
 from .emit_fixtures import base_row, sample_rows
 
@@ -261,7 +264,62 @@ class TestModuleSummaryRows:
         ]
         result = module_summary_rows(rows)
         assert result == [
-            ("Comms", 2, 3, 40, 5, 35, 1, 7, 2, 5),
-            ("(other)", 1, 1, 7, 0, 7, 0, 0, 0, 0),
-            ("GRAND TOTAL", 3, 4, 47, 5, 42, 1, 7, 2, 5),
+            {
+                "module": "Comms", "no_activity": False,
+                "delivered_prs": 2, "delivered_files": 3, "delivered_added": 40,
+                "delivered_removed": 5, "delivered_net": 35,
+                "closed_prs": 1, "closed_added": 7, "closed_removed": 2, "closed_net": 5,
+            },
+            {
+                "module": "(other)", "no_activity": False,
+                "delivered_prs": 1, "delivered_files": 1, "delivered_added": 7,
+                "delivered_removed": 0, "delivered_net": 7,
+                "closed_prs": 0, "closed_added": 0, "closed_removed": 0, "closed_net": 0,
+            },
+            {
+                "module": "GRAND TOTAL", "no_activity": False,
+                "delivered_prs": 3, "delivered_files": 4, "delivered_added": 47,
+                "delivered_removed": 5, "delivered_net": 42,
+                "closed_prs": 1, "closed_added": 7, "closed_removed": 2, "closed_net": 5,
+            },
         ]
+
+    def test_no_activity_row_excluded_from_grand_total(self):
+        rows = sample_rows() + [
+            _module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2),
+            module_row_no_activity("Util"),
+        ]
+        result = module_summary_rows(rows)
+        assert result[1]["module"] == "Util"
+        assert result[1]["no_activity"] is True
+        assert result[1]["delivered_prs"] is None
+        grand = result[-1]
+        assert grand["module"] == "GRAND TOTAL"
+        assert grand["no_activity"] is False
+        # The no-activity row contributes nothing (None, not 0) to the
+        # grand total -- it should equal Comms' totals alone.
+        assert grand["delivered_prs"] == 2
+        assert grand["delivered_added"] == 40
+
+
+class TestModuleCell:
+    def test_renders_value_when_present(self):
+        assert module_cell(5) == "5"
+        assert module_cell(0) == "0"
+
+    def test_renders_na_when_none(self):
+        assert module_cell(None) == "N/A"
+
+
+class TestModuleRowStyleClass:
+    def test_no_activity_row_is_red_class(self):
+        entry = {"module": "Util", "no_activity": True}
+        assert module_row_style_class(entry) == "module-no-activity"
+
+    def test_grand_total_row_is_grand_total_class(self):
+        entry = {"module": "GRAND TOTAL", "no_activity": False}
+        assert module_row_style_class(entry) == "grand-total"
+
+    def test_plain_module_row_has_no_class(self):
+        entry = {"module": "Comms", "no_activity": False}
+        assert module_row_style_class(entry) is None

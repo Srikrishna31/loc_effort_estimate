@@ -13,7 +13,7 @@ the feature fully opt-in/backward compatible. Mirrors the Rust
 `module_stats.rs`.
 """
 from .filters import OTHER_MODULE, classify_module
-from .row_builders import module_row
+from .row_builders import module_row, module_row_no_activity
 
 
 def _new_entry() -> dict:
@@ -34,6 +34,17 @@ def build_module_rows(pr_rows: dict, matchers: list[tuple[str, list[str]]]) -> l
     it was first seen -- it's a leftover bucket, not a configured module,
     so it reads better trailing the real ones. An empty `matchers` list
     makes this a no-op, returning [].
+
+    After every module with real activity is emitted, any configured
+    module (`matchers`, in config order) that matched zero files anywhere
+    in the data is appended as a trailing "no activity" row (see
+    row_builders.module_row_no_activity), so a configured module always
+    shows up in the Module Summary rather than silently vanishing just
+    because no tracked user happened to touch it. These trailing rows sit
+    after every real module row (OTHER_MODULE included, since it's never
+    one of these synthetic rows) and the caller
+    (emit.shared.module_summary_rows) appends the GRAND TOTAL after all
+    of this, computed from the real rows only.
     """
     if not matchers:
         return []
@@ -76,4 +87,13 @@ def build_module_rows(pr_rows: dict, matchers: list[tuple[str, list[str]]]) -> l
                 len(c["prs"]), c["file_count"], c["added"], c["removed"],
             )
         )
+
+    # Any configured module that never matched a single file isn't in
+    # `rows` at all yet (it was never inserted into `order`, since that
+    # only grows as files are classified) -- pre-seed it as a trailing
+    # "no activity" row, in config order, after every real row.
+    seen = {r["module"] for r in rows}
+    for name, _patterns in matchers:
+        if name not in seen:
+            rows.append(module_row_no_activity(name))
     return rows

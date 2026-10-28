@@ -1,4 +1,5 @@
 from bb_loc_report.emit.table import render_table
+from bb_loc_report.row_builders import module_row_no_activity
 
 from .emit_fixtures import base_row, sample_rows
 
@@ -139,3 +140,12 @@ class TestRenderTable:
         assert module_section.count("delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45") == 2
         assert module_section.count("closed: 1 PR(s), 1 file(s), +7 -2 net 5 total 9") == 2
         assert module_section.index("Comms") < module_section.rindex("GRAND TOTAL")
+
+    def test_renders_no_activity_module_as_na_with_tag(self):
+        rows = sample_rows() + [module_row_no_activity("Util")]
+        text = render_table(rows)
+        assert (
+            "Util                 delivered (merged): N/A PR(s), N/A file(s), "
+            "+N/A -N/A net N/A total N/A  [NO ACTIVITY]" in text
+        )
+        assert "closed: N/A PR(s), N/A file(s), +N/A -N/A net N/A total N/A" in text

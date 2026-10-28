@@ -5,8 +5,8 @@
 use super::legend::legend_columns;
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers,
-    module_summary_headers, module_summary_rows,
+    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
+    module_cell_u64, module_summary_headers, module_summary_rows,
 };
 use crate::rows::{Row, RowType};
 
@@ -86,24 +86,31 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
     if !module_rows.is_empty() {
         out.push_str("\n## Module Summary\n\n");
         out.push_str(&md_table_header(&module_summary_headers()));
-        for (
-            module,
-            delivered_prs,
-            delivered_files,
-            delivered_added,
-            delivered_removed,
-            delivered_net,
-            closed_prs,
-            closed_added,
-            closed_removed,
-            closed_net,
-        ) in module_rows
-        {
-            let module_cell = if module == "GRAND TOTAL" {
-                format!("**{}**", md_escape(&module))
+        for entry in &module_rows {
+            // GFM tables allow raw inline HTML in a cell; there's no plain
+            // Markdown syntax for color, so a pre-seeded no-activity module
+            // (see `Row::module_no_activity`) gets a red `<span>` around
+            // its name instead, the same "red highlight" request as every
+            // other renderer.
+            let module_cell = if entry.no_activity {
+                format!(
+                    "<span style=\"color:red\">{}</span>",
+                    md_escape(&entry.module)
+                )
+            } else if entry.module == "GRAND TOTAL" {
+                format!("**{}**", md_escape(&entry.module))
             } else {
-                md_escape(&module)
+                md_escape(&entry.module)
             };
+            let delivered_prs = module_cell_u64(entry.delivered_prs);
+            let delivered_files = module_cell_u64(entry.delivered_files);
+            let delivered_added = module_cell_i64(entry.delivered_added);
+            let delivered_removed = module_cell_i64(entry.delivered_removed);
+            let delivered_net = module_cell_i64(entry.delivered_net);
+            let closed_prs = module_cell_u64(entry.closed_prs);
+            let closed_added = module_cell_i64(entry.closed_added);
+            let closed_removed = module_cell_i64(entry.closed_removed);
+            let closed_net = module_cell_i64(entry.closed_net);
             out.push_str(&format!(
                 "| {module_cell} | {delivered_prs} | {delivered_files} | {delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | {closed_added} | {closed_removed} | {closed_net} |\n"
             ));
@@ -199,6 +206,18 @@ mod tests {
         assert!(module_idx < legend_idx);
         let report_section = &text[report_idx..module_idx];
         assert!(!report_section.contains("Comms"));
+    }
+
+    #[test]
+    fn markdown_renders_no_activity_module_as_na_with_red_span() {
+        use crate::row_builders::module_row_no_activity;
+        let mut rows = sample_rows();
+        rows.push(module_row_no_activity("Util"));
+
+        let text = render_markdown(&rows);
+        assert!(text.contains(
+            "| <span style=\"color:red\">Util</span> | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |"
+        ));
     }
 
     #[test]

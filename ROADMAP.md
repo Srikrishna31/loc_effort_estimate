@@ -241,6 +241,38 @@ every renderer, since they carry no user/repo/PR identity.
   `python/bb_loc_report/emit/*.py` module (CSV inline in `emit/__init__.py`,
   since Python has no separate `emit/csv.py`).
 
+**Follow-up — zero-activity modules are pre-seeded, not dropped:** a
+configured module that matched zero files anywhere in the scanned data
+used to simply not appear in the Module Summary (easy to mistake for "no
+changes happened there" when it was really a stale/misconfigured glob
+pattern). `build_module_rows` now appends a placeholder row for every
+configured module name not already present among the real rows, in
+config order, trailing every real module row (including `"(other)"`) but
+still before the final `GRAND TOTAL`. Every numeric field on that row is
+`None`/`null` (not `0`), rendered as the literal text `N/A` by every
+renderer except CSV/JSON (which keep the natural blank/null, consistent
+with how every other `Option`/`None` field already renders there) and
+highlighted: a red CSS class in HTML, a red inline `<span>` around the
+module name in Markdown (GFM allows raw HTML in a table cell; there's no
+plain-Markdown color syntax), a red font/fill in XLSX, and a trailing
+`[NO ACTIVITY]` tag in the plain-text table output (which has no color
+concept). The `GRAND TOTAL` row sums only modules with real activity, so
+a no-activity row's `None` fields can't corrupt it.
+- Rust: `Row::module_no_activity` (`src/rows.rs`); `module_row_no_activity`
+  (`src/row_builders.rs`); pre-seeding loop in `build_module_rows`
+  (`src/module_stats.rs`); `ModuleSummaryEntry` (replacing a plain tuple)
+  and `module_cell_i64`/`module_cell_u64`/`module_row_style_class`
+  (`src/emit/shared.rs`); red styling/N/A rendering in every
+  `src/emit/*.rs` renderer.
+- Python: `module_no_activity` field on every row dict
+  (`python/bb_loc_report/row_builders.py`); same pre-seeding loop in
+  `python/bb_loc_report/module_stats.py`; `module_summary_rows` now
+  returns dicts (not tuples) plus `module_cell`/`module_row_style_class`
+  (`python/bb_loc_report/emit/shared.py`); red styling/N/A rendering in
+  every `python/bb_loc_report/emit/*.py` renderer; `emit/__init__.py`'s CSV
+  `DictWriter` uses `extrasaction="ignore"` since row dicts now carry this
+  internal-only field that isn't one of CSV's fixed output columns.
+
 ---
 
 ## 2. Line classification (`--line-stats`) extensions

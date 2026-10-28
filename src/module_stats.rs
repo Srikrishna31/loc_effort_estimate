@@ -10,7 +10,7 @@
 //! feature fully opt-in/backward compatible.
 use crate::filters::{ModuleMatcher, OTHER_MODULE, classify_module};
 use crate::pr_state::PrState;
-use crate::row_builders::module_row;
+use crate::row_builders::{module_row, module_row_no_activity};
 use crate::rows::Row;
 use crate::stats::PrDetail;
 use std::collections::{HashMap, HashSet};
@@ -34,6 +34,17 @@ struct ModuleAccum {
 /// regardless of when it was first seen -- it's a leftover bucket, not a
 /// configured module, so it reads better trailing the real ones. An empty
 /// `matchers` list makes this a no-op, returning `Vec::new()`.
+///
+/// After every module with real activity is emitted, any configured
+/// module (`matchers`, in config order) that matched zero files anywhere
+/// in the data is appended as a trailing "no activity" row (see
+/// `row_builders::module_row_no_activity`), so a configured module always
+/// shows up in the Module Summary rather than silently vanishing just
+/// because no tracked user happened to touch it. These trailing rows sit
+/// after every real module row (`filters::OTHER_MODULE` included, since
+/// it's never one of these synthetic rows) and the caller
+/// (`emit::shared::module_summary_rows`) appends the GRAND TOTAL after
+/// all of this, computed from the real rows only.
 pub(crate) fn build_module_rows(
     pr_details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
     matchers: &[ModuleMatcher],
@@ -77,7 +88,7 @@ pub(crate) fn build_module_rows(
         order.push(other);
     }
 
-    order
+    let mut rows: Vec<Row> = order
         .into_iter()
         .map(|module| {
             let d = delivered_accum.remove(&module).unwrap_or_default();
@@ -94,7 +105,19 @@ pub(crate) fn build_module_rows(
                 c.removed,
             )
         })
-        .collect()
+        .collect();
+
+    // Any configured module that never matched a single file isn't in
+    // `rows` at all yet (it was never inserted into `order`, since that
+    // only grows as files are classified) -- pre-seed it as a trailing
+    // "no activity" row, in config order, after every real row.
+    let seen: HashSet<String> = rows.iter().filter_map(|r| r.module.clone()).collect();
+    for matcher in matchers {
+        if !seen.contains(matcher.name()) {
+            rows.push(module_row_no_activity(matcher.name()));
+        }
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -251,9 +274,14 @@ mod tests {
         );
 
         let rows = build_module_rows(&pr_details, &matchers);
-        assert_eq!(rows.len(), 1);
+        // "(other)" (real activity) plus a pre-seeded "no activity" row for
+        // the configured "Comms" module, which matched zero files here.
+        assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].module.as_deref(), Some("(other)"));
         assert_eq!(rows[0].lines_added, 7);
+        assert!(!rows[0].module_no_activity);
+        assert_eq!(rows[1].module.as_deref(), Some("Comms"));
+        assert!(rows[1].module_no_activity);
     }
 
     #[test]
@@ -309,5 +337,85 @@ mod tests {
         let rows = build_module_rows(&pr_details, &matchers);
         assert_eq!(rows[0].module_prs, Some(1));
         assert_eq!(rows[0].module_file_count, Some(2));
+    }
+
+    #[test]
+    fn configured_module_with_zero_files_is_pre_seeded_as_no_activity() {
+        let rules = vec![
+            ModuleRule {
+                name: "Comms".to_string(),
+                patterns: vec!["src/comms/**".to_string()],
+            },
+            ModuleRule {
+                name: "Util".to_string(),
+                patterns: vec!["src/util/**".to_string()],
+            },
+        ];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![pr(1, PrState::Merged, vec![file("src/comms/a.c", 1, 0)])],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        assert_eq!(names, vec!["Comms", "Util"]);
+        let util = &rows[1];
+        assert!(util.module_no_activity);
+        assert_eq!(util.module_prs, None);
+        assert_eq!(util.module_file_count, None);
+        assert_eq!(util.module_delivered_prs, None);
+        assert_eq!(util.module_delivered_lines_added, None);
+        assert_eq!(util.module_closed_prs, None);
+        assert!(!rows[0].module_no_activity);
+    }
+
+    #[test]
+    fn no_activity_module_sorts_after_other_bucket() {
+        let rules = vec![
+            ModuleRule {
+                name: "Comms".to_string(),
+                patterns: vec!["src/comms/**".to_string()],
+            },
+            ModuleRule {
+                name: "Util".to_string(),
+                patterns: vec!["src/util/**".to_string()],
+            },
+        ];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![pr(1, PrState::Merged, vec![file("src/misc/util.c", 1, 0)])],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        // "src/misc/util.c" matches neither configured rule, so it falls
+        // into "(other)"; both "Comms" and "Util" matched zero files and
+        // are pre-seeded as trailing no-activity rows, in config order.
+        assert_eq!(names, vec!["(other)", "Comms", "Util"]);
+    }
+
+    #[test]
+    fn all_configured_modules_with_activity_yields_no_pre_seeded_rows() {
+        let rules = vec![ModuleRule {
+            name: "Comms".to_string(),
+            patterns: vec!["src/comms/**".to_string()],
+        }];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![pr(1, PrState::Merged, vec![file("src/comms/a.c", 1, 0)])],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].module_no_activity);
     }
 }

@@ -11,8 +11,8 @@ use super::shared::{
     module_summary_rows,
 };
 use super::xlsx_cells::{
-    write_cell_i64, write_cell_opt_f64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64,
-    write_cell_str,
+    write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
+    write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
 };
 use super::xlsx_charts::write_delivered_charts;
 use crate::rows::{Row, RowType};
@@ -33,6 +33,9 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         .set_bold()
         .set_background_color(Color::RGB(0x8EA9DB));
     let file_fmt = Format::new().set_background_color(Color::RGB(0xF2F2F2));
+    let module_no_activity_fmt = Format::new()
+        .set_font_color(Color::RGB(0xB00000))
+        .set_background_color(Color::RGB(0xFDECEA));
     let link_fmt = Format::new()
         .set_font_color(Color::RGB(0x0563C1))
         .set_underline(rust_xlsxwriter::FormatUnderline::Single);
@@ -150,7 +153,13 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         worksheet.set_column_width(col as u16, *w)?;
     }
 
-    write_module_summary_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt)?;
+    write_module_summary_sheet(
+        &mut workbook,
+        rows,
+        &header_fmt,
+        &grand_total_fmt,
+        &module_no_activity_fmt,
+    )?;
     write_legend_sheet(&mut workbook)?;
 
     workbook.save(outfile)?;
@@ -171,6 +180,7 @@ fn write_module_summary_sheet(
     rows: &[Row],
     header_fmt: &Format,
     grand_total_fmt: &Format,
+    module_no_activity_fmt: &Format,
 ) -> Result<()> {
     let module_rows = module_summary_rows(rows);
     if module_rows.is_empty() {
@@ -185,34 +195,23 @@ fn write_module_summary_sheet(
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
     }
 
-    for (
-        idx,
-        (
-            module,
-            delivered_prs,
-            delivered_files,
-            delivered_added,
-            delivered_removed,
-            delivered_net,
-            closed_prs,
-            total_added,
-            total_removed,
-            total_net,
-        ),
-    ) in module_rows.iter().enumerate()
-    {
+    for (idx, entry) in module_rows.iter().enumerate() {
         let row = (idx + 1) as u32;
-        let fmt = (module == "GRAND TOTAL").then_some(grand_total_fmt);
-        write_cell_str(sheet, row, 0, module, fmt)?;
-        write_cell_opt_u64(sheet, row, 1, Some(*delivered_prs), fmt)?;
-        write_cell_opt_u64(sheet, row, 2, Some(*delivered_files), fmt)?;
-        write_cell_i64(sheet, row, 3, *delivered_added, fmt)?;
-        write_cell_i64(sheet, row, 4, *delivered_removed, fmt)?;
-        write_cell_i64(sheet, row, 5, *delivered_net, fmt)?;
-        write_cell_opt_u64(sheet, row, 6, Some(*closed_prs), fmt)?;
-        write_cell_i64(sheet, row, 7, *total_added, fmt)?;
-        write_cell_i64(sheet, row, 8, *total_removed, fmt)?;
-        write_cell_i64(sheet, row, 9, *total_net, fmt)?;
+        let fmt = if entry.no_activity {
+            Some(module_no_activity_fmt)
+        } else {
+            (entry.module == "GRAND TOTAL").then_some(grand_total_fmt)
+        };
+        write_cell_str(sheet, row, 0, &entry.module, fmt)?;
+        write_cell_module_u64(sheet, row, 1, entry.delivered_prs, fmt)?;
+        write_cell_module_u64(sheet, row, 2, entry.delivered_files, fmt)?;
+        write_cell_module_i64(sheet, row, 3, entry.delivered_added, fmt)?;
+        write_cell_module_i64(sheet, row, 4, entry.delivered_removed, fmt)?;
+        write_cell_module_i64(sheet, row, 5, entry.delivered_net, fmt)?;
+        write_cell_module_u64(sheet, row, 6, entry.closed_prs, fmt)?;
+        write_cell_module_i64(sheet, row, 7, entry.closed_added, fmt)?;
+        write_cell_module_i64(sheet, row, 8, entry.closed_removed, fmt)?;
+        write_cell_module_i64(sheet, row, 9, entry.closed_net, fmt)?;
     }
 
     let widths: [f64; 10] = [24.0, 14.0, 14.0, 16.0, 16.0, 14.0, 10.0, 16.0, 16.0, 14.0];

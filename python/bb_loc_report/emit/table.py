@@ -12,6 +12,16 @@ def _push_test_split(lines, indent, r):
         )
 
 
+def _module_field(v):
+    """Renders one numeric field for the plain-text Module Summary: the
+    value if present, or "N/A" for a pre-seeded no-activity module (see
+    row_builders.module_row_no_activity) -- this renderer has no color
+    concept, so a "[NO ACTIVITY]" tag on the module's own line (see
+    below) stands in for every other renderer's red highlight.
+    """
+    return "N/A" if v is None else str(v)
+
+
 def _push_module_summary(lines, rows):
     module_rows = [r for r in rows if r["row_type"] == "module"]
     if not module_rows:
@@ -27,18 +37,20 @@ def _push_module_summary(lines, rows):
         "closed_removed": 0, "closed_net": 0, "closed_total": 0,
     }
     for r in module_rows:
+        no_activity_tag = "  [NO ACTIVITY]" if r["module_no_activity"] else ""
         lines.append(
             f"  {r['module'] or '':<20} "
-            f"delivered (merged): {r['module_delivered_prs'] or 0} PR(s), "
-            f"{r['module_delivered_file_count'] or 0} file(s), "
-            f"+{r['module_delivered_lines_added'] or 0} -{r['module_delivered_lines_removed'] or 0} "
-            f"net {r['module_delivered_lines_net'] or 0} total {r['module_delivered_lines_total_change'] or 0}"
+            f"delivered (merged): {_module_field(r['module_delivered_prs'])} PR(s), "
+            f"{_module_field(r['module_delivered_file_count'])} file(s), "
+            f"+{_module_field(r['module_delivered_lines_added'])} -{_module_field(r['module_delivered_lines_removed'])} "
+            f"net {_module_field(r['module_delivered_lines_net'])} total {_module_field(r['module_delivered_lines_total_change'])}"
+            f"{no_activity_tag}"
         )
         lines.append(
-            f"  {'':<20} closed: {r['module_closed_prs'] or 0} PR(s), "
-            f"{r['module_closed_file_count'] or 0} file(s), "
-            f"+{r['module_closed_lines_added'] or 0} -{r['module_closed_lines_removed'] or 0} "
-            f"net {r['module_closed_lines_net'] or 0} total {r['module_closed_lines_total_change'] or 0}"
+            f"  {'':<20} closed: {_module_field(r['module_closed_prs'])} PR(s), "
+            f"{_module_field(r['module_closed_file_count'])} file(s), "
+            f"+{_module_field(r['module_closed_lines_added'])} -{_module_field(r['module_closed_lines_removed'])} "
+            f"net {_module_field(r['module_closed_lines_net'])} total {_module_field(r['module_closed_lines_total_change'])}"
         )
         grand["delivered_prs"] += r["module_delivered_prs"] or 0
         grand["delivered_files"] += r["module_delivered_file_count"] or 0

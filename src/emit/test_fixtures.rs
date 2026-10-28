@@ -62,6 +62,7 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         module_closed_lines_removed: None,
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
+        module_no_activity: false,
     }
 }
 

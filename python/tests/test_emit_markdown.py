@@ -1,4 +1,5 @@
 from bb_loc_report.emit.markdown import render_markdown
+from bb_loc_report.row_builders import module_row_no_activity
 
 from .emit_fixtures import base_row, sample_rows
 
@@ -124,3 +125,11 @@ class TestRenderMarkdown:
         text = render_markdown(rows)
         report_section = text[text.index("## Report"):text.index("## Module Summary")]
         assert "Comms" not in report_section
+
+    def test_renders_no_activity_module_as_na_with_red_span(self):
+        rows = sample_rows() + [module_row_no_activity("Util")]
+        text = render_markdown(rows)
+        assert (
+            '| <span style="color:red">Util</span> | N/A | N/A | N/A | N/A | N/A | '
+            "N/A | N/A | N/A | N/A |" in text
+        )

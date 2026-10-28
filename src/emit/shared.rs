@@ -156,6 +156,21 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
     }
 }
 
+/// CSS class for one `ModuleSummaryEntry` row in the Module Summary table:
+/// red highlighting for a pre-seeded no-activity module (see
+/// `Row::module_no_activity`), "grand-total" shading for the trailing sum
+/// row (matching the main table's grand-total styling), or `None` for a
+/// plain module row with real activity.
+pub(super) fn module_row_style_class(entry: &ModuleSummaryEntry) -> Option<&'static str> {
+    if entry.no_activity {
+        Some("module-no-activity")
+    } else if entry.module == "GRAND TOTAL" {
+        Some("grand-total")
+    } else {
+        None
+    }
+}
+
 /// The columns of the optional per-module LOC summary (only rendered when
 /// at least one `Module` row is present, i.e. `modules:` was configured --
 /// see `config::Config::modules`). Breaks out Delivered (merged-only) from
@@ -179,62 +194,83 @@ pub(super) fn module_summary_headers() -> [&'static str; 10] {
     ]
 }
 
+/// One row of `module_summary_rows`'s output: the module name, whether
+/// it's a pre-seeded "no activity" row (see `Row::module_no_activity`;
+/// `false` on every real module row and on the trailing "GRAND TOTAL"
+/// entry), and the 9 numeric columns as `Option` -- `None` only on a
+/// no-activity row, which every renderer shows as "N/A" (not 0) and
+/// highlights in red, matching the user's requested treatment for a
+/// configured module that matched zero files.
+pub(super) struct ModuleSummaryEntry {
+    pub module: String,
+    pub no_activity: bool,
+    pub delivered_prs: Option<u64>,
+    pub delivered_files: Option<u64>,
+    pub delivered_added: Option<i64>,
+    pub delivered_removed: Option<i64>,
+    pub delivered_net: Option<i64>,
+    pub closed_prs: Option<u64>,
+    pub closed_added: Option<i64>,
+    pub closed_removed: Option<i64>,
+    pub closed_net: Option<i64>,
+}
+
 /// `Module` rows in the order they appear in `rows` (already deterministic
-/// from `module_stats::build_module_rows`), projected onto
-/// `module_summary_headers`' column order, followed by a final
-/// `"GRAND TOTAL"` entry summing every module -- same pattern as
-/// `delivered_summary_rows`'s trailing grand total. Shared by
-/// `render_markdown`, `render_html`, and the XLSX "Module Summary" sheet.
-/// Returns an empty `Vec` (no grand total appended either) when there are
-/// no `Module` rows at all, so callers' existing `is_empty()` checks still
-/// work unchanged.
-#[allow(clippy::type_complexity)]
-pub(super) fn module_summary_rows(
-    rows: &[Row],
-) -> Vec<(String, u64, u64, i64, i64, i64, u64, i64, i64, i64)> {
-    let mut result: Vec<(String, u64, u64, i64, i64, i64, u64, i64, i64, i64)> = rows
+/// from `module_stats::build_module_rows`: real modules in config/
+/// first-seen order, "(other)" always last among real rows, then any
+/// configured module that matched zero files as a trailing
+/// `no_activity: true` entry), projected onto `module_summary_headers`'
+/// column order, followed by a final `"GRAND TOTAL"` entry summing every
+/// *real* module (no-activity rows contribute nothing, since their fields
+/// are `None`, not 0) -- same pattern as `delivered_summary_rows`'s
+/// trailing grand total. Shared by `render_markdown`, `render_html`, and
+/// the XLSX "Module Summary" sheet. Returns an empty `Vec` (no grand total
+/// appended either) when there are no `Module` rows at all, so callers'
+/// existing `is_empty()` checks still work unchanged.
+pub(super) fn module_summary_rows(rows: &[Row]) -> Vec<ModuleSummaryEntry> {
+    let mut result: Vec<ModuleSummaryEntry> = rows
         .iter()
         .filter(|r| matches!(r.row_type, RowType::Module))
-        .map(|r| {
-            (
-                r.module.clone().unwrap_or_default(),
-                r.module_delivered_prs.unwrap_or(0),
-                r.module_delivered_file_count.unwrap_or(0),
-                r.module_delivered_lines_added.unwrap_or(0),
-                r.module_delivered_lines_removed.unwrap_or(0),
-                r.module_delivered_lines_net.unwrap_or(0),
-                r.module_closed_prs.unwrap_or(0),
-                r.module_closed_lines_added.unwrap_or(0),
-                r.module_closed_lines_removed.unwrap_or(0),
-                r.module_closed_lines_net.unwrap_or(0),
-            )
+        .map(|r| ModuleSummaryEntry {
+            module: r.module.clone().unwrap_or_default(),
+            no_activity: r.module_no_activity,
+            delivered_prs: r.module_delivered_prs,
+            delivered_files: r.module_delivered_file_count,
+            delivered_added: r.module_delivered_lines_added,
+            delivered_removed: r.module_delivered_lines_removed,
+            delivered_net: r.module_delivered_lines_net,
+            closed_prs: r.module_closed_prs,
+            closed_added: r.module_closed_lines_added,
+            closed_removed: r.module_closed_lines_removed,
+            closed_net: r.module_closed_lines_net,
         })
         .collect();
     if !result.is_empty() {
         let mut grand = (0u64, 0u64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64);
-        for r in &result {
-            grand.0 += r.1;
-            grand.1 += r.2;
-            grand.2 += r.3;
-            grand.3 += r.4;
-            grand.4 += r.5;
-            grand.5 += r.6;
-            grand.6 += r.7;
-            grand.7 += r.8;
-            grand.8 += r.9;
+        for r in result.iter().filter(|r| !r.no_activity) {
+            grand.0 += r.delivered_prs.unwrap_or(0);
+            grand.1 += r.delivered_files.unwrap_or(0);
+            grand.2 += r.delivered_added.unwrap_or(0);
+            grand.3 += r.delivered_removed.unwrap_or(0);
+            grand.4 += r.delivered_net.unwrap_or(0);
+            grand.5 += r.closed_prs.unwrap_or(0);
+            grand.6 += r.closed_added.unwrap_or(0);
+            grand.7 += r.closed_removed.unwrap_or(0);
+            grand.8 += r.closed_net.unwrap_or(0);
         }
-        result.push((
-            "GRAND TOTAL".to_string(),
-            grand.0,
-            grand.1,
-            grand.2,
-            grand.3,
-            grand.4,
-            grand.5,
-            grand.6,
-            grand.7,
-            grand.8,
-        ));
+        result.push(ModuleSummaryEntry {
+            module: "GRAND TOTAL".to_string(),
+            no_activity: false,
+            delivered_prs: Some(grand.0),
+            delivered_files: Some(grand.1),
+            delivered_added: Some(grand.2),
+            delivered_removed: Some(grand.3),
+            delivered_net: Some(grand.4),
+            closed_prs: Some(grand.5),
+            closed_added: Some(grand.6),
+            closed_removed: Some(grand.7),
+            closed_net: Some(grand.8),
+        });
     }
     result
 }
@@ -404,6 +440,23 @@ pub(super) fn opt_i64(v: Option<i64>) -> String {
 
 pub(super) fn opt_u64(v: Option<u64>) -> String {
     v.map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// Renders a Module Summary numeric cell: the value if present, or the
+/// literal text "N/A" for a pre-seeded no-activity module row (see
+/// `Row::module_no_activity`/`ModuleSummaryEntry`) -- distinct from
+/// `opt_i64`/`opt_u64`'s blank-for-`None`, which is used elsewhere (e.g.
+/// the main table's merged-only columns on `File`/`Pr` rows) and must not
+/// change, since blank there just means "not computed for this row type",
+/// not "this module has zero recorded activity".
+pub(super) fn module_cell_i64(v: Option<i64>) -> String {
+    v.map(|v| v.to_string())
+        .unwrap_or_else(|| "N/A".to_string())
+}
+
+pub(super) fn module_cell_u64(v: Option<u64>) -> String {
+    v.map(|v| v.to_string())
+        .unwrap_or_else(|| "N/A".to_string())
 }
 
 #[cfg(test)]

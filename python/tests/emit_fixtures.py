@@ -65,6 +65,7 @@ def base_row(row_type, user):
         "module_closed_lines_removed": None,
         "module_closed_lines_net": None,
         "module_closed_lines_total_change": None,
+        "module_no_activity": False,
     }
 
 

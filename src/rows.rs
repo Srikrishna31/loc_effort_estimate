@@ -138,4 +138,14 @@ pub struct Row {
     pub module_closed_lines_removed: Option<i64>,
     pub module_closed_lines_net: Option<i64>,
     pub module_closed_lines_total_change: Option<i64>,
+    /// `true` only on a `Module` row that was pre-seeded for a configured
+    /// `modules:` rule that matched zero files (see
+    /// `module_stats::build_module_rows`/`row_builders::module_row_no_activity`)
+    /// -- every other row type, and every `Module` row with real activity,
+    /// leaves this `false`. The Module Summary renderers use this to show
+    /// "N/A" instead of 0 across every numeric column and highlight the
+    /// row in red, so a configured module with no matching PRs still shows
+    /// up (rather than silently vanishing) without reading as "0 activity"
+    /// the same way a real but genuinely-idle module would.
+    pub module_no_activity: bool,
 }

@@ -225,7 +225,16 @@ until: null   # e.g. "2025-12-31"
   built and no module section/sheet appears anywhere, so it's fully
   backward compatible. When `modules` is configured, the Module Summary
   is built and rendered **by default**; pass `--no-module-summary` on the
-  CLI to skip it for a given run.
+  CLI to skip it for a given run. Every configured module always appears
+  in the summary, even one that matched zero files in the scanned data:
+  such a module is pre-seeded as a trailing row (after every module with
+  real activity, in config order, before the final `GRAND TOTAL`) with
+  `N/A` in place of every numeric field and highlighted in red (a
+  `[NO ACTIVITY]` tag in the plain-text table output, which has no color
+  concept) — this makes a misconfigured or genuinely untouched module
+  rule visible instead of silently vanishing from the report. The
+  `GRAND TOTAL` row sums only modules with real activity, so a
+  no-activity row never skews it.
 
 Don't know a user's UUID? Run `--list-members` (see below) to search the
 workspace member list by name and copy the UUID into the config.

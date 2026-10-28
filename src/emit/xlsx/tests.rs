@@ -144,6 +144,32 @@ fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
 }
 
 #[test]
+fn xlsx_module_summary_sheet_renders_no_activity_module_as_na() {
+    use crate::row_builders::module_row_no_activity;
+    use calamine::{Data, Reader};
+
+    let mut rows = sample_rows();
+    rows.push(module_row_no_activity("Util"));
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_activity.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let range = workbook.worksheet_range("Module Summary").unwrap();
+    let data_rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    // GRAND TOTAL stays the sole real row's totals (0 in this case, since
+    // sample_rows() carries no Module row of its own); Util trails it as
+    // an all-"N/A" row.
+    assert_eq!(data_rows.len(), 2);
+    let util = &data_rows[0];
+    assert_eq!(util[0].to_string(), "Util");
+    for cell in &util[1..] {
+        assert_eq!(cell.to_string(), "N/A");
+    }
+    assert_eq!(data_rows[1][0].to_string(), "GRAND TOTAL");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn xlsx_loc_report_sheet_excludes_module_rows() {
     use super::super::test_fixtures::base_row;
     use crate::rows::RowType;

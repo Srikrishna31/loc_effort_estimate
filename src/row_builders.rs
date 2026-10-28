@@ -62,6 +62,7 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
         module_closed_lines_removed: None,
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
+        module_no_activity: false,
     }
 }
 
@@ -127,6 +128,7 @@ pub(crate) fn file_row(
         module_closed_lines_removed: None,
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
+        module_no_activity: false,
     }
 }
 
@@ -204,6 +206,7 @@ pub(crate) fn summary_row(
         module_closed_lines_removed: None,
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
+        module_no_activity: false,
     }
 }
 
@@ -289,5 +292,74 @@ pub(crate) fn module_row(
         module_closed_lines_removed: Some(closed_removed),
         module_closed_lines_net: Some(closed_added - closed_removed),
         module_closed_lines_total_change: Some(closed_added + closed_removed),
+        module_no_activity: false,
+    }
+}
+
+/// Build one `RowType::Module` row for a configured module (see
+/// `config::Config::modules`) that matched zero files anywhere in the
+/// scanned data -- pre-seeded by `module_stats::build_module_rows` so
+/// every configured module always appears in the Module Summary output,
+/// rather than silently vanishing when no tracked user happened to touch
+/// it. Every numeric field is `None` (rendered as "N/A", not 0, by every
+/// renderer) and `module_no_activity` is `true`, which renderers also use
+/// to highlight the row in red.
+pub(crate) fn module_row_no_activity(module: &str) -> Row {
+    Row {
+        row_type: RowType::Module,
+        user: String::new(),
+        repo: String::new(),
+        pr_id: None,
+        title: None,
+        merged_on: None,
+        pr_state: None,
+        pr_url: None,
+        file_path: None,
+        file_status: None,
+        prs: None,
+        lines_added: 0,
+        lines_removed: 0,
+        lines_net: 0,
+        lines_total_change: 0,
+        lines_added_new: None,
+        lines_removed_new: None,
+        lines_added_modified: None,
+        lines_removed_modified: None,
+        lines_added_test: None,
+        lines_removed_test: None,
+        lines_added_production: None,
+        lines_removed_production: None,
+        comment_lines_added: None,
+        comment_lines_removed: None,
+        source_lines_added: None,
+        source_lines_removed: None,
+        blank_lines_added: None,
+        blank_lines_removed: None,
+        delivered_prs: None,
+        delivered_lines_added: None,
+        delivered_lines_removed: None,
+        delivered_lines_net: None,
+        delivered_lines_total_change: None,
+        closed_prs: None,
+        closed_lines_added: None,
+        closed_lines_removed: None,
+        closed_lines_net: None,
+        closed_lines_total_change: None,
+        module: Some(module.to_string()),
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
+        module_no_activity: true,
     }
 }

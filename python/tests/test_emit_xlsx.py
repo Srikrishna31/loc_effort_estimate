@@ -4,6 +4,7 @@ import openpyxl
 import pytest
 
 from bb_loc_report.emit.xlsx import write_xlsx
+from bb_loc_report.row_builders import module_row_no_activity
 
 from .emit_fixtures import base_row, sample_rows
 
@@ -229,3 +230,24 @@ class TestWriteXlsx:
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
         assert ws.max_row == 1 + len(sample_rows())
+
+    def test_module_summary_sheet_renders_no_activity_module_as_na(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + [
+            _module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2),
+            module_row_no_activity("Util"),
+        ]
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Module Summary"]
+        assert [ws.cell(row=3, column=c).value for c in range(1, 11)] == [
+            "Util", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",
+        ]
+        util_cell = ws.cell(row=3, column=1)
+        assert util_cell.font.color.rgb[-6:] == "B00000"
+        assert util_cell.fill.start_color.rgb[-6:] == "FDECEA"
+        # Util's zero activity doesn't corrupt GRAND TOTAL, which still
+        # follows and equals Comms' totals alone.
+        assert [ws.cell(row=4, column=c).value for c in range(1, 11)] == [
+            "GRAND TOTAL", 2, 3, 40, 5, 35, 1, 7, 2, 5,
+        ]

@@ -47,6 +47,21 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
         closed_lines_removed: None,
         closed_lines_net: None,
         closed_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
     }
 }
 
@@ -97,6 +112,21 @@ pub(crate) fn file_row(
         closed_lines_removed: None,
         closed_lines_net: None,
         closed_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
     }
 }
 
@@ -159,5 +189,105 @@ pub(crate) fn summary_row(
         closed_lines_removed: Some(closed.removed),
         closed_lines_net: Some(closed.added - closed.removed),
         closed_lines_total_change: Some(closed.total_change()),
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
+    }
+}
+
+/// Build one `RowType::Module` row for the optional per-module LOC summary
+/// (see `module_stats::build_module_rows`). `lines_added`/`lines_removed`/
+/// `lines_net`/`lines_total_change`/`module_prs`/`module_file_count` are
+/// this module's combined (delivered + closed) figures across every
+/// matched PR, reusing the same fields every other row type uses for its
+/// headline figures (rather than adding a parallel set just for this row
+/// type) -- carried internally and in CSV/JSON's flat column dump, but
+/// intentionally never shown in the human-facing Module Summary renderers
+/// (table/Markdown/HTML/XLSX), since it's always exactly
+/// `module_delivered_*` + `module_closed_*`, same arithmetic pattern as
+/// `summary_row`'s `effort_*`/`delivered_*`/`closed_*`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn module_row(
+    module: &str,
+    delivered_prs: u64,
+    delivered_file_count: u64,
+    delivered_added: i64,
+    delivered_removed: i64,
+    closed_prs: u64,
+    closed_file_count: u64,
+    closed_added: i64,
+    closed_removed: i64,
+) -> Row {
+    let total_prs = delivered_prs + closed_prs;
+    let total_file_count = delivered_file_count + closed_file_count;
+    let total_added = delivered_added + closed_added;
+    let total_removed = delivered_removed + closed_removed;
+    Row {
+        row_type: RowType::Module,
+        user: String::new(),
+        repo: String::new(),
+        pr_id: None,
+        title: None,
+        merged_on: None,
+        pr_state: None,
+        pr_url: None,
+        file_path: None,
+        file_status: None,
+        prs: None,
+        lines_added: total_added,
+        lines_removed: total_removed,
+        lines_net: total_added - total_removed,
+        lines_total_change: total_added + total_removed,
+        lines_added_new: None,
+        lines_removed_new: None,
+        lines_added_modified: None,
+        lines_removed_modified: None,
+        lines_added_test: None,
+        lines_removed_test: None,
+        lines_added_production: None,
+        lines_removed_production: None,
+        comment_lines_added: None,
+        comment_lines_removed: None,
+        source_lines_added: None,
+        source_lines_removed: None,
+        blank_lines_added: None,
+        blank_lines_removed: None,
+        delivered_prs: None,
+        delivered_lines_added: None,
+        delivered_lines_removed: None,
+        delivered_lines_net: None,
+        delivered_lines_total_change: None,
+        closed_prs: None,
+        closed_lines_added: None,
+        closed_lines_removed: None,
+        closed_lines_net: None,
+        closed_lines_total_change: None,
+        module: Some(module.to_string()),
+        module_prs: Some(total_prs),
+        module_file_count: Some(total_file_count),
+        module_delivered_prs: Some(delivered_prs),
+        module_delivered_file_count: Some(delivered_file_count),
+        module_delivered_lines_added: Some(delivered_added),
+        module_delivered_lines_removed: Some(delivered_removed),
+        module_delivered_lines_net: Some(delivered_added - delivered_removed),
+        module_delivered_lines_total_change: Some(delivered_added + delivered_removed),
+        module_closed_prs: Some(closed_prs),
+        module_closed_file_count: Some(closed_file_count),
+        module_closed_lines_added: Some(closed_added),
+        module_closed_lines_removed: Some(closed_removed),
+        module_closed_lines_net: Some(closed_added - closed_removed),
+        module_closed_lines_total_change: Some(closed_added + closed_removed),
     }
 }

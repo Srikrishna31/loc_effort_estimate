@@ -152,8 +152,91 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
         RowType::Total => Some("total"),
         RowType::GrandTotal => Some("grand-total"),
         RowType::File => Some("file-row"),
-        RowType::Pr => None,
+        RowType::Pr | RowType::Module => None,
     }
+}
+
+/// The columns of the optional per-module LOC summary (only rendered when
+/// at least one `Module` row is present, i.e. `modules:` was configured --
+/// see `config::Config::modules`). Breaks out Delivered (merged-only) from
+/// Closed (declined-only), mirroring the `delivered_*`/`closed_*`
+/// convention used by the subtotal/total/grand_total rows (see
+/// `delivered_summary_headers`). Deliberately has no "Worked On" column
+/// group: it's always exactly Delivered + Closed, so showing it would
+/// just restate the other two groups' sum.
+pub(super) fn module_summary_headers() -> [&'static str; 10] {
+    [
+        "Module",
+        "Delivered PRs",
+        "Delivered Files",
+        "Delivered Lines Added",
+        "Delivered Lines Removed",
+        "Delivered Lines Net",
+        "Closed PRs",
+        "Closed Lines Added",
+        "Closed Lines Removed",
+        "Closed Lines Net",
+    ]
+}
+
+/// `Module` rows in the order they appear in `rows` (already deterministic
+/// from `module_stats::build_module_rows`), projected onto
+/// `module_summary_headers`' column order, followed by a final
+/// `"GRAND TOTAL"` entry summing every module -- same pattern as
+/// `delivered_summary_rows`'s trailing grand total. Shared by
+/// `render_markdown`, `render_html`, and the XLSX "Module Summary" sheet.
+/// Returns an empty `Vec` (no grand total appended either) when there are
+/// no `Module` rows at all, so callers' existing `is_empty()` checks still
+/// work unchanged.
+#[allow(clippy::type_complexity)]
+pub(super) fn module_summary_rows(
+    rows: &[Row],
+) -> Vec<(String, u64, u64, i64, i64, i64, u64, i64, i64, i64)> {
+    let mut result: Vec<(String, u64, u64, i64, i64, i64, u64, i64, i64, i64)> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::Module))
+        .map(|r| {
+            (
+                r.module.clone().unwrap_or_default(),
+                r.module_delivered_prs.unwrap_or(0),
+                r.module_delivered_file_count.unwrap_or(0),
+                r.module_delivered_lines_added.unwrap_or(0),
+                r.module_delivered_lines_removed.unwrap_or(0),
+                r.module_delivered_lines_net.unwrap_or(0),
+                r.module_closed_prs.unwrap_or(0),
+                r.module_closed_lines_added.unwrap_or(0),
+                r.module_closed_lines_removed.unwrap_or(0),
+                r.module_closed_lines_net.unwrap_or(0),
+            )
+        })
+        .collect();
+    if !result.is_empty() {
+        let mut grand = (0u64, 0u64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64);
+        for r in &result {
+            grand.0 += r.1;
+            grand.1 += r.2;
+            grand.2 += r.3;
+            grand.3 += r.4;
+            grand.4 += r.5;
+            grand.5 += r.6;
+            grand.6 += r.7;
+            grand.7 += r.8;
+            grand.8 += r.9;
+        }
+        result.push((
+            "GRAND TOTAL".to_string(),
+            grand.0,
+            grand.1,
+            grand.2,
+            grand.3,
+            grand.4,
+            grand.5,
+            grand.6,
+            grand.7,
+            grand.8,
+        ));
+    }
+    result
 }
 
 /// The 10 visible columns of the Delivered (Merged) Summary table (used by

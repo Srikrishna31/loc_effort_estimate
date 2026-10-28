@@ -1,6 +1,8 @@
 from bb_loc_report.filters import (
     DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_TEST_FILE_PATTERNS,
+    build_module_matchers,
+    classify_module,
     is_excluded,
     is_test_file,
     matches_branch,
@@ -113,3 +115,44 @@ class TestMatchesBranch:
 
     def test_empty_branch_never_matches(self):
         assert matches_branch("", ["*"]) is False
+
+
+def _module_rule(name, patterns):
+    return {"name": name, "patterns": patterns}
+
+
+class TestBuildModuleMatchers:
+    def test_none_is_empty(self):
+        assert build_module_matchers(None) == []
+
+    def test_empty_list_is_empty(self):
+        assert build_module_matchers([]) == []
+
+    def test_builds_name_pattern_pairs(self):
+        matchers = build_module_matchers([_module_rule("Comms", ["src/comms/**"])])
+        assert matchers == [("Comms", ["src/comms/**"])]
+
+
+class TestClassifyModule:
+    def test_falls_back_to_other_with_no_matchers(self):
+        assert classify_module("src/comms/handler.c", []) == "(other)"
+
+    def test_matches_first_configured_rule(self):
+        matchers = build_module_matchers([
+            _module_rule("Comms", ["src/comms/**"]),
+            _module_rule("Diagnostics", ["src/diag/**", "src/uds/**"]),
+        ])
+        assert classify_module("src/comms/uds/handler.c", matchers) == "Comms"
+        assert classify_module("src/diag/report.c", matchers) == "Diagnostics"
+        assert classify_module("src/uds/session.c", matchers) == "Diagnostics"
+
+    def test_unmatched_file_falls_back_to_other(self):
+        matchers = build_module_matchers([_module_rule("Comms", ["src/comms/**"])])
+        assert classify_module("src/misc/util.c", matchers) == "(other)"
+
+    def test_first_rule_wins_on_overlap(self):
+        matchers = build_module_matchers([
+            _module_rule("Everything", ["src/**"]),
+            _module_rule("Comms", ["src/comms/**"]),
+        ])
+        assert classify_module("src/comms/handler.c", matchers) == "Everything"

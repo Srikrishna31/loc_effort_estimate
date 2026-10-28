@@ -150,6 +150,14 @@ def parse_args():
         "sheet or an .html outfile's report; off by default since charts "
         "increase file size and generation time",
     )
+    p.add_argument(
+        "--no-module-summary",
+        action="store_true",
+        dest="no_module_summary",
+        help="skip the \"Module Summary\" section/sheet even when `modules:` "
+        "is configured; the module summary is built and rendered by "
+        "default whenever `modules:` is present, so this is the opt-out",
+    )
     verbosity = p.add_mutually_exclusive_group()
     verbosity.add_argument(
         "--quiet",

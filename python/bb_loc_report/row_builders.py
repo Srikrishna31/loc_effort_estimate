@@ -46,6 +46,21 @@ def pr_row(name: str, repo: str, pr: dict) -> dict:
         "delivered_lines_removed": None,
         "delivered_lines_net": None,
         "delivered_lines_total_change": None,
+        "module": None,
+        "module_prs": None,
+        "module_file_count": None,
+        "module_delivered_prs": None,
+        "module_delivered_file_count": None,
+        "module_delivered_lines_added": None,
+        "module_delivered_lines_removed": None,
+        "module_delivered_lines_net": None,
+        "module_delivered_lines_total_change": None,
+        "module_closed_prs": None,
+        "module_closed_file_count": None,
+        "module_closed_lines_added": None,
+        "module_closed_lines_removed": None,
+        "module_closed_lines_net": None,
+        "module_closed_lines_total_change": None,
     }
 
 
@@ -90,6 +105,21 @@ def file_row(name: str, repo: str, pr_id: int, pr_state: str, f: dict) -> dict:
         "delivered_lines_removed": None,
         "delivered_lines_net": None,
         "delivered_lines_total_change": None,
+        "module": None,
+        "module_prs": None,
+        "module_file_count": None,
+        "module_delivered_prs": None,
+        "module_delivered_file_count": None,
+        "module_delivered_lines_added": None,
+        "module_delivered_lines_removed": None,
+        "module_delivered_lines_net": None,
+        "module_delivered_lines_total_change": None,
+        "module_closed_prs": None,
+        "module_closed_file_count": None,
+        "module_closed_lines_added": None,
+        "module_closed_lines_removed": None,
+        "module_closed_lines_net": None,
+        "module_closed_lines_total_change": None,
     }
 
 
@@ -147,6 +177,107 @@ def summary_row(row_type: str, name: str, repo: str, merged: dict, closed: dict,
         "delivered_lines_removed": merged["removed"],
         "delivered_lines_net": merged["added"] - merged["removed"],
         "delivered_lines_total_change": merged["added"] + merged["removed"],
+        "module": None,
+        "module_prs": None,
+        "module_file_count": None,
+        "module_delivered_prs": None,
+        "module_delivered_file_count": None,
+        "module_delivered_lines_added": None,
+        "module_delivered_lines_removed": None,
+        "module_delivered_lines_net": None,
+        "module_delivered_lines_total_change": None,
+        "module_closed_prs": None,
+        "module_closed_file_count": None,
+        "module_closed_lines_added": None,
+        "module_closed_lines_removed": None,
+        "module_closed_lines_net": None,
+        "module_closed_lines_total_change": None,
+    }
+
+
+def module_row(
+    module: str,
+    delivered_prs: int,
+    delivered_file_count: int,
+    delivered_added: int,
+    delivered_removed: int,
+    closed_prs: int,
+    closed_file_count: int,
+    closed_added: int,
+    closed_removed: int,
+) -> dict:
+    """Build one "module" row for the optional per-module LOC summary (see
+    module_stats.build_module_rows): `delivered_*` is this module's
+    merged-only totals across every matched PR, `closed_*` is the
+    closed-only totals, mirroring the same merged/closed split
+    `summary_row` already applies to subtotal/total/grand_total rows. The
+    generic `lines_added`/`lines_removed`/`lines_net`/`lines_total_change`
+    keys (reused from every other row type's headline figures) still carry
+    this module's combined (delivered + closed) total internally -- used
+    by CSV/JSON's flat column dump -- but the human-facing Module Summary
+    renderers (table/Markdown/HTML/XLSX) only ever display the
+    `module_delivered_*`/`module_closed_*` breakdown, not this combined
+    figure, since it's always exactly their sum.
+    """
+    total_prs = delivered_prs + closed_prs
+    total_file_count = delivered_file_count + closed_file_count
+    total_added = delivered_added + closed_added
+    total_removed = delivered_removed + closed_removed
+    return {
+        "row_type": "module",
+        "user": "",
+        "repo": "",
+        "pr_id": None,
+        "title": None,
+        "merged_on": None,
+        "pr_state": None,
+        "pr_url": None,
+        "file_path": None,
+        "file_status": None,
+        "prs": None,
+        "lines_added": total_added,
+        "lines_removed": total_removed,
+        "lines_net": total_added - total_removed,
+        "lines_total_change": total_added + total_removed,
+        "lines_added_new": None,
+        "lines_removed_new": None,
+        "lines_added_modified": None,
+        "lines_removed_modified": None,
+        "lines_added_test": None,
+        "lines_removed_test": None,
+        "lines_added_production": None,
+        "lines_removed_production": None,
+        "comment_lines_added": None,
+        "comment_lines_removed": None,
+        "source_lines_added": None,
+        "source_lines_removed": None,
+        "blank_lines_added": None,
+        "blank_lines_removed": None,
+        "closed_prs": None,
+        "closed_lines_added": None,
+        "closed_lines_removed": None,
+        "closed_lines_net": None,
+        "closed_lines_total_change": None,
+        "delivered_prs": None,
+        "delivered_lines_added": None,
+        "delivered_lines_removed": None,
+        "delivered_lines_net": None,
+        "delivered_lines_total_change": None,
+        "module": module,
+        "module_prs": total_prs,
+        "module_file_count": total_file_count,
+        "module_delivered_prs": delivered_prs,
+        "module_delivered_file_count": delivered_file_count,
+        "module_delivered_lines_added": delivered_added,
+        "module_delivered_lines_removed": delivered_removed,
+        "module_delivered_lines_net": delivered_added - delivered_removed,
+        "module_delivered_lines_total_change": delivered_added + delivered_removed,
+        "module_closed_prs": closed_prs,
+        "module_closed_file_count": closed_file_count,
+        "module_closed_lines_added": closed_added,
+        "module_closed_lines_removed": closed_removed,
+        "module_closed_lines_net": closed_added - closed_removed,
+        "module_closed_lines_total_change": closed_added + closed_removed,
     }
 
 

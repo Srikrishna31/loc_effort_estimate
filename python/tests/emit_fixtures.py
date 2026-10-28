@@ -5,7 +5,11 @@ total.
 """
 
 
-def _base_row(row_type, user):
+def base_row(row_type, user):
+    """Public, reusable base row for individual tests that need to build a
+    one-off row (e.g. a "module" row) on top of the common defaults, same
+    shape as the Rust `test_fixtures::base_row`.
+    """
     return {
         "row_type": row_type,
         "user": user,
@@ -46,7 +50,25 @@ def _base_row(row_type, user):
         "delivered_lines_removed": None,
         "delivered_lines_net": None,
         "delivered_lines_total_change": None,
+        "module": None,
+        "module_prs": None,
+        "module_file_count": None,
+        "module_delivered_prs": None,
+        "module_delivered_file_count": None,
+        "module_delivered_lines_added": None,
+        "module_delivered_lines_removed": None,
+        "module_delivered_lines_net": None,
+        "module_delivered_lines_total_change": None,
+        "module_closed_prs": None,
+        "module_closed_file_count": None,
+        "module_closed_lines_added": None,
+        "module_closed_lines_removed": None,
+        "module_closed_lines_net": None,
+        "module_closed_lines_total_change": None,
     }
+
+
+_base_row = base_row
 
 
 def sample_rows():

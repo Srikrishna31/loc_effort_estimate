@@ -168,6 +168,45 @@ class TestMainEndToEnd:
         assert grand_total["lines_added"] == 20
 
     @responses.activate
+    def test_module_summary_built_by_default_when_modules_configured(
+        self, tmp_path, monkeypatch
+    ):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(
+            config_path,
+            modules=[{"name": "Src", "patterns": ["src/**"]}],
+        )
+        _mock_bitbucket_backend()
+
+        _run_main(["--config", config_path, "--outfile", outfile, "--quiet"], monkeypatch)
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        module_rows = [r for r in rows if r["row_type"] == "module"]
+        assert len(module_rows) == 1
+        assert module_rows[0]["module"] == "Src"
+
+    @responses.activate
+    def test_no_module_summary_flag_skips_module_rows(self, tmp_path, monkeypatch):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = str(tmp_path / "report.json")
+        _config_yaml(
+            config_path,
+            modules=[{"name": "Src", "patterns": ["src/**"]}],
+        )
+        _mock_bitbucket_backend()
+
+        _run_main(
+            ["--config", config_path, "--outfile", outfile, "--no-module-summary", "--quiet"],
+            monkeypatch,
+        )
+
+        with open(outfile) as f:
+            rows = json.load(f)
+        assert not any(r["row_type"] == "module" for r in rows)
+
+    @responses.activate
     def test_verbose_flag_prints_extra_detail(self, tmp_path, monkeypatch, capsys):
         config_path = str(tmp_path / "report_settings.yaml")
         _config_yaml(config_path)

@@ -5,7 +5,36 @@ import pytest
 
 from bb_loc_report.emit.xlsx import write_xlsx
 
-from .emit_fixtures import sample_rows
+from .emit_fixtures import base_row, sample_rows
+
+
+def _module_row(
+    module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+    closed_prs=0, closed_files=0, closed_added=0, closed_removed=0,
+):
+    row = base_row("module", "")
+    row["module"] = module
+    row["module_delivered_prs"] = delivered_prs
+    row["module_delivered_file_count"] = delivered_files
+    row["module_delivered_lines_added"] = delivered_added
+    row["module_delivered_lines_removed"] = delivered_removed
+    row["module_delivered_lines_net"] = delivered_added - delivered_removed
+    row["module_delivered_lines_total_change"] = delivered_added + delivered_removed
+    row["module_closed_prs"] = closed_prs
+    row["module_closed_file_count"] = closed_files
+    row["module_closed_lines_added"] = closed_added
+    row["module_closed_lines_removed"] = closed_removed
+    row["module_closed_lines_net"] = closed_added - closed_removed
+    row["module_closed_lines_total_change"] = closed_added + closed_removed
+    row["module_prs"] = delivered_prs + closed_prs
+    row["module_file_count"] = delivered_files + closed_files
+    total_added = delivered_added + closed_added
+    total_removed = delivered_removed + closed_removed
+    row["lines_added"] = total_added
+    row["lines_removed"] = total_removed
+    row["lines_net"] = total_added - total_removed
+    row["lines_total_change"] = total_added + total_removed
+    return row
 
 
 class TestWriteXlsx:
@@ -165,3 +194,38 @@ class TestWriteXlsx:
             write_xlsx(sample_rows(), outfile, charts=False)
         assert exc_info.value.code == 1
         assert "openpyxl" in capsys.readouterr().err
+
+    def test_no_module_summary_sheet_without_module_rows(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        write_xlsx(sample_rows(), outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        assert "Module Summary" not in wb.sheetnames
+
+    def test_module_summary_sheet_added_when_module_rows_present(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        assert wb.sheetnames == ["Delivered", "LOC Report", "Module Summary", "Legend"]
+        ws = wb["Module Summary"]
+        assert [ws.cell(row=1, column=c).value for c in range(1, 11)] == [
+            "Module", "Delivered PRs", "Delivered Files",
+            "Delivered Lines Added", "Delivered Lines Removed", "Delivered Lines Net",
+            "Closed PRs", "Closed Lines Added", "Closed Lines Removed", "Closed Lines Net",
+        ]
+        assert [ws.cell(row=2, column=c).value for c in range(1, 11)] == [
+            "Comms", 2, 3, 40, 5, 35, 1, 7, 2, 5,
+        ]
+        # A single module's totals equal the trailing GRAND TOTAL row's.
+        assert [ws.cell(row=3, column=c).value for c in range(1, 11)] == [
+            "GRAND TOTAL", 2, 3, 40, 5, 35, 1, 7, 2, 5,
+        ]
+        assert ws.max_row == 3
+
+    def test_module_rows_excluded_from_loc_report_sheet(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["LOC Report"]
+        assert ws.max_row == 1 + len(sample_rows())

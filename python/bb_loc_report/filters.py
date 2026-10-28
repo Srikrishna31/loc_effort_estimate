@@ -3,6 +3,12 @@ line-stats summarizers.
 """
 import fnmatch
 
+# Classification name used for a changed file that doesn't match any
+# configured module rule's patterns -- the catch-all bucket for the
+# per-module LOC summary (`modules:` config key; see
+# `module_stats.build_module_rows`).
+OTHER_MODULE = "(other)"
+
 # Files matching any of these glob patterns (matched against the full path
 # and against the basename) are dropped from every LOC total, so generated
 # build metadata doesn't inflate a contributor's numbers. Overridable via
@@ -103,3 +109,27 @@ def matches_branch(branch: str, patterns: list[str]) -> bool:
     rather than a file path. A readability alias, like is_test_file.
     """
     return is_excluded(branch, patterns)
+
+
+def build_module_matchers(modules: list[dict] | None) -> list[tuple[str, list[str]]]:
+    """Compile config's `modules:` list (if present) into (name, patterns)
+    pairs ready for classify_module. Returns an empty list when `modules`
+    is absent or empty, which classify_module/callers treat as "no module
+    classification configured" (distinct from "every file is `(other)`",
+    since the caller decides whether to build a module summary at all
+    based on whether this list is non-empty).
+    """
+    if not modules:
+        return []
+    return [(m["name"], m["patterns"]) for m in modules]
+
+
+def classify_module(path: str, matchers: list[tuple[str, list[str]]]) -> str:
+    """Classify a changed file's path against the first matching module
+    rule (config order, first match wins); falls back to OTHER_MODULE
+    when no rule matches (or `matchers` is empty).
+    """
+    for name, patterns in matchers:
+        if is_excluded(path, patterns):
+            return name
+    return OTHER_MODULE

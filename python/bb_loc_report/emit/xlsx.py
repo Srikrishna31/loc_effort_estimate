@@ -6,7 +6,7 @@ openpyxl.
 import sys
 
 from .legend import legend_columns
-from .shared import compute_serial_numbers, has_file_rows
+from .shared import compute_serial_numbers, has_file_rows, module_summary_headers, module_summary_rows
 
 
 def write_xlsx(rows, outfile, charts=False):
@@ -75,6 +75,10 @@ def write_xlsx(rows, outfile, charts=False):
     title_col = 3
 
     for r, serial in zip(rows, serials):
+        if r["row_type"] == "module":
+            # Module rows have no user/repo/PR data -- they belong on
+            # their own "Module Summary" sheet below, not this one.
+            continue
         merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
         title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
         row_values = [serial, r["user"], title_or_file]
@@ -129,6 +133,8 @@ def write_xlsx(rows, outfile, charts=False):
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
+    _write_module_summary_sheet(wb, rows, Font, grand_total_fill)
+
     legend_ws = wb.create_sheet("Legend")
     legend_ws.column_dimensions["A"].width = 42
     legend_ws.column_dimensions["B"].width = 110
@@ -140,6 +146,45 @@ def write_xlsx(rows, outfile, charts=False):
         legend_ws.cell(row=legend_ws.max_row, column=1).font = Font(bold=True)
 
     wb.save(outfile)
+
+
+def _write_module_summary_sheet(wb, rows, Font, grand_total_fill):
+    """The optional "Module Summary" sheet (only added when at least one
+    "module" row is present, i.e. `modules:` was configured -- see
+    config.load_config/module_stats.build_module_rows): one row per
+    configured module (plus the built-in "(other)" catch-all, always
+    last), with a delivered (merged-only)/closed breakdown, mirroring the
+    "Delivered" sheet's merged/closed split, followed by a final
+    "GRAND TOTAL" row summing every module (see module_summary_rows),
+    same pattern as the "Delivered" sheet's trailing grand total. No
+    "Worked On" column group: it's always exactly Delivered + Closed.
+    """
+    module_rows = module_summary_rows(rows)
+    if not module_rows:
+        return
+
+    sheet = wb.create_sheet("Module Summary")
+    headers = module_summary_headers()
+    sheet.append(headers)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+
+    for (
+        module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+        delivered_net, closed_prs, closed_added, closed_removed, closed_net,
+    ) in module_rows:
+        sheet.append([
+            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
+        ])
+        if module == "GRAND TOTAL":
+            for cell in sheet[sheet.max_row]:
+                cell.font = Font(bold=True)
+                cell.fill = grand_total_fill
+
+    widths = [24, 14, 14, 16, 16, 14, 10, 16, 16, 14]
+    for i, w in enumerate(widths, start=1):
+        sheet.column_dimensions[sheet.cell(row=1, column=i).column_letter].width = w
 
 
 def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):

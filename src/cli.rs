@@ -165,6 +165,12 @@ pub struct Args {
     #[arg(long)]
     pub charts: bool,
 
+    /// skip the "Module Summary" section/sheet even when `modules:` is
+    /// configured; the module summary is built and rendered by default
+    /// whenever `modules:` is present, so this is the opt-out
+    #[arg(long)]
+    pub no_module_summary: bool,
+
     /// suppress progress/status output on stderr (fatal errors and
     /// warnings are still shown); the report itself (stdout, or --outfile)
     /// is unaffected either way
@@ -199,6 +205,7 @@ mod tests {
         assert!(!args.file_details);
         assert!(!args.line_stats);
         assert!(!args.charts);
+        assert!(!args.no_module_summary);
         assert!(!args.quiet);
         assert!(!args.verbose);
     }
@@ -270,6 +277,12 @@ mod tests {
     fn parses_charts_flag() {
         let args = Args::parse_from(["bb_loc_report", "--charts"]);
         assert!(args.charts);
+    }
+
+    #[test]
+    fn parses_no_module_summary_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--no-module-summary"]);
+        assert!(args.no_module_summary);
     }
 
     #[test]

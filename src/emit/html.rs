@@ -6,9 +6,10 @@ use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::legend_columns;
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, row_style_class,
+    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers,
+    module_summary_headers, module_summary_rows, row_style_class,
 };
-use crate::rows::Row;
+use crate::rows::{Row, RowType};
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -200,7 +201,11 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str(&format!("<th>{}</th>", html_escape(h)));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
-    for (r, serial) in rows.iter().zip(serials.iter()) {
+    for (r, serial) in rows
+        .iter()
+        .zip(serials.iter())
+        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
+    {
         let class_attr = row_style_class(r.row_type)
             .map(|c| format!(" class=\"{c}\""))
             .unwrap_or_default();
@@ -225,6 +230,39 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str("</tr>\n");
     }
     out.push_str("</tbody>\n</table>\n");
+
+    let module_rows = module_summary_rows(rows);
+    if !module_rows.is_empty() {
+        out.push_str("<h2>Module Summary</h2>\n<table>\n<thead><tr>");
+        for h in module_summary_headers() {
+            out.push_str(&format!("<th>{}</th>", html_escape(h)));
+        }
+        out.push_str("</tr></thead>\n<tbody>\n");
+        for (
+            module,
+            delivered_prs,
+            delivered_files,
+            delivered_added,
+            delivered_removed,
+            delivered_net,
+            closed_prs,
+            total_added,
+            total_removed,
+            total_net,
+        ) in module_rows
+        {
+            let class_attr = if module == "GRAND TOTAL" {
+                " class=\"grand-total\""
+            } else {
+                ""
+            };
+            out.push_str(&format!(
+                "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
+                html_escape(&module)
+            ));
+        }
+        out.push_str("</tbody>\n</table>\n");
+    }
 
     out.push_str(
         "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
@@ -299,6 +337,55 @@ mod tests {
         let text = render_html(&rows, false);
         assert!(!text.contains("<th>File Status</th>"));
         assert!(text.contains("<th>S.No</th><th>User</th><th>Title / File</th><th>Merged On</th>"));
+    }
+
+    #[test]
+    fn html_renders_module_summary_section_when_present() {
+        use super::super::test_fixtures::base_row;
+        let mut rows = sample_rows();
+        let mut m = base_row(RowType::Module, "");
+        m.module = Some("Comms".to_string());
+        m.module_prs = Some(3);
+        m.module_file_count = Some(4);
+        m.lines_added = 47;
+        m.lines_removed = 6;
+        m.lines_net = 41;
+        m.module_delivered_prs = Some(2);
+        m.module_delivered_file_count = Some(3);
+        m.module_delivered_lines_added = Some(40);
+        m.module_delivered_lines_removed = Some(5);
+        m.module_delivered_lines_net = Some(35);
+        m.module_closed_prs = Some(1);
+        m.module_closed_lines_added = Some(7);
+        m.module_closed_lines_removed = Some(1);
+        m.module_closed_lines_net = Some(6);
+        rows.push(m);
+
+        let text = render_html(&rows, false);
+        assert!(text.contains("<h2>Module Summary</h2>"));
+        assert!(text.contains("<th>Module</th><th>Delivered PRs</th><th>Delivered Files</th>"));
+        assert!(!text.contains("Worked On"));
+        assert!(text.contains(
+            "<tr><td>Comms</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
+        ));
+        // A single module's totals equal the GRAND TOTAL row's, styled the
+        // same as the main table's grand-total row.
+        assert!(text.contains(
+            "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
+        ));
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let module_idx = text.find("<h2>Module Summary</h2>").unwrap();
+        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
+        assert!(report_idx < module_idx);
+        assert!(module_idx < legend_idx);
+        let report_section = &text[report_idx..module_idx];
+        assert!(!report_section.contains("Comms"));
+    }
+
+    #[test]
+    fn html_omits_module_summary_section_when_absent() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("Module Summary"));
     }
 
     #[test]

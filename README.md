@@ -20,8 +20,10 @@ implement the same CLI flags, hit the same Bitbucket Cloud REST API, and
 produce byte-for-byte identical table output.
 
 See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
-diff lines, and [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for
-future enhancements (none implemented yet).
+diff lines, [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for future
+enhancements, and [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
+for the dedicated plan to fetch PR comments and analyze review
+effectiveness/sentiment (none of this is implemented yet).
 
 ---
 
@@ -151,6 +153,21 @@ until: null   # e.g. "2025-12-31"
 #     block_end: "*/"         # optional; block comment closing token (pairs with block_start)
 #   "Jenkinsfile":
 #     line_prefixes: ["//"]
+
+# Optional: group changed files into named modules for a flat
+# "Module Summary" section/sheet (Delivered/Closed PRs/files/lines
+# added/removed/net per module, across every tracked user and repo).
+# Each rule's `patterns` list
+# uses the same glob matching as exclude_patterns (full path or basename);
+# the first matching rule wins. A file matching no rule falls into a
+# built-in "(other)" catch-all, which always sorts last in the summary,
+# after every configured module. Omitting this key entirely skips building
+# any module summary -- fully backward compatible.
+# modules:
+#   - name: Comms
+#     patterns: ["src/comms/**"]
+#   - name: Diagnostics
+#     patterns: ["src/diag/**", "src/uds/**"]
 ```
 
 - `workspace` — a single Bitbucket workspace slug.
@@ -194,6 +211,21 @@ until: null   # e.g. "2025-12-31"
   for the built-in list and full details): unmentioned extensions keep
   their built-in style, a mentioned one is fully replaced. Each entry
   needs at least one of `line_prefixes` or `block_start`.
+- `modules` — optional list of `{name, patterns}` rules grouping changed
+  files into named modules for a flat "Module Summary" section/sheet
+  (table/Markdown/HTML/XLSX) with Delivered/Closed PR/file/lines figures
+  per module (no separate "Worked On" total — it would always be exactly
+  Delivered + Closed), and matching `module_*` columns (CSV/JSON).
+  `patterns` uses the same glob
+  matching as `exclude_patterns` (full path or basename); rules are
+  checked in order, first match wins, and an unmatched file falls into a
+  built-in `"(other)"` catch-all, which always sorts last in the summary
+  regardless of config order or when it was first encountered. No
+  built-in default: omitting this key entirely means no module rows are
+  built and no module section/sheet appears anywhere, so it's fully
+  backward compatible. When `modules` is configured, the Module Summary
+  is built and rendered **by default**; pass `--no-module-summary` on the
+  CLI to skip it for a given run.
 
 Don't know a user's UUID? Run `--list-members` (see below) to search the
 workspace member list by name and copy the UUID into the config.
@@ -217,6 +249,7 @@ Both implementations accept the same flags:
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
 | `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
+| `--no-module-summary` | Skip the "Module Summary" section/sheet even when `modules` is configured. The module summary is built and rendered **by default** whenever `modules` is present; this is the opt-out for a single run |
 | `--quiet` | Suppress progress/status output on stderr (fatal errors and warnings are still shown); the report itself (stdout, or `--outfile`) is unaffected either way. Mutually exclusive with `--verbose` |
 | `--verbose` | Show extra detail on stderr beyond the default progress output (currently: per-PR fetch timing). Mutually exclusive with `--quiet` |
 

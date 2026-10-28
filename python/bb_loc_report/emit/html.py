@@ -13,6 +13,8 @@ from .shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_summary_headers,
+    module_summary_rows,
     row_style_class,
 )
 
@@ -176,6 +178,8 @@ def render_html(rows, charts=False):
         out.append(f"<th>{_html_escape(h)}</th>")
     out.append("</tr></thead>\n<tbody>\n")
     for r, serial in zip(rows, serials):
+        if r["row_type"] == "module":
+            continue
         cls = row_style_class(r["row_type"])
         class_attr = f' class="{cls}"' if cls else ""
         out.append(f"<tr{class_attr}>")
@@ -193,6 +197,26 @@ def render_html(rows, charts=False):
                 out.append(f"<td>{_html_escape(c)}</td>")
         out.append("</tr>\n")
     out.append("</tbody>\n</table>\n")
+
+    module_rows = module_summary_rows(rows)
+    if module_rows:
+        out.append("<h2>Module Summary</h2>\n<table>\n<thead><tr>")
+        for h in module_summary_headers():
+            out.append(f"<th>{_html_escape(h)}</th>")
+        out.append("</tr></thead>\n<tbody>\n")
+        for (
+            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
+        ) in module_rows:
+            class_attr = ' class="grand-total"' if module == "GRAND TOTAL" else ""
+            out.append(
+                f"<tr{class_attr}><td>{_html_escape(module)}</td><td>{delivered_prs}</td>"
+                f"<td>{delivered_files}</td><td>{delivered_added}</td>"
+                f"<td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td>"
+                f"<td>{closed_added}</td><td>{closed_removed}</td>"
+                f"<td>{closed_net}</td></tr>\n"
+            )
+        out.append("</tbody>\n</table>\n")
 
     out.append(
         "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n"

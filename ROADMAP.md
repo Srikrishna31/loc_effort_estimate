@@ -5,7 +5,10 @@ candidate future feature with enough detail to estimate effort and start
 an implementation plan from, but **nothing here has been built yet**. For
 what the tool does today, see [`README.md`](./README.md); for how
 `--line-stats` classification works today, see
-[`LINE_STATS.md`](./LINE_STATS.md).
+[`LINE_STATS.md`](./LINE_STATS.md); for the larger, dedicated plan to
+fetch PR comments and analyze review effectiveness/sentiment, see
+[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md) instead
+of this file.
 
 Each entry has:
 - **What** — the feature in one paragraph.
@@ -177,6 +180,66 @@ inline-SVG charts), rather than a new flag:
 
 Median was left out of scope (not requested; would need the per-PR list
 retained past subtotal/total aggregation).
+
+---
+
+### 1.6 Module-wise summary of changes — ✅ implemented
+**What:** An optional flat per-module LOC summary (not a module×user
+matrix): one row per configured module, with Delivered (merged-only) and
+Closed (declined-only) PR/file/lines added/removed/net totals across every
+tracked user and repo — the same delivered/closed convention already used
+by subtotal/total/grand_total rows. No separate "Worked On" column group
+(it would always be exactly Delivered + Closed, so it was dropped as
+redundant/confusing per user feedback); the built-in `"(other)"`
+catch-all module always sorts last, after every configured module,
+regardless of config order or when it was first encountered.
+
+**Why:** A reviewer or lead often wants "how much changed in Comms vs.
+Diagnostics this period" as a single glance, without reading every user's
+file-level breakdown and mentally re-bucketing it by path.
+
+Implemented as config-driven glob mapping, reusing the existing
+exclude-matcher glob machinery (same convention as `exclude_patterns`/
+`comment_styles`): an optional `modules:` config key is a list of
+`{name, patterns}` rules, checked first-match-wins against each changed
+file's path. A file matching no rule falls into a built-in `"(other)"`
+catch-all bucket, which always renders last regardless of config order or
+when it was first encountered while scanning — it's a leftover bucket,
+not a configured module, so it reads better trailing the real ones.
+Entirely opt-in: omitting `modules:` means no module rows are built and
+no "Module Summary" section/sheet is emitted anywhere — fully backward
+compatible. When `modules:` is present, the summary is built and rendered
+**on by default**; a `--no-module-summary` CLI flag opts back out for a
+single run without touching the config. A new additive `"module"`
+row-type (like `subtotal`/`total`) flows through every renderer: table
+gets a trailing "MODULE SUMMARY" block after the GRAND TOTAL/legend, with
+a `delivered (merged): ...`/`closed: ...` line per module (mirroring the
+subtotal/total delivered/closed sub-lines, no combined "worked on" line);
+Markdown/HTML get a "## Module Summary"/`<h2>Module Summary</h2>` section
+between Report and Legend with `Delivered`/`Closed` columns only (no
+"Worked On" group — it would always be exactly their sum); CSV/JSON carry
+`module`/`module_prs`/`module_file_count` (combined delivered+closed
+totals) plus 12 new `module_delivered_*`/`module_closed_*` columns/keys on
+module rows (blank elsewhere) — a flat data dump, unlike the human-facing
+renderers, so it keeps the combined figures for anyone who wants to derive
+them downstream; XLSX gets a dedicated "Module Summary" sheet (between
+"LOC Report" and "Legend") with Delivered/Closed columns only.
+Module rows are excluded from the main per-user report table/sheet in
+every renderer, since they carry no user/repo/PR identity.
+- Rust: `ModuleRule` (`src/config.rs`); `OTHER_MODULE`, `ModuleMatcher`,
+  `build_module_matchers`, `classify_module` (`src/filters.rs`);
+  `RowType::Module` + 15 `Row` fields, i.e. the original 3 totals plus 12
+  new `module_delivered_*`/`module_closed_*` fields (`src/rows.rs`);
+  `module_row` (`src/row_builders.rs`); delivered/closed aggregation and
+  `"(other)"`-last reordering in `src/module_stats.rs`; wired in
+  `src/main.rs`; rendered in every `src/emit/*` module.
+- Python: `OTHER_MODULE`, `build_module_matchers`, `classify_module`
+  (`python/bb_loc_report/filters.py`); `module_row`
+  (`python/bb_loc_report/row_builders.py`); aggregation in
+  `python/bb_loc_report/module_stats.py`; wired in
+  `python/bb_loc_report/__init__.py`; rendered in every
+  `python/bb_loc_report/emit/*.py` module (CSV inline in `emit/__init__.py`,
+  since Python has no separate `emit/csv.py`).
 
 ---
 

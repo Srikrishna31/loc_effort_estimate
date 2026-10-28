@@ -47,6 +47,21 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         delivered_lines_removed: None,
         delivered_lines_net: None,
         delivered_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
     }
 }
 

@@ -12,10 +12,71 @@ def _push_test_split(lines, indent, r):
         )
 
 
+def _push_module_summary(lines, rows):
+    module_rows = [r for r in rows if r["row_type"] == "module"]
+    if not module_rows:
+        return
+    lines.append("")
+    lines.append("MODULE SUMMARY")
+    lines.append("=" * len("MODULE SUMMARY"))
+
+    grand = {
+        "delivered_prs": 0, "delivered_files": 0, "delivered_added": 0,
+        "delivered_removed": 0, "delivered_net": 0, "delivered_total": 0,
+        "closed_prs": 0, "closed_files": 0, "closed_added": 0,
+        "closed_removed": 0, "closed_net": 0, "closed_total": 0,
+    }
+    for r in module_rows:
+        lines.append(
+            f"  {r['module'] or '':<20} "
+            f"delivered (merged): {r['module_delivered_prs'] or 0} PR(s), "
+            f"{r['module_delivered_file_count'] or 0} file(s), "
+            f"+{r['module_delivered_lines_added'] or 0} -{r['module_delivered_lines_removed'] or 0} "
+            f"net {r['module_delivered_lines_net'] or 0} total {r['module_delivered_lines_total_change'] or 0}"
+        )
+        lines.append(
+            f"  {'':<20} closed: {r['module_closed_prs'] or 0} PR(s), "
+            f"{r['module_closed_file_count'] or 0} file(s), "
+            f"+{r['module_closed_lines_added'] or 0} -{r['module_closed_lines_removed'] or 0} "
+            f"net {r['module_closed_lines_net'] or 0} total {r['module_closed_lines_total_change'] or 0}"
+        )
+        grand["delivered_prs"] += r["module_delivered_prs"] or 0
+        grand["delivered_files"] += r["module_delivered_file_count"] or 0
+        grand["delivered_added"] += r["module_delivered_lines_added"] or 0
+        grand["delivered_removed"] += r["module_delivered_lines_removed"] or 0
+        grand["delivered_net"] += r["module_delivered_lines_net"] or 0
+        grand["delivered_total"] += r["module_delivered_lines_total_change"] or 0
+        grand["closed_prs"] += r["module_closed_prs"] or 0
+        grand["closed_files"] += r["module_closed_file_count"] or 0
+        grand["closed_added"] += r["module_closed_lines_added"] or 0
+        grand["closed_removed"] += r["module_closed_lines_removed"] or 0
+        grand["closed_net"] += r["module_closed_lines_net"] or 0
+        grand["closed_total"] += r["module_closed_lines_total_change"] or 0
+
+    lines.append(
+        f"  {'GRAND TOTAL':<20} "
+        f"delivered (merged): {grand['delivered_prs']} PR(s), "
+        f"{grand['delivered_files']} file(s), "
+        f"+{grand['delivered_added']} -{grand['delivered_removed']} "
+        f"net {grand['delivered_net']} total {grand['delivered_total']}"
+    )
+    lines.append(
+        f"  {'':<20} closed: {grand['closed_prs']} PR(s), "
+        f"{grand['closed_files']} file(s), "
+        f"+{grand['closed_added']} -{grand['closed_removed']} "
+        f"net {grand['closed_net']} total {grand['closed_total']}"
+    )
+
+
 def render_table(rows):
     lines = []
     last_user = last_repo = None
     for r in rows:
+        if r["row_type"] == "module":
+            # Module rows carry no user/repo and are rendered as their own
+            # section after the grand total/legend instead of being
+            # interleaved into the per-user blocks above.
+            continue
         if r["row_type"] == "grand_total":
             lines.append("")
             lines.append(
@@ -136,4 +197,5 @@ def render_table(rows):
             )
             last_user = last_repo = None
         last_user = r["user"]
+    _push_module_summary(lines, rows)
     return "\n".join(lines)

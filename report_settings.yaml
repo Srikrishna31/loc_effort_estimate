@@ -35,3 +35,25 @@ until: null   # e.g. "2025-12-31"
 #   - WORKSPACE
 #   - WORKSPACE.bazel
 #   - "*.generated.go"
+
+# Optional: group changed files into named modules for a flat, merged-only
+# "Module Summary" section/sheet. Each rule's `patterns` list uses the same
+# glob matching as exclude_patterns (full path or basename); rules are
+# checked in order, first match wins. A file matching no rule falls into a
+# built-in "(other)" catch-all. Omit this key entirely to skip building any
+# module summary (fully backward compatible).
+modules:
+  - name: Comms
+    patterns: ["aeva/**/comms/**"]
+  - name: Math
+    patterns: ["aeva/**/math/**"]
+  - name: Core
+    patterns: ["aeva/**/core/**"]
+  - name: Util
+    patterns: ["aeva/**/util/**"]
+  - name: Meta
+    patterns: ["aeva/**/meta/**"]
+  - name: Gems
+    patterns: ["aeva/**/gems/**"]
+  - name: Lidar
+    patterns: ["aeva/**/lidar/**"]

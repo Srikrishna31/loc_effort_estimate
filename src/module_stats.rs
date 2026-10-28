@@ -1,0 +1,313 @@
+//! Build the optional per-module LOC summary (`RowType::Module` rows): a
+//! flat total, across every tracked user/repo's PRs (both delivered/
+//! merged and closed, tracked separately), of lines added/removed grouped
+//! by which configured module (see
+//! `config::Config::modules`/`filters::classify_module`) a changed file's
+//! path matched. Pure post-processing over the already-fetched
+//! `PrDetail`s built during the scan -- no new API calls, no `scan.rs`
+//! changes. Returns an empty `Vec` (no module section at all) when
+//! `matchers` is empty, i.e. `modules:` wasn't configured, keeping the
+//! feature fully opt-in/backward compatible.
+use crate::filters::{ModuleMatcher, OTHER_MODULE, classify_module};
+use crate::pr_state::PrState;
+use crate::row_builders::module_row;
+use crate::rows::Row;
+use crate::stats::PrDetail;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+struct ModuleAccum {
+    prs: HashSet<(String, u64)>,
+    file_count: u64,
+    added: i64,
+    removed: i64,
+}
+
+/// Walk every user/repo's `PrDetail`s (both merged and closed) and fold
+/// each changed file into its classified module's running totals, keeping
+/// merged (delivered) and closed PRs in separate accumulator buckets.
+/// Module rows are emitted in the order modules were first encountered
+/// while walking the data (stable and deterministic given
+/// `pr_details`'s iteration, since the caller sorts/sections elsewhere),
+/// except `filters::OTHER_MODULE` (the catch-all bucket for files
+/// matching no configured rule), which is always moved to the end
+/// regardless of when it was first seen -- it's a leftover bucket, not a
+/// configured module, so it reads better trailing the real ones. An empty
+/// `matchers` list makes this a no-op, returning `Vec::new()`.
+pub(crate) fn build_module_rows(
+    pr_details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    matchers: &[ModuleMatcher],
+) -> Vec<Row> {
+    if matchers.is_empty() {
+        return Vec::new();
+    }
+
+    let mut order: Vec<String> = Vec::new();
+    let mut delivered_accum: HashMap<String, ModuleAccum> = HashMap::new();
+    let mut closed_accum: HashMap<String, ModuleAccum> = HashMap::new();
+
+    for per_repo in pr_details.values() {
+        for (repo, prs) in per_repo {
+            for pr in prs {
+                let accum = match pr.state {
+                    PrState::Merged => &mut delivered_accum,
+                    PrState::Closed => &mut closed_accum,
+                };
+                for file in &pr.files {
+                    let module = classify_module(&file.path, matchers).to_string();
+                    if !order.contains(&module) {
+                        order.push(module.clone());
+                    }
+                    let entry = accum.entry(module).or_default();
+                    entry.prs.insert((repo.clone(), pr.id));
+                    entry.file_count += 1;
+                    entry.added += file.lines_added;
+                    entry.removed += file.lines_removed;
+                }
+            }
+        }
+    }
+
+    // "(other)" is a catch-all, not a configured module -- always show it
+    // last regardless of when its first file was encountered, so the
+    // configured modules (in their config order) read as the primary
+    // list and "(other)" reads as the trailing leftover bucket.
+    if let Some(pos) = order.iter().position(|m| m == OTHER_MODULE) {
+        let other = order.remove(pos);
+        order.push(other);
+    }
+
+    order
+        .into_iter()
+        .map(|module| {
+            let d = delivered_accum.remove(&module).unwrap_or_default();
+            let c = closed_accum.remove(&module).unwrap_or_default();
+            module_row(
+                &module,
+                d.prs.len() as u64,
+                d.file_count,
+                d.added,
+                d.removed,
+                c.prs.len() as u64,
+                c.file_count,
+                c.added,
+                c.removed,
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::bitbucket::DiffstatFile;
+    use crate::config::ModuleRule;
+    use crate::filters::build_module_matchers;
+    use crate::rows::RowType;
+
+    fn file(path: &str, added: i64, removed: i64) -> DiffstatFile {
+        DiffstatFile {
+            path: path.to_string(),
+            status: "modified".to_string(),
+            lines_added: added,
+            lines_removed: removed,
+        }
+    }
+
+    fn pr(id: u64, state: PrState, files: Vec<DiffstatFile>) -> PrDetail {
+        PrDetail {
+            id,
+            title: "x".to_string(),
+            merged_on: "2026-01-01T00:00:00Z".to_string(),
+            state,
+            url: "https://example.com".to_string(),
+            added: files.iter().map(|f| f.lines_added).sum(),
+            removed: files.iter().map(|f| f.lines_removed).sum(),
+            added_new: 0,
+            removed_new: 0,
+            added_modified: 0,
+            removed_modified: 0,
+            added_test: 0,
+            removed_test: 0,
+            added_production: 0,
+            removed_production: 0,
+            files,
+            line_stats: None,
+        }
+    }
+
+    #[test]
+    fn empty_matchers_yields_no_rows() {
+        let pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        assert!(build_module_rows(&pr_details, &[]).is_empty());
+    }
+
+    #[test]
+    fn aggregates_merged_only_across_users_and_repos() {
+        let rules = vec![ModuleRule {
+            name: "Comms".to_string(),
+            patterns: vec!["src/comms/**".to_string()],
+        }];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![
+                pr(1, PrState::Merged, vec![file("src/comms/handler.c", 10, 2)]),
+                pr(2, PrState::Closed, vec![file("src/comms/other.c", 99, 99)]),
+            ],
+        );
+        pr_details.entry("bob".to_string()).or_default().insert(
+            "eve2".to_string(),
+            vec![pr(
+                3,
+                PrState::Merged,
+                vec![file("src/comms/radio.c", 5, 1)],
+            )],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        assert_eq!(rows.len(), 1);
+        let r = &rows[0];
+        assert!(matches!(r.row_type, RowType::Module));
+        assert_eq!(r.module.as_deref(), Some("Comms"));
+        // Total ("worked on") now includes the closed PR #2 too.
+        assert_eq!(r.module_prs, Some(3), "closed PR #2 must now be counted");
+        assert_eq!(r.module_file_count, Some(3));
+        assert_eq!(r.lines_added, 114);
+        assert_eq!(r.lines_removed, 102);
+        assert_eq!(r.lines_net, 12);
+        assert_eq!(r.lines_total_change, 216);
+        // Delivered reflects only the two merged PRs (#1, #3).
+        assert_eq!(r.module_delivered_prs, Some(2));
+        assert_eq!(r.module_delivered_file_count, Some(2));
+        assert_eq!(r.module_delivered_lines_added, Some(15));
+        assert_eq!(r.module_delivered_lines_removed, Some(3));
+        assert_eq!(r.module_delivered_lines_net, Some(12));
+        assert_eq!(r.module_delivered_lines_total_change, Some(18));
+        // Closed reflects only PR #2.
+        assert_eq!(r.module_closed_prs, Some(1));
+        assert_eq!(r.module_closed_file_count, Some(1));
+        assert_eq!(r.module_closed_lines_added, Some(99));
+        assert_eq!(r.module_closed_lines_removed, Some(99));
+        assert_eq!(r.module_closed_lines_net, Some(0));
+        assert_eq!(r.module_closed_lines_total_change, Some(198));
+    }
+
+    #[test]
+    fn splits_delivered_vs_closed_vs_totals_for_a_single_module() {
+        let rules = vec![ModuleRule {
+            name: "Comms".to_string(),
+            patterns: vec!["src/comms/**".to_string()],
+        }];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![
+                pr(1, PrState::Merged, vec![file("src/comms/handler.c", 20, 5)]),
+                pr(2, PrState::Closed, vec![file("src/comms/other.c", 7, 1)]),
+            ],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        assert_eq!(rows.len(), 1);
+        let r = &rows[0];
+        assert_eq!(r.module_delivered_prs, Some(1));
+        assert_eq!(r.module_delivered_file_count, Some(1));
+        assert_eq!(r.module_delivered_lines_added, Some(20));
+        assert_eq!(r.module_delivered_lines_removed, Some(5));
+        assert_eq!(r.module_delivered_lines_net, Some(15));
+        assert_eq!(r.module_delivered_lines_total_change, Some(25));
+        assert_eq!(r.module_closed_prs, Some(1));
+        assert_eq!(r.module_closed_file_count, Some(1));
+        assert_eq!(r.module_closed_lines_added, Some(7));
+        assert_eq!(r.module_closed_lines_removed, Some(1));
+        assert_eq!(r.module_closed_lines_net, Some(6));
+        assert_eq!(r.module_closed_lines_total_change, Some(8));
+        assert_eq!(r.module_prs, Some(2));
+        assert_eq!(r.module_file_count, Some(2));
+        assert_eq!(r.lines_added, 27);
+        assert_eq!(r.lines_removed, 6);
+        assert_eq!(r.lines_net, 21);
+        assert_eq!(r.lines_total_change, 33);
+    }
+
+    #[test]
+    fn unmatched_files_fall_into_other_bucket() {
+        let rules = vec![ModuleRule {
+            name: "Comms".to_string(),
+            patterns: vec!["src/comms/**".to_string()],
+        }];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![pr(1, PrState::Merged, vec![file("src/misc/util.c", 7, 0)])],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].module.as_deref(), Some("(other)"));
+        assert_eq!(rows[0].lines_added, 7);
+    }
+
+    #[test]
+    fn other_bucket_always_sorts_last_even_when_encountered_first() {
+        let rules = vec![
+            ModuleRule {
+                name: "Comms".to_string(),
+                patterns: vec!["src/comms/**".to_string()],
+            },
+            ModuleRule {
+                name: "Diagnostics".to_string(),
+                patterns: vec!["src/diag/**".to_string()],
+            },
+        ];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![
+                // "(other)" file touched first, before either configured
+                // module, to prove ordering doesn't just fall out of
+                // first-seen order.
+                pr(1, PrState::Merged, vec![file("src/misc/util.c", 1, 0)]),
+                pr(2, PrState::Merged, vec![file("src/diag/report.c", 1, 0)]),
+                pr(3, PrState::Merged, vec![file("src/comms/handler.c", 1, 0)]),
+            ],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        assert_eq!(names, vec!["Diagnostics", "Comms", "(other)"]);
+    }
+
+    #[test]
+    fn same_pr_touching_two_files_in_one_module_counts_the_pr_once() {
+        let rules = vec![ModuleRule {
+            name: "Comms".to_string(),
+            patterns: vec!["src/comms/**".to_string()],
+        }];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.entry("alice".to_string()).or_default().insert(
+            "eve".to_string(),
+            vec![pr(
+                1,
+                PrState::Merged,
+                vec![file("src/comms/a.c", 1, 0), file("src/comms/b.c", 2, 0)],
+            )],
+        );
+
+        let rows = build_module_rows(&pr_details, &matchers);
+        assert_eq!(rows[0].module_prs, Some(1));
+        assert_eq!(rows[0].module_file_count, Some(2));
+    }
+}

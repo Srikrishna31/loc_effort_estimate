@@ -6,10 +6,41 @@ from bb_loc_report.emit.shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_summary_headers,
+    module_summary_rows,
     row_style_class,
 )
 
-from .emit_fixtures import sample_rows
+from .emit_fixtures import base_row, sample_rows
+
+
+def _module_row(
+    module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+    closed_prs=0, closed_files=0, closed_added=0, closed_removed=0,
+):
+    row = base_row("module", "")
+    row["module"] = module
+    row["module_delivered_prs"] = delivered_prs
+    row["module_delivered_file_count"] = delivered_files
+    row["module_delivered_lines_added"] = delivered_added
+    row["module_delivered_lines_removed"] = delivered_removed
+    row["module_delivered_lines_net"] = delivered_added - delivered_removed
+    row["module_delivered_lines_total_change"] = delivered_added + delivered_removed
+    row["module_closed_prs"] = closed_prs
+    row["module_closed_file_count"] = closed_files
+    row["module_closed_lines_added"] = closed_added
+    row["module_closed_lines_removed"] = closed_removed
+    row["module_closed_lines_net"] = closed_added - closed_removed
+    row["module_closed_lines_total_change"] = closed_added + closed_removed
+    row["module_prs"] = delivered_prs + closed_prs
+    row["module_file_count"] = delivered_files + closed_files
+    total_added = delivered_added + closed_added
+    total_removed = delivered_removed + closed_removed
+    row["lines_added"] = total_added
+    row["lines_removed"] = total_removed
+    row["lines_net"] = total_added - total_removed
+    row["lines_total_change"] = total_added + total_removed
+    return row
 
 
 class TestHasFileRows:
@@ -206,3 +237,31 @@ class TestDeliveredSummaryDisplayValues:
         # entirely -- confirm the remaining values don't silently include
         # them (10 fields, not 12).
         assert len((user, prs, production_added, test_added, added, removed, net, total_change, avg_per_pr, closed)) == 10
+
+
+class TestModuleSummaryHeaders:
+    def test_returns_ten_columns(self):
+        headers = module_summary_headers()
+        assert headers == [
+            "Module", "Delivered PRs", "Delivered Files",
+            "Delivered Lines Added", "Delivered Lines Removed", "Delivered Lines Net",
+            "Closed PRs", "Closed Lines Added", "Closed Lines Removed", "Closed Lines Net",
+        ]
+        assert not any("Worked On" in h for h in headers)
+
+
+class TestModuleSummaryRows:
+    def test_empty_without_module_rows(self):
+        assert module_summary_rows(sample_rows()) == []
+
+    def test_projects_module_rows_in_order(self):
+        rows = sample_rows() + [
+            _module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2),
+            _module_row("(other)", 1, 1, 7, 0),
+        ]
+        result = module_summary_rows(rows)
+        assert result == [
+            ("Comms", 2, 3, 40, 5, 35, 1, 7, 2, 5),
+            ("(other)", 1, 1, 7, 0, 7, 0, 0, 0, 0),
+            ("GRAND TOTAL", 3, 4, 47, 5, 42, 1, 7, 2, 5),
+        ]

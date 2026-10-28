@@ -61,6 +61,7 @@ class TestParseArgs:
         assert args.file_details is False
         assert args.line_stats is False
         assert args.charts is False
+        assert args.no_module_summary is False
         assert args.quiet is False
         assert args.verbose is False
 
@@ -106,6 +107,10 @@ class TestParseArgs:
     def test_charts_flag(self, monkeypatch):
         args = _parse(["--charts"], monkeypatch)
         assert args.charts is True
+
+    def test_no_module_summary_flag(self, monkeypatch):
+        args = _parse(["--no-module-summary"], monkeypatch)
+        assert args.no_module_summary is True
 
     def test_quiet_flag(self, monkeypatch):
         args = _parse(["--quiet"], monkeypatch)

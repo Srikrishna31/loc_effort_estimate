@@ -12,6 +12,8 @@ from .shared import (
     has_file_rows,
     main_row_values,
     main_table_headers,
+    module_summary_headers,
+    module_summary_rows,
 )
 
 
@@ -53,6 +55,8 @@ def render_markdown(rows):
     out.append("\n## Report\n\n")
     out.append(_md_table_header(main_table_headers(include_file_status)))
     for r, serial in zip(rows, serials):
+        if r["row_type"] == "module":
+            continue
         cells, pr_url = main_row_values(r, include_file_status, serial)
         cell_strs = [_md_escape(c) for c in cells]
         # "Title / File" is cell index 2; when a PR URL exists, make the
@@ -61,6 +65,21 @@ def render_markdown(rows):
         if pr_url:
             cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
         out.append("| " + " | ".join(cell_strs) + " |\n")
+
+    module_rows = module_summary_rows(rows)
+    if module_rows:
+        out.append("\n## Module Summary\n\n")
+        out.append(_md_table_header(module_summary_headers()))
+        for (
+            module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+            delivered_net, closed_prs, closed_added, closed_removed, closed_net,
+        ) in module_rows:
+            module_cell = f"**{_md_escape(module)}**" if module == "GRAND TOTAL" else _md_escape(module)
+            out.append(
+                f"| {module_cell} | {delivered_prs} | {delivered_files} | "
+                f"{delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | "
+                f"{closed_added} | {closed_removed} | {closed_net} |\n"
+            )
 
     out.append("\n## Legend\n\n")
     out.append(_md_table_header(["Column", "Meaning"]))

@@ -1,6 +1,35 @@
 from bb_loc_report.emit.table import render_table
 
-from .emit_fixtures import sample_rows
+from .emit_fixtures import base_row, sample_rows
+
+
+def _module_row(
+    module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+    closed_prs=0, closed_files=0, closed_added=0, closed_removed=0,
+):
+    row = base_row("module", "")
+    row["module"] = module
+    row["module_delivered_prs"] = delivered_prs
+    row["module_delivered_file_count"] = delivered_files
+    row["module_delivered_lines_added"] = delivered_added
+    row["module_delivered_lines_removed"] = delivered_removed
+    row["module_delivered_lines_net"] = delivered_added - delivered_removed
+    row["module_delivered_lines_total_change"] = delivered_added + delivered_removed
+    row["module_closed_prs"] = closed_prs
+    row["module_closed_file_count"] = closed_files
+    row["module_closed_lines_added"] = closed_added
+    row["module_closed_lines_removed"] = closed_removed
+    row["module_closed_lines_net"] = closed_added - closed_removed
+    row["module_closed_lines_total_change"] = closed_added + closed_removed
+    row["module_prs"] = delivered_prs + closed_prs
+    row["module_file_count"] = delivered_files + closed_files
+    total_added = delivered_added + closed_added
+    total_removed = delivered_removed + closed_removed
+    row["lines_added"] = total_added
+    row["lines_removed"] = total_removed
+    row["lines_net"] = total_added - total_removed
+    row["lines_total_change"] = total_added + total_removed
+    return row
 
 
 class TestRenderTable:
@@ -90,3 +119,23 @@ class TestRenderTable:
         total["blank_lines_removed"] = 0
         text = render_table(rows)
         assert "lines: comment +5/-2" in text
+
+    def test_no_module_summary_without_module_rows(self):
+        text = render_table(sample_rows())
+        assert "MODULE SUMMARY" not in text
+
+    def test_module_summary_rendered_after_grand_total(self):
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        text = render_table(rows)
+        assert "MODULE SUMMARY" in text
+        assert "Comms" in text
+        assert "delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45" in text
+        assert "closed: 1 PR(s), 1 file(s), +7 -2 net 5 total 9" in text
+        assert "worked on" not in text
+        assert text.index("GRAND TOTAL:") < text.index("MODULE SUMMARY")
+        # A single module's totals equal the trailing module GRAND TOTAL's.
+        module_section = text[text.index("MODULE SUMMARY"):]
+        assert "GRAND TOTAL" in module_section
+        assert module_section.count("delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45") == 2
+        assert module_section.count("closed: 1 PR(s), 1 file(s), +7 -2 net 5 total 9") == 2
+        assert module_section.index("Comms") < module_section.rindex("GRAND TOTAL")

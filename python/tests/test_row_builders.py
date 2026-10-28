@@ -1,4 +1,4 @@
-from bb_loc_report.row_builders import accumulate, file_row, new_bucket, pr_row, summary_row
+from bb_loc_report.row_builders import accumulate, file_row, module_row, new_bucket, pr_row, summary_row
 
 
 def _sample_pr(line_stats=None):
@@ -170,3 +170,39 @@ class TestSummaryRow:
         assert row["prs"] == 0
         assert row["lines_added"] == 0
         assert row["delivered_prs"] == 0
+
+
+class TestModuleRow:
+    def test_basic_fields(self):
+        row = module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)
+        assert row["row_type"] == "module"
+        assert row["module"] == "Comms"
+        assert row["module_prs"] == 3
+        assert row["module_file_count"] == 4
+        assert row["lines_added"] == 47
+        assert row["lines_removed"] == 7
+        assert row["lines_net"] == 40
+        assert row["lines_total_change"] == 54
+
+    def test_delivered_closed_split(self):
+        row = module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)
+        assert row["module_delivered_prs"] == 2
+        assert row["module_delivered_file_count"] == 3
+        assert row["module_delivered_lines_added"] == 40
+        assert row["module_delivered_lines_removed"] == 5
+        assert row["module_delivered_lines_net"] == 35
+        assert row["module_delivered_lines_total_change"] == 45
+        assert row["module_closed_prs"] == 1
+        assert row["module_closed_file_count"] == 1
+        assert row["module_closed_lines_added"] == 7
+        assert row["module_closed_lines_removed"] == 2
+        assert row["module_closed_lines_net"] == 5
+        assert row["module_closed_lines_total_change"] == 9
+
+    def test_other_fields_blank(self):
+        row = module_row("(other)", 0, 0, 0, 0, 0, 0, 0, 0)
+        assert row["user"] == ""
+        assert row["repo"] == ""
+        assert row["pr_id"] is None
+        assert row["delivered_prs"] is None
+        assert row["closed_prs"] is None

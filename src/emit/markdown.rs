@@ -6,8 +6,9 @@ use super::legend::legend_columns;
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, main_row_values, main_table_headers,
+    module_summary_headers, module_summary_rows,
 };
-use crate::rows::Row;
+use crate::rows::{Row, RowType};
 
 /// Escape a cell value for Markdown table syntax: backslash-escape literal
 /// pipes (which would otherwise split the cell) and collapse embedded
@@ -65,7 +66,11 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
 
     out.push_str("\n## Report\n\n");
     out.push_str(&md_table_header(&main_table_headers(include_file_status)));
-    for (r, serial) in rows.iter().zip(serials.iter()) {
+    for (r, serial) in rows
+        .iter()
+        .zip(serials.iter())
+        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
+    {
         let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
         let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
         // "Title / File" is cell index 2; when a PR URL exists, make the
@@ -75,6 +80,34 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
         }
         out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
+    }
+
+    let module_rows = module_summary_rows(rows);
+    if !module_rows.is_empty() {
+        out.push_str("\n## Module Summary\n\n");
+        out.push_str(&md_table_header(&module_summary_headers()));
+        for (
+            module,
+            delivered_prs,
+            delivered_files,
+            delivered_added,
+            delivered_removed,
+            delivered_net,
+            closed_prs,
+            closed_added,
+            closed_removed,
+            closed_net,
+        ) in module_rows
+        {
+            let module_cell = if module == "GRAND TOTAL" {
+                format!("**{}**", md_escape(&module))
+            } else {
+                md_escape(&module)
+            };
+            out.push_str(&format!(
+                "| {module_cell} | {delivered_prs} | {delivered_files} | {delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | {closed_added} | {closed_removed} | {closed_net} |\n"
+            ));
+        }
     }
 
     out.push_str("\n## Legend\n\n");
@@ -127,6 +160,51 @@ mod tests {
         // Legend covers every column, same shared data as the table/XLSX legend.
         assert!(text.contains("| Row types |"));
         assert!(text.contains("| PR Link |"));
+    }
+
+    #[test]
+    fn markdown_renders_module_summary_section_when_present() {
+        use super::super::test_fixtures::base_row;
+        let mut rows = sample_rows();
+        let mut m = base_row(RowType::Module, "");
+        m.module = Some("Comms".to_string());
+        m.module_prs = Some(3);
+        m.module_file_count = Some(4);
+        m.lines_added = 47;
+        m.lines_removed = 6;
+        m.lines_net = 41;
+        m.module_delivered_prs = Some(2);
+        m.module_delivered_file_count = Some(3);
+        m.module_delivered_lines_added = Some(40);
+        m.module_delivered_lines_removed = Some(5);
+        m.module_delivered_lines_net = Some(35);
+        m.module_closed_prs = Some(1);
+        m.module_closed_lines_added = Some(7);
+        m.module_closed_lines_removed = Some(1);
+        m.module_closed_lines_net = Some(6);
+        rows.push(m);
+
+        let text = render_markdown(&rows);
+        assert!(text.contains("## Module Summary"));
+        assert!(text.contains("| Module | Delivered PRs | Delivered Files |"));
+        assert!(!text.contains("Worked On"));
+        assert!(text.contains("| Comms | 2 | 3 | 40 | 5 | 35 | 1 | 7 | 1 | 6 |"));
+        // A single module's totals equal the GRAND TOTAL row's.
+        assert!(text.contains("| **GRAND TOTAL** | 2 | 3 | 40 | 5 | 35 | 1 | 7 | 1 | 6 |"));
+        // Module rows must not leak into the main Report table.
+        let report_idx = text.find("## Report").unwrap();
+        let module_idx = text.find("## Module Summary").unwrap();
+        let legend_idx = text.find("## Legend").unwrap();
+        assert!(report_idx < module_idx);
+        assert!(module_idx < legend_idx);
+        let report_section = &text[report_idx..module_idx];
+        assert!(!report_section.contains("Comms"));
+    }
+
+    #[test]
+    fn markdown_omits_module_summary_section_when_absent() {
+        let text = render_markdown(&sample_rows());
+        assert!(!text.contains("## Module Summary"));
     }
 
     #[test]

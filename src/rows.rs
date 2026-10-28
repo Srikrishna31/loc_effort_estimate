@@ -9,6 +9,14 @@ pub enum RowType {
     Total,
     #[serde(rename = "grand_total")]
     GrandTotal,
+    /// One row of the optional per-module LOC summary (see
+    /// `config::Config::modules`/`module_stats::build_module_rows`): a
+    /// flat total across every user/repo's merged PRs, grouped by which
+    /// configured module a changed file's path matched. Only present at
+    /// all when `modules` is configured; emitted after every other row
+    /// type (built once, from already-computed `PrDetail`s, not folded
+    /// into the main per-user/repo scan).
+    Module,
 }
 
 /// A single output row: one matched PR, optionally one changed file within
@@ -82,4 +90,52 @@ pub struct Row {
     pub closed_lines_removed: Option<i64>,
     pub closed_lines_net: Option<i64>,
     pub closed_lines_total_change: Option<i64>,
+    /// Set only on `Module` rows (see `RowType::Module`): the configured
+    /// module name a changed file's path matched (or the built-in
+    /// `filters::OTHER_MODULE` catch-all, always sorted last), or `None`
+    /// on every other row type. `lines_added`/`lines_removed`/
+    /// `lines_net`/`lines_total_change` above are this module's combined
+    /// (delivered + closed) LOC totals (reusing the same fields every
+    /// other row type uses for its headline figures, rather than adding a
+    /// parallel set) -- carried internally and in CSV/JSON's flat column
+    /// dump, but intentionally never shown in the human-facing Module
+    /// Summary renderers, since it's always exactly
+    /// `module_delivered_*` + `module_closed_*` below. `module_prs`/
+    /// `module_file_count` below are the matching combined PR/file counts
+    /// and have no equivalent on other row types. `module_delivered_*`/
+    /// `module_closed_*` break those totals out into the merged-only and
+    /// closed-only subsets, mirroring how `delivered_*`/`closed_*` above
+    /// break out the subtotal/total/grand_total headline.
+    pub module: Option<String>,
+    /// Count of distinct PRs (merged + closed) with at least one file
+    /// classified into this module. Set only on `Module` rows.
+    pub module_prs: Option<u64>,
+    /// Count of changed-file diffstat entries (across every matched PR,
+    /// merged + closed) classified into this module -- note a single file
+    /// path touched by two different PRs counts twice, matching how
+    /// `lines_added` above already sums across multiple PRs rather than
+    /// de-duplicating by path. Set only on `Module` rows.
+    pub module_file_count: Option<u64>,
+    /// Count of distinct **merged** PRs with at least one file classified
+    /// into this module; the merged-only subset of `module_prs`. Set only
+    /// on `Module` rows.
+    pub module_delivered_prs: Option<u64>,
+    /// The merged-only subset of `module_file_count`. Set only on
+    /// `Module` rows.
+    pub module_delivered_file_count: Option<u64>,
+    pub module_delivered_lines_added: Option<i64>,
+    pub module_delivered_lines_removed: Option<i64>,
+    pub module_delivered_lines_net: Option<i64>,
+    pub module_delivered_lines_total_change: Option<i64>,
+    /// Count of distinct **closed** (declined) PRs with at least one file
+    /// classified into this module; the closed-only subset of
+    /// `module_prs`. Set only on `Module` rows.
+    pub module_closed_prs: Option<u64>,
+    /// The closed-only subset of `module_file_count`. Set only on
+    /// `Module` rows.
+    pub module_closed_file_count: Option<u64>,
+    pub module_closed_lines_added: Option<i64>,
+    pub module_closed_lines_removed: Option<i64>,
+    pub module_closed_lines_net: Option<i64>,
+    pub module_closed_lines_total_change: Option<i64>,
 }

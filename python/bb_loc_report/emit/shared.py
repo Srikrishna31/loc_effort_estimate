@@ -136,6 +136,59 @@ def row_style_class(row_type):
     }.get(row_type)
 
 
+def module_summary_headers():
+    """The columns of the optional per-module LOC summary (only rendered
+    when at least one "module" row is present, i.e. `modules:` was
+    configured -- see config.load_config). Mirrors the delivered/closed
+    split the per-user Delivered (Merged) Summary already applies:
+    "Delivered *" is the merged-only subset (what actually shipped for
+    this module) and "Closed *" is the closed-only subset. Deliberately
+    has no "Worked On" column group: it's always exactly Delivered +
+    Closed, so showing it would just restate the other two groups' sum.
+    """
+    return [
+        "Module", "Delivered PRs", "Delivered Files",
+        "Delivered Lines Added", "Delivered Lines Removed", "Delivered Lines Net",
+        "Closed PRs", "Closed Lines Added", "Closed Lines Removed", "Closed Lines Net",
+    ]
+
+
+def module_summary_rows(rows):
+    """"module" rows in the order they appear in `rows` (already
+    deterministic from module_stats.build_module_rows), projected onto
+    module_summary_headers' column order, followed by a final
+    "GRAND TOTAL" entry summing every module -- same pattern as
+    delivered_summary_rows' trailing grand total. Shared by
+    render_markdown, render_html, and the XLSX "Module Summary" sheet.
+    Returns an empty list (no grand total appended either) when there are
+    no "module" rows at all, so callers' existing emptiness checks still
+    work unchanged.
+    """
+    result = [
+        (
+            r["module"] or "",
+            r["module_delivered_prs"] or 0,
+            r["module_delivered_file_count"] or 0,
+            r["module_delivered_lines_added"] or 0,
+            r["module_delivered_lines_removed"] or 0,
+            r["module_delivered_lines_net"] or 0,
+            r["module_closed_prs"] or 0,
+            r["module_closed_lines_added"] or 0,
+            r["module_closed_lines_removed"] or 0,
+            r["module_closed_lines_net"] or 0,
+        )
+        for r in rows
+        if r["row_type"] == "module"
+    ]
+    if result:
+        grand = [0] * 9
+        for entry in result:
+            for i, v in enumerate(entry[1:]):
+                grand[i] += v
+        result.append(("GRAND TOTAL", *grand))
+    return result
+
+
 def delivered_summary_headers():
     """The 10 visible columns of the Delivered (Merged) Summary table (used
     by Markdown/HTML; the XLSX Delivered sheet keeps its own header list

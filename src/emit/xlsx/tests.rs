@@ -52,6 +52,123 @@ fn xlsx_has_expected_sheets_in_order() {
 }
 
 #[test]
+fn xlsx_omits_module_summary_sheet_when_no_module_rows() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_modules.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(
+        !workbook
+            .sheet_names()
+            .contains(&"Module Summary".to_string())
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
+    use super::super::test_fixtures::base_row;
+    use crate::rows::RowType;
+    use calamine::{Data, DataType, Reader};
+
+    let mut rows = sample_rows();
+    let mut m = base_row(RowType::Module, "");
+    m.module = Some("Comms".to_string());
+    m.module_prs = Some(3);
+    m.module_file_count = Some(4);
+    m.lines_added = 47;
+    m.lines_removed = 6;
+    m.lines_net = 41;
+    m.module_delivered_prs = Some(2);
+    m.module_delivered_file_count = Some(3);
+    m.module_delivered_lines_added = Some(40);
+    m.module_delivered_lines_removed = Some(5);
+    m.module_delivered_lines_net = Some(35);
+    m.module_closed_prs = Some(1);
+    m.module_closed_lines_added = Some(7);
+    m.module_closed_lines_removed = Some(1);
+    m.module_closed_lines_net = Some(6);
+    rows.push(m);
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_modules.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert!(
+        workbook
+            .sheet_names()
+            .contains(&"Module Summary".to_string())
+    );
+
+    let headers = header_row(&mut workbook, "Module Summary");
+    assert_eq!(
+        headers,
+        vec![
+            "Module",
+            "Delivered PRs",
+            "Delivered Files",
+            "Delivered Lines Added",
+            "Delivered Lines Removed",
+            "Delivered Lines Net",
+            "Closed PRs",
+            "Closed Lines Added",
+            "Closed Lines Removed",
+            "Closed Lines Net",
+        ]
+    );
+    assert!(!headers.iter().any(|h| h.contains("Worked On")));
+    let range = workbook.worksheet_range("Module Summary").unwrap();
+    let data_rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    // One module row plus a trailing GRAND TOTAL row summing every module.
+    assert_eq!(data_rows.len(), 2);
+    assert_eq!(data_rows[0][0].to_string(), "Comms");
+    assert_eq!(data_rows[0][1].as_i64(), Some(2));
+    assert_eq!(data_rows[0][2].as_i64(), Some(3));
+    assert_eq!(data_rows[0][3].as_i64(), Some(40));
+    assert_eq!(data_rows[0][4].as_i64(), Some(5));
+    assert_eq!(data_rows[0][5].as_i64(), Some(35));
+    assert_eq!(data_rows[0][6].as_i64(), Some(1));
+    assert_eq!(data_rows[0][7].as_i64(), Some(7));
+    assert_eq!(data_rows[0][8].as_i64(), Some(1));
+    assert_eq!(data_rows[0][9].as_i64(), Some(6));
+    assert_eq!(data_rows[1][0].to_string(), "GRAND TOTAL");
+    assert_eq!(data_rows[1][1].as_i64(), Some(2));
+    assert_eq!(data_rows[1][2].as_i64(), Some(3));
+    assert_eq!(data_rows[1][3].as_i64(), Some(40));
+    assert_eq!(data_rows[1][4].as_i64(), Some(5));
+    assert_eq!(data_rows[1][5].as_i64(), Some(35));
+    assert_eq!(data_rows[1][6].as_i64(), Some(1));
+    assert_eq!(data_rows[1][7].as_i64(), Some(7));
+    assert_eq!(data_rows[1][8].as_i64(), Some(1));
+    assert_eq!(data_rows[1][9].as_i64(), Some(6));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_report_sheet_excludes_module_rows() {
+    use super::super::test_fixtures::base_row;
+    use crate::rows::RowType;
+    use calamine::{DataType, Reader};
+
+    let mut rows = sample_rows();
+    let mut m = base_row(RowType::Module, "");
+    m.module = Some("Comms".to_string());
+    rows.push(m);
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_report_no_modules.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let range = workbook.worksheet_range("LOC Report").unwrap();
+    let data_rows: Vec<_> = range.rows().skip(1).collect();
+    assert!(
+        data_rows
+            .iter()
+            .all(|r| !r.iter().any(|c| c.as_string().as_deref() == Some("Comms"))),
+        "module rows must not appear on the LOC Report sheet"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_report.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();

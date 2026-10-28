@@ -1,5 +1,12 @@
+use crate::config::ModuleRule;
 use anyhow::Result;
 use globset::{Glob, GlobSet, GlobSetBuilder};
+
+/// Classification name used for a changed file that doesn't match any
+/// configured module rule's patterns -- the catch-all bucket for the
+/// per-module LOC summary (`--modules` config key; see
+/// `module_stats::build_module_rows`).
+pub const OTHER_MODULE: &str = "(other)";
 
 /// Files matching any of these glob patterns (matched against the full
 /// path and against the basename) are dropped from every LOC total, so
@@ -145,6 +152,46 @@ pub fn resolve_dest_branch_patterns(
     let mut patterns: Vec<String> = config_patterns.map(<[String]>::to_vec).unwrap_or_default();
     patterns.extend(cli_patterns.iter().cloned());
     patterns
+}
+
+/// One compiled module rule: a name paired with the `ExcludeMatcher` built
+/// from that rule's glob patterns. Rules are tried in config order, first
+/// match wins -- see `classify_module`.
+pub struct ModuleMatcher {
+    name: String,
+    matcher: ExcludeMatcher,
+}
+
+/// Compile config's `modules:` list (if present) into matchers ready for
+/// `classify_module`. Returns an empty `Vec` when `modules` is absent or
+/// empty, which `classify_module`/callers treat as "no module
+/// classification configured" (distinct from "every file is `(other)`",
+/// since the caller decides whether to build a module summary at all
+/// based on whether this list is non-empty).
+pub fn build_module_matchers(modules: Option<&[ModuleRule]>) -> Result<Vec<ModuleMatcher>> {
+    let Some(modules) = modules else {
+        return Ok(Vec::new());
+    };
+    modules
+        .iter()
+        .map(|rule| {
+            Ok(ModuleMatcher {
+                name: rule.name.clone(),
+                matcher: ExcludeMatcher::new(&rule.patterns)?,
+            })
+        })
+        .collect()
+}
+
+/// Classify a changed file's path against the first matching module rule
+/// (config order, first match wins); falls back to `OTHER_MODULE` when no
+/// rule matches (or `matchers` is empty).
+pub fn classify_module<'a>(path: &str, matchers: &'a [ModuleMatcher]) -> &'a str {
+    matchers
+        .iter()
+        .find(|m| m.matcher.is_excluded(path))
+        .map(|m| m.name.as_str())
+        .unwrap_or(OTHER_MODULE)
 }
 
 #[cfg(test)]
@@ -299,5 +346,67 @@ mod tests {
         assert!(matcher.matches_branch("release/release/2026.1"));
         assert!(!matcher.matches_branch("feature/foo"));
         assert!(!matcher.matches_branch(""));
+    }
+
+    fn module_rule(name: &str, patterns: &[&str]) -> ModuleRule {
+        ModuleRule {
+            name: name.to_string(),
+            patterns: patterns.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn build_module_matchers_with_none_is_empty() {
+        let matchers = build_module_matchers(None).unwrap();
+        assert!(matchers.is_empty());
+    }
+
+    #[test]
+    fn classify_module_falls_back_to_other_with_no_matchers() {
+        let matchers = build_module_matchers(None).unwrap();
+        assert_eq!(classify_module("src/comms/handler.c", &matchers), "(other)");
+    }
+
+    #[test]
+    fn classify_module_matches_first_configured_rule() {
+        let rules = vec![
+            module_rule("Comms", &["src/comms/**"]),
+            module_rule("Diagnostics", &["src/diag/**", "src/uds/**"]),
+        ];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+        assert_eq!(
+            classify_module("src/comms/uds/handler.c", &matchers),
+            "Comms"
+        );
+        assert_eq!(
+            classify_module("src/diag/report.c", &matchers),
+            "Diagnostics"
+        );
+        assert_eq!(
+            classify_module("src/uds/session.c", &matchers),
+            "Diagnostics"
+        );
+    }
+
+    #[test]
+    fn classify_module_unmatched_file_falls_back_to_other() {
+        let rules = vec![module_rule("Comms", &["src/comms/**"])];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+        assert_eq!(classify_module("src/misc/util.c", &matchers), "(other)");
+    }
+
+    #[test]
+    fn classify_module_first_rule_wins_on_overlap() {
+        // A path matching two rules' patterns resolves to whichever rule
+        // came first in config order, not the more "specific" one.
+        let rules = vec![
+            module_rule("Everything", &["src/**"]),
+            module_rule("Comms", &["src/comms/**"]),
+        ];
+        let matchers = build_module_matchers(Some(&rules)).unwrap();
+        assert_eq!(
+            classify_module("src/comms/handler.c", &matchers),
+            "Everything"
+        );
     }
 }

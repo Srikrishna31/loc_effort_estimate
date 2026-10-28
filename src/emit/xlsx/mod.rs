@@ -6,7 +6,10 @@
 mod tests;
 
 use super::legend::legend_columns;
-use super::shared::{compute_serial_numbers, has_file_rows, main_table_headers};
+use super::shared::{
+    compute_serial_numbers, has_file_rows, main_table_headers, module_summary_headers,
+    module_summary_rows,
+};
 use super::xlsx_cells::{
     write_cell_i64, write_cell_opt_f64, write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64,
     write_cell_str,
@@ -60,8 +63,15 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     let file_status_col: u16 = 3;
     let base: u16 = if include_file_status { 4 } else { 3 };
 
+    // `Module` rows have no user/repo/PR data -- they belong on their own
+    // "Module Summary" sheet below, not this one.
+    let mut next_sheet_row = 1u32;
     for (idx, r) in rows.iter().enumerate() {
-        let row = (idx + 1) as u32;
+        if matches!(r.row_type, RowType::Module) {
+            continue;
+        }
+        let row = next_sheet_row;
+        next_sheet_row += 1;
         let merged = if matches!(r.row_type, RowType::Pr) {
             r.merged_on.as_deref().unwrap_or("")
         } else {
@@ -79,7 +89,7 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
             RowType::Total => Some(&total_fmt),
             RowType::GrandTotal => Some(&grand_total_fmt),
             RowType::File => Some(&file_fmt),
-            RowType::Pr => None,
+            RowType::Pr | RowType::Module => None,
         };
 
         write_cell_opt_u64(worksheet, row, 0, serials[idx], fmt)?;
@@ -140,9 +150,75 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         worksheet.set_column_width(col as u16, *w)?;
     }
 
+    write_module_summary_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt)?;
     write_legend_sheet(&mut workbook)?;
 
     workbook.save(outfile)?;
+    Ok(())
+}
+
+/// The optional "Module Summary" sheet (only added when at least one
+/// `Module` row is present, i.e. `modules:` was configured -- see
+/// `config::Config::modules`/`module_stats::build_module_rows`): one row
+/// per configured module (plus the built-in "(other)" catch-all, always
+/// last), with Delivered (merged-only) and Closed (declined-only)
+/// PR/file/line totals, followed by a final "GRAND TOTAL" row summing
+/// every module (see `module_summary_rows`), same pattern as the
+/// "Delivered" sheet's trailing grand total. No "Worked On" column
+/// group: it's always exactly Delivered + Closed.
+fn write_module_summary_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    grand_total_fmt: &Format,
+) -> Result<()> {
+    let module_rows = module_summary_rows(rows);
+    if module_rows.is_empty() {
+        return Ok(());
+    }
+
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Module Summary")?;
+
+    let headers = module_summary_headers();
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    for (
+        idx,
+        (
+            module,
+            delivered_prs,
+            delivered_files,
+            delivered_added,
+            delivered_removed,
+            delivered_net,
+            closed_prs,
+            total_added,
+            total_removed,
+            total_net,
+        ),
+    ) in module_rows.iter().enumerate()
+    {
+        let row = (idx + 1) as u32;
+        let fmt = (module == "GRAND TOTAL").then_some(grand_total_fmt);
+        write_cell_str(sheet, row, 0, module, fmt)?;
+        write_cell_opt_u64(sheet, row, 1, Some(*delivered_prs), fmt)?;
+        write_cell_opt_u64(sheet, row, 2, Some(*delivered_files), fmt)?;
+        write_cell_i64(sheet, row, 3, *delivered_added, fmt)?;
+        write_cell_i64(sheet, row, 4, *delivered_removed, fmt)?;
+        write_cell_i64(sheet, row, 5, *delivered_net, fmt)?;
+        write_cell_opt_u64(sheet, row, 6, Some(*closed_prs), fmt)?;
+        write_cell_i64(sheet, row, 7, *total_added, fmt)?;
+        write_cell_i64(sheet, row, 8, *total_removed, fmt)?;
+        write_cell_i64(sheet, row, 9, *total_net, fmt)?;
+    }
+
+    let widths: [f64; 10] = [24.0, 14.0, 14.0, 16.0, 16.0, 14.0, 10.0, 16.0, 16.0, 14.0];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
     Ok(())
 }
 

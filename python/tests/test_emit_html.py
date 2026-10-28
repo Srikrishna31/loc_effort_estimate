@@ -1,6 +1,35 @@
 from bb_loc_report.emit.html import render_html
 
-from .emit_fixtures import sample_rows
+from .emit_fixtures import base_row, sample_rows
+
+
+def _module_row(
+    module, delivered_prs, delivered_files, delivered_added, delivered_removed,
+    closed_prs=0, closed_files=0, closed_added=0, closed_removed=0,
+):
+    row = base_row("module", "")
+    row["module"] = module
+    row["module_delivered_prs"] = delivered_prs
+    row["module_delivered_file_count"] = delivered_files
+    row["module_delivered_lines_added"] = delivered_added
+    row["module_delivered_lines_removed"] = delivered_removed
+    row["module_delivered_lines_net"] = delivered_added - delivered_removed
+    row["module_delivered_lines_total_change"] = delivered_added + delivered_removed
+    row["module_closed_prs"] = closed_prs
+    row["module_closed_file_count"] = closed_files
+    row["module_closed_lines_added"] = closed_added
+    row["module_closed_lines_removed"] = closed_removed
+    row["module_closed_lines_net"] = closed_added - closed_removed
+    row["module_closed_lines_total_change"] = closed_added + closed_removed
+    row["module_prs"] = delivered_prs + closed_prs
+    row["module_file_count"] = delivered_files + closed_files
+    total_added = delivered_added + closed_added
+    total_removed = delivered_removed + closed_removed
+    row["lines_added"] = total_added
+    row["lines_removed"] = total_removed
+    row["lines_net"] = total_added - total_removed
+    row["lines_total_change"] = total_added + total_removed
+    return row
 
 
 class TestRenderHtml:
@@ -86,3 +115,34 @@ class TestRenderHtml:
         assert len(delivered_summary_rows(rows)) == 1
         html = render_html(rows, charts=True)
         assert "<h3>Charts</h3>" not in html
+
+    def test_no_module_summary_without_module_rows(self):
+        html = render_html(sample_rows())
+        assert "<h2>Module Summary</h2>" not in html
+
+    def test_module_summary_section_rendered_between_report_and_legend(self):
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        html = render_html(rows)
+        assert "<h2>Module Summary</h2>" in html
+        report_idx = html.index("<h2>Report</h2>")
+        module_idx = html.index("<h2>Module Summary</h2>")
+        legend_idx = html.index("<h2>Legend</h2>")
+        assert report_idx < module_idx < legend_idx
+        assert "<th>Module</th><th>Delivered PRs</th><th>Delivered Files</th>" in html
+        assert "Worked On" not in html
+        assert (
+            "<td>Comms</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td>"
+            "<td>1</td><td>7</td><td>2</td><td>5</td>" in html
+        )
+        # A single module's totals equal the GRAND TOTAL row's, styled the
+        # same as the main table's grand-total row.
+        assert (
+            '<tr class="grand-total"><td>GRAND TOTAL</td><td>2</td><td>3</td>'
+            "<td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>2</td><td>5</td>" in html
+        )
+
+    def test_module_row_excluded_from_report_table(self):
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        html = render_html(rows)
+        report_section = html[html.index("<h2>Report</h2>"):html.index("<h2>Module Summary</h2>")]
+        assert "Comms" not in report_section

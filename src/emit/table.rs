@@ -144,6 +144,84 @@ fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
     }
 }
 
+fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
+    let module_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::Module))
+        .collect();
+    if module_rows.is_empty() {
+        return;
+    }
+    lines.push(String::new());
+    lines.push("MODULE SUMMARY".to_string());
+    lines.push("=".repeat("MODULE SUMMARY".len()));
+
+    let mut grand_delivered_prs = 0u64;
+    let mut grand_delivered_files = 0u64;
+    let mut grand_delivered_added = 0i64;
+    let mut grand_delivered_removed = 0i64;
+    let mut grand_delivered_net = 0i64;
+    let mut grand_delivered_total = 0i64;
+    let mut grand_closed_prs = 0u64;
+    let mut grand_closed_added = 0i64;
+    let mut grand_closed_removed = 0i64;
+    let mut grand_closed_net = 0i64;
+    let mut grand_closed_total = 0i64;
+
+    for r in &module_rows {
+        lines.push(format!(
+            "  {:<20} delivered (merged): {} PR(s), {} file(s), +{} -{} net {} total {}",
+            r.module.as_deref().unwrap_or(""),
+            r.module_delivered_prs.unwrap_or(0),
+            r.module_delivered_file_count.unwrap_or(0),
+            r.module_delivered_lines_added.unwrap_or(0),
+            r.module_delivered_lines_removed.unwrap_or(0),
+            r.module_delivered_lines_net.unwrap_or(0),
+            r.module_delivered_lines_total_change.unwrap_or(0),
+        ));
+        lines.push(format!(
+            "  {:<20}   closed: {} PR(s), +{} -{} net {} total {}",
+            "",
+            r.module_closed_prs.unwrap_or(0),
+            r.module_closed_lines_added.unwrap_or(0),
+            r.module_closed_lines_removed.unwrap_or(0),
+            r.module_closed_lines_net.unwrap_or(0),
+            r.module_closed_lines_total_change.unwrap_or(0),
+        ));
+        grand_delivered_prs += r.module_delivered_prs.unwrap_or(0);
+        grand_delivered_files += r.module_delivered_file_count.unwrap_or(0);
+        grand_delivered_added += r.module_delivered_lines_added.unwrap_or(0);
+        grand_delivered_removed += r.module_delivered_lines_removed.unwrap_or(0);
+        grand_delivered_net += r.module_delivered_lines_net.unwrap_or(0);
+        grand_delivered_total += r.module_delivered_lines_total_change.unwrap_or(0);
+        grand_closed_prs += r.module_closed_prs.unwrap_or(0);
+        grand_closed_added += r.module_closed_lines_added.unwrap_or(0);
+        grand_closed_removed += r.module_closed_lines_removed.unwrap_or(0);
+        grand_closed_net += r.module_closed_lines_net.unwrap_or(0);
+        grand_closed_total += r.module_closed_lines_total_change.unwrap_or(0);
+    }
+
+    lines.push(format!(
+        "  {:<20} delivered (merged): {} PR(s), {} file(s), +{} -{} net {} total {}",
+        "GRAND TOTAL",
+        grand_delivered_prs,
+        grand_delivered_files,
+        grand_delivered_added,
+        grand_delivered_removed,
+        grand_delivered_net,
+        grand_delivered_total,
+    ));
+    lines.push(format!(
+        "  {:<20}   closed: {} PR(s), +{} -{} net {} total {}",
+        "",
+        grand_closed_prs,
+        grand_closed_added,
+        grand_closed_removed,
+        grand_closed_net,
+        grand_closed_total,
+    ));
+}
+
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
     lines.push(format!(
         "  TOTAL across repos: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
@@ -183,6 +261,12 @@ pub(super) fn render_table(rows: &[Row]) -> String {
     let mut last_repo: Option<&str> = None;
 
     for r in rows {
+        if matches!(r.row_type, RowType::Module) {
+            // Module rows carry no user/repo and are rendered as their own
+            // section after the grand total/legend instead of being
+            // interleaved into the per-user blocks above.
+            continue;
+        }
         if matches!(r.row_type, RowType::GrandTotal) {
             push_grand_total(&mut lines, r);
             continue;
@@ -212,10 +296,14 @@ pub(super) fn render_table(rows: &[Row]) -> String {
                 push_total_row(&mut lines, r);
                 last_repo = None;
             }
-            RowType::GrandTotal => unreachable!("handled above via `continue`"),
+            RowType::GrandTotal | RowType::Module => {
+                unreachable!("handled above via `continue`")
+            }
         }
         last_user = Some(r.user.as_str());
     }
+
+    push_module_summary(&mut lines, rows);
 
     // Python's version starts rows with "\n{user}" (one leading blank line
     // per new user, none before the very first line). Trim the artificial
@@ -261,6 +349,64 @@ mod tests {
         let text = render_table(&sample_rows());
         assert!(text.contains("added      +50    -0       src/new_file.py"));
         assert!(text.contains("modified   +10    -4       src/existing.py"));
+    }
+
+    #[test]
+    fn table_renders_module_summary_section_after_legend_when_present() {
+        use super::super::test_fixtures::base_row;
+        use crate::rows::RowType;
+        let mut rows = sample_rows();
+        let mut m = base_row(RowType::Module, "");
+        m.module = Some("Comms".to_string());
+        m.module_prs = Some(3);
+        m.module_file_count = Some(4);
+        m.lines_added = 47;
+        m.lines_removed = 6;
+        m.lines_net = 41;
+        m.lines_total_change = 53;
+        m.module_delivered_prs = Some(2);
+        m.module_delivered_file_count = Some(3);
+        m.module_delivered_lines_added = Some(40);
+        m.module_delivered_lines_removed = Some(5);
+        m.module_delivered_lines_net = Some(35);
+        m.module_delivered_lines_total_change = Some(45);
+        m.module_closed_prs = Some(1);
+        m.module_closed_file_count = Some(1);
+        m.module_closed_lines_added = Some(7);
+        m.module_closed_lines_removed = Some(1);
+        m.module_closed_lines_net = Some(6);
+        m.module_closed_lines_total_change = Some(8);
+        rows.push(m);
+
+        let text = render_table(&rows);
+        assert!(text.contains("MODULE SUMMARY"));
+        assert!(!text.contains("MODULE SUMMARY (merged only)"));
+        assert!(text.contains("Comms"));
+        assert!(text.contains("delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45"));
+        assert!(text.contains("closed: 1 PR(s), +7 -1 net 6 total 8"));
+        assert!(!text.contains("worked on"));
+        // A single module's totals equal the trailing GRAND TOTAL line's:
+        // the "delivered (merged): 2 PR(s), ..." line appears twice, once
+        // for Comms and once for the GRAND TOTAL row with the same figures.
+        assert!(text.contains("GRAND TOTAL"));
+        assert_eq!(
+            text.matches("delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45")
+                .count(),
+            2
+        );
+        let legend_idx = text.find("Legend:").unwrap();
+        let module_idx = text.find("MODULE SUMMARY").unwrap();
+        assert!(module_idx > legend_idx);
+        // GRAND TOTAL must be the last module entry, after every real module.
+        let comms_idx = text.find("Comms").unwrap();
+        let grand_idx = text.rfind("GRAND TOTAL").unwrap();
+        assert!(grand_idx > comms_idx);
+    }
+
+    #[test]
+    fn table_omits_module_summary_section_when_absent() {
+        let text = render_table(&sample_rows());
+        assert!(!text.contains("MODULE SUMMARY"));
     }
 
     #[test]

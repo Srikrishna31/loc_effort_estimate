@@ -43,6 +43,13 @@ def emit(rows, fmt, outfile, charts=False):
             "delivered_lines_net", "delivered_lines_total_change",
             "closed_prs", "closed_lines_added", "closed_lines_removed",
             "closed_lines_net", "closed_lines_total_change",
+            "module", "module_prs", "module_file_count",
+            "module_delivered_prs", "module_delivered_file_count",
+            "module_delivered_lines_added", "module_delivered_lines_removed",
+            "module_delivered_lines_net", "module_delivered_lines_total_change",
+            "module_closed_prs", "module_closed_file_count",
+            "module_closed_lines_added", "module_closed_lines_removed",
+            "module_closed_lines_net", "module_closed_lines_total_change",
         ]
         writer = csv.DictWriter(buf, fieldnames=fieldnames)
         writer.writeheader()

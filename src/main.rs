@@ -9,6 +9,7 @@ mod emit;
 mod fetch;
 mod filters;
 mod list_members;
+mod module_stats;
 mod pr_state;
 mod progress;
 mod resolve_users;
@@ -26,9 +27,10 @@ use cli::Args;
 use comments::CommentStyleTable;
 use dateutil::to_utc_dt;
 use filters::{
-    ExcludeMatcher, resolve_dest_branch_patterns, resolve_exclude_patterns,
+    ExcludeMatcher, build_module_matchers, resolve_dest_branch_patterns, resolve_exclude_patterns,
     resolve_test_file_patterns,
 };
+use module_stats::build_module_rows;
 use progress::{format_duration, set_verbosity, status};
 use resolve_users::resolve_users;
 use scan::scan_all_repos;
@@ -138,13 +140,18 @@ fn run() -> Result<()> {
         }
     }
 
-    let rows = build_rows(
+    let mut rows = build_rows(
         &uuid_to_name,
         &results,
         &mut pr_details,
         args.file_details,
         args.line_stats,
     );
+
+    if !args.no_module_summary {
+        let module_matchers = build_module_matchers(config.modules.as_deref())?;
+        rows.extend(build_module_rows(&pr_details, &module_matchers));
+    }
 
     status(&format!(
         "Total time: {}",

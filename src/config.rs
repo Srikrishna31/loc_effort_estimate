@@ -36,6 +36,25 @@ pub struct Config {
     /// §3 and `comments::CommentStyleTable::with_overrides`.
     #[serde(default)]
     pub comment_styles: HashMap<String, CommentStyleOverride>,
+    /// Named module definitions for the optional per-module LOC summary:
+    /// each entry maps a human-readable name to one or more glob patterns
+    /// (matched the same way as `exclude_patterns`/`test_file_patterns`).
+    /// A changed file is classified by the first rule whose pattern
+    /// matches; files matching none of them fall into a built-in
+    /// "(other)" bucket. Omitted entirely (the default), no module
+    /// summary is produced at all -- fully backward compatible. See
+    /// `filters::build_module_matchers`/`classify_module` and
+    /// `module_stats::build_module_rows`.
+    #[serde(default)]
+    pub modules: Option<Vec<ModuleRule>>,
+}
+
+/// One named module definition from config's `modules:` list -- see
+/// `Config::modules`.
+#[derive(Debug, Deserialize, Clone)]
+pub struct ModuleRule {
+    pub name: String,
+    pub patterns: Vec<String>,
 }
 
 pub fn load_config(path: &str) -> Result<Config> {
@@ -201,6 +220,38 @@ mod tests {
         );
         let err = load_config(path.to_str().unwrap()).unwrap_err();
         assert!(err.to_string().contains("comment_styles"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_modules_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_modules.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             modules:\n  - name: Comms\n    patterns: [\"src/comms/**\"]\n  \
+             - name: Diagnostics\n    patterns: [\"src/diag/**\", \"src/uds/**\"]\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        let modules = config.modules.unwrap();
+        assert_eq!(modules.len(), 2);
+        assert_eq!(modules[0].name, "Comms");
+        assert_eq!(modules[0].patterns, vec!["src/comms/**".to_string()]);
+        assert_eq!(modules[1].name, "Diagnostics");
+        assert_eq!(
+            modules[1].patterns,
+            vec!["src/diag/**".to_string(), "src/uds/**".to_string()]
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn modules_defaults_to_none_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_no_modules.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert!(config.modules.is_none());
         let _ = fs::remove_file(&path);
     }
 

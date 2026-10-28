@@ -31,8 +31,14 @@ from .comments import build_comment_style_tables
 from .config import load_config
 from .dateutil_ import to_utc_dt
 from .emit import emit
-from .filters import resolve_dest_branch_patterns, resolve_exclude_patterns, resolve_test_file_patterns
+from .filters import (
+    build_module_matchers,
+    resolve_dest_branch_patterns,
+    resolve_exclude_patterns,
+    resolve_test_file_patterns,
+)
 from .list_members import list_members
+from .module_stats import build_module_rows
 from .progress import format_duration, set_verbosity, status
 from .resolve_users import resolve_users
 from .scan import scan_repo
@@ -135,6 +141,10 @@ def main():
             pass  # keep showing the UUID; not worth failing the whole report over
 
     rows = build_rows(uuid_to_name, results, pr_rows, args.file_details, args.line_stats)
+
+    if not args.no_module_summary:
+        module_matchers = build_module_matchers(config.get("modules"))
+        rows.extend(build_module_rows(pr_rows, module_matchers))
 
     elapsed = time.perf_counter() - start
     status(f"Total time: {format_duration(elapsed)}")

@@ -293,11 +293,18 @@ matching this codebase's existing small-PR convention (see
 `ROADMAP.md` §8's backward-compatibility note) — and to leave every
 earlier phase's tests green.
 
-1. **🟢 Schema + data layer.** `src/dashboard/store.rs`: `sqlx`
-   migrations for `prs`/`pr_overrides`, an upsert function for scan
-   results, an upsert function for overrides, and the joined read query.
-   Unit-tested standalone against an in-memory/temp-file SQLite DB — no
-   HTTP yet.
+1. **🟢 Schema + data layer — ✅ implemented.** `src/dashboard/store.rs`:
+   `sqlx` migrations (`migrations/0001_init.sql`) for `prs`/
+   `pr_overrides`, `replace_prs` (wholesale per-workspace upsert of scan
+   results), `upsert_override` (partial-update upsert of a PR's status/
+   remarks, `COALESCE`-based so an omitted field keeps its existing
+   value), and `list_prs` (the joined read, optionally filtered by
+   `pr_state`). Unit-tested standalone against an in-memory SQLite DB (9
+   tests, incl. override survival across a PR's merged/open state
+   change) — no HTTP yet. Gated behind a new `dashboard` Cargo feature
+   (`dep:sqlx` + `dep:tokio`, `cargo build --features dashboard`); the
+   default CLI build is unaffected. `src/dashboard/mod.rs` carries a
+   module-level `#![allow(dead_code)]` until phase 2/3 add a real caller.
 2. **🟢 Scan → store wiring.** Feed `open_rows::build_open_rows`'s output
    (and, later, the merged/closed `Row`s) into phase 1's upsert, behind a
    plain CLI command (no server) — confirms the join/merge-on-read logic

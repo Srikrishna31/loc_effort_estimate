@@ -4,6 +4,8 @@ mod cache;
 mod cli;
 mod comments;
 mod config;
+#[cfg(feature = "dashboard")]
+mod dashboard;
 mod dateutil;
 mod emit;
 mod fetch;

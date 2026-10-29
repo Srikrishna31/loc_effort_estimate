@@ -9,8 +9,8 @@ C4Container
     ContainerDb(cache_file, "Diffstat cache", "JSON file", "Keyed by workspace/repo/pr_id; raw per-file diffstat entries + optional line_stats. Shared format between Rust and Python.")
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
-    Container(dashboard_srv, "Dashboard server (PLANNED, not built)", "Rust (axum + tokio), same crate", "New subcommand. Long-running HTTP server; reuses scan.rs/open_rows.rs on a background thread. See DASHBOARD_DESIGN.md.")
-    ContainerDb(dashboard_db, "Dashboard store (PLANNED, not built)", "SQLite (sqlx, Postgres-portable schema)", "prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan)")
+    Container(dashboard_srv, "Dashboard server (PLANNED, not built)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "New subcommand. Long-running HTTP server; reuses scan.rs/open_rows.rs on a background thread. See DASHBOARD_DESIGN.md.")
+    ContainerDb(dashboard_db, "Dashboard store (phase 1 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). No HTTP/scan wiring yet -- exercised only by its own tests.")
   }
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API")

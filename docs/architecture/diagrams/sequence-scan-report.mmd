@@ -1,0 +1,75 @@
+sequenceDiagram
+  autonumber
+  actor User
+  participant Main as main.rs (run)
+  participant Cfg as config.rs
+  participant RU as resolve_users.rs
+  participant Scan as scan.rs
+  participant Fetch as fetch.rs
+  participant Cache as cache.rs
+  participant BB as bitbucket:: (BitbucketClient)
+  participant Stats as stats.rs
+  participant Build as build_rows.rs / open_rows.rs / module_stats.rs
+  participant Emit as emit:: (table/csv/json/md/html/xlsx)
+
+  User->>Main: run `bb_loc_report --config report_settings.yaml ...`
+  Main->>Cfg: load_config(path)
+  Cfg-->>Main: Config{workspace, repos, users, modules, ...}
+  Main->>Main: build ExcludeMatcher/test_matcher/dest_branch_matcher (filters.rs)
+  Main->>Cache: load_cache(--cache path)
+  Cache-->>Main: Cache (JSON map, possibly empty)
+  Main->>RU: resolve_users(client, workspace, config.users)
+  RU->>BB: build_member_index() / resolve_user(uuid) as needed
+  BB-->>RU: uuid <-> display_name
+  RU-->>Main: uuid_to_name, raw_uuid_idents, tracked_uuids
+
+  rect rgb(235,245,255)
+  note over Main,Emit: Pass 1 - merged + closed scan (main Report table)
+  Main->>Scan: scan_all_repos(repos, tracked_uuids, since/until, matchers, cache, ...)
+  loop for each repo
+    Scan->>BB: list pullrequests (state=MERGED,DECLINED [+ BBQL author q])
+    BB-->>Scan: paged PR list
+    Scan->>Scan: match_prs_in_repo: filter by uuid/window/dest-branch -> Vec<MatchedPr>
+    Scan->>Fetch: fetch_diffstats(matched_prs, matcher, test_matcher, cache)
+    loop each matched PR
+      Fetch->>Cache: cached_files(cache_key)?
+      alt cache hit
+        Cache-->>Fetch: Vec<DiffstatFile>
+      else cache miss
+        Fetch->>BB: fetch_diffstat_entries(workspace, repo, pr_id) [thread pool]
+        BB-->>Fetch: Vec<DiffstatFile>
+        Fetch->>Cache: store_cache_files(cache_key, files)
+      end
+      Fetch->>Stats: summarize_diffstat + apply_diffstat(results, pr_details)
+    end
+    opt --line-stats
+      Scan->>Fetch: fetch_line_stats(matched_prs, cache, styles)
+      Fetch->>BB: fetch_pr_diff(pr_id) [cache miss only]
+      BB-->>Fetch: unified diff text
+      Fetch->>Stats: parse+summarize_line_stats, apply_line_stats
+    end
+    Scan->>Cache: flush_cache(cache) (per repo, success or failure)
+  end
+  Scan-->>Main: results, pr_details (merged+closed)
+  end
+
+  Main->>Build: build_rows(uuid_to_name, results, pr_details, file_details, line_stats)
+  Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal)
+  opt modules configured
+    Main->>Build: build_module_rows(pr_details, module_matchers)
+    Build-->>Main: Vec<Row> (Module rows, appended)
+  end
+
+  rect rgb(245,235,255)
+  note over Main,Emit: Pass 2 - open-PR scan ("Open/WIP PRs" table, unless --no-open-prs)
+  Main->>Scan: scan_all_open_repos(... separate results/pr_details maps ...)
+  Scan->>BB: list pullrequests (state=OPEN [+ BBQL author q])
+  Scan->>Fetch: fetch_diffstats / fetch_line_stats (same cache, same code path)
+  Fetch->>Cache: cache hit/miss per PR, same as Pass 1
+  Scan-->>Main: open_results, open_pr_details
+  Main->>Build: build_open_rows(uuid_to_name, open_results, open_pr_details, file_details)
+  Build-->>Main: Vec<Row> (OpenPr/OpenFile/OpenSubtotal/OpenTotal/OpenGrandTotal, appended)
+  end
+
+  Main->>Emit: emit(rows, format, outfile, charts)
+  Emit-->>User: table/stdout, or CSV/JSON/Markdown/HTML/XLSX file written to --outfile

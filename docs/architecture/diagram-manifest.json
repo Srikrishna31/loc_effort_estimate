@@ -1,0 +1,101 @@
+{
+  "_comment": "Maps each architecture diagram to the source files it documents, plus a sha256 over the concatenated contents of those files as of the last time the diagram was reviewed/updated. scripts/check-architecture-sync.sh recomputes each hash and fails if it no longer matches -- i.e. one of the listed files changed since the diagram was last looked at. Update a diagram's `reviewed_hash` (by re-running scripts/check-architecture-sync.sh --update after confirming the diagram still matches the code, or editing it by hand) whenever you touch its files. Add new files to a diagram's `sources` list as the code evolves; a file not listed here is not tracked for that diagram.",
+  "diagrams": [
+    {
+      "file": "diagrams/c4-context.mmd",
+      "description": "System context: users, bb_loc_report, Bitbucket Cloud API, filesystem, planned Grafana/dashboard integration.",
+      "sources": [
+        "src/main.rs",
+        "src/config.rs",
+        "src/bitbucket/mod.rs",
+        "Cargo.toml",
+        "DASHBOARD_DESIGN.md"
+      ],
+      "reviewed_hash": "c3e02297731bbf2baf96a57261d61ebbc3e882a117189fdbae9fc12b3bd4bc41"
+    },
+    {
+      "file": "diagrams/c4-container.mmd",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, planned dashboard server + store.",
+      "sources": [
+        "src/main.rs",
+        "src/cli.rs",
+        "src/config.rs",
+        "src/cache.rs",
+        "Cargo.toml",
+        "DASHBOARD_DESIGN.md"
+      ],
+      "reviewed_hash": "c604e552f0036208c6829b55229a751709f177a9e29069cc293ccfa996c04ca0"
+    },
+    {
+      "file": "diagrams/c4-component-rust-cli.mmd",
+      "description": "Component breakdown of the Rust CLI binary (every top-level src/ module and how they call each other).",
+      "sources": [
+        "src/main.rs",
+        "src/cli.rs",
+        "src/config.rs",
+        "src/resolve_users.rs",
+        "src/filters.rs",
+        "src/bitbucket/mod.rs",
+        "src/bitbucket/prs.rs",
+        "src/bitbucket/retry.rs",
+        "src/bitbucket/pagination.rs",
+        "src/bitbucket/users.rs",
+        "src/scan.rs",
+        "src/fetch.rs",
+        "src/summarize.rs",
+        "src/comments/mod.rs",
+        "src/comments/styles.rs",
+        "src/stats.rs",
+        "src/pr_state.rs",
+        "src/cache.rs",
+        "src/build_rows.rs",
+        "src/open_rows.rs",
+        "src/module_stats.rs",
+        "src/row_builders.rs",
+        "src/rows.rs",
+        "src/emit/mod.rs",
+        "src/progress.rs",
+        "src/dateutil.rs"
+      ],
+      "reviewed_hash": "f474b4bb909862d8557b0960d159e05b6de4069d17a0dd4fd3feff37f43551b5"
+    },
+    {
+      "file": "diagrams/class-core.mmd",
+      "description": "Class/struct diagram of the core domain types (Config, PrState, PrDetail, Stats, RepoStats, CacheEntry, Row/RowType, matchers) and the module functions that produce/consume them.",
+      "sources": [
+        "src/rows.rs",
+        "src/stats.rs",
+        "src/cache.rs",
+        "src/pr_state.rs",
+        "src/config.rs",
+        "src/filters.rs",
+        "src/bitbucket/mod.rs",
+        "src/scan.rs",
+        "src/fetch.rs",
+        "src/build_rows.rs",
+        "src/open_rows.rs",
+        "src/module_stats.rs"
+      ],
+      "reviewed_hash": "315ea1ccd5de006937c6801d25abf55103ba8ec575350bec985d4a6eec429590"
+    },
+    {
+      "file": "diagrams/sequence-scan-report.mmd",
+      "description": "End-to-end sequence diagram for one `bb_loc_report` run: config/user resolution, the merged+closed scan pass, the open-PR scan pass, row building, and emit.",
+      "sources": [
+        "src/main.rs",
+        "src/config.rs",
+        "src/resolve_users.rs",
+        "src/scan.rs",
+        "src/fetch.rs",
+        "src/cache.rs",
+        "src/bitbucket/mod.rs",
+        "src/stats.rs",
+        "src/build_rows.rs",
+        "src/open_rows.rs",
+        "src/module_stats.rs",
+        "src/emit/mod.rs"
+      ],
+      "reviewed_hash": "9ca67f89b35a0fd3d29ebbb9d03195aaa299fb70e11dfe278b96e44686147d4b"
+    }
+  ]
+}

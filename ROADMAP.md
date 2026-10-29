@@ -10,7 +10,11 @@ fetch PR comments and analyze review effectiveness/sentiment, see
 [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md); for the
 dedicated plan for an on-demand, editable web dashboard (live PR status/
 remarks tracking, a new DB-backed runtime), see
-[`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md) — instead of this file.
+[`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md); for diagrams of the
+architecture **as it exists today** (what each design sketch below is
+extending), see
+[`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md)
+— instead of this file.
 
 Each entry has:
 - **What** — the feature in one paragraph.

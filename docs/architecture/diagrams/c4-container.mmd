@@ -1,0 +1,34 @@
+C4Container
+  title bb_loc_report — Container diagram (current + planned Dashboard)
+
+  Person(user, "Report user")
+
+  System_Boundary(repo, "bb_loc_report repo") {
+    Container(rust_cli, "Rust CLI", "Rust / Cargo binary", "Primary implementation. One-shot process: parse args, scan Bitbucket, emit a report file/stdout, exit. src/")
+    Container(py_cli, "Python CLI", "Python package", "Secondary, functionally-mirrored implementation for environments without a Rust toolchain. python/bb_loc_report/")
+    ContainerDb(cache_file, "Diffstat cache", "JSON file", "Keyed by workspace/repo/pr_id; raw per-file diffstat entries + optional line_stats. Shared format between Rust and Python.")
+    Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
+
+    Container(dashboard_srv, "Dashboard server (PLANNED, not built)", "Rust (axum + tokio), same crate", "New subcommand. Long-running HTTP server; reuses scan.rs/open_rows.rs on a background thread. See DASHBOARD_DESIGN.md.")
+    ContainerDb(dashboard_db, "Dashboard store (PLANNED, not built)", "SQLite (sqlx, Postgres-portable schema)", "prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan)")
+  }
+
+  System_Ext(bitbucket, "Bitbucket Cloud REST API")
+  System_Ext(browser, "Web browser (PLANNED)", "Renders the dashboard's server-rendered HTML + small JS edit calls")
+
+  Rel(user, rust_cli, "invokes with --config/--outfile/...", "CLI args")
+  Rel(user, py_cli, "invokes with --config/--outfile/...", "CLI args")
+  Rel(rust_cli, config_file, "reads")
+  Rel(py_cli, config_file, "reads")
+  Rel(rust_cli, cache_file, "reads/writes (per repo, flushed after each)")
+  Rel(py_cli, cache_file, "reads/writes (per repo, flushed after each)")
+  Rel(rust_cli, bitbucket, "HTTPS/REST, Bearer token")
+  Rel(py_cli, bitbucket, "HTTPS/REST, Bearer token")
+
+  Rel(user, browser, "opens dashboard URL", "PLANNED")
+  Rel(browser, dashboard_srv, "GET /, GET /api/prs, PATCH /api/prs/..., POST /api/scan", "HTTP/JSON, PLANNED")
+  Rel(dashboard_srv, config_file, "reads (same config as the CLI)", "PLANNED")
+  Rel(dashboard_srv, bitbucket, "HTTPS/REST via the existing scan.rs pipeline, spawn_blocking", "PLANNED")
+  Rel(dashboard_srv, dashboard_db, "reads (joined view) / upserts scan results & overrides", "PLANNED")
+
+  UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")

@@ -25,7 +25,11 @@ enhancements, [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
 for the dedicated plan to fetch PR comments and analyze review
 effectiveness/sentiment, and [`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md)
 for the dedicated plan for an on-demand, editable PR-tracking web
-dashboard (none of this is implemented yet).
+dashboard (none of this is implemented yet). For diagrams of the
+**current** architecture (C4 context/container/component, a core-domain
+class diagram, and a scan→report sequence diagram, kept in sync with a
+pre-commit check), see
+[`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md).
 
 ---
 

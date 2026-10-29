@@ -274,6 +274,18 @@ class TestDeliveredSummaryRows:
         # NOT the sum of each user's own average.
         assert grand[6] == 75.0
 
+    def test_trailing_field_is_headline_total_effort_change_not_delivered_only(self):
+        rows = sample_rows()
+        summary = delivered_summary_rows(rows)
+        krishna = next(r for r in summary if r[0] == "Krishna Addepalli")
+        # sample_rows()'s Krishna "total" row headline (merged + closed
+        # combined) lines_total_change is 202, distinct from the
+        # merged-only delivered_lines_total_change (195, index 5).
+        assert krishna[5] == 195
+        assert krishna[12] == 202
+        grand = summary[-1]
+        assert grand[12] == 202
+
 
 class TestDeliveredSummaryDisplayValues:
     def test_projects_onto_10_visible_columns_in_header_order(self):
@@ -290,9 +302,9 @@ class TestDeliveredSummaryDisplayValues:
         assert added == 150
         assert avg_per_pr == 75.0
         assert closed == 1
-        # New/Modified Lines Added are dropped from the display tuple
-        # entirely -- confirm the remaining values don't silently include
-        # them (10 fields, not 12).
+        # New/Modified Lines Added/total-effort change are dropped from
+        # the display tuple entirely -- confirm the remaining values
+        # don't silently include them (10 fields, not 13).
         assert len((user, prs, production_added, test_added, added, removed, net, total_change, avg_per_pr, closed)) == 10
 
 

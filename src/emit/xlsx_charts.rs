@@ -1,15 +1,16 @@
-//! The six native XLSX charts on the Delivered sheet, mirroring the
+//! The seven native XLSX charts on the Delivered sheet, mirroring the
 //! inline-SVG HTML charts in `charts_svg.rs` exactly (same titles, same
 //! data, GRAND TOTAL excluded).
 use anyhow::Result;
 use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 
-/// Six charts covering different aspects of the same per-user Delivered
+/// Seven charts covering different aspects of the same per-user Delivered
 /// data, stacked vertically starting at column K (past the data columns):
 /// added-vs-removed volume, merged-vs-closed PR split, each user's share of
 /// total delivered effort, a new-vs-modified breakdown of what they added,
-/// an average-lines-per-PR column chart, and a test-vs-production breakdown
-/// of what they added. All exclude the GRAND TOTAL row so per-user
+/// an average-lines-per-PR column chart, a test-vs-production breakdown of
+/// what they added, and each user's share of total effort (merged +
+/// closed combined). All exclude the GRAND TOTAL row so per-user
 /// bars/slices aren't dwarfed by the sum of everyone.
 pub(super) fn write_delivered_charts(
     sheet: &mut rust_xlsxwriter::Worksheet,
@@ -162,6 +163,23 @@ pub(super) fn write_delivered_charts(
         .set_name("Lines of Code")
         .set_num_format("#,##0");
     sheet.insert_chart(80, chart_col, &test_vs_production)?;
+
+    // Same no-num_format caveat as `contribution_share` above: a data
+    // label's num_format applies to both show_value and show_percentage.
+    let mut total_effort_share_label = ChartDataLabel::new();
+    total_effort_share_label.show_percentage().show_value();
+
+    let mut total_effort_share = Chart::new(ChartType::Pie);
+    total_effort_share
+        .add_series()
+        .set_name("Total Change (Merged + Closed)")
+        .set_categories(("Delivered", 1, 0, last_user_row, 0))
+        .set_values(("Delivered", 1, 12, last_user_row, 12))
+        .set_data_label(&total_effort_share_label);
+    total_effort_share
+        .title()
+        .set_name("Share of Total Effort (Merged + Closed) by User");
+    sheet.insert_chart(96, chart_col, &total_effort_share)?;
 
     Ok(())
 }

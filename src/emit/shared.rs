@@ -308,12 +308,13 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     ]
 }
 
-/// Projects one full `delivered_summary_rows()` entry (12 fields,
+/// Projects one full `delivered_summary_rows()` entry (13 fields,
 /// including the New/Modified Lines Added pair kept only for the
-/// New-vs-Modified chart) onto the 10 visible columns/order from
-/// `delivered_summary_headers`: User, Delivered PRs, Production Lines
-/// Added, Test Lines Added, then the Delivered Lines figures, Avg
-/// Delivered Lines/PR, Closed PRs.
+/// New-vs-Modified chart and the trailing total-effort figure kept only
+/// for the "Share of Total Effort (Merged + Closed) by User" chart) onto
+/// the 10 visible columns/order from `delivered_summary_headers`: User,
+/// Delivered PRs, Production Lines Added, Test Lines Added, then the
+/// Delivered Lines figures, Avg Delivered Lines/PR, Closed PRs.
 #[allow(clippy::type_complexity)]
 pub(super) fn delivered_summary_display_values(
     entry: &(
@@ -325,6 +326,7 @@ pub(super) fn delivered_summary_display_values(
         i64,
         f64,
         u64,
+        i64,
         i64,
         i64,
         i64,
@@ -344,6 +346,7 @@ pub(super) fn delivered_summary_display_values(
         _mod_added,
         test_added,
         production_added,
+        _total_effort_change,
     ) = entry;
     (
         user.clone(),
@@ -365,8 +368,13 @@ pub(super) fn delivered_summary_display_values(
 /// derived here (not stored on `Row`) as `delivered_lines_added /
 /// delivered_prs`, guarding divide-by-zero — a reviewer-workload signal,
 /// since the same total delivered LOC spread across fewer, larger PRs is
-/// harder to review than many small ones. Shared by `render_markdown` and
-/// `render_html`.
+/// harder to review than many small ones. The trailing field is each
+/// user's **total effort** `lines_total_change` (merged + closed
+/// combined, the same `Total` row's headline figure, not the
+/// `delivered_*` merged-only subset) — kept only to feed the "Share of
+/// Total Effort (Merged + Closed) by User" chart, same pattern as the
+/// New/Modified Lines Added pair above it. Shared by `render_markdown`
+/// and `render_html`.
 #[allow(clippy::type_complexity)]
 pub(super) fn delivered_summary_rows(
     rows: &[Row],
@@ -383,9 +391,12 @@ pub(super) fn delivered_summary_rows(
     i64,
     i64,
     i64,
+    i64,
 )> {
     let mut result = Vec::new();
-    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64);
+    let mut grand = (
+        0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64, 0i64,
+    );
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         let delivered_prs = r.delivered_prs.unwrap_or(0);
         let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
@@ -407,6 +418,7 @@ pub(super) fn delivered_summary_rows(
             r.lines_added_modified.unwrap_or(0),
             r.lines_added_test.unwrap_or(0),
             r.lines_added_production.unwrap_or(0),
+            r.lines_total_change,
         );
         grand.0 += entry.1;
         grand.1 += entry.2;
@@ -418,6 +430,7 @@ pub(super) fn delivered_summary_rows(
         grand.7 += entry.9;
         grand.8 += entry.10;
         grand.9 += entry.11;
+        grand.10 += entry.12;
         result.push(entry);
     }
     let grand_avg = if grand.0 > 0 {
@@ -438,6 +451,7 @@ pub(super) fn delivered_summary_rows(
         grand.7,
         grand.8,
         grand.9,
+        grand.10,
     ));
     result
 }

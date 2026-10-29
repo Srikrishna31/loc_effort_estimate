@@ -446,13 +446,14 @@ added/removed/net/total-change figures, `Avg Delivered Lines/PR`, and
 `Closed PRs`, plus a single grand-total row underneath, so "what each
 person actually shipped" is readable at a glance without wading through
 the merged+closed headline, per-repo subtotals, or file-detail rows on the
-main `LOC Report` sheet. `New Lines Added`/`Modified Lines Added` are not
-shown as visible columns (the "New vs Modified Lines Added by User" chart
-below made that split easy to misread as part of the headline numbers);
-their values are still present as two **hidden** trailing columns so the
-chart keeps working.
+main `LOC Report` sheet. `New Lines Added`/`Modified Lines Added`/`Total
+Change (Merged + Closed)` are not shown as visible columns (the "New vs
+Modified Lines Added by User" and "Share of Total Effort (Merged +
+Closed) by User" charts below made that data easy to misread as part of
+the merged-only headline numbers); their values are still present as
+three **hidden** trailing columns so the charts keep working.
 
-Passing `--charts` additionally adds six charts to the Delivered sheet
+Passing `--charts` additionally adds seven charts to the Delivered sheet
 (all excluding the GRAND TOTAL row so a per-user bar/slice isn't dwarfed
 by the sum of everyone) — useful when the summary gets shared onward
 (e.g. screenshotted into a slide) and the row-level detail isn't what's
@@ -472,11 +473,17 @@ needed:
 - **Test vs Production Lines Added by User** — stacked column, how much
   of each person's delivered added lines landed in test files vs
   production files (see `--test-pattern`).
+- **Share of Total Effort (Merged + Closed) by User** — pie chart of each
+  user's share of the headline `lines_total_change` (merged **and**
+  closed PRs combined, not just what shipped), with percentage labels —
+  deliberately the one chart on this sheet that is *not* scoped to
+  `delivered_*`, so it reads "everything this person worked on" rather
+  than "everything this person shipped".
 
 Charts are off by default since they increase file size and generation
 time; without `--charts`, the Delivered sheet is data-only.
 
-An `.html` `--outfile` renders the same six charts as inline SVG (no JS, no
+An `.html` `--outfile` renders the same seven charts as inline SVG (no JS, no
 external resources, so the HTML report stays a single self-contained
 file) when `--charts` is passed — same titles, same data (GRAND TOTAL
 excluded), visually matching the XLSX versions (same accent colors).
@@ -496,10 +503,11 @@ leads**, with the optional **Module Summary** right after it, ahead of
    columns: `User`, `Delivered PRs`, `Production Lines Added`, `Test Lines
    Added`, then the Delivered Lines Added/Removed/Net/Total Change
    figures, `Avg Delivered Lines/PR`, `Closed PRs` — no `New Lines Added`/
-   `Modified Lines Added` columns (Markdown/HTML have no hidden-column
-   concept, so those two are simply left off the display here; the XLSX
+   `Modified Lines Added`/`Total Change (Merged + Closed)` columns
+   (Markdown/HTML have no hidden-column
+   concept, so those three are simply left off the display here; the XLSX
    sheet alone keeps them as hidden chart-source columns). HTML
-   additionally gets the same six charts as XLSX, right after this table,
+   additionally gets the same seven charts as XLSX, right after this table,
    when `--charts` is passed (see above); Markdown never does.
 2. **Module Summary** (only when `modules` is configured and at least one
    module row results) — one row per configured module plus a GRAND TOTAL

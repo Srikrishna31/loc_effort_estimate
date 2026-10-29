@@ -388,10 +388,11 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
             "Closed PRs",
             "New Lines Added",
             "Modified Lines Added",
+            "Total Change (Merged + Closed)",
         ]
     );
 
-    let all_rows = data_rows_trimmed(&mut workbook, "Delivered", 12);
+    let all_rows = data_rows_trimmed(&mut workbook, "Delivered", 13);
     // sample_rows() has two users' Total rows (Krishna, Bhargav) plus a
     // GRAND TOTAL row; the sheet's own Legend block trails further down
     // (see write_xlsx_legend_block), so only take the first 3 rows here.
@@ -411,6 +412,10 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(krishna[9].as_i64(), Some(1));
     assert_eq!(krishna[10].as_i64(), Some(50));
     assert_eq!(krishna[11].as_i64(), Some(100));
+    // sample_rows()'s Krishna "Total" row headline (merged + closed
+    // combined) `lines_total_change` is 202, distinct from the merged-only
+    // "Delivered Total Change" (195) above.
+    assert_eq!(krishna[12].as_i64(), Some(202));
 
     let grand = &rows[2];
     assert_eq!(grand[0].to_string(), "GRAND TOTAL");
@@ -425,6 +430,7 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     assert_eq!(grand[9].as_i64(), Some(1));
     assert_eq!(grand[10].as_i64(), Some(50));
     assert_eq!(grand[11].as_i64(), Some(100));
+    assert_eq!(grand[12].as_i64(), Some(202));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -592,6 +598,7 @@ fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
     assert!(chart_xml.contains("New vs Modified Lines Added by User"));
     assert!(chart_xml.contains("Average Delivered Lines per PR by User"));
     assert!(chart_xml.contains("Test vs Production Lines Added by User"));
+    assert!(chart_xml.contains("Share of Total Effort (Merged + Closed) by User"));
 
     let _ = std::fs::remove_file(&path);
 }

@@ -104,6 +104,7 @@ class TestRenderHtml:
         html = render_html(sample_rows(), charts=True)
         assert "<h3>Charts</h3>" in html
         assert "<svg" in html
+        assert "Share of Total Effort (Merged + Closed) by User" in html
 
     def test_html_special_chars_escaped(self):
         rows = sample_rows()

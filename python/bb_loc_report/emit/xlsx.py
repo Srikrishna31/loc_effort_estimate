@@ -1,7 +1,7 @@
 """The .xlsx outfile renderer: a workbook with one sheet per table
 (Delivered, optionally Module Summary, LOC Report -- Delivered leads, per
 the user's "first sheet" request, and Module Summary (when present)
-follows it directly, ahead of LOC Report), optionally with the six native
+follows it directly, ahead of LOC Report), optionally with the seven native
 charts on the Delivered sheet. Each sheet carries its own "Legend" block
 (covering only that sheet's columns) a few rows below and to the right of
 its table, rather than a single combined "Legend" sheet covering every
@@ -364,7 +364,11 @@ def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
     Added"/"Modified Lines Added" are written as two trailing *hidden*
     columns (K/L) rather than dropped outright: they aren't a visible
     table column anymore, but the "New vs Modified Lines Added by User"
-    chart still needs a cell range to read from. `ws` is the worksheet to
+    chart still needs a cell range to read from. A third trailing *hidden*
+    column (M) carries each user's **total effort** `lines_total_change`
+    (merged + closed combined, the same "total" row's headline figure, not
+    the merged-only `delivered_lines_total_change`), feeding the "Share of
+    Total Effort (Merged + Closed) by User" chart. `ws` is the worksheet to
     write into (already created/titled by the caller, so "Delivered" can
     be the workbook's first sheet).
     """
@@ -376,12 +380,13 @@ def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
         "Delivered Lines Net", "Delivered Total Change",
         "Avg Delivered Lines/PR", "Closed PRs",
         "New Lines Added", "Modified Lines Added",
+        "Total Change (Merged + Closed)",
     ]
     ws.append(headers)
     for cell in ws[1]:
         cell.font = Font(bold=True)
 
-    grand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    grand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     for r in rows:
         if r["row_type"] != "total":
             continue
@@ -398,16 +403,17 @@ def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
         delivered_lines_net = r["delivered_lines_net"] or 0
         delivered_total_change = r["delivered_lines_total_change"] or 0
         closed_prs = r["closed_prs"] or 0
+        total_effort_change = r["lines_total_change"] or 0
         ws.append([
             r["user"], delivered_prs, production_added, test_added,
             delivered_lines_added, delivered_lines_removed, delivered_lines_net,
             delivered_total_change, avg_delivered_lines_per_pr, closed_prs,
-            new_added, mod_added,
+            new_added, mod_added, total_effort_change,
         ])
         summable = [
             delivered_prs, production_added, test_added, delivered_lines_added,
             delivered_lines_removed, delivered_lines_net, delivered_total_change,
-            closed_prs, new_added, mod_added,
+            closed_prs, new_added, mod_added, total_effort_change,
         ]
         for i, v in enumerate(summable):
             grand[i] += v
@@ -420,40 +426,43 @@ def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
     grand_avg = grand[3] / grand[0] if grand[0] > 0 else None
     ws.append([
         "GRAND TOTAL", grand[0], grand[1], grand[2], grand[3], grand[4], grand[5],
-        grand[6], grand_avg, grand[7], grand[8], grand[9],
+        grand[6], grand_avg, grand[7], grand[8], grand[9], grand[10],
     ])
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
         cell.fill = grand_total_fill
 
-    widths = [20, 14, 18, 16, 18, 18, 16, 18, 18, 12, 16, 18]
+    widths = [20, 14, 18, 16, 18, 18, 16, 18, 18, 12, 16, 18, 22]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
-    # "New Lines Added"/"Modified Lines Added" are chart-only now (see
-    # delivered_summary_display_values in shared.py, which the
-    # Markdown/HTML renderers use to drop them from display); hide the
-    # columns here too rather than deleting them, so write_delivered_charts
-    # below still has real cells to point its series at.
+    # "New Lines Added"/"Modified Lines Added"/"Total Change (Merged +
+    # Closed)" are chart-only now (see delivered_summary_display_values in
+    # shared.py, which the Markdown/HTML renderers use to drop them from
+    # display); hide the columns here too rather than deleting them, so
+    # write_delivered_charts below still has real cells to point its
+    # series at.
     ws.column_dimensions["K"].hidden = True
     ws.column_dimensions["L"].hidden = True
+    ws.column_dimensions["M"].hidden = True
 
     if charts and last_user_row >= 2:
         _write_delivered_charts(ws, last_user_row)
 
     # This sheet's own Legend block, a couple of blank rows below the
-    # GRAND TOTAL row and well to the right of both the data columns (1-12)
+    # GRAND TOTAL row and well to the right of both the data columns (1-13)
     # and the native charts (which float over columns K-R, i.e. 11-18,
     # when `charts` is set) so it never visually collides with either.
     _write_xlsx_legend_block(ws, Font, ws.max_row + 3, 25, delivered_legend_columns())
 
 
 def _write_delivered_charts(ws, last_user_row):
-    """Six charts covering different aspects of the same per-user
+    """Seven charts covering different aspects of the same per-user
     Delivered data, stacked vertically starting at column K: added-vs-
     removed volume, merged-vs-closed PR split, each user's share of total
     delivered effort, a new-vs-modified breakdown of what they added,
-    average delivered lines per PR (reviewer-workload signal), and a
-    test-vs-production breakdown of what they added. All exclude the
+    average delivered lines per PR (reviewer-workload signal), a
+    test-vs-production breakdown of what they added, and each user's
+    share of total effort (merged + closed combined). All exclude the
     GRAND TOTAL row so per-user bars/slices aren't dwarfed by the sum of
     everyone.
     """
@@ -565,3 +574,19 @@ def _write_delivered_charts(ws, last_user_row):
     test_vs_production.dataLabels = _data_labels("#,##0")
     _set_axes(test_vs_production, "User", "Lines of Code", "#,##0")
     ws.add_chart(test_vs_production, "K81")
+
+    total_effort_share = PieChart()
+    total_effort_share.title = "Share of Total Effort (Merged + Closed) by User"
+    total_effort_change = Reference(ws, min_col=13, min_row=1, max_row=last_user_row)
+    total_effort_share.add_data(total_effort_change, titles_from_data=True)
+    total_effort_share.set_categories(categories)
+    # Same no-numFmt caveat as contribution_share above: a data label's
+    # numFmt applies to both showVal and showPercent.
+    total_effort_share.dataLabels = DataLabelList()
+    total_effort_share.dataLabels.showPercent = True
+    total_effort_share.dataLabels.showVal = True
+    total_effort_share.dataLabels.showCatName = False
+    total_effort_share.dataLabels.showSerName = False
+    total_effort_share.dataLabels.showLegendKey = False
+    total_effort_share.dataLabels.showBubbleSize = False
+    ws.add_chart(total_effort_share, "K97")

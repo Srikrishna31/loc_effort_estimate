@@ -1,6 +1,6 @@
 //! The `.html`/`.htm` outfile renderer: a standalone HTML document mirroring the
 //! XLSX workbook's sections -- Delivered Summary, optional Module Summary,
-//! then Report -- each with its own legend, plus the same six charts as
+//! then Report -- each with its own legend, plus the same seven charts as
 //! the XLSX Delivered sheet (as inline SVG) when `--charts` is set.
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
 use super::legend::{
@@ -91,11 +91,12 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 </head>
 "#;
 
-/// The same six charts as the XLSX Delivered sheet (see
+/// The same seven charts as the XLSX Delivered sheet (see
 /// `write_delivered_charts`), rendered as inline SVG instead of XLSX
 /// native charts: added-vs-removed volume, merged-vs-closed PR split,
-/// each user's share of total delivered effort, and a new-vs-modified
-/// breakdown. All exclude the GRAND TOTAL row, same as XLSX, so per-user
+/// each user's share of total delivered effort, a new-vs-modified
+/// breakdown, and each user's share of total effort (merged + closed
+/// combined). All exclude the GRAND TOTAL row, same as XLSX, so per-user
 /// bars/slices aren't dwarfed by the sum of everyone.
 fn render_delivered_charts_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
@@ -196,6 +197,12 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
         0,
     ));
 
+    out.push_str(&svg_pie_chart(
+        "Share of Total Effort (Merged + Closed) by User",
+        &categories,
+        &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
+    ));
+
     out.push_str("</div>\n");
     out
 }
@@ -205,7 +212,7 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
 /// Summary (when present) follows it directly, ahead of Report, matching
 /// the XLSX sheet order) as a standalone HTML document, with the same
 /// shading/link colors as the XLSX output. With `charts: true`, also adds
-/// the same six charts as the XLSX Delivered sheet (right after the
+/// the same seven charts as the XLSX Delivered sheet (right after the
 /// Delivered Summary table, still ahead of Module Summary/Report), as
 /// inline SVG so the HTML stays a single self-contained file.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
@@ -531,6 +538,7 @@ mod tests {
         assert!(text.contains("New vs Modified Lines Added by User"));
         assert!(text.contains("Average Delivered Lines per PR by User"));
         assert!(text.contains("Test vs Production Lines Added by User"));
+        assert!(text.contains("Share of Total Effort (Merged + Closed) by User"));
         // Charts come right after the Delivered Summary and before Report/
         // Legend, same ordering as the XLSX Delivered sheet.
         let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();

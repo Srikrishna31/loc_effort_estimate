@@ -194,11 +194,15 @@ class TestWriteXlsx:
         ws = wb["Delivered"]
         headers = _trimmed_header(ws)
         assert headers[:4] == ["User", "Delivered PRs", "Production Lines Added", "Test Lines Added"]
-        # New/Modified Lines Added are chart-only now: present as hidden
-        # trailing columns (K/L), not deleted outright.
-        assert headers[-2:] == ["New Lines Added", "Modified Lines Added"]
+        # New/Modified Lines Added/Total Change (Merged + Closed) are
+        # chart-only now: present as hidden trailing columns (K/L/M), not
+        # deleted outright.
+        assert headers[-3:] == [
+            "New Lines Added", "Modified Lines Added", "Total Change (Merged + Closed)",
+        ]
         assert ws.column_dimensions["K"].hidden is True
         assert ws.column_dimensions["L"].hidden is True
+        assert ws.column_dimensions["M"].hidden is True
 
     def test_delivered_sheet_production_and_test_values_match_input(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -233,7 +237,7 @@ class TestWriteXlsx:
         write_xlsx(sample_rows(), outfile, charts=True)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["Delivered"]
-        assert len(ws._charts) == 6
+        assert len(ws._charts) == 7
 
     def test_charts_false_adds_no_charts(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")

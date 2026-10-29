@@ -1,7 +1,7 @@
 """The .html/.htm outfile renderer: a standalone HTML document mirroring the
 XLSX workbook's sections (Delivered Summary, optional Module Summary,
 Report), each with its own "<h3>Legend</h3>" sub-section right after it
-rather than one combined Legend section at the end, plus the same six
+rather than one combined Legend section at the end, plus the same seven
 charts as the XLSX Delivered sheet (as inline SVG) when --charts is set.
 """
 from .charts_svg import svg_bar_chart, svg_pie_chart
@@ -92,11 +92,12 @@ _HTML_HEAD = """<!DOCTYPE html>
 
 
 def _render_delivered_charts_html(rows):
-    """The same six charts as the XLSX Delivered sheet (see
+    """The same seven charts as the XLSX Delivered sheet (see
     write_delivered_charts in xlsx.py), rendered as inline SVG instead of
     XLSX native charts: added-vs-removed volume, merged-vs-closed PR
-    split, each user's share of total delivered effort, and a
-    new-vs-modified breakdown. All exclude the GRAND TOTAL row, same as
+    split, each user's share of total delivered effort, a
+    new-vs-modified breakdown, and each user's share of total effort
+    (merged + closed combined). All exclude the GRAND TOTAL row, same as
     XLSX, so per-user bars/slices aren't dwarfed by the sum of everyone.
     """
     summary = delivered_summary_rows(rows)
@@ -174,6 +175,13 @@ def _render_delivered_charts_html(rows):
             decimals=0,
         )
     )
+    out.append(
+        svg_pie_chart(
+            "Share of Total Effort (Merged + Closed) by User",
+            categories,
+            [r[12] for r in user_rows],
+        )
+    )
 
     out.append("</div>\n")
     return "".join(out)
@@ -185,7 +193,7 @@ def render_html(rows, charts=False):
     Summary (when present) follows it directly, ahead of Report, matching
     the XLSX sheet order) as a standalone HTML document, with the same
     shading/link colors as the XLSX output. With charts=True, also adds
-    the same six charts as the XLSX Delivered sheet (right after the
+    the same seven charts as the XLSX Delivered sheet (right after the
     Delivered Summary table, still ahead of Module Summary/Report), as
     inline SVG so the HTML stays a single self-contained file.
     """

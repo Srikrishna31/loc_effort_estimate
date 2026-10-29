@@ -454,7 +454,11 @@ fn write_module_summary_sheet(
 /// Added"/"Modified Lines Added" are written as two trailing *hidden*
 /// columns (K/L) rather than dropped outright: they aren't a visible table
 /// column anymore, but the "New vs Modified Lines Added by User" chart
-/// still needs a cell range to read from.
+/// still needs a cell range to read from. A third trailing *hidden*
+/// column (M) carries each user's **total effort** `lines_total_change`
+/// (merged + closed combined, the same `Total` row's headline figure, not
+/// the merged-only `delivered_lines_total_change`), feeding the "Share of
+/// Total Effort (Merged + Closed) by User" chart.
 fn write_delivered_sheet(
     workbook: &mut Workbook,
     rows: &[Row],
@@ -478,6 +482,7 @@ fn write_delivered_sheet(
         "Closed PRs",
         "New Lines Added",
         "Modified Lines Added",
+        "Total Change (Merged + Closed)",
     ];
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
@@ -485,8 +490,11 @@ fn write_delivered_sheet(
 
     let mut next_row = 1u32;
     // Field order matches the new column layout: prs, production, test,
-    // added, removed, net, total_change, closed, new, modified.
-    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
+    // added, removed, net, total_change, closed, new, modified, total
+    // effort change.
+    let mut grand = (
+        0u64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64,
+    );
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         let delivered_prs = r.delivered_prs.unwrap_or(0);
         let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
@@ -507,6 +515,7 @@ fn write_delivered_sheet(
         write_cell_opt_u64(sheet, next_row, 9, r.closed_prs, None)?;
         write_cell_opt_i64(sheet, next_row, 10, r.lines_added_new, None)?;
         write_cell_opt_i64(sheet, next_row, 11, r.lines_added_modified, None)?;
+        write_cell_i64(sheet, next_row, 12, r.lines_total_change, None)?;
         grand.0 += delivered_prs;
         grand.1 += r.lines_added_production.unwrap_or(0);
         grand.2 += r.lines_added_test.unwrap_or(0);
@@ -517,6 +526,7 @@ fn write_delivered_sheet(
         grand.7 += r.closed_prs.unwrap_or(0);
         grand.8 += r.lines_added_new.unwrap_or(0);
         grand.9 += r.lines_added_modified.unwrap_or(0);
+        grand.10 += r.lines_total_change;
         next_row += 1;
     }
     // Capture the per-user row range before writing GRAND TOTAL underneath,
@@ -541,20 +551,23 @@ fn write_delivered_sheet(
     write_cell_opt_u64(sheet, next_row, 9, Some(grand.7), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 10, Some(grand.8), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 11, Some(grand.9), Some(grand_total_fmt))?;
+    write_cell_i64(sheet, next_row, 12, grand.10, Some(grand_total_fmt))?;
 
-    let widths: [f64; 12] = [
-        20.0, 14.0, 18.0, 16.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0,
+    let widths: [f64; 13] = [
+        20.0, 14.0, 18.0, 16.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0, 22.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
-    // "New Lines Added"/"Modified Lines Added" are chart-only now (see
-    // delivered_summary_display_values in shared.rs, which the
-    // Markdown/HTML renderers use to drop them from display); hide the
-    // columns here too rather than deleting them, so write_delivered_charts
-    // below still has real cells to point its series at.
+    // "New Lines Added"/"Modified Lines Added"/"Total Change (Merged +
+    // Closed)" are chart-only now (see delivered_summary_display_values in
+    // shared.rs, which the Markdown/HTML renderers use to drop them from
+    // display); hide the columns here too rather than deleting them, so
+    // write_delivered_charts below still has real cells to point its
+    // series at.
     sheet.set_column_hidden(10)?;
     sheet.set_column_hidden(11)?;
+    sheet.set_column_hidden(12)?;
 
     if charts && last_user_row >= 1 {
         write_delivered_charts(sheet, last_user_row)?;
@@ -562,7 +575,7 @@ fn write_delivered_sheet(
 
     // This sheet's own Legend block, a couple of blank rows below the
     // GRAND TOTAL row and well to the right of both the data columns
-    // (0-11) and the native charts (which float over columns K-R, i.e.
+    // (0-12) and the native charts (which float over columns K-R, i.e.
     // 10-17, when `charts` is set) so it never visually collides with
     // either.
     write_xlsx_legend_block(

@@ -846,15 +846,37 @@ than a dedicated standalone "Summary" sheet, charts are attached directly
 to the existing Delivered (Merged) Summary sheet/table (one row per user
 already lives there) and gated behind the existing `--charts` flag
 (off by default, since charts increase output size) rather than always
-included. Six charts total today, built up across this item and 1.5/2.2:
-Delivered Lines Added/Removed by User, New vs Modified Lines Added by
-User, Average Delivered Lines per PR by User, Delivered PRs by User, and
-Test vs Production Lines Added by User. Both the XLSX Delivered sheet
-(native chart objects) and the HTML report (inline SVG, hand-rolled
-equivalents) get all six; Markdown has no chart support by design.
+included. Seven charts total today, built up across this item, 1.5/2.2,
+and the "total effort" addition below: Delivered Lines Added/Removed by
+User, Merged vs Closed PRs by User, Share of Total Delivered Effort by
+User, New vs Modified Lines Added by User, Average Delivered Lines per PR
+by User, Test vs Production Lines Added by User, and Share of Total
+Effort (Merged + Closed) by User. Both the XLSX Delivered sheet (native
+chart objects) and the HTML report (inline SVG, hand-rolled equivalents)
+get all seven; Markdown has no chart support by design.
 - Rust: `src/emit/xlsx_charts.rs` (XLSX), `src/emit/html.rs` (SVG).
 - Python: `_write_delivered_charts()` (`emit/xlsx.py`),
   `_render_delivered_charts_html()` (`emit/html.py`).
+
+**Follow-up — "Share of Total Effort (Merged + Closed) by User" chart:**
+requested directly ("a chart which shows total effort done for a user,
+including merged and closed PRs"), modeled on the pre-existing "Share of
+Total Delivered Effort by User" pie chart but scoped to each user's
+headline `lines_total_change` (merged + closed combined, the same figure
+already carried on each `Total` row alongside the merged-only
+`delivered_lines_total_change`) instead of the merged-only subset. No new
+aggregation pass was needed — `delivered_summary_rows()` already iterates
+the right `Total` rows; it was extended with one more chart-only field
+(mirroring how `lines_added_new`/`lines_added_modified` are already
+carried through for the New-vs-Modified chart), surfaced in XLSX as a
+third hidden trailing column (`Total Change (Merged + Closed)`, after
+`New Lines Added`/`Modified Lines Added`).
+- Rust: `delivered_summary_rows()` (`src/emit/shared.rs`),
+  `write_delivered_sheet()` (`src/emit/xlsx/mod.rs`),
+  `write_delivered_charts()` (`src/emit/xlsx_charts.rs`),
+  `render_delivered_charts_html()` (`src/emit/html.rs`).
+- Python: identical mirror in `emit/shared.py`, `emit/xlsx.py`,
+  `emit/html.py`.
 
 ---
 

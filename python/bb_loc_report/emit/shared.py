@@ -260,15 +260,18 @@ def delivered_summary_headers():
 
 
 def delivered_summary_display_values(entry):
-    """Projects one full delivered_summary_rows() entry (12 fields, including
+    """Projects one full delivered_summary_rows() entry (13 fields, including
     the New/Modified Lines Added pair kept only for the New-vs-Modified
-    chart) onto the 10 visible columns/order from delivered_summary_headers:
-    User, Delivered PRs, Production Lines Added, Test Lines Added, then the
-    Delivered Lines figures, Avg Delivered Lines/PR, Closed PRs.
+    chart and the trailing total-effort figure kept only for the "Share of
+    Total Effort (Merged + Closed) by User" chart) onto the 10 visible
+    columns/order from delivered_summary_headers: User, Delivered PRs,
+    Production Lines Added, Test Lines Added, then the Delivered Lines
+    figures, Avg Delivered Lines/PR, Closed PRs.
     """
     (
         user, prs, added, removed, net, total_change, avg_per_pr, closed,
         _new_added, _mod_added, test_added, production_added,
+        _total_effort_change,
     ) = entry
     return (user, prs, production_added, test_added, added, removed, net, total_change, avg_per_pr, closed)
 
@@ -280,15 +283,20 @@ def delivered_summary_rows(rows):
     derived here (not stored on the row dict) as delivered_lines_added /
     delivered_prs, guarding divide-by-zero -- a reviewer-workload signal,
     since the same total delivered LOC spread across fewer, larger PRs is
-    harder to review than many small ones. Shared by render_markdown and
-    render_html.
+    harder to review than many small ones. The trailing field is each
+    user's **total effort** `lines_total_change` (merged + closed combined,
+    the same "total" row's headline figure, not the `delivered_*`
+    merged-only subset) -- kept only to feed the "Share of Total Effort
+    (Merged + Closed) by User" chart, same pattern as the New/Modified
+    Lines Added pair above it. Shared by render_markdown and render_html.
     """
     result = []
     # [prs, added, removed, net, total_change, closed, new_added, mod_added,
-    # test_added, production_added]; avg_delivered_lines_per_pr is derived
-    # from grand[0]/grand[1] afterwards, not accumulated directly (summing
-    # per-user averages would be wrong).
-    grand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    # test_added, production_added, total_effort_change];
+    # avg_delivered_lines_per_pr is derived from grand[0]/grand[1]
+    # afterwards, not accumulated directly (summing per-user averages
+    # would be wrong).
+    grand = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     for r in rows:
         if r["row_type"] != "total":
             continue
@@ -308,6 +316,7 @@ def delivered_summary_rows(rows):
             r["lines_added_modified"] or 0,
             r.get("lines_added_test") or 0,
             r.get("lines_added_production") or 0,
+            r["lines_total_change"] or 0,
         ]
         for i, v in enumerate(summable):
             grand[i] += v

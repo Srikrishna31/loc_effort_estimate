@@ -187,6 +187,15 @@ pub struct Args {
     /// (currently: per-PR fetch timing)
     #[arg(long, conflicts_with = "quiet")]
     pub verbose: bool,
+
+    /// (requires building with `--features dashboard`) also write every
+    /// scanned PR/open-PR row into this SQLite dashboard database (created
+    /// if absent), alongside the normal --outfile report; see
+    /// DASHBOARD_DESIGN.md. A plain file path (e.g. "dashboard.sqlite") or
+    /// a full sqlx connection URL (e.g. "sqlite://dashboard.sqlite?mode=rwc")
+    #[cfg(feature = "dashboard")]
+    #[arg(long)]
+    pub dashboard_db: Option<String>,
 }
 
 #[cfg(test)]

@@ -192,6 +192,13 @@ fn run() -> Result<()> {
         ));
     }
 
+    #[cfg(feature = "dashboard")]
+    if let Some(db) = args.dashboard_db.as_deref() {
+        let url = dashboard::sync::normalize_database_url(db);
+        let count = dashboard::sync::sync_rows_blocking(&url, &config.workspace, &rows)?;
+        status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
+    }
+
     status(&format!(
         "Total time: {}",
         format_duration(start.elapsed().as_secs_f64())

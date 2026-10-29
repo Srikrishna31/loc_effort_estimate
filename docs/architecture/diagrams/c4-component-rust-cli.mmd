@@ -23,6 +23,8 @@ C4Component
     Component(emitMod, "emit/ (mod, shared, legend, table, csv, markdown, html, charts_svg, xlsx*)", "rust_xlsxwriter", "Renders Vec<Row> to table/CSV/JSON/Markdown/HTML/XLSX, incl. 7 charts")
     Component(progressMod, "progress.rs", "", "TTY-aware stderr progress/status/verbose lines")
     Component(dateutilMod, "dateutil.rs", "chrono", "Timestamp parsing, since/until window checks")
+    Component(dashboardSync, "dashboard/sync.rs ('dashboard' feature)", "tokio (current-thread)", "Optional --dashboard-db: filters rows to Pr/OpenPr, maps to PrRecord, drives store.rs from the sync CLI via a throwaway Tokio runtime")
+    Component(dashboardStore, "dashboard/store.rs ('dashboard' feature)", "sqlx (SQLite, Postgres-portable schema)", "connect/migrate/replace_prs/upsert_override/list_prs against prs + pr_overrides (phase 1-2 of DASHBOARD_DESIGN.md; no HTTP yet)")
   }
 
   System_Ext(bitbucketApi, "Bitbucket Cloud REST API")
@@ -57,5 +59,7 @@ C4Component
   Rel(emitMod, outfile, "writes")
   Rel(scanMod, progressMod, "status/progress")
   Rel(scanMod, dateutilMod, "within_window/parse_bb_ts")
+  Rel(main, dashboardSync, "optional --dashboard-db: sync_rows_blocking(rows)")
+  Rel(dashboardSync, dashboardStore, "replace_prs (Pr/OpenPr rows only)")
 
   UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")

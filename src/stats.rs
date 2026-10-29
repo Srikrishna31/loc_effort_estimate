@@ -60,18 +60,30 @@ impl Stats {
 
 /// Merged-PR and closed-PR running totals for one user+repo, kept separate
 /// so existing merged-only totals are undisturbed; combined "effort"
-/// figures are derived by summing the two on demand.
+/// figures are derived by summing the two on demand. `open` is the same
+/// shape, for the separate "Open/WIP PRs" table/scan pass
+/// (`scan::scan_all_open_repos`/`open_rows::build_open_rows`) -- a report
+/// run only ever populates `open` (via its own `results`/`pr_details` maps
+/// scanned separately) or `merged`/`closed` (the main Report-table scan),
+/// never both on the same `RepoStats` instance, since the two passes
+/// fetch disjoint PR states into disjoint maps.
 #[derive(Default, Clone, Copy)]
 pub(crate) struct RepoStats {
     pub(crate) merged: Stats,
     pub(crate) closed: Stats,
+    pub(crate) open: Stats,
 }
 
-/// Borrow the `Stats` bucket (merged or closed) matching a PR's state.
+/// Borrow the `Stats` bucket (merged, closed, or open) matching a PR's
+/// state. Shared by both the main Report-table scan (merged/closed only)
+/// and the separate Open/WIP PRs scan (open only, via its own
+/// `results`/`pr_details` maps) -- `apply_diffstat`/`apply_line_stats`
+/// don't care which pass is calling them.
 fn stats_bucket_for(repo_stats: &mut RepoStats, state: PrState) -> &mut Stats {
     match state {
         PrState::Merged => &mut repo_stats.merged,
         PrState::Closed => &mut repo_stats.closed,
+        PrState::Open => &mut repo_stats.open,
     }
 }
 

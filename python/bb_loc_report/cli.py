@@ -158,6 +158,14 @@ def parse_args():
         "is configured; the module summary is built and rendered by "
         "default whenever `modules:` is present, so this is the opt-out",
     )
+    p.add_argument(
+        "--no-open-prs",
+        action="store_true",
+        dest="no_open_prs",
+        help="skip scanning/reporting still-open (work-in-progress) PRs; "
+        "the \"Open/WIP PRs\" section/sheet is built and rendered by "
+        "default, so this is the opt-out",
+    )
     verbosity = p.add_mutually_exclusive_group()
     verbosity.add_argument(
         "--quiet",

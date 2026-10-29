@@ -4,19 +4,35 @@ Module Summary, Report), each with its own "### Legend" sub-section
 right after it rather than one combined Legend section at the end. No
 chart support (Markdown has no inline-image-free way to draw one).
 """
-from .legend import delivered_legend_columns, module_legend_columns, report_legend_columns
+from .legend import (
+    delivered_legend_columns,
+    module_legend_columns,
+    open_prs_legend_columns,
+    report_legend_columns,
+)
 from .shared import (
     compute_serial_numbers,
     delivered_summary_display_values,
     delivered_summary_headers,
     delivered_summary_rows,
     has_file_rows,
+    has_open_file_rows,
     main_row_values,
     main_table_headers,
     module_cell as _module_cell,
     module_summary_headers,
     module_summary_rows,
 )
+
+_OPEN_ROW_TYPES = ("open_pr", "open_file", "open_subtotal", "open_total", "open_grand_total")
+
+
+def _is_report_row(r):
+    """True for any row belonging to the Report table proper, i.e. not a
+    "module" row (own section) nor an "open_*" row (own "Open/WIP PRs"
+    section below it).
+    """
+    return r["row_type"] != "module" and r["row_type"] not in _OPEN_ROW_TYPES
 
 
 def _md_escape(s):
@@ -99,7 +115,7 @@ def render_markdown(rows):
     out.append("\n## Report\n\n")
     out.append(_md_table_header(main_table_headers(include_file_status)))
     for r, serial in zip(rows, serials):
-        if r["row_type"] == "module":
+        if not _is_report_row(r):
             continue
         cells, pr_url = main_row_values(r, include_file_status, serial)
         cell_strs = [_md_escape(c) for c in cells]
@@ -110,5 +126,20 @@ def render_markdown(rows):
             cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
         out.append("| " + " | ".join(cell_strs) + " |\n")
     out.append(_md_legend_section(report_legend_columns()))
+
+    open_include_file_status = has_open_file_rows(rows)
+    open_rows = [r for r in rows if r["row_type"] in _OPEN_ROW_TYPES]
+    if open_rows:
+        out.append("\n## Open/WIP PRs\n\n")
+        out.append(_md_table_header(main_table_headers(open_include_file_status)))
+        for r, serial in zip(rows, serials):
+            if r["row_type"] not in _OPEN_ROW_TYPES:
+                continue
+            cells, pr_url = main_row_values(r, open_include_file_status, serial)
+            cell_strs = [_md_escape(c) for c in cells]
+            if pr_url:
+                cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
+            out.append("| " + " | ".join(cell_strs) + " |\n")
+        out.append(_md_legend_section(open_prs_legend_columns()))
 
     return "".join(out)

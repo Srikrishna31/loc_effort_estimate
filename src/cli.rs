@@ -171,6 +171,12 @@ pub struct Args {
     #[arg(long)]
     pub no_module_summary: bool,
 
+    /// skip scanning/rendering the "Open/WIP PRs" table (full diffstat for
+    /// every tracked user's still-open pull requests); fetched and shown
+    /// by default, so this is the opt-out
+    #[arg(long)]
+    pub no_open_prs: bool,
+
     /// suppress progress/status output on stderr (fatal errors and
     /// warnings are still shown); the report itself (stdout, or --outfile)
     /// is unaffected either way
@@ -206,6 +212,7 @@ mod tests {
         assert!(!args.line_stats);
         assert!(!args.charts);
         assert!(!args.no_module_summary);
+        assert!(!args.no_open_prs);
         assert!(!args.quiet);
         assert!(!args.verbose);
     }
@@ -283,6 +290,12 @@ mod tests {
     fn parses_no_module_summary_flag() {
         let args = Args::parse_from(["bb_loc_report", "--no-module-summary"]);
         assert!(args.no_module_summary);
+    }
+
+    #[test]
+    fn parses_no_open_prs_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--no-open-prs"]);
+        assert!(args.no_open_prs);
     }
 
     #[test]

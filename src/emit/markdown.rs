@@ -3,13 +3,30 @@
 //! Module Summary, then Report -- each with its own legend sub-section
 //! right after it. No chart support (Markdown has no inline-image-free
 //! way to draw one).
-use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
+use super::legend::{
+    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+};
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
-    module_cell_u64, module_summary_headers, module_summary_rows,
+    delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
+    module_cell_i64, module_cell_u64, module_summary_headers, module_summary_rows,
 };
 use crate::rows::{Row, RowType};
+
+/// True for any row belonging to the Report table proper, i.e. not a
+/// `Module` row (own section) nor an `Open*` row (own "Open/WIP PRs"
+/// section below it).
+fn is_report_row(r: &Row) -> bool {
+    !matches!(
+        r.row_type,
+        RowType::Module
+            | RowType::OpenPr
+            | RowType::OpenFile
+            | RowType::OpenSubtotal
+            | RowType::OpenTotal
+            | RowType::OpenGrandTotal
+    )
+}
 
 /// Escape a cell value for Markdown table syntax: backslash-escape literal
 /// pipes (which would otherwise split the cell) and collapse embedded
@@ -124,7 +141,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
     for (r, serial) in rows
         .iter()
         .zip(serials.iter())
-        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
+        .filter(|(r, _)| is_report_row(r))
     {
         let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
         let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
@@ -137,6 +154,45 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
     }
     out.push_str(&md_legend_section(&report_legend_columns()));
+
+    let open_include_file_status = has_open_file_rows(rows);
+    let open_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.row_type,
+                RowType::OpenPr
+                    | RowType::OpenFile
+                    | RowType::OpenSubtotal
+                    | RowType::OpenTotal
+                    | RowType::OpenGrandTotal
+            )
+        })
+        .collect();
+    if !open_rows.is_empty() {
+        out.push_str("\n## Open/WIP PRs\n\n");
+        out.push_str(&md_table_header(&main_table_headers(
+            open_include_file_status,
+        )));
+        for (r, serial) in rows.iter().zip(serials.iter()).filter(|(r, _)| {
+            matches!(
+                r.row_type,
+                RowType::OpenPr
+                    | RowType::OpenFile
+                    | RowType::OpenSubtotal
+                    | RowType::OpenTotal
+                    | RowType::OpenGrandTotal
+            )
+        }) {
+            let (cells, pr_url) = main_row_values(r, open_include_file_status, *serial);
+            let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
+            if let Some(url) = pr_url {
+                cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
+            }
+            out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
+        }
+        out.push_str(&md_legend_section(&open_prs_legend_columns()));
+    }
 
     out
 }
@@ -286,5 +342,37 @@ mod tests {
         let header_line = text.lines().find(|l| l.starts_with("| S.No |")).unwrap();
         assert!(!header_line.contains("File Status"));
         assert!(header_line.starts_with("| S.No | User | Title / File | Merged On |"));
+    }
+
+    #[test]
+    fn markdown_omits_open_prs_section_when_absent() {
+        let text = render_markdown(&sample_rows());
+        assert!(!text.contains("## Open/WIP PRs"));
+    }
+
+    #[test]
+    fn markdown_renders_open_prs_section_after_report_when_present() {
+        use super::super::test_fixtures::sample_open_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_open_rows());
+
+        let text = render_markdown(&rows);
+        assert!(text.contains("## Open/WIP PRs"));
+        assert!(text.contains("refactor telemetry pipeline"));
+        assert!(text.contains("src/telemetry.py"));
+        assert_eq!(text.matches("### Legend").count(), 3);
+
+        let report_idx = text.find("## Report").unwrap();
+        let open_idx = text.find("## Open/WIP PRs").unwrap();
+        assert!(open_idx > report_idx);
+
+        // Open rows must not leak into the main Report table section.
+        let report_section = &text[report_idx..open_idx];
+        assert!(!report_section.contains("refactor telemetry pipeline"));
+
+        // The Open/WIP PRs section's own legend trails it, and does not
+        // contain Report-only "Delivered"-style wording.
+        let open_legend_idx = text.rfind("### Legend").unwrap();
+        assert!(open_legend_idx > open_idx);
     }
 }

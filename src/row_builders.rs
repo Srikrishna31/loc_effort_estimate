@@ -66,6 +66,17 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
     }
 }
 
+/// Same as `pr_row`, but for the separate "Open/WIP PRs" table (see
+/// `open_rows::build_open_rows`) -- identical field values, just tagged
+/// `RowType::OpenPr` instead of `RowType::Pr` so every renderer can place
+/// it in that table instead of the main Report one.
+pub(crate) fn open_pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
+    Row {
+        row_type: RowType::OpenPr,
+        ..pr_row(name, repo, pr)
+    }
+}
+
 pub(crate) fn file_row(
     name: &str,
     repo: &str,
@@ -97,6 +108,82 @@ pub(crate) fn file_row(
         lines_removed_test: None,
         lines_added_production: None,
         lines_removed_production: None,
+        comment_lines_added: None,
+        comment_lines_removed: None,
+        source_lines_added: None,
+        source_lines_removed: None,
+        blank_lines_added: None,
+        blank_lines_removed: None,
+        delivered_prs: None,
+        delivered_lines_added: None,
+        delivered_lines_removed: None,
+        delivered_lines_net: None,
+        delivered_lines_total_change: None,
+        closed_prs: None,
+        closed_lines_added: None,
+        closed_lines_removed: None,
+        closed_lines_net: None,
+        closed_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
+        module_no_activity: false,
+    }
+}
+
+/// Same as `file_row`, but for a file changed within an `OpenPr` row (see
+/// `open_pr_row`), tagged `RowType::OpenFile` instead of `RowType::File`.
+pub(crate) fn open_file_row(name: &str, repo: &str, pr_id: u64, file: &DiffstatFile) -> Row {
+    Row {
+        row_type: RowType::OpenFile,
+        ..file_row(name, repo, pr_id, PrState::Open, file)
+    }
+}
+
+/// Build an open-PR subtotal/total/grand_total row (see
+/// `RowType::OpenSubtotal`/`OpenTotal`/`OpenGrandTotal`). Unlike
+/// `summary_row`, there's no merged/closed split to report here: every
+/// open PR is already one single bucket, so `stats` (the user/repo's
+/// `RepoStats::open`, or an accumulated sum of several) maps straight onto
+/// the headline `prs`/`lines_*` fields and `delivered_*`/`closed_*` stay
+/// `None` throughout.
+pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats: &Stats) -> Row {
+    Row {
+        row_type,
+        user: name.to_string(),
+        repo: repo.to_string(),
+        pr_id: None,
+        title: None,
+        merged_on: None,
+        pr_state: None,
+        pr_url: None,
+        file_path: None,
+        file_status: None,
+        prs: Some(stats.prs),
+        lines_added: stats.added,
+        lines_removed: stats.removed,
+        lines_net: stats.added - stats.removed,
+        lines_total_change: stats.added + stats.removed,
+        lines_added_new: Some(stats.added_new),
+        lines_removed_new: Some(stats.removed_new),
+        lines_added_modified: Some(stats.added_modified),
+        lines_removed_modified: Some(stats.removed_modified),
+        lines_added_test: Some(stats.added_test),
+        lines_removed_test: Some(stats.removed_test),
+        lines_added_production: Some(stats.added_production),
+        lines_removed_production: Some(stats.removed_production),
         comment_lines_added: None,
         comment_lines_removed: None,
         source_lines_added: None,

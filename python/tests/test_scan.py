@@ -4,8 +4,8 @@ from unittest.mock import MagicMock
 import responses
 
 from bb_loc_report.bitbucket import API_ROOT, BitbucketClient
-from bb_loc_report.scan import _match_prs_in_repo, scan_repo
-from bb_loc_report.stats import new_pr_rows, new_results
+from bb_loc_report.scan import _match_open_prs_in_repo, _match_prs_in_repo, scan_repo, scan_repo_open
+from bb_loc_report.stats import new_open_pr_rows, new_open_results, new_pr_rows, new_results
 
 
 def _pr_json(id_, state, author_uuid, author_name, updated_on, dest_branch="main"):
@@ -388,3 +388,188 @@ class TestScanRepoIntegration:
             file_details=False, line_stats=False,
         )
         assert results["{a}"]["repo"]["merged"]["prs"] == 0
+
+
+class TestMatchOpenPrsInRepo:
+    def test_filters_by_tracked_uuid(self):
+        client = MagicMock()
+        client.supports_author_query.return_value = False
+        client.paginate.return_value = iter([
+            _pr_json(1, "OPEN", "{a}", "Alice", "2026-01-01T00:00:00Z"),
+            _pr_json(2, "OPEN", "{other}", "Stranger", "2026-01-01T00:00:00Z"),
+        ])
+        uuid_to_name = {"{a}": "Alice"}
+        matched = _match_open_prs_in_repo(
+            client, "ws", "repo", ["{a}"], uuid_to_name, set(), None, None, [],
+        )
+        assert [m[1] for m in matched] == [1]
+
+    def test_non_open_state_skipped(self):
+        client = MagicMock()
+        client.supports_author_query.return_value = False
+        client.paginate.return_value = iter([
+            _pr_json(1, "MERGED", "{a}", "Alice", "2026-01-01T00:00:00Z"),
+        ])
+        matched = _match_open_prs_in_repo(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(), None, None, [],
+        )
+        assert matched == []
+
+    def test_dest_branch_filter_keeps_only_matching(self):
+        client = MagicMock()
+        client.supports_author_query.return_value = False
+        client.paginate.return_value = iter([
+            _pr_json(1, "OPEN", "{a}", "Alice", "2026-01-01T00:00:00Z", dest_branch="main"),
+            _pr_json(2, "OPEN", "{a}", "Alice", "2026-01-01T00:00:00Z", dest_branch="feature/x"),
+        ])
+        matched = _match_open_prs_in_repo(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(), None, None, ["main"],
+        )
+        assert [m[1] for m in matched] == [1]
+
+    def test_since_until_window_filters_out_of_range_prs(self):
+        client = MagicMock()
+        client.supports_author_query.return_value = False
+        client.paginate.return_value = iter([
+            _pr_json(1, "OPEN", "{a}", "Alice", "2026-06-01T00:00:00Z"),
+            _pr_json(2, "OPEN", "{a}", "Alice", "2025-01-01T00:00:00Z"),
+        ])
+        since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        matched = _match_open_prs_in_repo(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(), since, None, [],
+        )
+        assert [m[1] for m in matched] == [1]
+
+
+class TestScanRepoOpenIntegration:
+    @responses.activate
+    def test_scan_repo_open_fetches_diffstats_and_populates_results(self):
+        client = BitbucketClient("tok")
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests",
+            json={
+                "values": [
+                    {
+                        "id": 1, "state": "OPEN", "updated_on": "2026-01-01T00:00:00Z",
+                        "title": "WIP: do the thing",
+                        "author": {"uuid": "{a}", "display_name": "Alice"},
+                        "destination": {"branch": {"name": "main"}},
+                    }
+                ]
+            },
+            status=200,
+        )
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests/1/diffstat",
+            json={
+                "values": [
+                    {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}},
+                ]
+            },
+            status=200,
+        )
+
+        uuid_to_name = {"{a}": "Alice"}
+        raw_uuid_idents = set()
+        open_results = new_open_results()
+        open_pr_rows = new_open_pr_rows()
+        cache = {}
+
+        scan_repo_open(
+            client, "ws", "repo", ["{a}"], uuid_to_name, raw_uuid_idents,
+            None, None, [], [], [], {}, {}, cache, open_results, open_pr_rows,
+            file_details=False, line_stats=False,
+        )
+
+        assert open_results["{a}"]["repo"]["prs"] == 1
+        assert open_results["{a}"]["repo"]["added"] == 20
+        assert open_pr_rows["{a}"]["repo"][0]["title"] == "WIP: do the thing"
+        assert open_pr_rows["{a}"]["repo"][0]["state"] == "open"
+        assert cache["ws/repo/1"]["v"] == 2
+
+    @responses.activate
+    def test_scan_repo_open_uses_cache_on_second_call(self):
+        client = BitbucketClient("tok")
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests",
+            json={
+                "values": [
+                    {
+                        "id": 1, "state": "OPEN", "updated_on": "2026-01-01T00:00:00Z",
+                        "title": "WIP: do the thing",
+                        "author": {"uuid": "{a}", "display_name": "Alice"},
+                        "destination": {"branch": {"name": "main"}},
+                    }
+                ]
+            },
+            status=200,
+        )
+        cache = {"ws/repo/1": {"v": 2, "files": [
+            {"path": "a.py", "status": "added", "lines_added": 20, "lines_removed": 0}
+        ]}}
+        open_results = new_open_results()
+        open_pr_rows = new_open_pr_rows()
+
+        scan_repo_open(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(),
+            None, None, [], [], [], {}, {}, cache, open_results, open_pr_rows,
+            file_details=False, line_stats=False,
+        )
+
+        assert open_results["{a}"]["repo"]["added"] == 20
+
+    @responses.activate
+    def test_scan_repo_open_with_file_details_true_includes_files(self):
+        client = BitbucketClient("tok")
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests",
+            json={
+                "values": [
+                    {
+                        "id": 1, "state": "OPEN", "updated_on": "2026-01-01T00:00:00Z",
+                        "title": "WIP: do the thing",
+                        "author": {"uuid": "{a}", "display_name": "Alice"},
+                        "destination": {"branch": {"name": "main"}},
+                    }
+                ]
+            },
+            status=200,
+        )
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests/1/diffstat",
+            json={"values": [{"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}]},
+            status=200,
+        )
+        open_results = new_open_results()
+        open_pr_rows = new_open_pr_rows()
+        scan_repo_open(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(),
+            None, None, [], [], [], {}, {}, {}, open_results, open_pr_rows,
+            file_details=True, line_stats=False,
+        )
+        assert open_pr_rows["{a}"]["repo"][0]["files"] == [
+            {"path": "a.py", "status": "added", "lines_added": 20, "lines_removed": 0}
+        ]
+
+    @responses.activate
+    def test_scan_repo_open_no_matching_prs_leaves_results_empty(self):
+        client = BitbucketClient("tok")
+        responses.add(
+            responses.GET,
+            f"{API_ROOT}/repositories/ws/repo/pullrequests",
+            json={"values": []},
+            status=200,
+        )
+        open_results = new_open_results()
+        open_pr_rows = new_open_pr_rows()
+        scan_repo_open(
+            client, "ws", "repo", ["{a}"], {"{a}": "Alice"}, set(),
+            None, None, [], [], [], {}, {}, {}, open_results, open_pr_rows,
+            file_details=False, line_stats=False,
+        )
+        assert open_results["{a}"]["repo"]["prs"] == 0

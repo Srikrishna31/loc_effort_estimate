@@ -63,6 +63,14 @@ pub(crate) fn build_module_rows(
                 let accum = match pr.state {
                     PrState::Merged => &mut delivered_accum,
                     PrState::Closed => &mut closed_accum,
+                    // Open PRs are scanned via a wholly separate
+                    // `pr_details` map (see `open_rows::build_open_rows`)
+                    // and never passed into this function, so this arm is
+                    // unreachable in practice but still required for
+                    // exhaustiveness.
+                    PrState::Open => {
+                        unreachable!("open PRs never appear in the merged/closed pr_details map")
+                    }
                 };
                 for file in &pr.files {
                     let module = classify_module(&file.path, matchers).to_string();

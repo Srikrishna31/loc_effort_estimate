@@ -5,13 +5,19 @@ rather than one combined Legend section at the end, plus the same six
 charts as the XLSX Delivered sheet (as inline SVG) when --charts is set.
 """
 from .charts_svg import svg_bar_chart, svg_pie_chart
-from .legend import delivered_legend_columns, module_legend_columns, report_legend_columns
+from .legend import (
+    delivered_legend_columns,
+    module_legend_columns,
+    open_prs_legend_columns,
+    report_legend_columns,
+)
 from .shared import (
     compute_serial_numbers,
     delivered_summary_display_values,
     delivered_summary_headers,
     delivered_summary_rows,
     has_file_rows,
+    has_open_file_rows,
     main_row_values,
     main_table_headers,
     module_cell,
@@ -20,6 +26,19 @@ from .shared import (
     module_summary_rows,
     row_style_class,
 )
+
+_OPEN_ROW_TYPES = ("open_pr", "open_file", "open_subtotal", "open_total", "open_grand_total")
+
+
+def _is_report_row(r):
+    """True for any row belonging to the Report table proper (see
+    markdown._is_report_row's mirror in this renderer).
+    """
+    return r["row_type"] != "module" and r["row_type"] not in _OPEN_ROW_TYPES
+
+
+def _is_open_row(r):
+    return r["row_type"] in _OPEN_ROW_TYPES
 
 
 def _html_escape(s):
@@ -225,7 +244,7 @@ def render_html(rows, charts=False):
         out.append(f"<th>{_html_escape(h)}</th>")
     out.append("</tr></thead>\n<tbody>\n")
     for r, serial in zip(rows, serials):
-        if r["row_type"] == "module":
+        if not _is_report_row(r):
             continue
         cls = row_style_class(r["row_type"])
         class_attr = f' class="{cls}"' if cls else ""
@@ -245,6 +264,31 @@ def render_html(rows, charts=False):
         out.append("</tr>\n")
     out.append("</tbody>\n</table>\n")
     out.append(_html_legend_section(report_legend_columns()))
+
+    if any(_is_open_row(r) for r in rows):
+        open_include_file_status = has_open_file_rows(rows)
+        out.append("<h2>Open/WIP PRs</h2>\n<table>\n<thead><tr>")
+        for h in main_table_headers(open_include_file_status):
+            out.append(f"<th>{_html_escape(h)}</th>")
+        out.append("</tr></thead>\n<tbody>\n")
+        for r, serial in zip(rows, serials):
+            if not _is_open_row(r):
+                continue
+            cls = row_style_class(r["row_type"])
+            class_attr = f' class="{cls}"' if cls else ""
+            out.append(f"<tr{class_attr}>")
+            cells, pr_url = main_row_values(r, open_include_file_status, serial)
+            for i, c in enumerate(cells):
+                if i == 2 and pr_url:
+                    out.append(
+                        f'<td><a class="pr-link" href="{_html_escape(pr_url)}">'
+                        f"{_html_escape(c)}</a></td>"
+                    )
+                else:
+                    out.append(f"<td>{_html_escape(c)}</td>")
+            out.append("</tr>\n")
+        out.append("</tbody>\n</table>\n")
+        out.append(_html_legend_section(open_prs_legend_columns()))
 
     out.append("</body>\n</html>\n")
 

@@ -6,7 +6,7 @@ import pytest
 from bb_loc_report.emit.xlsx import write_xlsx
 from bb_loc_report.row_builders import module_row_no_activity
 
-from .emit_fixtures import base_row, sample_rows
+from .emit_fixtures import base_row, sample_open_rows, sample_rows
 
 
 def _module_row(
@@ -343,3 +343,55 @@ class TestWriteXlsx:
         assert [ws.cell(row=4, column=c).value for c in range(1, 11)] == [
             "GRAND TOTAL", 2, 3, 40, 5, 35, 1, 7, 2, 5,
         ]
+
+    def test_no_open_prs_sheet_without_open_rows(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        write_xlsx(sample_rows(), outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        assert "Open-WIP PRs" not in wb.sheetnames
+
+    def test_open_prs_sheet_added_when_open_rows_present(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + sample_open_rows()
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        assert wb.sheetnames == ["Delivered", "LOC Report", "Open-WIP PRs"]
+        ws = wb["Open-WIP PRs"]
+        assert ws.cell(row=1, column=1).value == "S.No"
+        assert ws.cell(row=1, column=2).value == "User"
+        assert ws.cell(row=1, column=3).value == "Title / File"
+        assert ws.cell(row=2, column=2).value == "Krishna Addepalli"
+        assert ws.cell(row=2, column=3).value == "WIP: refactor telemetry pipeline"
+
+    def test_open_prs_sheet_hyperlink_set(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + sample_open_rows()
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Open-WIP PRs"]
+        link_cell = ws.cell(row=2, column=3)
+        assert link_cell.hyperlink is not None
+        assert link_cell.hyperlink.target == "https://bitbucket.org/aevainc/eve/pull-requests/202"
+
+    def test_open_prs_sheet_legend_covers_open_prs_columns_only(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + sample_open_rows()
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Open-WIP PRs"]
+        row, col = self._find_legend_block(ws)
+        labels = []
+        r = row + 2
+        while ws.cell(row=r, column=col).value:
+            labels.append(ws.cell(row=r, column=col).value)
+            r += 1
+        assert any(l == "Row types" for l in labels)
+        assert not any("Avg Delivered" in l for l in labels)
+
+    def test_open_rows_excluded_from_loc_report_sheet(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + sample_open_rows()
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["LOC Report"]
+        assert _table_max_row(ws, col=2) == 1 + len(sample_rows())

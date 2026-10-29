@@ -17,6 +17,33 @@ pub enum RowType {
     /// type (built once, from already-computed `PrDetail`s, not folded
     /// into the main per-user/repo scan).
     Module,
+    /// One still-open (not merged, not closed) pull request, for the
+    /// separate "Open/WIP PRs" table (see `open_rows::build_open_rows`).
+    /// Present unless `--no-open-prs` is set. A distinct variant (rather
+    /// than reusing `Pr`) so every renderer can tell the Open/WIP PRs
+    /// table's rows apart from the main Report table's, even though both
+    /// are built the same way (`row_builders::pr_row`-style) and every
+    /// field means exactly what it means on a `Pr` row.
+    #[serde(rename = "open_pr")]
+    OpenPr,
+    /// One changed file within an `OpenPr` row's PR (only with
+    /// `--file-details`), mirroring `File`.
+    #[serde(rename = "open_file")]
+    OpenFile,
+    /// A per-repo subtotal of a user's open PRs, mirroring `Subtotal` --
+    /// only emitted when the user has open PRs in more than one repo.
+    /// Unlike `Subtotal`, there's no merged/closed split to report
+    /// (`delivered_*`/`closed_*` stay `None`): every row here is already
+    /// "open", a single bucket, so the headline `prs`/`lines_*` fields
+    /// carry the only numbers that matter.
+    #[serde(rename = "open_subtotal")]
+    OpenSubtotal,
+    /// A user's open-PR total across every repo, mirroring `Total`.
+    #[serde(rename = "open_total")]
+    OpenTotal,
+    /// The open-PR total across every user, mirroring `GrandTotal`.
+    #[serde(rename = "open_grand_total")]
+    OpenGrandTotal,
 }
 
 /// A single output row: one matched PR, optionally one changed file within

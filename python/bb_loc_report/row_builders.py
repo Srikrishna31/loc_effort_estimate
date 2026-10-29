@@ -354,6 +354,95 @@ def module_row_no_activity(module: str) -> dict:
     }
 
 
+def open_pr_row(name: str, repo: str, pr: dict) -> dict:
+    """Same shape as `pr_row`, but `row_type: "open_pr"` for the separate
+    "Open/WIP PRs" table (see `open_rows.build_open_rows`) -- a distinct
+    row_type (rather than reusing "pr") so every renderer can tell the
+    Open/WIP PRs table's rows apart from the main Report table's, even
+    though every field means exactly what it means on a "pr" row.
+    """
+    row = pr_row(name, repo, pr)
+    row["row_type"] = "open_pr"
+    return row
+
+
+def open_file_row(name: str, repo: str, pr_id: int, f: dict) -> dict:
+    """Same shape as `file_row`, but `row_type: "open_file"`, mirroring
+    `open_pr_row`. The PR this file belongs to is always open, so there's
+    no separate `pr_state` argument (unlike `file_row`): pass "open"
+    through unconditionally.
+    """
+    row = file_row(name, repo, pr_id, "open", f)
+    row["row_type"] = "open_file"
+    return row
+
+
+def open_summary_row(row_type: str, name: str, repo: str, bucket: dict) -> dict:
+    """Build an "open_subtotal"/"open_total"/"open_grand_total" row:
+    simpler than `summary_row`, since open PRs are a single bucket with no
+    merged/closed split to report -- `delivered_*`/`closed_*` stay None,
+    and the headline prs/lines_* fields carry the only numbers that
+    matter.
+    """
+    return {
+        "row_type": row_type,
+        "user": name,
+        "repo": repo,
+        "pr_id": None,
+        "title": None,
+        "merged_on": None,
+        "pr_state": None,
+        "pr_url": None,
+        "file_path": None,
+        "file_status": None,
+        "prs": bucket["prs"],
+        "lines_added": bucket["added"],
+        "lines_removed": bucket["removed"],
+        "lines_net": bucket["added"] - bucket["removed"],
+        "lines_total_change": bucket["added"] + bucket["removed"],
+        "lines_added_new": bucket["added_new"],
+        "lines_removed_new": bucket["removed_new"],
+        "lines_added_modified": bucket["added_modified"],
+        "lines_removed_modified": bucket["removed_modified"],
+        "lines_added_test": bucket["added_test"],
+        "lines_removed_test": bucket["removed_test"],
+        "lines_added_production": bucket["added_production"],
+        "lines_removed_production": bucket["removed_production"],
+        "comment_lines_added": None,
+        "comment_lines_removed": None,
+        "source_lines_added": None,
+        "source_lines_removed": None,
+        "blank_lines_added": None,
+        "blank_lines_removed": None,
+        "closed_prs": None,
+        "closed_lines_added": None,
+        "closed_lines_removed": None,
+        "closed_lines_net": None,
+        "closed_lines_total_change": None,
+        "delivered_prs": None,
+        "delivered_lines_added": None,
+        "delivered_lines_removed": None,
+        "delivered_lines_net": None,
+        "delivered_lines_total_change": None,
+        "module": None,
+        "module_prs": None,
+        "module_file_count": None,
+        "module_delivered_prs": None,
+        "module_delivered_file_count": None,
+        "module_delivered_lines_added": None,
+        "module_delivered_lines_removed": None,
+        "module_delivered_lines_net": None,
+        "module_delivered_lines_total_change": None,
+        "module_closed_prs": None,
+        "module_closed_file_count": None,
+        "module_closed_lines_added": None,
+        "module_closed_lines_removed": None,
+        "module_closed_lines_net": None,
+        "module_closed_lines_total_change": None,
+        "module_no_activity": False,
+    }
+
+
 def new_bucket() -> dict:
     """A fresh zeroed running-totals bucket (one per user+repo+state)."""
     return {

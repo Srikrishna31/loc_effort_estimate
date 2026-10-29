@@ -1,4 +1,14 @@
-from bb_loc_report.row_builders import accumulate, file_row, module_row, new_bucket, pr_row, summary_row
+from bb_loc_report.row_builders import (
+    accumulate,
+    file_row,
+    module_row,
+    new_bucket,
+    open_file_row,
+    open_pr_row,
+    open_summary_row,
+    pr_row,
+    summary_row,
+)
 
 
 def _sample_pr(line_stats=None):
@@ -206,3 +216,65 @@ class TestModuleRow:
         assert row["pr_id"] is None
         assert row["delivered_prs"] is None
         assert row["closed_prs"] is None
+
+
+class TestOpenPrRow:
+    def test_same_fields_as_pr_row_but_open_row_type(self):
+        row = open_pr_row("Krishna Addepalli", "eve", _sample_pr())
+        assert row["row_type"] == "open_pr"
+        assert row["user"] == "Krishna Addepalli"
+        assert row["pr_id"] == 101
+        assert row["lines_added"] == 60
+        assert row["lines_added_new"] == 50
+
+
+class TestOpenFileRow:
+    def test_hardcodes_open_state(self):
+        f = {"path": "src/wip.py", "status": "added", "lines_added": 5, "lines_removed": 0}
+        row = open_file_row("U", "eve", 202, f)
+        assert row["row_type"] == "open_file"
+        assert row["pr_state"] == "open"
+        assert row["file_path"] == "src/wip.py"
+        assert row["lines_net"] == 5
+
+
+class TestOpenSummaryRow:
+    def _bucket(self):
+        b = new_bucket()
+        b.update(
+            prs=1, added=30, removed=2,
+            added_new=25, removed_new=0,
+            added_modified=5, removed_modified=2,
+            added_test=5, removed_test=0,
+            added_production=25, removed_production=2,
+        )
+        return b
+
+    def test_headline_matches_bucket(self):
+        row = open_summary_row("open_subtotal", "U", "eve", self._bucket())
+        assert row["row_type"] == "open_subtotal"
+        assert row["prs"] == 1
+        assert row["lines_added"] == 30
+        assert row["lines_removed"] == 2
+        assert row["lines_net"] == 28
+        assert row["lines_total_change"] == 32
+
+    def test_no_merged_closed_split(self):
+        row = open_summary_row("open_total", "U", "TOTAL", self._bucket())
+        assert row["delivered_prs"] is None
+        assert row["closed_prs"] is None
+
+    def test_new_modified_test_production_populated(self):
+        row = open_summary_row("open_total", "U", "TOTAL", self._bucket())
+        assert row["lines_added_new"] == 25
+        assert row["lines_added_modified"] == 5
+        assert row["lines_added_test"] == 5
+        assert row["lines_added_production"] == 25
+
+    def test_grand_total_row_type_and_identity(self):
+        row = open_summary_row("open_grand_total", "GRAND TOTAL", "TOTAL", new_bucket())
+        assert row["row_type"] == "open_grand_total"
+        assert row["user"] == "GRAND TOTAL"
+        assert row["repo"] == "TOTAL"
+        assert row["prs"] == 0
+        assert row["lines_added"] == 0

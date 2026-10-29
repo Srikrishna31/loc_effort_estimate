@@ -3,6 +3,8 @@ from bb_loc_report.emit.legend import (
     delivered_legend_columns,
     module_legend,
     module_legend_columns,
+    open_prs_legend,
+    open_prs_legend_columns,
     report_legend,
     report_legend_columns,
 )
@@ -14,6 +16,7 @@ class TestLegendColumnSets:
             report_legend_columns(),
             delivered_legend_columns(),
             module_legend_columns(),
+            open_prs_legend_columns(),
         ):
             assert len(columns) > 0
             for label, desc in columns:
@@ -40,6 +43,14 @@ class TestLegendColumnSets:
         assert "Row types" not in labels
         assert "PR Link" not in labels
 
+    def test_open_prs_columns_mirror_report_minus_delivered_closed(self):
+        labels = [label for label, _ in open_prs_legend_columns()]
+        assert "Row types" in labels
+        assert "PR Link" in labels
+        assert "Avg Delivered Lines/PR" not in labels
+        assert not any("Delivered (Merged)" in label for label in labels)
+        assert not any(label.startswith("Closed") for label in labels)
+
 
 class TestLegendLineBuilders:
     def test_report_legend_starts_with_plain_header(self):
@@ -57,3 +68,8 @@ class TestLegendLineBuilders:
         lines = module_legend()
         assert lines[0] == "Legend (Module Summary):"
         assert len(lines) == len(module_legend_columns()) + 1
+
+    def test_open_prs_legend_has_disambiguating_header(self):
+        lines = open_prs_legend()
+        assert lines[0] == "Legend (Open/WIP PRs):"
+        assert len(lines) == len(open_prs_legend_columns()) + 1

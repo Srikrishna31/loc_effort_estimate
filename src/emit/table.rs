@@ -1,7 +1,7 @@
 //! The plain-text table renderer (the default, or `.txt`/`.text` outfile):
 //! one indented block per user/repo/PR, ending with a grand total and the
 //! legend.
-use super::legend::{delivered_legend, module_legend, report_legend};
+use super::legend::{delivered_legend, module_legend, open_prs_legend, report_legend};
 use crate::rows::{Row, RowType};
 
 fn push_line_stats(lines: &mut Vec<String>, indent: &str, r: &Row) {
@@ -279,16 +279,179 @@ fn push_total_row(lines: &mut Vec<String>, r: &Row) {
     ));
 }
 
+fn push_open_pr_row(lines: &mut Vec<String>, r: &Row) {
+    let merged = r.merged_on.as_deref().unwrap_or("");
+    let merged = &merged[..merged.len().min(10)];
+    let mut title = r.title.clone().unwrap_or_default();
+    if title.chars().count() > 60 {
+        title = title.chars().take(57).collect::<String>() + "...";
+    }
+    lines.push(format!(
+        "    PR #{:<8} {:<12} +{:<8}-{:<8} net {:>7} total {:<7}(new +{}/-{}, mod +{}/-{})  {}",
+        r.pr_id.unwrap_or(0),
+        merged,
+        r.lines_added,
+        r.lines_removed,
+        r.lines_net,
+        r.lines_total_change,
+        r.lines_added_new.unwrap_or(0),
+        r.lines_removed_new.unwrap_or(0),
+        r.lines_added_modified.unwrap_or(0),
+        r.lines_removed_modified.unwrap_or(0),
+        title
+    ));
+    push_test_split(lines, "        ", r);
+    push_line_stats(lines, "        ", r);
+    if let Some(url) = r.pr_url.as_deref() {
+        lines.push(format!("        {url}"));
+    }
+}
+
+fn push_open_file_row(lines: &mut Vec<String>, r: &Row) {
+    push_file_row(lines, r);
+}
+
+fn push_open_subtotal_row(lines: &mut Vec<String>, r: &Row) {
+    lines.push(format!(
+        "    subtotal: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
+        r.prs.unwrap_or(0),
+        r.lines_added,
+        r.lines_removed,
+        r.lines_net,
+        r.lines_total_change,
+        r.lines_added_new.unwrap_or(0),
+        r.lines_removed_new.unwrap_or(0),
+        r.lines_added_modified.unwrap_or(0),
+        r.lines_removed_modified.unwrap_or(0),
+    ));
+    push_test_split(lines, "      ", r);
+    push_line_stats(lines, "      ", r);
+}
+
+fn push_open_total_row(lines: &mut Vec<String>, r: &Row) {
+    lines.push(format!(
+        "  TOTAL across repos: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
+        r.prs.unwrap_or(0),
+        r.lines_added,
+        r.lines_removed,
+        r.lines_net,
+        r.lines_total_change,
+        r.lines_added_new.unwrap_or(0),
+        r.lines_removed_new.unwrap_or(0),
+        r.lines_added_modified.unwrap_or(0),
+        r.lines_removed_modified.unwrap_or(0),
+    ));
+    push_test_split(lines, "    ", r);
+    push_line_stats(lines, "    ", r);
+}
+
+fn push_open_grand_total(lines: &mut Vec<String>, r: &Row) {
+    lines.push(String::new());
+    lines.push(format!(
+        "GRAND TOTAL: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
+        r.prs.unwrap_or(0),
+        r.lines_added,
+        r.lines_removed,
+        r.lines_net,
+        r.lines_total_change,
+        r.lines_added_new.unwrap_or(0),
+        r.lines_removed_new.unwrap_or(0),
+        r.lines_added_modified.unwrap_or(0),
+        r.lines_removed_modified.unwrap_or(0),
+    ));
+    push_test_split(lines, "  ", r);
+    push_line_stats(lines, "  ", r);
+    lines.push(String::new());
+    lines.extend(open_prs_legend());
+}
+
+/// Renders the separate "Open/WIP PRs" section (on by default;
+/// `--no-open-prs` disables it entirely), after the main Report
+/// section's grand total/legend and the optional Module Summary. Mirrors
+/// `render_table`'s main loop, but over `OpenPr`/`OpenFile`/
+/// `OpenSubtotal`/`OpenTotal`/`OpenGrandTotal` rows only.
+fn push_open_prs_section(lines: &mut Vec<String>, rows: &[Row]) {
+    let open_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.row_type,
+                RowType::OpenPr
+                    | RowType::OpenFile
+                    | RowType::OpenSubtotal
+                    | RowType::OpenTotal
+                    | RowType::OpenGrandTotal
+            )
+        })
+        .collect();
+    if open_rows.is_empty() {
+        return;
+    }
+
+    lines.push(String::new());
+    lines.push("OPEN/WIP PRS".to_string());
+    lines.push("=".repeat("OPEN/WIP PRS".len()));
+
+    let mut last_user: Option<&str> = None;
+    let mut last_repo: Option<&str> = None;
+
+    for r in open_rows {
+        if matches!(r.row_type, RowType::OpenGrandTotal) {
+            push_open_grand_total(lines, r);
+            continue;
+        }
+        if last_user != Some(r.user.as_str()) {
+            lines.push(String::new());
+            lines.push(r.user.clone());
+            lines.push("=".repeat(r.user.len()));
+            last_repo = None;
+        }
+        if matches!(r.row_type, RowType::OpenPr | RowType::OpenSubtotal)
+            && last_repo != Some(r.repo.as_str())
+        {
+            lines.push(format!("  [{}]", r.repo));
+            lines.push(format!(
+                "    {:<11} {:<12} {:<9}{:<9} {:>7}  Title",
+                "PR", "Updated", "Added", "Removed", "Net"
+            ));
+            last_repo = Some(r.repo.as_str());
+        }
+
+        match r.row_type {
+            RowType::OpenPr => push_open_pr_row(lines, r),
+            RowType::OpenFile => push_open_file_row(lines, r),
+            RowType::OpenSubtotal => push_open_subtotal_row(lines, r),
+            RowType::OpenTotal => {
+                push_open_total_row(lines, r);
+                last_repo = None;
+            }
+            RowType::OpenGrandTotal => unreachable!("handled above via `continue`"),
+            _ => unreachable!("filtered to open row types above"),
+        }
+        last_user = Some(r.user.as_str());
+    }
+}
+
 pub(super) fn render_table(rows: &[Row]) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut last_user: Option<&str> = None;
     let mut last_repo: Option<&str> = None;
 
     for r in rows {
-        if matches!(r.row_type, RowType::Module) {
+        if matches!(
+            r.row_type,
+            RowType::Module
+                | RowType::OpenPr
+                | RowType::OpenFile
+                | RowType::OpenSubtotal
+                | RowType::OpenTotal
+                | RowType::OpenGrandTotal
+        ) {
             // Module rows carry no user/repo and are rendered as their own
             // section after the grand total/legend instead of being
-            // interleaved into the per-user blocks above.
+            // interleaved into the per-user blocks above; Open* rows
+            // belong to the separate "Open/WIP PRs" section, rendered by
+            // `push_open_prs_section` after that.
             continue;
         }
         if matches!(r.row_type, RowType::GrandTotal) {
@@ -323,11 +486,19 @@ pub(super) fn render_table(rows: &[Row]) -> String {
             RowType::GrandTotal | RowType::Module => {
                 unreachable!("handled above via `continue`")
             }
+            RowType::OpenPr
+            | RowType::OpenFile
+            | RowType::OpenSubtotal
+            | RowType::OpenTotal
+            | RowType::OpenGrandTotal => {
+                unreachable!("filtered out above via `continue`")
+            }
         }
         last_user = Some(r.user.as_str());
     }
 
     push_module_summary(&mut lines, rows);
+    push_open_prs_section(&mut lines, rows);
 
     // Python's version starts rows with "\n{user}" (one leading blank line
     // per new user, none before the very first line). Trim the artificial
@@ -477,5 +648,36 @@ mod tests {
             grand_idx > bhargav_idx,
             "grand total must come after every user section"
         );
+    }
+
+    #[test]
+    fn table_omits_open_prs_section_when_absent() {
+        let text = render_table(&sample_rows());
+        assert!(!text.contains("OPEN/WIP PRS"));
+    }
+
+    #[test]
+    fn table_renders_open_prs_section_after_report_legend_when_present() {
+        use super::super::test_fixtures::sample_open_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_open_rows());
+
+        let text = render_table(&rows);
+        assert!(text.contains("OPEN/WIP PRS"));
+        assert!(text.contains("refactor telemetry pipeline"));
+        assert!(text.contains("src/telemetry.py"));
+        assert!(text.contains("Legend (Open/WIP PRs):"));
+
+        let report_legend_idx = text.find("Legend:").unwrap();
+        let open_idx = text.find("OPEN/WIP PRS").unwrap();
+        assert!(open_idx > report_legend_idx);
+
+        // Open PRs must not leak into the main Report section (before the
+        // Report legend).
+        let report_section = &text[..report_legend_idx];
+        assert!(!report_section.contains("refactor telemetry pipeline"));
+
+        let open_legend_idx = text.find("Legend (Open/WIP PRs):").unwrap();
+        assert!(open_legend_idx > open_idx);
     }
 }

@@ -39,10 +39,11 @@ from .filters import (
 )
 from .list_members import list_members
 from .module_stats import build_module_rows
+from .open_rows import build_open_rows
 from .progress import format_duration, set_verbosity, status
 from .resolve_users import resolve_users
-from .scan import scan_repo
-from .stats import new_pr_rows, new_results
+from .scan import scan_repo, scan_repo_open
+from .stats import new_open_pr_rows, new_open_results, new_pr_rows, new_results
 
 __all__ = ["main"]
 
@@ -130,6 +131,34 @@ def main():
             # were already paid for with real API calls.
             save_cache(args.cache, cache)
 
+    open_results = new_open_results()
+    open_pr_rows = new_open_pr_rows()
+    if not args.no_open_prs:
+        for repo in repos:
+            try:
+                scan_repo_open(
+                    client,
+                    workspace,
+                    repo,
+                    tracked_uuids,
+                    uuid_to_name,
+                    raw_uuid_idents,
+                    since,
+                    until,
+                    exclude_patterns,
+                    test_file_patterns,
+                    dest_branch_patterns,
+                    comment_styles,
+                    comment_special_filenames,
+                    cache,
+                    open_results,
+                    open_pr_rows,
+                    args.file_details,
+                    args.line_stats,
+                )
+            finally:
+                save_cache(args.cache, cache)
+
     # Any UUID with zero matching merged PRs never got a display_name from
     # an author object. Try one best-effort lookup (needs the 'account'
     # scope); if that fails too, fall back to showing the UUID as-is.
@@ -145,6 +174,9 @@ def main():
     if not args.no_module_summary:
         module_matchers = build_module_matchers(config.get("modules"))
         rows.extend(build_module_rows(pr_rows, module_matchers))
+
+    if not args.no_open_prs:
+        rows.extend(build_open_rows(uuid_to_name, open_results, open_pr_rows, args.file_details))
 
     elapsed = time.perf_counter() - start
     status(f"Total time: {format_duration(elapsed)}")

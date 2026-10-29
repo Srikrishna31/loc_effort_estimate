@@ -1,7 +1,7 @@
 from bb_loc_report.emit.table import render_table
 from bb_loc_report.row_builders import module_row_no_activity
 
-from .emit_fixtures import base_row, sample_rows
+from .emit_fixtures import base_row, sample_open_rows, sample_rows
 
 
 def _module_row(
@@ -161,3 +161,54 @@ class TestRenderTable:
             "+N/A -N/A net N/A total N/A  [NO ACTIVITY]" in text
         )
         assert "closed: N/A PR(s), N/A file(s), +N/A -N/A net N/A total N/A" in text
+
+    def test_omits_open_prs_section_when_absent(self):
+        text = render_table(sample_rows())
+        assert "OPEN/WIP PRS" not in text
+
+    def test_renders_open_prs_section_after_report_legend_when_present(self):
+        rows = sample_rows() + sample_open_rows()
+        text = render_table(rows)
+        assert "OPEN/WIP PRS" in text
+        assert "refactor telemetry pipeline" in text
+        assert "src/telemetry.py" in text
+        assert "Legend (Open/WIP PRs):" in text
+
+        report_legend_idx = text.find("Legend:")
+        open_idx = text.find("OPEN/WIP PRS")
+        assert open_idx > report_legend_idx
+
+        # Open PRs must not leak into the main Report section (before the
+        # Report legend).
+        report_section = text[:report_legend_idx]
+        assert "refactor telemetry pipeline" not in report_section
+
+        open_legend_idx = text.find("Legend (Open/WIP PRs):")
+        assert open_legend_idx > open_idx
+
+    def test_open_prs_multi_repo_renders_subtotal_row(self):
+        open_rows = sample_open_rows()
+        second_repo_pr = dict(open_rows[0])
+        second_repo_pr["repo"] = "mars"
+        open_rows.insert(1, second_repo_pr)
+        rows = sample_rows() + open_rows
+        text = render_table(rows)
+        assert "subtotal: " in text
+        assert "open PR(s)" in text
+
+    def test_open_prs_subtotal_total_grand_total_with_comment_split(self):
+        open_rows = sample_open_rows()
+        second_repo_pr = dict(open_rows[0])
+        second_repo_pr["repo"] = "mars"
+        open_rows.insert(1, second_repo_pr)
+        for r in open_rows:
+            if r["row_type"] in ("open_total", "open_grand_total"):
+                r["comment_lines_added"] = 3
+                r["comment_lines_removed"] = 1
+                r["source_lines_added"] = 20
+                r["source_lines_removed"] = 2
+                r["blank_lines_added"] = 1
+                r["blank_lines_removed"] = 0
+        rows = sample_rows() + open_rows
+        text = render_table(rows)
+        assert text.count("lines: comment +3/-1") >= 2

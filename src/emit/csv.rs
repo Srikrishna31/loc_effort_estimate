@@ -71,6 +71,11 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             RowType::Total => "total",
             RowType::GrandTotal => "grand_total",
             RowType::Module => "module",
+            RowType::OpenPr => "open_pr",
+            RowType::OpenFile => "open_file",
+            RowType::OpenSubtotal => "open_subtotal",
+            RowType::OpenTotal => "open_total",
+            RowType::OpenGrandTotal => "open_grand_total",
         };
         wtr.write_record([
             row_type.to_string(),

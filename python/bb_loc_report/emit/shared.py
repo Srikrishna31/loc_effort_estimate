@@ -15,6 +15,15 @@ def has_file_rows(rows):
     return any(r["row_type"] == "file" for r in rows)
 
 
+def has_open_file_rows(rows):
+    """Same as has_file_rows, but for the separate Open/WIP PRs table's
+    "open_file" rows (its own, independent --file-details presence check,
+    since the Report and Open/WIP PRs tables are rendered from the same
+    `rows` list but are otherwise unrelated sections).
+    """
+    return any(r["row_type"] == "open_file" for r in rows)
+
+
 def compute_serial_numbers(rows):
     """Per-user serial number for each PR row, aligned index-for-index with
     `rows`: restarts at 1 for every new user (by `user` field) and
@@ -30,7 +39,7 @@ def compute_serial_numbers(rows):
         if r["user"] != current_user:
             current_user = r["user"]
             counter = 0
-        if r["row_type"] == "pr":
+        if r["row_type"] in ("pr", "open_pr"):
             counter += 1
             serials.append(counter)
         else:
@@ -84,8 +93,8 @@ def main_row_values(r, include_file_status=True, serial=None):
     should be the matching entry from compute_serial_numbers(rows) (None
     renders as a blank "S.No" cell, for non-PR rows).
     """
-    merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
-    title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
+    merged = (r["merged_on"] or "")[:10] if r["row_type"] in ("pr", "open_pr") else ""
+    title_or_file = r["file_path"] if r["row_type"] in ("file", "open_file") else r["title"]
 
     def s(v):
         return "" if v is None else str(v)
@@ -133,6 +142,10 @@ def row_style_class(row_type):
         "total": "total",
         "grand_total": "grand-total",
         "file": "file-row",
+        "open_subtotal": "subtotal",
+        "open_total": "total",
+        "open_grand_total": "grand-total",
+        "open_file": "file-row",
     }.get(row_type)
 
 

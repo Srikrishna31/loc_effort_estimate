@@ -302,6 +302,274 @@ fn match_prs_in_repo(
     Ok(matched_prs)
 }
 
+/// Same shape as `scan_all_repos`, but for the separate, optional
+/// "Open/WIP PRs" table (on by default; disabled with `--no-open-prs`):
+/// scans every configured repo's still-OPEN pull requests (never
+/// merged/closed ones -- that's `scan_all_repos`'s job) into their own
+/// `results`/`pr_details` maps, keeping the two scans' data completely
+/// separate so the main Report table and Delivered/Module summaries are
+/// unaffected either way. Shares `fetch_diffstats`/`fetch_line_stats`
+/// (and their cache) with the merged/closed scan, since a PR's cache key
+/// is just `{workspace}/{repo}/{pr_id}` regardless of state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scan_all_open_repos(
+    client: &BitbucketClient,
+    workspace: &str,
+    repos: &[String],
+    tracked_uuids: &[String],
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
+    styles: &CommentStyleTable,
+    cache: &mut Cache,
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    line_stats: bool,
+    mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+) -> Result<()> {
+    for repo in repos {
+        let scan_result = scan_open_repo(
+            client,
+            workspace,
+            repo,
+            tracked_uuids,
+            uuid_to_name,
+            raw_uuid_idents,
+            since,
+            until,
+            matcher,
+            test_matcher,
+            dest_branch_matcher,
+            styles,
+            cache,
+            results,
+            pr_details,
+            line_stats,
+        );
+        flush_cache(cache)?;
+        scan_result?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_open_repo(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo: &str,
+    tracked_uuids: &[String],
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
+    styles: &CommentStyleTable,
+    cache: &mut Cache,
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    line_stats: bool,
+) -> Result<()> {
+    let repo_start = Instant::now();
+    status(&format!("Scanning repo {workspace}/{repo} for open PRs..."));
+
+    let matched_prs = match_open_prs_in_repo(
+        client,
+        workspace,
+        repo,
+        tracked_uuids,
+        uuid_to_name,
+        raw_uuid_idents,
+        since,
+        until,
+        dest_branch_matcher,
+    )?;
+
+    progress_done();
+    status(&format!(
+        "  [{repo}] {} matching open PR(s), fetching diffstats...",
+        matched_prs.len()
+    ));
+
+    fetch_diffstats(
+        client,
+        workspace,
+        repo,
+        &matched_prs,
+        matcher,
+        test_matcher,
+        cache,
+        results,
+        pr_details,
+    )?;
+
+    if line_stats {
+        fetch_line_stats(
+            client,
+            workspace,
+            repo,
+            &matched_prs,
+            matcher,
+            styles,
+            cache,
+            results,
+            pr_details,
+        )?;
+    }
+
+    status(&format!(
+        "  [{repo}] open-PR scan done in {}",
+        format_duration(repo_start.elapsed().as_secs_f64())
+    ));
+    Ok(())
+}
+
+/// Same as `match_prs_in_repo`, but lists only still-OPEN pull requests
+/// (`state=OPEN`) instead of `MERGED`/`DECLINED`. `since`/`until` still
+/// apply, matched against the PR's `updated_on` (an open PR has no
+/// `merged_on`, so this is the closest equivalent Bitbucket exposes), and
+/// the early-stop-once-older-than-`since` optimization still holds since
+/// the listing is still sorted by `-updated_on`.
+fn match_open_prs_in_repo(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo: &str,
+    tracked_uuids: &[String],
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
+) -> Result<Vec<MatchedPr>> {
+    let url = format!(
+        "{}/repositories/{workspace}/{repo}/pullrequests",
+        client.base_url()
+    );
+
+    let mut params: Vec<(&str, String)> = vec![
+        ("state", "OPEN".to_string()),
+        ("pagelen", PAGELEN.to_string()),
+        ("sort", "-updated_on".to_string()),
+    ];
+
+    if client.supports_author_query(workspace, repo, tracked_uuids)? {
+        let author_q = tracked_uuids
+            .iter()
+            .map(|u| format!("author.uuid=\"{u}\""))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        params.push(("q", author_q));
+        status(&format!(
+            "  [{repo}] using server-side author filter (open PRs)"
+        ));
+    } else {
+        status(&format!(
+            "  [{repo}] author filter not supported here; scanning all open PRs"
+        ));
+    }
+
+    let mut matched_prs: Vec<MatchedPr> = Vec::new();
+    let matched_count = std::cell::Cell::new(0usize);
+
+    client.paginate_stream(
+        &url,
+        &params,
+        |pr_fetched, total| {
+            let total_str = total
+                .map(|t| t.to_string())
+                .unwrap_or_else(|| "?".to_string());
+            progress(&format!(
+                "  [{repo}] open PRs scanned: {pr_fetched}/{total_str} | matched: {}",
+                matched_count.get()
+            ));
+        },
+        |pr| {
+            // `state=OPEN` is already sent as a server-side filter above,
+            // so Bitbucket only returns open PRs; anything else is
+            // skipped defensively.
+            if pr.get("state").and_then(|v| v.as_str()) != Some("OPEN") {
+                return true;
+            }
+
+            if let Some(dest_matcher) = dest_branch_matcher {
+                let dest_branch = pr
+                    .get("destination")
+                    .and_then(|d| d.get("branch"))
+                    .and_then(|b| b.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !dest_matcher.matches_branch(dest_branch) {
+                    return true;
+                }
+            }
+
+            let author = pr.get("author").cloned().unwrap_or(Value::Null);
+            let author_uuid = match author.get("uuid").and_then(|v| v.as_str()) {
+                Some(u) => u.to_string(),
+                None => return true,
+            };
+            if !uuid_to_name.contains_key(&author_uuid) {
+                return true;
+            }
+
+            if raw_uuid_idents.contains(&author_uuid)
+                && let Some(real_name) = author.get("display_name").and_then(|v| v.as_str())
+            {
+                uuid_to_name.insert(author_uuid.clone(), real_name.to_string());
+                raw_uuid_idents.remove(&author_uuid);
+            }
+
+            let updated_ts = pr
+                .get("updated_on")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            if let Some(ts) = &updated_ts {
+                match within_window(ts, since, until) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        if let Some(since) = since
+                            && let Ok(parsed) = parse_bb_ts(ts)
+                            && parsed < since
+                        {
+                            return false;
+                        }
+                        return true;
+                    }
+                    Err(_) => return true,
+                }
+            }
+
+            matched_count.set(matched_count.get() + 1);
+            progress(&format!(
+                "  [{repo}] open PRs scanned: .. | matched: {}",
+                matched_count.get()
+            ));
+
+            let pr_id = pr.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+            let title = pr
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            matched_prs.push(MatchedPr {
+                author_uuid,
+                pr_id,
+                title,
+                merged_on: updated_ts.unwrap_or_default(),
+                state: PrState::Open,
+            });
+            true
+        },
+    )?;
+
+    Ok(matched_prs)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]

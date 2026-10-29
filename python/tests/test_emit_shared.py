@@ -4,6 +4,7 @@ from bb_loc_report.emit.shared import (
     delivered_summary_headers,
     delivered_summary_rows,
     has_file_rows,
+    has_open_file_rows,
     main_row_values,
     main_table_headers,
     module_cell,
@@ -14,7 +15,7 @@ from bb_loc_report.emit.shared import (
 )
 from bb_loc_report.row_builders import module_row_no_activity
 
-from .emit_fixtures import base_row, sample_rows
+from .emit_fixtures import base_row, sample_open_rows, sample_rows
 
 
 def _module_row(
@@ -55,6 +56,18 @@ class TestHasFileRows:
         assert has_file_rows(rows) is False
 
 
+class TestHasOpenFileRows:
+    def test_true_when_open_file_rows_present(self):
+        assert has_open_file_rows(sample_open_rows()) is True
+
+    def test_false_when_no_open_file_rows(self):
+        rows = [r for r in sample_open_rows() if r["row_type"] != "open_file"]
+        assert has_open_file_rows(rows) is False
+
+    def test_false_for_plain_sample_rows(self):
+        assert has_open_file_rows(sample_rows()) is False
+
+
 class TestComputeSerialNumbers:
     def test_restarts_per_user_and_counts_pr_rows_only(self):
         rows = sample_rows()
@@ -82,6 +95,17 @@ class TestComputeSerialNumbers:
         rows.append(bhargav_pr)
         serials = compute_serial_numbers(rows)
         assert serials[-1] == 1
+
+    def test_open_pr_rows_also_counted(self):
+        rows = sample_rows() + sample_open_rows()
+        serials = compute_serial_numbers(rows)
+        # Krishna's open_pr row (index 7: pr, file, file, subtotal, total,
+        # total(Bhargav), grand_total, open_pr) restarts her counter at 1
+        # again, since the user changed to Bhargav and back... actually
+        # Krishna's open_pr row immediately follows GRAND TOTAL's row
+        # (user="GRAND TOTAL"), so it's a brand-new user and restarts at 1.
+        open_pr_idx = next(i for i, r in enumerate(rows) if r["row_type"] == "open_pr")
+        assert serials[open_pr_idx] == 1
 
 
 class TestMainTableHeaders:
@@ -153,6 +177,21 @@ class TestMainRowValues:
         assert cells[3] == "2026-09-10"  # merged date, not file status
         assert cells[-1] == "eve"
 
+    def test_open_pr_row_values(self):
+        open_pr = sample_open_rows()[0]
+        cells, pr_url = main_row_values(open_pr, serial=1)
+        assert cells[1] == "Krishna Addepalli"
+        assert cells[2] == "WIP: refactor telemetry pipeline"
+        assert cells[4] == "2026-10-01"
+        assert pr_url == "https://bitbucket.org/aevainc/eve/pull-requests/202"
+
+    def test_open_file_row_uses_file_path_as_title_column(self):
+        open_file = sample_open_rows()[1]
+        cells, pr_url = main_row_values(open_file)
+        assert cells[2] == "src/telemetry.py"
+        assert cells[3] == "modified"
+        assert pr_url is None
+
 
 class TestRowStyleClass:
     def test_subtotal(self):
@@ -169,6 +208,21 @@ class TestRowStyleClass:
 
     def test_plain_pr_row_has_no_class(self):
         assert row_style_class("pr") is None
+
+    def test_open_subtotal(self):
+        assert row_style_class("open_subtotal") == "subtotal"
+
+    def test_open_total(self):
+        assert row_style_class("open_total") == "total"
+
+    def test_open_grand_total(self):
+        assert row_style_class("open_grand_total") == "grand-total"
+
+    def test_open_file(self):
+        assert row_style_class("open_file") == "file-row"
+
+    def test_plain_open_pr_row_has_no_class(self):
+        assert row_style_class("open_pr") is None
 
 
 class TestDeliveredSummaryHeaders:

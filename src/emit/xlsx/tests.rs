@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-use super::super::test_fixtures::sample_rows;
+use super::super::test_fixtures::{sample_open_rows, sample_rows};
 use super::write_xlsx;
 
 #[test]
@@ -77,6 +77,54 @@ fn xlsx_has_expected_sheets_in_order() {
     // Module rows here, so "Module Summary" is absent and the order is
     // just Delivered -> LOC Report.
     assert_eq!(workbook.sheet_names(), ["Delivered", "LOC Report"]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_omits_open_prs_sheet_when_no_open_rows() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_open_prs.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(!workbook.sheet_names().contains(&"Open-WIP PRs".to_string()));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_adds_open_prs_sheet_last_when_open_rows_present() {
+    use calamine::Reader;
+    let mut rows = sample_rows();
+    rows.extend(sample_open_rows());
+    let path = std::env::temp_dir().join("bb_loc_report_test_open_prs.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert_eq!(
+        workbook.sheet_names(),
+        ["Delivered", "LOC Report", "Open-WIP PRs"]
+    );
+
+    let header = header_row(&mut workbook, "Open-WIP PRs");
+    assert_eq!(header[0], "S.No");
+    assert_eq!(header[2], "Title / File");
+    assert!(header.contains(&"Repo".to_string()));
+
+    let data = data_rows_trimmed(&mut workbook, "Open-WIP PRs", header.len());
+    let joined: Vec<String> = data
+        .iter()
+        .map(|r| {
+            r.iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect();
+    assert!(
+        joined
+            .iter()
+            .any(|l| l.contains("refactor telemetry pipeline"))
+    );
+    assert!(joined.iter().any(|l| l.contains("src/telemetry.py")));
+    assert!(joined.iter().any(|l| l.contains("GRAND TOTAL")));
     let _ = std::fs::remove_file(&path);
 }
 

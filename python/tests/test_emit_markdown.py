@@ -1,7 +1,7 @@
 from bb_loc_report.emit.markdown import render_markdown
 from bb_loc_report.row_builders import module_row_no_activity
 
-from .emit_fixtures import base_row, sample_rows
+from .emit_fixtures import base_row, sample_open_rows, sample_rows
 
 
 def _module_row(
@@ -160,3 +160,33 @@ class TestRenderMarkdown:
             '| <span style="color:red">Util</span> | N/A | N/A | N/A | N/A | N/A | '
             "N/A | N/A | N/A | N/A |" in text
         )
+
+    def test_omits_open_prs_section_when_absent(self):
+        text = render_markdown(sample_rows())
+        assert "## Open/WIP PRs" not in text
+
+    def test_renders_open_prs_section_after_report_when_present(self):
+        rows = sample_rows() + sample_open_rows()
+        text = render_markdown(rows)
+        assert "## Open/WIP PRs" in text
+        assert (
+            "[WIP: refactor telemetry pipeline]"
+            "(https://bitbucket.org/aevainc/eve/pull-requests/202)" in text
+        )
+        assert "src/telemetry.py" in text
+
+        report_idx = text.index("## Report")
+        open_idx = text.index("## Open/WIP PRs")
+        assert open_idx > report_idx
+
+        # The Open/WIP PRs section's own legend trails it (same "Row
+        # types" content as the Report legend, since open PRs are
+        # described by the same column layout), and does not leak into
+        # the Report section's legend.
+        open_legend_idx = text.rfind("### Legend")
+        assert open_legend_idx > open_idx
+        assert "Row types" in text[open_legend_idx:]
+
+        # Open rows must not leak into the main Report table.
+        report_section = text[report_idx:open_idx]
+        assert "refactor telemetry pipeline" not in report_section

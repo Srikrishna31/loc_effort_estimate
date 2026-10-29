@@ -1,7 +1,7 @@
 from bb_loc_report.emit.html import render_html
 from bb_loc_report.row_builders import module_row_no_activity
 
-from .emit_fixtures import base_row, sample_rows
+from .emit_fixtures import base_row, sample_open_rows, sample_rows
 
 
 def _module_row(
@@ -184,3 +184,30 @@ class TestRenderHtml:
             "<td>N/A</td></tr>" in html
         )
         assert "tr.module-no-activity" in html
+
+    def test_omits_open_prs_section_when_absent(self):
+        html = render_html(sample_rows())
+        assert "<h2>Open/WIP PRs</h2>" not in html
+
+    def test_renders_open_prs_section_after_report_when_present(self):
+        rows = sample_rows() + sample_open_rows()
+        html = render_html(rows)
+        assert "<h2>Open/WIP PRs</h2>" in html
+        assert 'href="https://bitbucket.org/aevainc/eve/pull-requests/202"' in html
+        assert "WIP: refactor telemetry pipeline</a>" in html
+        assert "src/telemetry.py" in html
+
+        report_idx = html.index("<h2>Report</h2>")
+        open_idx = html.index("<h2>Open/WIP PRs</h2>")
+        assert open_idx > report_idx
+
+        # Open rows must not leak into the main Report table.
+        report_section = html[report_idx:open_idx]
+        assert "refactor telemetry pipeline" not in report_section
+
+        # The Open/WIP PRs section's own legend trails it (same "Row
+        # types" content as the Report legend, since open PRs are
+        # described by the same column layout).
+        open_legend_idx = html.rfind("<h3>Legend</h3>")
+        assert open_legend_idx > open_idx
+        assert "Row types" in html[open_legend_idx:]

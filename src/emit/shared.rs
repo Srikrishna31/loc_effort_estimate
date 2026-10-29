@@ -13,6 +13,14 @@ pub(super) fn has_file_rows(rows: &[Row]) -> bool {
     rows.iter().any(|r| matches!(r.row_type, RowType::File))
 }
 
+/// Same as `has_file_rows`, but for the separate Open/WIP PRs table's
+/// `OpenFile` rows (its own, independent `--file-details` presence check,
+/// since the Report and Open/WIP PRs tables are rendered from the same
+/// `rows` vector but are otherwise unrelated sections).
+pub(super) fn has_open_file_rows(rows: &[Row]) -> bool {
+    rows.iter().any(|r| matches!(r.row_type, RowType::OpenFile))
+}
+
 /// Per-user serial number for each PR row, aligned index-for-index with
 /// `rows`: restarts at 1 for every new user (by `user` field) and
 /// increments only on `Pr` rows. `None` for every other row type (File/
@@ -28,7 +36,7 @@ pub(super) fn compute_serial_numbers(rows: &[Row]) -> Vec<Option<u64>> {
             current_user = Some(r.user.as_str());
             counter = 0;
         }
-        if matches!(r.row_type, RowType::Pr) {
+        if matches!(r.row_type, RowType::Pr | RowType::OpenPr) {
             counter += 1;
             serials.push(Some(counter));
         } else {
@@ -98,13 +106,13 @@ pub(super) fn main_row_values(
     include_file_status: bool,
     serial: Option<u64>,
 ) -> (Vec<String>, Option<String>) {
-    let merged = if matches!(r.row_type, RowType::Pr) {
+    let merged = if matches!(r.row_type, RowType::Pr | RowType::OpenPr) {
         r.merged_on.as_deref().unwrap_or("")
     } else {
         ""
     };
     let merged = &merged[..merged.len().min(10)];
-    let title_or_file = if matches!(r.row_type, RowType::File) {
+    let title_or_file = if matches!(r.row_type, RowType::File | RowType::OpenFile) {
         r.file_path.as_deref()
     } else {
         r.title.as_deref()
@@ -148,11 +156,11 @@ pub(super) fn main_row_values(
 /// for a plain `pr` row.
 pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
     match row_type {
-        RowType::Subtotal => Some("subtotal"),
-        RowType::Total => Some("total"),
-        RowType::GrandTotal => Some("grand-total"),
-        RowType::File => Some("file-row"),
-        RowType::Pr | RowType::Module => None,
+        RowType::Subtotal | RowType::OpenSubtotal => Some("subtotal"),
+        RowType::Total | RowType::OpenTotal => Some("total"),
+        RowType::GrandTotal | RowType::OpenGrandTotal => Some("grand-total"),
+        RowType::File | RowType::OpenFile => Some("file-row"),
+        RowType::Pr | RowType::OpenPr | RowType::Module => None,
     }
 }
 

@@ -3,14 +3,41 @@
 //! then Report -- each with its own legend, plus the same six charts as
 //! the XLSX Delivered sheet (as inline SVG) when `--charts` is set.
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
-use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
+use super::legend::{
+    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+};
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
-    module_cell_u64, module_row_style_class, module_summary_headers, module_summary_rows,
-    row_style_class,
+    delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
+    module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
+    module_summary_rows, row_style_class,
 };
 use crate::rows::{Row, RowType};
+
+/// True for any row belonging to the Report table proper (see
+/// `markdown::is_report_row`'s mirror in this renderer).
+fn is_report_row(r: &Row) -> bool {
+    !matches!(
+        r.row_type,
+        RowType::Module
+            | RowType::OpenPr
+            | RowType::OpenFile
+            | RowType::OpenSubtotal
+            | RowType::OpenTotal
+            | RowType::OpenGrandTotal
+    )
+}
+
+fn is_open_row(r: &Row) -> bool {
+    matches!(
+        r.row_type,
+        RowType::OpenPr
+            | RowType::OpenFile
+            | RowType::OpenSubtotal
+            | RowType::OpenTotal
+            | RowType::OpenGrandTotal
+    )
+}
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -260,7 +287,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     for (r, serial) in rows
         .iter()
         .zip(serials.iter())
-        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
+        .filter(|(r, _)| is_report_row(r))
     {
         let class_attr = row_style_class(r.row_type)
             .map(|c| format!(" class=\"{c}\""))
@@ -287,6 +314,42 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     }
     out.push_str("</tbody>\n</table>\n");
     out.push_str(&html_legend_section(&report_legend_columns()));
+
+    if rows.iter().any(is_open_row) {
+        let open_include_file_status = has_open_file_rows(rows);
+        out.push_str("<h2>Open/WIP PRs</h2>\n<table>\n<thead><tr>");
+        for h in main_table_headers(open_include_file_status) {
+            out.push_str(&format!("<th>{}</th>", html_escape(h)));
+        }
+        out.push_str("</tr></thead>\n<tbody>\n");
+        for (r, serial) in rows
+            .iter()
+            .zip(serials.iter())
+            .filter(|(r, _)| is_open_row(r))
+        {
+            let class_attr = row_style_class(r.row_type)
+                .map(|c| format!(" class=\"{c}\""))
+                .unwrap_or_default();
+            out.push_str(&format!("<tr{class_attr}>"));
+            let (cells, pr_url) = main_row_values(r, open_include_file_status, *serial);
+            for (i, c) in cells.iter().enumerate() {
+                if i == 2 {
+                    if let Some(url) = &pr_url {
+                        out.push_str(&format!(
+                            "<td><a class=\"pr-link\" href=\"{}\">{}</a></td>",
+                            html_escape(url),
+                            html_escape(c)
+                        ));
+                        continue;
+                    }
+                }
+                out.push_str(&format!("<td>{}</td>", html_escape(c)));
+            }
+            out.push_str("</tr>\n");
+        }
+        out.push_str("</tbody>\n</table>\n");
+        out.push_str(&html_legend_section(&open_prs_legend_columns()));
+    }
 
     out.push_str("</body>\n</html>\n");
 
@@ -485,5 +548,34 @@ mod tests {
         assert!(charts_section.contains("Krishna Addepalli"));
         assert!(charts_section.contains("Bhargav Nammi"));
         assert!(!charts_section.contains("GRAND TOTAL"));
+    }
+
+    #[test]
+    fn html_omits_open_prs_section_when_absent() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("<h2>Open/WIP PRs</h2>"));
+    }
+
+    #[test]
+    fn html_renders_open_prs_section_after_report_when_present() {
+        use super::super::test_fixtures::sample_open_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_open_rows());
+
+        let text = render_html(&rows, false);
+        assert!(text.contains("<h2>Open/WIP PRs</h2>"));
+        assert!(text.contains("refactor telemetry pipeline"));
+        assert!(text.contains("src/telemetry.py"));
+        assert_eq!(text.matches("<h3>Legend</h3>").count(), 3);
+
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let open_idx = text.find("<h2>Open/WIP PRs</h2>").unwrap();
+        assert!(open_idx > report_idx);
+
+        let report_section = &text[report_idx..open_idx];
+        assert!(!report_section.contains("refactor telemetry pipeline"));
+
+        let open_legend_idx = text.rfind("<h3>Legend</h3>").unwrap();
+        assert!(open_legend_idx > open_idx);
     }
 }

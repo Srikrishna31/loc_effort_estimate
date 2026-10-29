@@ -259,6 +259,7 @@ Both implementations accept the same flags:
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
 | `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
 | `--no-module-summary` | Skip the "Module Summary" section/sheet even when `modules` is configured. The module summary is built and rendered **by default** whenever `modules` is present; this is the opt-out for a single run |
+| `--no-open-prs` | Skip fetching/rendering the "Open/WIP PRs" section/sheet. Open PRs are scanned and rendered **by default**; this is the opt-out for a single run (e.g. to save the extra API calls when only merged/closed history is wanted) |
 | `--quiet` | Suppress progress/status output on stderr (fatal errors and warnings are still shown); the report itself (stdout, or `--outfile`) is unaffected either way. Mutually exclusive with `--verbose` |
 | `--verbose` | Show extra detail on stderr beyond the default progress output (currently: per-PR fetch timing). Mutually exclusive with `--quiet` |
 
@@ -367,11 +368,29 @@ Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change: the merged-only sub
 Avg Delivered Lines/PR: average Delivered Lines Added per PR, per user (Delivered Lines Added ÷ Delivered PRs) — flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review. On the Delivered (Merged) Summary table/sheet only.
 Closed PRs/Lines Added/Removed/Net/Total Change: the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline.
 PR Link: Bitbucket's web URL for the PR (PR rows only).
+
+OPEN/WIP PRS
+============
+
+Krishna Addepalli
+=================
+  [eve]
+    PR          Updated      Added    Removed       Net  Title
+    PR #202      2026-10-01   +30      -2        net      28 total 32   (new +25/-0, mod +5/-2)  WIP: refactor telemetry pipeline
+        https://bitbucket.org/aevainc/eve/pull-requests/202
+  TOTAL across repos: 1 open PR(s), +30 -2 net 28 total 32  (new +25/-0, mod +5/-2)
+
+GRAND TOTAL: 1 open PR(s), +30 -2 net 28 total 32  (new +25/-0, mod +5/-2)
+
+Legend (Open/WIP PRs):
+  Row types: an open_pr row is one still-open (not merged, not closed) pull request; an open_file row (only with --file-details) is one file changed within the PR above it; open_subtotal sums a user's open PRs within one repo (omitted when the user only has open-PR activity in a single repo); open_total sums a user's open PRs across all repos; open_grand_total sums every user's open PRs.
+  ...
 ```
 
 A user resolved from the config but with zero matching merged/closed PRs in
 the window still gets a `TOTAL = 0` row, so the report always accounts for
-every configured user.
+every configured user. The same is true of the Open/WIP PRs table: a user
+with zero matching open PRs still gets a `TOTAL = 0 open PR(s)` row there.
 
 ### Merged vs. closed vs. delivered: column semantics
 
@@ -402,17 +421,21 @@ counts:
   only** — they are not computed for closed PRs, since there's no shipped
   code to classify.
 
-Each of the three tables (Delivered (Merged) Summary, the optional Module
-Summary, and the main Report) carries its **own** `Column`/`Meaning` legend
+Each table (Delivered (Merged) Summary, the optional Module
+Summary, the main Report, and Open/WIP PRs) carries its **own** `Column`/`Meaning` legend
 documenting only that table's columns, placed immediately after it — not
 one combined legend covering every column from every table. In the table
 view this is a `Legend:`/`Legend (Delivered/Closed Summary):`/`Legend
-(Module Summary):` block right after each table's grand total; in
+(Module Summary):`/`Legend (Open/WIP PRs):` block right after each table's grand total; in
 Markdown/HTML it's a `### Legend`/`<h3>Legend</h3>` sub-section nested
 under each table's own heading. XLSX has no standalone `Legend` sheet —
-each sheet (`Delivered`, `Module Summary`, `LOC Report`) carries its own
-legend block a few rows below and well to the right of its own table (and
-any charts), so it never collides with the data.
+each sheet (`Delivered`, `Module Summary`, `LOC Report`, `Open-WIP PRs`)
+carries its own legend block a few rows below and well to the right of
+its own table (and any charts), so it never collides with the data. The
+`Open-WIP PRs` sheet (named that way since Excel disallows `/` in sheet
+names) only exists when open PRs were fetched (on by default; skip with
+`--no-open-prs`) and at least one open PR matched — it's always the
+**last** sheet in the workbook, after `LOC Report`.
 
 XLSX output also includes a **Delivered** sheet — it's the **first sheet**
 in the workbook, with the optional **Module Summary** sheet (when present)
@@ -488,12 +511,23 @@ leads**, with the optional **Module Summary** right after it, ahead of
    Summary's instead; see above). `S.No` leads the table (a per-user
    serial number, PR rows only) and `Repo` trails it. Immediately followed
    by its own `### Legend`/`<h3>Legend</h3>` sub-section.
+4. **Open/WIP PRs** (on by default; skip with `--no-open-prs`) — a
+   separate table, structurally identical to Report (same per-user/repo
+   grouping, full diffstat depth, subtotal/total/grand-total rows), but
+   scoped to PRs still in Bitbucket's `OPEN` state instead of
+   merged/closed ones. Always the **last** section, after Report's own
+   legend. There is no merged-vs-closed split here (an open PR is neither
+   yet), so its own legend drops the `Delivered (Merged)`/`Closed`/`PRs`
+   columns that Report's legend documents on subtotal/total/grand_total
+   rows, and its header reads `Legend (Open/WIP PRs):` (table view) /
+   its own `### Legend`/`<h3>Legend</h3>` sub-section (Markdown/HTML) to
+   disambiguate it from Report's.
 
 Each table's `Column`/`Meaning` legend (see above) is nested right under
 that table's own section heading rather than collected into one combined
 section at the end — Delivered Summary's legend before the optional
 Module Summary, Module Summary's (when present) before Report, Report's
-trailing everything.
+before Open/WIP PRs, Open/WIP PRs' trailing everything.
 
 Markdown output is plain GitHub/Bitbucket-flavored tables (`| cell | cell
 |`), with literal `|` characters in cell values backslash-escaped so they
@@ -625,7 +659,8 @@ needed.
 | `filters.rs` | `exclude_patterns`/`test_file_patterns` resolution (config + `--exclude`/`--test-pattern`) and glob-based path/basename matching (`globset`) |
 | `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file, and independently by test-file vs production-file |
 | `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
-| `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total) |
+| `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total / grand_total / module / open_pr / open_file / open_subtotal / open_total / open_grand_total) |
+| `open_rows.rs` | Builds the separate "Open/WIP PRs" table's rows from `scan_all_open_repos`'s results, mirroring `build_rows.rs`'s structure |
 | `emit.rs` | Output renderers: table, CSV, JSON, Markdown, HTML, XLSX (`rust_xlsxwriter`) |
 | `dateutil.rs` | Timestamp parsing and `since`/`until` window checks |
 | `cache.rs` | JSON diffstat cache load/save, versioned (`v2`) raw-per-file format with legacy-entry fallback |
@@ -646,7 +681,7 @@ cargo test                   # unit + mocked-HTTP integration tests
 cargo clippy --all-targets   # lints
 ```
 
-The test suite (95 tests) covers every module:
+The test suite (177 tests) covers every module:
 
 - **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
   auth/Accept headers, identifier URL-encoding, 404 → client-error
@@ -752,11 +787,12 @@ bb-loc-report --config ../report_settings.yaml
 | `fetch.py` | Raw per-file diffstat fetch, PR-diff fetch for `--line-stats`, diffstat summarization (new-file vs modified-file split, and test-file vs production-file split) |
 | `filters.py` | `exclude_patterns`/`test_file_patterns` resolution (config + `--exclude`/`--test-pattern`) and glob-based path/basename matching |
 | `comments.py` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
-| `row_builders.py` | Row-dict builders (PR / file / subtotal / total / grand_total) and the running-totals bucket helpers |
+| `row_builders.py` | Row-dict builders (PR / file / subtotal / total / grand_total / module / open_pr / open_file / open_subtotal / open_total / open_grand_total) and the running-totals bucket helpers |
 | `stats.py` | Per-user/repo running-totals bucket factories |
 | `resolve_users.py` | Username/nickname → UUID resolution, with a case-insensitive member-index fallback |
 | `scan.py` | Per-repo PR listing + matching, concurrent diffstat/diff fetch orchestration (`ThreadPoolExecutor`) |
 | `build_rows.py` | Turns the per-user/repo totals into the final flat row list, including zero-PR users and the grand total |
+| `open_rows.py` | Builds the separate "Open/WIP PRs" table's rows from `scan_repo_open`'s results, mirroring `build_rows.py`'s structure |
 | `cache.py` | JSON diffstat cache load/save, raw-per-file format, `line_stats` round-tripping |
 | `dateutil_.py` | Timestamp parsing and `since`/`until` window checks |
 | `progress.py` | TTY-aware stderr progress line, duration formatting |
@@ -772,7 +808,10 @@ Dependencies (`python/pyproject.toml`):
 
 ## Notes & limitations
 
-- Both tools only ever scan **merged** pull requests (`state=MERGED`).
+- The main Report table only ever scans **merged** and **closed**
+  pull requests (`state=MERGED`/`DECLINED`); open/WIP PRs
+  (`state=OPEN`) are scanned separately into their own table (on by
+  default — see `--no-open-prs`).
 - `since`/`until` filter by PR **merge date** (`updated_on`), not creation
   date.
 - Binary files report `null` for `lines_added`/`lines_removed` in Bitbucket's

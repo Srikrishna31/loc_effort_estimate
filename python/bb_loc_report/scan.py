@@ -193,6 +193,240 @@ def scan_repo(
     status(f"  [{repo}] done in {format_duration(time.perf_counter() - repo_start)}")
 
 
+def scan_repo_open(
+    client: BitbucketClient,
+    workspace: str,
+    repo: str,
+    tracked_uuids: list[str],
+    uuid_to_name: dict,
+    raw_uuid_idents: set,
+    since,
+    until,
+    exclude_patterns: list[str],
+    test_file_patterns: list[str],
+    dest_branch_patterns: list[str],
+    comment_styles,
+    comment_special_filenames,
+    cache: dict,
+    open_results: dict,
+    open_pr_rows: dict,
+    file_details: bool,
+    line_stats: bool,
+):
+    """Scan one repo's still-open (not merged, not closed) pull requests
+    for the tracked users -- a wholly separate pass from `scan_repo`'s
+    merged+closed scan, sharing only the diffstat/line-stats fetch helpers
+    and the cache (cache key is state-agnostic: "{workspace}/{repo}/
+    {pr_id}", so a PR already cached from the merged+closed pass, or vice
+    versa, never needs refetching). Mirrors the Rust
+    `scan::scan_all_open_repos`.
+    """
+    repo_start = time.perf_counter()
+    status(f"Scanning repo {workspace}/{repo} for open/WIP PRs ...")
+
+    matched_prs = _match_open_prs_in_repo(
+        client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until,
+        dest_branch_patterns,
+    )
+
+    progress_done()
+    status(f"  [{repo}] {len(matched_prs)} matching open PR(s), fetching diffstats...")
+
+    pr_index = {}
+
+    def apply_pr(author_uuid, pr_id, title, updated_ts, raw_files):
+        summary = summarize_diffstat(raw_files, exclude_patterns, test_file_patterns)
+        bucket = open_results[author_uuid][repo]
+        bucket["prs"] += 1
+        for key in (
+            "added", "removed", "added_new", "removed_new", "added_modified", "removed_modified",
+            "added_test", "removed_test", "added_production", "removed_production",
+        ):
+            bucket[key] += summary[key]
+        open_pr_rows[author_uuid][repo].append(
+            {
+                "id": pr_id,
+                "title": title,
+                "merged_on": updated_ts,
+                "state": "open",
+                "url": pr_url(workspace, repo, pr_id),
+                "added": summary["added"],
+                "removed": summary["removed"],
+                "net": summary["added"] - summary["removed"],
+                "added_new": summary["added_new"],
+                "removed_new": summary["removed_new"],
+                "added_modified": summary["added_modified"],
+                "removed_modified": summary["removed_modified"],
+                "added_test": summary["added_test"],
+                "removed_test": summary["removed_test"],
+                "added_production": summary["added_production"],
+                "removed_production": summary["removed_production"],
+                "files": summary["files"],
+                "line_stats": None,
+            }
+        )
+        pr_index[(author_uuid, pr_id)] = open_pr_rows[author_uuid][repo][-1]
+
+    def apply_line_stats_result(author_uuid, pr_id, raw_line_stats):
+        summary = summarize_line_stats(raw_line_stats, exclude_patterns)
+        bucket = open_results[author_uuid][repo]
+        for key in summary:
+            bucket[key] += summary[key]
+        pr_index[(author_uuid, pr_id)]["line_stats"] = summary
+
+    to_fetch = []
+    for author_uuid, pr_id, title, updated_ts in matched_prs:
+        cache_key = f"{workspace}/{repo}/{pr_id}"
+        raw_files = cached_files(cache, cache_key)
+        if raw_files is not None:
+            apply_pr(author_uuid, pr_id, title, updated_ts, raw_files)
+        else:
+            to_fetch.append((author_uuid, pr_id, title, updated_ts, cache_key))
+
+    done_count = 0
+
+    def render_diffstat():
+        progress(f"  [{repo}] diffstats fetched: {done_count}/{len(to_fetch)}")
+
+    def _timed_fetch_diffstat(pr_id):
+        fetch_start = time.perf_counter()
+        result = fetch_diffstat_entries(client, workspace, repo, pr_id)
+        return result, time.perf_counter() - fetch_start
+
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            futures = {
+                pool.submit(_timed_fetch_diffstat, pr_id): (
+                    author_uuid, pr_id, title, updated_ts, cache_key,
+                )
+                for author_uuid, pr_id, title, updated_ts, cache_key in to_fetch
+            }
+            for future in as_completed(futures):
+                author_uuid, pr_id, title, updated_ts, cache_key = futures[future]
+                raw_files, elapsed = future.result()
+                store_cache_files(cache, cache_key, raw_files)
+                apply_pr(author_uuid, pr_id, title, updated_ts, raw_files)
+                done_count += 1
+                verbose(f"  [{repo}] PR {pr_id} diffstat fetched in {elapsed:.2f}s")
+                render_diffstat()
+        progress_done()
+
+    if line_stats:
+        ls_to_fetch = []
+        for author_uuid, pr_id, title, updated_ts in matched_prs:
+            cache_key = f"{workspace}/{repo}/{pr_id}"
+            raw_line_stats = cached_line_stats(cache, cache_key)
+            if raw_line_stats is not None:
+                apply_line_stats_result(author_uuid, pr_id, raw_line_stats)
+            else:
+                ls_to_fetch.append((author_uuid, pr_id, cache_key))
+
+        ls_done_count = 0
+
+        def render_line_stats():
+            progress(f"  [{repo}] diffs fetched: {ls_done_count}/{len(ls_to_fetch)}")
+
+        def _timed_fetch_line_stats(pr_id):
+            fetch_start = time.perf_counter()
+            result = fetch_line_stats_for_pr(
+                client, workspace, repo, pr_id, comment_styles, comment_special_filenames,
+            )
+            return result, time.perf_counter() - fetch_start
+
+        if ls_to_fetch:
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+                futures = {
+                    pool.submit(_timed_fetch_line_stats, pr_id): (
+                        author_uuid, pr_id, cache_key,
+                    )
+                    for author_uuid, pr_id, cache_key in ls_to_fetch
+                }
+                for future in as_completed(futures):
+                    author_uuid, pr_id, cache_key = futures[future]
+                    raw_line_stats, elapsed = future.result()
+                    store_cache_line_stats(cache, cache_key, raw_line_stats)
+                    apply_line_stats_result(author_uuid, pr_id, raw_line_stats)
+                    ls_done_count += 1
+                    verbose(f"  [{repo}] PR {pr_id} diff fetched in {elapsed:.2f}s")
+                    render_line_stats()
+            progress_done()
+
+    status(f"  [{repo}] done in {format_duration(time.perf_counter() - repo_start)}")
+
+
+def _match_open_prs_in_repo(
+    client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until,
+    dest_branch_patterns,
+):
+    """List a repo's open PRs (narrowed server-side to the tracked authors
+    wherever the instance accepts a BBQL `q` filter) and match them
+    against tracked UUIDs within the since/until window -- the
+    `state="OPEN"` mirror of `_match_prs_in_repo`. `since`/`until` apply
+    to the PR's `updated_on` (an open PR has no merge date yet), same as
+    the merged+closed pass.
+    """
+    url = f"{API_ROOT}/repositories/{workspace}/{repo}/pullrequests"
+    params = {
+        "state": "OPEN",
+        "pagelen": PAGELEN,
+        "sort": "-updated_on",
+    }
+
+    if client.supports_author_query(workspace, repo, tracked_uuids):
+        author_q = " OR ".join(f'author.uuid="{u}"' for u in tracked_uuids)
+        params["q"] = author_q
+        status(f"  [{repo}] using server-side author filter (open PRs)")
+    else:
+        status(f"  [{repo}] author filter not supported here; scanning all open PRs")
+
+    state = {"pr_fetched": 0, "total": None, "matched": 0}
+
+    def render():
+        total_str = state["total"] if state["total"] is not None else "?"
+        progress(
+            f"  [{repo}] open PRs scanned: {state['pr_fetched']}/{total_str} | "
+            f"matched: {state['matched']}"
+        )
+
+    def on_page(pr_fetched, total):
+        state["pr_fetched"] = pr_fetched
+        state["total"] = total
+        render()
+
+    matched_prs = []  # (author_uuid, pr_id, title, updated_on)
+    for pr in client.paginate(url, params, on_page=on_page):
+        if pr.get("state") != "OPEN":
+            continue
+
+        if dest_branch_patterns:
+            dest_branch = ((pr.get("destination") or {}).get("branch") or {}).get("name", "")
+            if not matches_branch(dest_branch, dest_branch_patterns):
+                continue
+
+        author = pr.get("author") or {}
+        author_uuid = author.get("uuid")
+        if author_uuid not in uuid_to_name:
+            continue
+
+        if author_uuid in raw_uuid_idents:
+            real_name = author.get("display_name")
+            if real_name:
+                uuid_to_name[author_uuid] = real_name
+                raw_uuid_idents.discard(author_uuid)
+
+        updated_ts = pr.get("updated_on")
+        if updated_ts and not within_window(updated_ts, since, until):
+            if since and datetime.fromisoformat(updated_ts.replace("Z", "+00:00")) < since:
+                break
+            continue
+
+        state["matched"] += 1
+        render()
+        matched_prs.append((author_uuid, pr["id"], pr.get("title", ""), updated_ts))
+
+    return matched_prs
+
+
 def _match_prs_in_repo(
     client, workspace, repo, tracked_uuids, uuid_to_name, raw_uuid_idents, since, until,
     dest_branch_patterns,

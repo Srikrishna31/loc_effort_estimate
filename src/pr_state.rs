@@ -4,11 +4,17 @@
 
 /// Bitbucket Cloud reports a PR's `state` as one of `OPEN`, `MERGED`,
 /// `DECLINED`, `SUPERSEDED`. This tool tracks the two terminal-with-code-
-/// change states: `MERGED` and `DECLINED` (surfaced to users as "closed").
+/// change states (`MERGED` and `DECLINED`, surfaced to users as "closed")
+/// for the main Report table, plus `OPEN` (still in progress) for the
+/// separate, optional "Open/WIP PRs" table (see `open_rows.rs`) -- scanned
+/// in its own pass (`scan::match_open_prs_in_repo`) and never mixed into
+/// the merged+closed `results`/`pr_details` the main Report table is built
+/// from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PrState {
     Merged,
     Closed,
+    Open,
 }
 
 impl PrState {
@@ -16,15 +22,19 @@ impl PrState {
         match self {
             PrState::Merged => "merged",
             PrState::Closed => "closed",
+            PrState::Open => "open",
         }
     }
 
     /// Sort key so merged PRs always list before closed ones within a
-    /// user/repo, as requested: 0 sorts first.
+    /// user/repo, as requested: 0 sorts first. `Open` never actually
+    /// shares a sort with `Merged`/`Closed` (its PRs live in a wholly
+    /// separate scan pass), but needs a rank for exhaustiveness.
     pub(crate) fn sort_rank(self) -> u8 {
         match self {
             PrState::Merged => 0,
             PrState::Closed => 1,
+            PrState::Open => 2,
         }
     }
 }

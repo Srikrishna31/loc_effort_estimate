@@ -10,6 +10,7 @@ mod fetch;
 mod filters;
 mod list_members;
 mod module_stats;
+mod open_rows;
 mod pr_state;
 mod progress;
 mod resolve_users;
@@ -31,9 +32,10 @@ use filters::{
     resolve_test_file_patterns,
 };
 use module_stats::build_module_rows;
+use open_rows::build_open_rows;
 use progress::{format_duration, set_verbosity, status};
 use resolve_users::resolve_users;
-use scan::scan_all_repos;
+use scan::{scan_all_open_repos, scan_all_repos};
 use stats::{PrDetail, RepoStats};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -151,6 +153,41 @@ fn run() -> Result<()> {
     if !args.no_module_summary {
         let module_matchers = build_module_matchers(config.modules.as_deref())?;
         rows.extend(build_module_rows(&pr_details, &module_matchers));
+    }
+
+    if !args.no_open_prs {
+        // A wholly separate scan pass/maps from the merged+closed one
+        // above, so the Report/Delivered/Module Summary sections above
+        // are completely unaffected either way.
+        let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+        scan_all_open_repos(
+            &client,
+            &config.workspace,
+            &config.repos,
+            &tracked_uuids,
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            since,
+            until,
+            &matcher,
+            &test_matcher,
+            dest_branch_matcher.as_ref(),
+            &comment_styles,
+            &mut cache,
+            &mut open_results,
+            &mut open_pr_details,
+            args.line_stats,
+            |cache| cache::save_cache(args.cache.as_deref(), cache),
+        )?;
+
+        rows.extend(build_open_rows(
+            &uuid_to_name,
+            &open_results,
+            &mut open_pr_details,
+            args.file_details,
+        ));
     }
 
     status(&format!(

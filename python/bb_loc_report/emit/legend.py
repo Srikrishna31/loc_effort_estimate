@@ -74,6 +74,36 @@ def module_legend_columns() -> list[tuple[str, str]]:
     ]
 
 
+def open_prs_legend_columns() -> list[tuple[str, str]]:
+    """(column label, description) pairs for the separate "Open/WIP PRs"
+    table (on by default; --no-open-prs disables it entirely): the same
+    column layout as the main Report table (see report_legend_columns),
+    since an open PR gets the same full diffstat treatment, minus the
+    Report-only row-type/Delivered/Closed/PR-Link entries that don't apply
+    -- every row here is already "open", a single bucket, and open PRs
+    have no merged/closed split to break out.
+    """
+    return [
+        ("Row types", "an open_pr row is one still-open (not merged, not closed) pull request; an open_file row (only with --file-details) is one file changed within the PR above it; open_subtotal sums a user's open PRs within one repo (omitted when the user only has open-PR activity in a single repo, since it would then be identical to their TOTAL row); open_total sums a user's open PRs across all repos; open_grand_total sums every user's open PRs."),
+        ("S.No", "Markdown/HTML/XLSX only: a per-user serial number, restarting at 1 for each new user and incrementing on open_pr rows only -- open_file/subtotal/total/grand_total rows leave this blank, since they aren't a PR entry in their own right."),
+        ("User", "the PR/file author, or \"GRAND TOTAL\" on the final row."),
+        ("Title / File", "the PR title (open_pr rows) or the changed file's path (open_file rows). On open_pr rows (Markdown/HTML/XLSX only), this cell is itself a hyperlink straight through to the PR on Bitbucket."),
+        ("File Status", "how the file changed: added, modified, removed, etc. (open_file rows only). Markdown/HTML/XLSX omit this column entirely when the table has no open_file rows (--file-details wasn't used)."),
+        ("Merged On", "the PR's last-updated date, YYYY-MM-DD (open_pr rows only) -- an open PR has no merge date yet, so this is the closest equivalent Bitbucket exposes."),
+        ("PR State", "always \"open\" (open_pr/open_file rows only)."),
+        ("Lines Added / Lines Removed", "lines added/removed by this row (full diffstat, same as the Report table)."),
+        ("Lines Net", "Lines Added minus Lines Removed."),
+        ("Total Change", "Lines Added plus Lines Removed -- diff volume regardless of direction."),
+        ("Added (New Files) / Removed (New Files)", "the subset of Lines Added/Removed that came from brand-new files."),
+        ("Added (Modified Files) / Removed (Modified Files)", "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed."),
+        ("Added (Test) / Removed (Test)", "the subset of Lines Added/Removed in files matching a test-file pattern (see --test-pattern)."),
+        ("Added (Production) / Removed (Production)", "the complement of Added/Removed (Test): everything not matching a test-file pattern. Test + Production always sum back to Lines Added/Removed."),
+        ("Comment/Source/Blank Lines Added/Removed", "--line-stats line classification; blank unless --line-stats is used."),
+        ("Repo", "the repository slug, or \"TOTAL\" on a user's across-repo row."),
+        ("PR Link", "Bitbucket's web URL for the PR (open_pr rows only). CSV/JSON only, as its own field (pr_url); the plain table view prints it on its own line under the PR. Markdown/HTML/XLSX have no separate PR Link field/column -- the \"Title / File\" cell/column is the hyperlink instead."),
+    ]
+
+
 def _legend_lines(header: str, columns: list[tuple[str, str]]) -> list[str]:
     lines = [header]
     for label, desc in columns:
@@ -105,3 +135,8 @@ def delivered_legend() -> list[str]:
 def module_legend() -> list[str]:
     """Same as report_legend, but for the optional Module Summary section."""
     return _legend_lines("Legend (Module Summary):", module_legend_columns())
+
+
+def open_prs_legend() -> list[str]:
+    """Same as report_legend, but for the optional Open/WIP PRs section."""
+    return _legend_lines("Legend (Open/WIP PRs):", open_prs_legend_columns())

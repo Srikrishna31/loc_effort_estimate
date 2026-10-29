@@ -170,3 +170,59 @@ def sample_rows():
     rows.append(grand_total)
 
     return rows
+
+
+def sample_open_rows():
+    """A small set of Open/WIP PRs rows (one "open_pr", one "open_file"
+    beneath it, an "open_total", and an "open_grand_total"), appended to a
+    base sample_rows() list by tests that want to exercise the separate
+    "Open/WIP PRs" section without otherwise altering sample_rows().
+    Mirrors the Rust `test_fixtures::sample_open_rows`.
+    """
+    rows = []
+
+    open_pr = _base_row("open_pr", "Krishna Addepalli")
+    open_pr.update(
+        pr_id=202,
+        title="WIP: refactor telemetry pipeline",
+        merged_on="2026-10-01T09:00:00Z",
+        pr_url="https://bitbucket.org/aevainc/eve/pull-requests/202",
+        pr_state="open",
+        lines_added=30, lines_removed=2, lines_net=28, lines_total_change=32,
+        lines_added_new=25, lines_removed_new=0,
+        lines_added_modified=5, lines_removed_modified=2,
+        lines_added_test=5, lines_removed_test=0,
+        lines_added_production=25, lines_removed_production=2,
+    )
+    rows.append(open_pr)
+
+    open_file = _base_row("open_file", "Krishna Addepalli")
+    open_file.update(
+        pr_id=202, file_path="src/telemetry.py", file_status="modified", pr_state="open",
+        lines_added=30, lines_removed=2, lines_net=28, lines_total_change=32,
+    )
+    rows.append(open_file)
+
+    open_total = _base_row("open_total", "Krishna Addepalli")
+    open_total.update(
+        repo="TOTAL",
+        prs=1, lines_added=30, lines_removed=2, lines_net=28, lines_total_change=32,
+        lines_added_new=25, lines_removed_new=0,
+        lines_added_modified=5, lines_removed_modified=2,
+        lines_added_test=5, lines_removed_test=0,
+        lines_added_production=25, lines_removed_production=2,
+    )
+    rows.append(open_total)
+
+    open_grand_total = _base_row("open_grand_total", "GRAND TOTAL")
+    open_grand_total.update(
+        repo="TOTAL",
+        prs=1, lines_added=30, lines_removed=2, lines_net=28, lines_total_change=32,
+        lines_added_new=25, lines_removed_new=0,
+        lines_added_modified=5, lines_removed_modified=2,
+        lines_added_test=5, lines_removed_test=0,
+        lines_added_production=25, lines_removed_production=2,
+    )
+    rows.append(open_grand_total)
+
+    return rows

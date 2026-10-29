@@ -1,7 +1,9 @@
 """The plain-text table renderer (the default, or .txt/.text outfile): one
 indented block per user/repo/PR, ending with a grand total and the legend.
 """
-from .legend import delivered_legend, module_legend, report_legend
+from .legend import delivered_legend, module_legend, open_prs_legend, report_legend
+
+_OPEN_ROW_TYPES = ("open_pr", "open_file", "open_subtotal", "open_total", "open_grand_total")
 
 
 def _push_test_split(lines, indent, r):
@@ -82,14 +84,144 @@ def _push_module_summary(lines, rows):
     lines.extend(module_legend())
 
 
+def _push_open_pr_row(lines, r):
+    merged = (r["merged_on"] or "")[:10]
+    title = r["title"] or ""
+    if len(title) > 60:
+        title = title[:57] + "..."
+    lines.append(
+        f"    PR #{r['pr_id']:<8} {merged:<12} "
+        f"+{r['lines_added']:<8}-{r['lines_removed']:<8} "
+        f"net {r['lines_net']:>7} total {r['lines_total_change']:<7}"
+        f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
+        f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})  {title}"
+    )
+    _push_test_split(lines, "        ", r)
+    if r.get("comment_lines_added") is not None:
+        lines.append(
+            f"        lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
+            f"source +{r['source_lines_added']}/-{r['source_lines_removed']}, "
+            f"blank +{r['blank_lines_added']}/-{r['blank_lines_removed']}"
+        )
+    if r.get("pr_url"):
+        lines.append(f"        {r['pr_url']}")
+
+
+def _push_open_file_row(lines, r):
+    lines.append(
+        f"        {r['file_status']:<10} "
+        f"+{r['lines_added']:<6}-{r['lines_removed']:<6}  {r['file_path']}"
+    )
+
+
+def _push_open_subtotal_row(lines, r):
+    lines.append(
+        f"    subtotal: {r['prs']} open PR(s), "
+        f"+{r['lines_added']} -{r['lines_removed']} net {r['lines_net']} "
+        f"total {r['lines_total_change']}  "
+        f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
+        f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
+    )
+    _push_test_split(lines, "      ", r)
+    if r.get("comment_lines_added") is not None:
+        lines.append(
+            f"      lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
+            f"source +{r['source_lines_added']}/-{r['source_lines_removed']}, "
+            f"blank +{r['blank_lines_added']}/-{r['blank_lines_removed']}"
+        )
+
+
+def _push_open_total_row(lines, r):
+    lines.append(
+        f"  TOTAL across repos: {r['prs']} open PR(s), "
+        f"+{r['lines_added']} -{r['lines_removed']} net {r['lines_net']} "
+        f"total {r['lines_total_change']}  "
+        f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
+        f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
+    )
+    _push_test_split(lines, "    ", r)
+    if r.get("comment_lines_added") is not None:
+        lines.append(
+            f"    lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
+            f"source +{r['source_lines_added']}/-{r['source_lines_removed']}, "
+            f"blank +{r['blank_lines_added']}/-{r['blank_lines_removed']}"
+        )
+
+
+def _push_open_grand_total(lines, r):
+    lines.append("")
+    lines.append(
+        f"GRAND TOTAL: {r['prs']} open PR(s), "
+        f"+{r['lines_added']} -{r['lines_removed']} net {r['lines_net']} "
+        f"total {r['lines_total_change']}  "
+        f"(new +{r['lines_added_new']}/-{r['lines_removed_new']}, "
+        f"mod +{r['lines_added_modified']}/-{r['lines_removed_modified']})"
+    )
+    _push_test_split(lines, "  ", r)
+    if r.get("comment_lines_added") is not None:
+        lines.append(
+            f"  lines: comment +{r['comment_lines_added']}/-{r['comment_lines_removed']}, "
+            f"source +{r['source_lines_added']}/-{r['source_lines_removed']}, "
+            f"blank +{r['blank_lines_added']}/-{r['blank_lines_removed']}"
+        )
+    lines.append("")
+    lines.extend(open_prs_legend())
+
+
+def _push_open_prs_section(lines, rows):
+    """Renders the separate "Open/WIP PRs" section (on by default;
+    --no-open-prs disables it entirely), after the main Report section's
+    grand total/legend and the optional Module Summary. Mirrors
+    render_table's main loop, but over open_pr/open_file/open_subtotal/
+    open_total/open_grand_total rows only.
+    """
+    open_rows = [r for r in rows if r["row_type"] in _OPEN_ROW_TYPES]
+    if not open_rows:
+        return
+
+    lines.append("")
+    lines.append("OPEN/WIP PRS")
+    lines.append("=" * len("OPEN/WIP PRS"))
+
+    last_user = last_repo = None
+    for r in open_rows:
+        if r["row_type"] == "open_grand_total":
+            _push_open_grand_total(lines, r)
+            continue
+        if r["user"] != last_user:
+            lines.append("")
+            lines.append(r["user"])
+            lines.append("=" * len(r["user"]))
+            last_repo = None
+        if r["row_type"] in ("open_pr", "open_subtotal") and r["repo"] != last_repo:
+            lines.append(f"  [{r['repo']}]")
+            lines.append(
+                f"    {'PR':<11} {'Updated':<12} {'Added':<9}{'Removed':<9} {'Net':>7}  Title"
+            )
+            last_repo = r["repo"]
+
+        if r["row_type"] == "open_pr":
+            _push_open_pr_row(lines, r)
+        elif r["row_type"] == "open_file":
+            _push_open_file_row(lines, r)
+        elif r["row_type"] == "open_subtotal":
+            _push_open_subtotal_row(lines, r)
+        else:  # open_total
+            _push_open_total_row(lines, r)
+            last_repo = None
+        last_user = r["user"]
+
+
 def render_table(rows):
     lines = []
     last_user = last_repo = None
     for r in rows:
-        if r["row_type"] == "module":
+        if r["row_type"] == "module" or r["row_type"] in _OPEN_ROW_TYPES:
             # Module rows carry no user/repo and are rendered as their own
             # section after the grand total/legend instead of being
-            # interleaved into the per-user blocks above.
+            # interleaved into the per-user blocks above; Open* rows
+            # belong to the separate "Open/WIP PRs" section, rendered by
+            # _push_open_prs_section after that.
             continue
         if r["row_type"] == "grand_total":
             lines.append("")
@@ -214,4 +346,5 @@ def render_table(rows):
             last_user = last_repo = None
         last_user = r["user"]
     _push_module_summary(lines, rows)
+    _push_open_prs_section(lines, rows)
     return "\n".join(lines)

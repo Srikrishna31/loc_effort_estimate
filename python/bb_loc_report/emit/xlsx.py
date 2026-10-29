@@ -9,8 +9,21 @@ column across every table. Requires openpyxl.
 """
 import sys
 
-from .legend import delivered_legend_columns, module_legend_columns, report_legend_columns
-from .shared import compute_serial_numbers, has_file_rows, module_summary_headers, module_summary_rows
+from .legend import (
+    delivered_legend_columns,
+    module_legend_columns,
+    open_prs_legend_columns,
+    report_legend_columns,
+)
+from .shared import (
+    compute_serial_numbers,
+    has_file_rows,
+    has_open_file_rows,
+    module_summary_headers,
+    module_summary_rows,
+)
+
+_OPEN_ROW_TYPES = ("open_pr", "open_file", "open_subtotal", "open_total", "open_grand_total")
 
 
 def write_xlsx(rows, outfile, charts=False):
@@ -85,9 +98,10 @@ def write_xlsx(rows, outfile, charts=False):
     title_col = 3
 
     for r, serial in zip(rows, serials):
-        if r["row_type"] == "module":
+        if r["row_type"] == "module" or r["row_type"] in _OPEN_ROW_TYPES:
             # Module rows have no user/repo/PR data -- they belong on
             # their own "Module Summary" sheet below, not this one.
+            # Open* rows belong on the separate "Open-WIP PRs" sheet.
             continue
         merged = (r["merged_on"] or "")[:10] if r["row_type"] == "pr" else ""
         title_or_file = r["file_path"] if r["row_type"] == "file" else r["title"]
@@ -150,6 +164,10 @@ def write_xlsx(rows, outfile, charts=False):
     # by) the table itself.
     _write_xlsx_legend_block(ws, Font, ws.max_row + 3, 28, report_legend_columns())
 
+    _write_open_prs_sheet(
+        wb, rows, Font, subtotal_fill, total_fill, grand_total_fill, file_fill, link_font
+    )
+
     wb.save(outfile)
 
 
@@ -172,6 +190,107 @@ def _write_xlsx_legend_block(sheet, Font, start_row, start_col, columns):
         sheet.cell(row=row, column=start_col + 1, value=desc)
     sheet.column_dimensions[get_column_letter(start_col)].width = 42
     sheet.column_dimensions[get_column_letter(start_col + 1)].width = 110
+
+
+def _write_open_prs_sheet(
+    wb, rows, Font, subtotal_fill, total_fill, grand_total_fill, file_fill, link_font
+):
+    """The optional "Open-WIP PRs" sheet (only added when at least one
+    open_* row is present, i.e. --no-open-prs was not set and some
+    tracked user has open PRs): same column layout/formatting as the "LOC
+    Report" sheet (see write_xlsx's main loop), but over open_pr/
+    open_file/open_subtotal/open_total/open_grand_total rows only.
+    (Excel sheet names can't contain "/", hence "Open-WIP PRs" rather than
+    "Open/WIP PRs".)
+    """
+    open_rows_present = any(r["row_type"] in _OPEN_ROW_TYPES for r in rows)
+    if not open_rows_present:
+        return
+
+    sheet = wb.create_sheet("Open-WIP PRs")
+
+    include_file_status = has_open_file_rows(rows)
+    serials = compute_serial_numbers(rows)
+
+    headers = ["S.No", "User", "Title / File"]
+    if include_file_status:
+        headers.append("File Status")
+    headers += [
+        "Merged On", "PR State",
+        "Lines Added", "Lines Removed", "Lines Net", "Total Change",
+        "Added (New Files)", "Removed (New Files)",
+        "Added (Modified Files)", "Removed (Modified Files)",
+        "Added (Test)", "Removed (Test)",
+        "Added (Production)", "Removed (Production)",
+        "Comment Lines Added", "Comment Lines Removed",
+        "Source Lines Added", "Source Lines Removed",
+        "Blank Lines Added", "Blank Lines Removed",
+        "Repo",
+    ]
+    sheet.append(headers)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+
+    title_col = 3
+
+    for r, serial in zip(rows, serials):
+        if r["row_type"] not in _OPEN_ROW_TYPES:
+            continue
+        merged = (r["merged_on"] or "")[:10] if r["row_type"] == "open_pr" else ""
+        title_or_file = r["file_path"] if r["row_type"] == "open_file" else r["title"]
+        row_values = [serial, r["user"], title_or_file]
+        if include_file_status:
+            row_values.append(r["file_status"])
+        row_values += [
+            merged,
+            r.get("pr_state"),
+            r["lines_added"],
+            r["lines_removed"],
+            r["lines_net"],
+            r["lines_total_change"],
+            r.get("lines_added_new"),
+            r.get("lines_removed_new"),
+            r.get("lines_added_modified"),
+            r.get("lines_removed_modified"),
+            r.get("lines_added_test"),
+            r.get("lines_removed_test"),
+            r.get("lines_added_production"),
+            r.get("lines_removed_production"),
+            r.get("comment_lines_added"),
+            r.get("comment_lines_removed"),
+            r.get("source_lines_added"),
+            r.get("source_lines_removed"),
+            r.get("blank_lines_added"),
+            r.get("blank_lines_removed"),
+            r["repo"],
+        ]
+        sheet.append(row_values)
+        row_idx = sheet.max_row
+        if r["row_type"] in ("open_subtotal", "open_total", "open_grand_total"):
+            fill = (
+                grand_total_fill
+                if r["row_type"] == "open_grand_total"
+                else total_fill if r["row_type"] == "open_total" else subtotal_fill
+            )
+            for cell in sheet[row_idx]:
+                cell.font = Font(bold=True)
+                cell.fill = fill
+        elif r["row_type"] == "open_file":
+            for cell in sheet[row_idx]:
+                cell.fill = file_fill
+        if r.get("pr_url"):
+            title_cell = sheet.cell(row=row_idx, column=title_col)
+            title_cell.hyperlink = r["pr_url"]
+            title_cell.font = link_font
+
+    widths = [8, 20, 50]
+    if include_file_status:
+        widths.append(10)
+    widths += [12, 10, 12, 14, 10, 12, 10, 10, 10, 10, 10, 10, 10, 10, 12, 12, 12, 12, 12, 12, 12]
+    for i, w in enumerate(widths, start=1):
+        sheet.column_dimensions[sheet.cell(row=1, column=i).column_letter].width = w
+
+    _write_xlsx_legend_block(sheet, Font, sheet.max_row + 3, 28, open_prs_legend_columns())
 
 
 def _write_module_summary_sheet(

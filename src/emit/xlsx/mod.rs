@@ -9,10 +9,12 @@
 #[cfg(test)]
 mod tests;
 
-use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
+use super::legend::{
+    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+};
 use super::shared::{
-    compute_serial_numbers, has_file_rows, main_table_headers, module_summary_headers,
-    module_summary_rows,
+    compute_serial_numbers, has_file_rows, has_open_file_rows, main_table_headers,
+    module_summary_headers, module_summary_rows,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -80,10 +82,19 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     let base: u16 = if include_file_status { 4 } else { 3 };
 
     // `Module` rows have no user/repo/PR data -- they belong on their own
-    // "Module Summary" sheet below, not this one.
+    // "Module Summary" sheet below, not this one. `Open*` rows belong on
+    // the separate "Open-WIP PRs" sheet below that.
     let mut next_sheet_row = 1u32;
     for (idx, r) in rows.iter().enumerate() {
-        if matches!(r.row_type, RowType::Module) {
+        if matches!(
+            r.row_type,
+            RowType::Module
+                | RowType::OpenPr
+                | RowType::OpenFile
+                | RowType::OpenSubtotal
+                | RowType::OpenTotal
+                | RowType::OpenGrandTotal
+        ) {
             continue;
         }
         let row = next_sheet_row;
@@ -106,6 +117,13 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
             RowType::GrandTotal => Some(&grand_total_fmt),
             RowType::File => Some(&file_fmt),
             RowType::Pr | RowType::Module => None,
+            RowType::OpenPr
+            | RowType::OpenFile
+            | RowType::OpenSubtotal
+            | RowType::OpenTotal
+            | RowType::OpenGrandTotal => {
+                unreachable!("Open* rows are filtered out of this sheet above")
+            }
         };
 
         write_cell_opt_u64(worksheet, row, 0, serials[idx], fmt)?;
@@ -179,7 +197,162 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         &report_legend_columns(),
     )?;
 
+    write_open_prs_sheet(
+        &mut workbook,
+        rows,
+        &header_fmt,
+        &subtotal_fmt,
+        &total_fmt,
+        &grand_total_fmt,
+        &file_fmt,
+        &link_fmt,
+    )?;
+
     workbook.save(outfile)?;
+    Ok(())
+}
+
+/// The optional "Open-WIP PRs" sheet (only added when at least one
+/// `Open*` row is present, i.e. `--no-open-prs` was not set and some
+/// tracked user has open PRs): same column layout/formatting as the "LOC
+/// Report" sheet (see `write_xlsx`'s main loop), but over `OpenPr`/
+/// `OpenFile`/`OpenSubtotal`/`OpenTotal`/`OpenGrandTotal` rows only.
+/// (Excel sheet names can't contain `/`, hence "Open-WIP PRs" rather than
+/// "Open/WIP PRs".)
+#[allow(clippy::too_many_arguments)]
+fn write_open_prs_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    subtotal_fmt: &Format,
+    total_fmt: &Format,
+    grand_total_fmt: &Format,
+    file_fmt: &Format,
+    link_fmt: &Format,
+) -> Result<()> {
+    let open_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.row_type,
+                RowType::OpenPr
+                    | RowType::OpenFile
+                    | RowType::OpenSubtotal
+                    | RowType::OpenTotal
+                    | RowType::OpenGrandTotal
+            )
+        })
+        .collect();
+    if open_rows.is_empty() {
+        return Ok(());
+    }
+
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Open-WIP PRs")?;
+
+    let include_file_status = has_open_file_rows(rows);
+    let serials = compute_serial_numbers(rows);
+
+    let headers = main_table_headers(include_file_status);
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    let file_status_col: u16 = 3;
+    let base: u16 = if include_file_status { 4 } else { 3 };
+
+    let mut next_sheet_row = 1u32;
+    for (idx, r) in rows.iter().enumerate() {
+        if !matches!(
+            r.row_type,
+            RowType::OpenPr
+                | RowType::OpenFile
+                | RowType::OpenSubtotal
+                | RowType::OpenTotal
+                | RowType::OpenGrandTotal
+        ) {
+            continue;
+        }
+        let row = next_sheet_row;
+        next_sheet_row += 1;
+        let merged = if matches!(r.row_type, RowType::OpenPr) {
+            r.merged_on.as_deref().unwrap_or("")
+        } else {
+            ""
+        };
+        let merged = &merged[..merged.len().min(10)];
+        let title_or_file = if matches!(r.row_type, RowType::OpenFile) {
+            r.file_path.as_deref()
+        } else {
+            r.title.as_deref()
+        };
+
+        let fmt = match r.row_type {
+            RowType::OpenSubtotal => Some(subtotal_fmt),
+            RowType::OpenTotal => Some(total_fmt),
+            RowType::OpenGrandTotal => Some(grand_total_fmt),
+            RowType::OpenFile => Some(file_fmt),
+            RowType::OpenPr => None,
+            _ => unreachable!("filtered to open row types above"),
+        };
+
+        write_cell_opt_u64(sheet, row, 0, serials[idx], fmt)?;
+        write_cell_str(sheet, row, 1, &r.user, fmt)?;
+        match r.pr_url.as_deref() {
+            Some(url) => {
+                let link = Url::new(url).set_text(title_or_file.unwrap_or(""));
+                sheet.write_url_with_format(row, 2, link, link_fmt)?;
+            }
+            None => {
+                write_cell_opt_str(sheet, row, 2, title_or_file, fmt)?;
+            }
+        }
+        if include_file_status {
+            write_cell_opt_str(sheet, row, file_status_col, r.file_status.as_deref(), fmt)?;
+        }
+        write_cell_str(sheet, row, base, merged, fmt)?;
+        write_cell_opt_str(sheet, row, base + 1, r.pr_state.as_deref(), fmt)?;
+        write_cell_i64(sheet, row, base + 2, r.lines_added, fmt)?;
+        write_cell_i64(sheet, row, base + 3, r.lines_removed, fmt)?;
+        write_cell_i64(sheet, row, base + 4, r.lines_net, fmt)?;
+        write_cell_i64(sheet, row, base + 5, r.lines_total_change, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 6, r.lines_added_new, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 7, r.lines_removed_new, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 8, r.lines_added_modified, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 9, r.lines_removed_modified, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 10, r.lines_added_test, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 11, r.lines_removed_test, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 12, r.lines_added_production, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 13, r.lines_removed_production, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 14, r.comment_lines_added, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 15, r.comment_lines_removed, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 16, r.source_lines_added, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 17, r.source_lines_removed, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 18, r.blank_lines_added, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 19, r.blank_lines_removed, fmt)?;
+        write_cell_str(sheet, row, base + 20, &r.repo, fmt)?;
+    }
+
+    let mut widths: Vec<f64> = vec![8.0, 20.0, 50.0];
+    if include_file_status {
+        widths.push(10.0);
+    }
+    widths.extend_from_slice(&[
+        12.0, 10.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 12.0, 12.0,
+        12.0, 12.0, 12.0, 12.0, 12.0,
+    ]);
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
+
+    write_xlsx_legend_block(
+        sheet,
+        next_sheet_row + 2,
+        27,
+        header_fmt,
+        &open_prs_legend_columns(),
+    )?;
+
     Ok(())
 }
 

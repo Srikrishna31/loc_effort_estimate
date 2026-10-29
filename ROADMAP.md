@@ -365,6 +365,60 @@ with no section concept, so neither needed any change either.
   `python/tests/test_emit_markdown.py`, `test_emit_html.py`, and
   `test_emit_xlsx.py`.
 
+### 1.9 Open/WIP PRs table — ✅ implemented
+**What:** A second table, structurally identical in depth to the main
+Report table (full diffstat, per-user/repo grouping, subtotal/total/
+grand-total rows), scoped to pull requests still in Bitbucket's `OPEN`
+state instead of merged/closed ones — "what's currently in flight", not
+just "what's already shipped".
+
+**Why:** The existing report only ever looked at merged/closed PRs
+(`state=MERGED`/`DECLINED`); there was no visibility into
+work-in-progress, which is often exactly what a reviewer or lead wants
+alongside the completed-work numbers (e.g. "who's actively working on
+what right now").
+
+Implemented as a parallel scan pass and a fifth table, always rendered
+last (after the main Report and its legend): on by default, opt-out via
+`--no-open-prs` for a single run (no config key — this is a per-run
+toggle, not a project-level setting, since a open-PR scan is cheap and
+generally always wanted). Five new additive row types mirror the
+existing `pr`/`file`/`subtotal`/`total`/`grand_total` ones:
+`open_pr`/`open_file`/`open_subtotal`/`open_total`/`open_grand_total`.
+Since an open PR is neither merged nor closed, there's no
+delivered/closed split to carry on its rows or its own legend (the
+`Delivered (Merged) ...`/`Closed ...`/`PRs` summary columns Report's
+legend documents don't apply) — otherwise the column layout, full
+diffstat depth, and new/modified + test/production splits are identical
+to Report's. `--file-details`/`--line-stats` apply to open PRs exactly as
+they do to Report's. A zero-open-PR user still gets a `TOTAL = 0 open
+PR(s)` row, same zero-activity convention as Report. XLSX sheet name is
+`"Open-WIP PRs"` (Excel disallows `/` in a sheet name), always the last
+sheet in the workbook, only created when at least one open PR was
+scanned.
+- Rust: `RowType::OpenPr/OpenFile/OpenSubtotal/OpenTotal/OpenGrandTotal`
+  (`src/rows.rs`); `scan_all_open_repos` (`src/scan.rs`); `open_rows.rs`
+  (`build_open_rows`, mirroring `build_rows`); `--no-open-prs`
+  (`src/cli.rs`); wired behind `!args.no_open_prs` (`src/main.rs`);
+  rendered in every `src/emit/*` module plus `src/emit/legend.rs`
+  (`open_prs_legend_columns`/`open_prs_legend`).
+- Python: `new_open_results()`/`new_open_pr_rows()` (`stats.py`);
+  `open_pr_row()`/`open_file_row()`/`open_summary_row()`
+  (`row_builders.py`); `open_rows.py` (`build_open_rows`); `scan_repo_open`
+  (`scan.py`); `--no-open-prs` (`cli.py`); wired behind `if not
+  args.no_open_prs:` (`__init__.py`); rendered in every
+  `python/bb_loc_report/emit/*.py` module plus `emit/legend.py`
+  (`open_prs_legend_columns`/`open_prs_legend`). CSV/JSON needed no
+  changes in either language — both are fully generic over the row
+  dict/struct's `row_type` field.
+
+**Design decisions made during implementation** (confirmed with the
+user, not left as open questions): full diffstat depth matching Report
+rather than a lighter PR-list-only view; subtotal/total rows included,
+mirroring Report's; opt-out (on by default) rather than opt-in, since the
+extra API cost is one more `state=OPEN` PR-list call per repo plus
+diffstats for whatever's actually open (usually a small set).
+
 ---
 
 ## 2. Line classification (`--line-stats`) extensions

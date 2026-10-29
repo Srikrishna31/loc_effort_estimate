@@ -62,6 +62,7 @@ class TestParseArgs:
         assert args.line_stats is False
         assert args.charts is False
         assert args.no_module_summary is False
+        assert args.no_open_prs is False
         assert args.quiet is False
         assert args.verbose is False
 
@@ -111,6 +112,10 @@ class TestParseArgs:
     def test_no_module_summary_flag(self, monkeypatch):
         args = _parse(["--no-module-summary"], monkeypatch)
         assert args.no_module_summary is True
+
+    def test_no_open_prs_flag(self, monkeypatch):
+        args = _parse(["--no-open-prs"], monkeypatch)
+        assert args.no_open_prs is True
 
     def test_quiet_flag(self, monkeypatch):
         args = _parse(["--quiet"], monkeypatch)

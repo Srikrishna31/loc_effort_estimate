@@ -229,3 +229,77 @@ pub(super) fn sample_rows() -> Vec<Row> {
         },
     ]
 }
+
+/// A small set of Open/WIP PRs rows (one `OpenPr`, one `OpenFile` beneath
+/// it, a `OpenTotal`, and a `OpenGrandTotal`), appended to a base `rows`
+/// vec by callers that want to exercise the separate "Open/WIP PRs"
+/// section without otherwise altering `sample_rows()`.
+pub(super) fn sample_open_rows() -> Vec<Row> {
+    vec![
+        Row {
+            pr_id: Some(202),
+            title: Some("WIP: refactor telemetry pipeline".to_string()),
+            merged_on: Some("2026-10-01T09:00:00Z".to_string()),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/202".to_string()),
+            pr_state: Some("open".to_string()),
+            lines_added: 30,
+            lines_removed: 2,
+            lines_net: 28,
+            lines_total_change: 32,
+            lines_added_new: Some(25),
+            lines_removed_new: Some(0),
+            lines_added_modified: Some(5),
+            lines_removed_modified: Some(2),
+            lines_added_test: Some(5),
+            lines_removed_test: Some(0),
+            lines_added_production: Some(25),
+            lines_removed_production: Some(2),
+            ..base_row(RowType::OpenPr, "Krishna Addepalli")
+        },
+        Row {
+            pr_id: Some(202),
+            file_path: Some("src/telemetry.py".to_string()),
+            file_status: Some("modified".to_string()),
+            pr_state: Some("open".to_string()),
+            lines_added: 30,
+            lines_removed: 2,
+            lines_net: 28,
+            lines_total_change: 32,
+            ..base_row(RowType::OpenFile, "Krishna Addepalli")
+        },
+        Row {
+            repo: "TOTAL".to_string(),
+            prs: Some(1),
+            lines_added: 30,
+            lines_removed: 2,
+            lines_net: 28,
+            lines_total_change: 32,
+            lines_added_new: Some(25),
+            lines_removed_new: Some(0),
+            lines_added_modified: Some(5),
+            lines_removed_modified: Some(2),
+            lines_added_test: Some(5),
+            lines_removed_test: Some(0),
+            lines_added_production: Some(25),
+            lines_removed_production: Some(2),
+            ..base_row(RowType::OpenTotal, "Krishna Addepalli")
+        },
+        Row {
+            repo: "TOTAL".to_string(),
+            prs: Some(1),
+            lines_added: 30,
+            lines_removed: 2,
+            lines_net: 28,
+            lines_total_change: 32,
+            lines_added_new: Some(25),
+            lines_removed_new: Some(0),
+            lines_added_modified: Some(5),
+            lines_removed_modified: Some(2),
+            lines_added_test: Some(5),
+            lines_removed_test: Some(0),
+            lines_added_production: Some(25),
+            lines_removed_production: Some(2),
+            ..base_row(RowType::OpenGrandTotal, "GRAND TOTAL")
+        },
+    ]
+}

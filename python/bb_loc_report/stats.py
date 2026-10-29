@@ -31,4 +31,29 @@ def new_pr_rows() -> dict:
     return defaultdict(lambda: defaultdict(list))
 
 
-__all__ = ["accumulate", "new_bucket", "new_repo_stats", "new_results", "new_pr_rows"]
+def new_open_results() -> dict:
+    """open_results[uuid][repo] = new_bucket(), a running total for still-
+    open (not merged, not closed) PRs -- a wholly separate scan pass/data
+    structure from `new_results()`'s merged/closed buckets (see
+    `scan.scan_repo_open`), since open PRs are a single bucket with no
+    merged/closed split to track.
+    """
+    return defaultdict(lambda: defaultdict(new_bucket))
+
+
+def new_open_pr_rows() -> dict:
+    """Same shape as `new_pr_rows()`, but for still-open PRs (see
+    `scan.scan_repo_open`/`open_rows.build_open_rows`).
+    """
+    return defaultdict(lambda: defaultdict(list))
+
+
+__all__ = [
+    "accumulate",
+    "new_bucket",
+    "new_repo_stats",
+    "new_results",
+    "new_pr_rows",
+    "new_open_results",
+    "new_open_pr_rows",
+]

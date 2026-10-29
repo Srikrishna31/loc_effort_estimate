@@ -1,5 +1,5 @@
 from bb_loc_report.row_builders import accumulate, new_bucket
-from bb_loc_report.stats import new_pr_rows, new_repo_stats, new_results
+from bb_loc_report.stats import new_open_pr_rows, new_open_results, new_pr_rows, new_repo_stats, new_results
 
 
 class TestNewBucket:
@@ -83,3 +83,26 @@ class TestNewPrRows:
         pr_rows = new_pr_rows()
         pr_rows["uuid-1"]["repo-a"].append({"id": 1})
         assert pr_rows["uuid-1"]["repo-a"] == [{"id": 1}]
+
+
+class TestNewOpenResults:
+    def test_auto_vivifies_to_a_single_bucket(self):
+        results = new_open_results()
+        bucket = results["uuid-1"]["repo-a"]
+        assert bucket["prs"] == 0
+
+    def test_different_repos_get_independent_buckets(self):
+        results = new_open_results()
+        results["uuid-1"]["repo-a"]["prs"] = 1
+        assert results["uuid-1"]["repo-b"]["prs"] == 0
+
+
+class TestNewOpenPrRows:
+    def test_auto_vivifies_to_empty_list(self):
+        open_pr_rows = new_open_pr_rows()
+        assert open_pr_rows["uuid-1"]["repo-a"] == []
+
+    def test_can_append(self):
+        open_pr_rows = new_open_pr_rows()
+        open_pr_rows["uuid-1"]["repo-a"].append({"id": 1})
+        assert open_pr_rows["uuid-1"]["repo-a"] == [{"id": 1}]

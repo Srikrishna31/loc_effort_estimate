@@ -1,0 +1,340 @@
+# Dashboard: on-demand PR tracking & status board
+
+This is a scoping/design document, not a commitment — it exists so a
+"turn this into a live dashboard" request can restart reliably from a
+written plan instead of re-deriving one from scratch each session. **It
+follows the same conventions as [`ROADMAP.md`](./ROADMAP.md) and
+[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)** (What /
+Why / Design / Effort / Open questions), pulled into its own file because
+it introduces a new runtime shape (a long-running server + a database)
+that the CLI tool has never had — a cross-cutting architectural change,
+not an additive row/column like most of `ROADMAP.md`. **Nothing in this
+document has been built yet.**
+
+For what the tool does today, see [`README.md`](./README.md); for the
+general CLI feature backlog, see [`ROADMAP.md`](./ROADMAP.md); for the
+PR-comments/review-sentiment plan, see
+[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md).
+
+---
+
+## 0. Scope and non-goals
+
+**In scope:** an on-demand (not always-on-cron) local web dashboard that
+shows open/WIP PRs (and, later, merged/closed history), lets a user
+attach free-form **status** (text + background color) and **remarks**
+to a PR, and persists those edits across repeated scans/restarts. Built
+to migrate cleanly to a centrally hosted, multi-user, SSO-fronted
+deployment later, and to feed a BI tool (e.g. Grafana) without a rewrite.
+
+**Explicitly out of scope for v1** (call these out before anyone assumes
+they're implied):
+- **Not a replacement for the existing CLI report.** `--outfile
+  report.xlsx/.html/.md` keeps working exactly as today, untouched — see
+  §2 of the clarifying answers this doc is built from. The dashboard is
+  a new, additive mode.
+- **Not always-on.** No cron/daemon/scheduled re-scan in v1 — refresh is
+  a manual button click that re-runs the existing scan pipeline
+  on demand (confirmed design decision, not left open).
+- **No authentication/authorization logic in v1.** Single local user or
+  a small trusted team on an open intranet URL; the schema and request
+  plumbing are shaped so a reverse-proxy-based identity (SSO) can be
+  bolted on later without a schema change (§6), but nothing enforces it
+  yet.
+- **No Grafana wiring built yet.** The design keeps the door open
+  (plain-SQL schema, a JSON read endpoint) but no Grafana dashboard/data
+  source config is part of this phase.
+- **Not multi-workspace/multi-tenant.** Same `report_settings.yaml`
+  config scoping as today (one workspace, a fixed repo/user list).
+
+---
+
+## 1. Decisions already made
+
+These were confirmed directly with the user and should not be
+re-litigated without a new, explicit reason — treat this table as the
+starting constraint set for every phase below.
+
+| Decision | Choice | Why |
+|---|---|---|
+| Deployment model | Local on-demand server now; schema/stack chosen so it can move to a centrally managed server later | "run on demand" today, team-shared later |
+| Edit persistence | A separate **overrides** store, merged with freshly scanned data on every read | Bitbucket-sourced fields always refresh; user-entered fields (status/remarks) always survive a rescan |
+| Access control | Small team today; design must not block adding SSO/larger audience later | No auth code now, but `updated_by`-shaped schema from day one |
+| Backend language | **Rust**, in the existing crate | One language, reuses `scan.rs`/`stats.rs`/`rows.rs`/`open_rows.rs` directly; also the user's stated preference |
+| Data refresh model | **Manual refresh button**, on-demand scan via the existing scan pipeline | Matches "run on demand" directly; no background job infra needed yet |
+| Status field taxonomy | **Free-form text + user-picked color**, not a fixed enum | Maximum flexibility requested; no fixed list to maintain in code or config |
+| Storage engine | **SQLite now, Postgres-ready schema** (ANSI-portable SQL, no SQLite-only pragmas/types) | Keeps the door open for a Grafana/Postgres data source later with a connection-string swap, zero ops burden now |
+| Frontend approach | Server-rendered HTML + small vanilla JS (`fetch()` on edit), no SPA/build pipeline | Matches the existing low-dependency, no-JS-toolchain philosophy (`html.rs` already hand-emits HTML) |
+| Relationship to CLI | **New mode alongside** existing `--outfile` output, not a replacement | Zero risk to the already-shipped, tested report paths |
+
+**Python parity note:** every other feature in this codebase lands in
+both Rust and Python (see `README.md`'s parity table and `ROADMAP.md`
+§8). The dashboard is a **deliberate, scoped exception**: it's a new
+runtime (HTTP server + SQL database), not a new output renderer, and the
+user explicitly chose Rust for it. `python/bb_loc_report/` is not
+expected to gain a dashboard mode — call this out again at phase-1 kickoff
+so it isn't silently assumed to be a parity gap/bug.
+
+---
+
+## 2. What the existing architecture already gives us
+
+No rework needed for any of the following — the dashboard's job is to
+add a thin, new layer on top, not to touch these:
+
+- **`src/open_rows.rs`** (`build_open_rows`) already isolates "still
+  open" PRs into their own scan pass and flat `Vec<Row>`, independent of
+  the merged/closed Report path. This is the dashboard's primary data
+  source for v1 — no new aggregation logic required.
+- **`src/pr_state.rs`** (`PrState`, `pr_url()`) already models exactly
+  the join key (`workspace`/`repo`/`pr_id`) and the Bitbucket web-link
+  builder the dashboard needs for "open in Bitbucket".
+- **`src/stats.rs`** (`PrDetail`) already carries `id`, `title`,
+  `merged_on`/updated timestamp, `state`, `url`, and the full LOC
+  breakdown per PR — the exact row shape a dashboard table wants.
+- **`src/rows.rs`** (`Row`) is already the common flat shape every
+  renderer consumes; the dashboard's JSON API is simply one more
+  consumer of the same `Row`/`PrDetail` data, not a new data model.
+- **`src/cache.rs`** already establishes the precise *fetched vs.
+  user-durable* split this feature needs (§3 below is a second instance
+  of the same idea, just backed by SQL instead of a JSON blob).
+- **`src/config.rs`** (workspace/repos/users/modules) stays the single
+  source of scan configuration — the dashboard's "Refresh" reuses it
+  unchanged.
+- **`src/scan.rs`** already does threaded, cached, resumable Bitbucket
+  fetching (including the per-repo cache-flush-on-failure behavior from
+  `ROADMAP.md` §4.3). "Refresh" = invoke this exact pipeline on a
+  background thread, not a new fetch engine.
+
+---
+
+## 3. What's genuinely new
+
+| Gap | Why it doesn't exist today |
+|---|---|
+| A persistence layer (SQL store) | Today's tool is pure file-in/file-out; no database anywhere in the crate |
+| A long-running HTTP server + routing | Today's binary is a one-shot CLI process that exits after one scan |
+| Overrides upsert + merge-on-read (scanned data LEFT JOIN overrides) | No concept of "edit something and keep it across reruns" exists anywhere today |
+| A non-blocking "refresh while serving" flow | The scan pipeline is synchronous/blocking by design (`reqwest::blocking` + `threadpool`); a server must stay responsive while a scan runs |
+| An editable HTML frontend | `src/emit/html.rs` is deliberately a static, read-only renderer today |
+| An identity hook for future SSO | Nothing like `updated_by`/request-identity handling exists today |
+
+---
+
+## 4. Data model
+
+Two tables, deliberately mirroring the cache/override split already
+established by `cache.rs`, using only ANSI-portable SQL (no
+`AUTOINCREMENT`/SQLite-only pragmas, no Postgres-only types) so the exact
+same schema and queries run against `sqlite://` or `postgres://` with a
+connection-string change only:
+
+```sql
+-- Refreshed wholesale on every "Refresh" click; always safe to
+-- truncate+reinsert, same spirit as cache.rs's CacheEntry.
+CREATE TABLE prs (
+  workspace     TEXT NOT NULL,
+  repo          TEXT NOT NULL,
+  pr_id         BIGINT NOT NULL,
+  user_name     TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  pr_state      TEXT NOT NULL,       -- 'open' | 'merged' | 'closed' (see PrState)
+  updated_on    TEXT NOT NULL,       -- ISO 8601, as already carried on PrDetail
+  pr_url        TEXT NOT NULL,       -- from pr_state::pr_url()
+  lines_added   BIGINT NOT NULL,
+  lines_removed BIGINT NOT NULL,
+  scanned_at    TEXT NOT NULL,       -- when this row was last (re)written
+  PRIMARY KEY (workspace, repo, pr_id)
+);
+
+-- Never touched by a scan/refresh. User-entered, durable across reruns
+-- and across a PR changing state (e.g. open -> merged keeps its remarks).
+CREATE TABLE pr_overrides (
+  workspace    TEXT NOT NULL,
+  repo         TEXT NOT NULL,
+  pr_id        BIGINT NOT NULL,
+  status_text  TEXT,                 -- free-form, e.g. "Blocked", "In Review"
+  status_color TEXT,                 -- e.g. "#e53935"; user-picked, not an enum
+  remarks      TEXT,
+  updated_by   TEXT,                 -- SSO hook, see §6; "unknown" until then
+  updated_at   TEXT NOT NULL,
+  PRIMARY KEY (workspace, repo, pr_id)
+);
+```
+
+A read is always:
+
+```sql
+SELECT * FROM prs
+LEFT JOIN pr_overrides USING (workspace, repo, pr_id);
+```
+
+— scanned fields always reflect the last Bitbucket refresh; `status_*`/
+`remarks` always survive, including across a PR's state transition
+(open → merged/closed), since the override row is keyed by PR identity,
+not by state.
+
+**Migrations** are kept as plain `.sql` files (e.g. via `sqlx migrate`)
+from the start, even though there's only one today — this is the
+cheapest point to establish the habit, and avoids a "we should've done
+migrations from day one" retrofit once a second table/column is needed.
+
+---
+
+## 5. Process/runtime architecture
+
+A new subcommand on the **same binary, same crate** —
+`bb_loc_report dashboard --config report_settings.yaml --bind
+127.0.0.1:8080 --db dashboard.sqlite` — leaving `cli.rs`'s existing
+`OutputFormat`/`--outfile` machinery completely untouched (§1, "new mode
+alongside").
+
+The one real architectural wrinkle: today's scan pipeline is
+synchronous/blocking (`reqwest::blocking` + `threadpool`, see
+`bitbucket.rs`/`scan.rs`), but a web server wants an async runtime for
+request handling. Resolution: **don't rewrite `scan.rs` to async.** Run
+it unchanged on a dedicated blocking thread (`tokio::task::spawn_blocking`)
+invoked from the async HTTP handler — the scan/cache/fetch code is
+reused byte-for-byte, only the thing that *calls* it changes.
+
+Suggested new dependencies (only pulled in for the `dashboard`
+subcommand; consider gating them behind a Cargo feature flag so the
+plain CLI build doesn't gain a `tokio` dependency for users who never
+touch the dashboard):
+- **`axum`** + **`tokio`** — HTTP server/routing.
+- **`sqlx`** (not `rusqlite`) — specifically *because* of the
+  Postgres-migration goal: the same runtime queries work against
+  `sqlite://` or `postgres://` connection strings with no code change,
+  which a SQLite-only crate can't offer.
+
+**Refresh semantics:** `POST /api/scan` spawns the existing blocking scan
+pipeline via `spawn_blocking`, guarded by a single in-process "scan in
+progress" flag so a second click mid-scan is rejected with a clear
+"already refreshing" response rather than racing the DB with two
+concurrent writers. Small-team scale makes a real job queue unnecessary
+for now (see §9 if that stops being true).
+
+---
+
+## 6. API surface (v1)
+
+| Method & path | Purpose |
+|---|---|
+| `GET /` | Dashboard HTML shell (server-rendered table) |
+| `GET /api/prs?state=open` | Joined `prs ⋈ pr_overrides` rows as JSON — doubles as a future Grafana JSON-datasource feed without a new endpoint |
+| `PATCH /api/prs/{workspace}/{repo}/{pr_id}` | Upsert `status_text`/`status_color`/`remarks` for one PR |
+| `POST /api/scan` | Trigger a refresh (rejected with a clear error if one is already running) |
+| `GET /api/scan/status` | Poll whether a refresh is in progress / when it last completed |
+
+`PATCH` payload shape (example): `{"status_text": "Blocked", "status_color": "#e53935", "remarks": "waiting on infra ticket INFRA-123"}` — any subset of fields may be sent; omitted fields are left unchanged (a true partial update, not a full-row overwrite).
+
+---
+
+## 7. Frontend
+
+Server-rendered HTML with a small vanilla-JS sprinkle (plain `fetch()`
+calls on blur/change — no htmx dependency even needed, though it would
+also fit), **not** a SPA. Reasoning, not just preference: the repo has
+zero JS build tooling today (`html.rs` hand-emits HTML + inline SVG
+directly, per `ROADMAP.md`/`README.md`'s existing design philosophy), and
+a React/Vite pipeline would be the single biggest new dependency surface
+added for what is fundamentally "an editable table." Each status cell is
+a small `<input>`/color-swatch pair, `PATCH`ed on change; this can be
+upgraded to a richer client later if the editing UX genuinely outgrows
+it — nothing in the API/data layer (§4, §6) depends on which frontend
+renders it.
+
+---
+
+## 8. SSO/multi-user readiness (without building it now)
+
+`pr_overrides.updated_by` plus trusting an identity header
+(`X-Forwarded-User` or equivalent) **when present**, falling back to
+`"unknown"` otherwise, is the standard way to bolt SSO onto an app later
+via a reverse proxy (oauth2-proxy, nginx+SAML/OIDC) — this needs **zero
+app-side auth code today**, and slots in without a schema change when
+the team grows past "small, trusted" (§1). Nothing in v1 blocks adding a
+dedicated `users`/session table later if header-trust ever isn't enough
+(e.g. a need for in-app login) — that would be a genuinely new phase,
+not a retrofit of this one.
+
+---
+
+## 9. Migration path to a shared/Postgres deployment
+
+Because the schema avoids SQLite-only features and `sqlx` abstracts the
+backend behind a connection string, moving `sqlite://dashboard.db` →
+`postgres://host/db` is intended to be a **connection-string change, not
+a rewrite**. The one likely per-backend wrinkle is primary-key
+generation (`AUTOINCREMENT` vs `SERIAL`) — avoided entirely here by using
+natural composite keys (`workspace, repo, pr_id`) instead of a surrogate
+autoincrementing id, so there's nothing to reconcile when moving
+backends.
+
+Once centralized, `GET /api/prs` is already Grafana's simplest on-ramp
+(its JSON API / infinity datasource plugin can read it directly); a
+native Postgres data source is the more idiomatic path once the DB
+itself is centralized, and needs no schema change to adopt — just a
+Grafana-side data source + query, which is out of scope for this
+document (§0).
+
+If/when the team outgrows "manual refresh, single in-process guard"
+(§5), revisit with a real job queue (e.g. a `scan_runs` table tracking
+start/end/status) before adding a second server instance — a second
+instance against the same SQLite file is the first thing that would
+actually force the Postgres move, not just "it'd be nice."
+
+---
+
+## 10. Phased implementation plan
+
+Each phase is meant to be independently mergeable and testable —
+matching this codebase's existing small-PR convention (see
+`ROADMAP.md` §8's backward-compatibility note) — and to leave every
+earlier phase's tests green.
+
+1. **🟢 Schema + data layer.** `src/dashboard/store.rs`: `sqlx`
+   migrations for `prs`/`pr_overrides`, an upsert function for scan
+   results, an upsert function for overrides, and the joined read query.
+   Unit-tested standalone against an in-memory/temp-file SQLite DB — no
+   HTTP yet.
+2. **🟢 Scan → store wiring.** Feed `open_rows::build_open_rows`'s output
+   (and, later, the merged/closed `Row`s) into phase 1's upsert, behind a
+   plain CLI command (no server) — confirms the join/merge-on-read logic
+   against real scan data before any web code exists.
+3. **🟡 Read-only server.** `axum` server: `GET /api/prs` (JSON) + `GET /`
+   rendering a plain (non-editable) HTML table from the same data. Proves
+   the async-wrapping-blocking-scan shape (§5) without the added
+   complexity of mutation/concurrency handling yet.
+4. **🟡 Editable overrides.** Add `PATCH /api/prs/{...}` + the status/
+   remarks editing UI (§7). This is the phase that actually delivers the
+   user's ask.
+5. **🟢 Manual refresh.** `POST /api/scan` + `GET /api/scan/status` wired
+   to the existing blocking scan via `spawn_blocking`, with the
+   in-progress guard (§5).
+6. **Later, only if/when needed:** SSO header-trust wiring (§8), a
+   Grafana-facing endpoint/data source (§9), merged/closed history in the
+   same dashboard (today's scope is open/WIP PRs per the original ask),
+   a real job queue if refresh needs to run concurrently with itself.
+
+---
+
+## 11. Open questions for phase-1 kickoff
+
+Not blocking the design above, but worth a explicit answer before or
+during phase 1/2:
+
+- **Which PR set, v1:** open/WIP only (matches the original request and
+  `open_rows.rs`'s existing scope most directly), or open + merged/closed
+  history in one view from the start? Recommend open-only first (§0);
+  expand later as its own phase.
+- **One DB file per config, or one shared DB across configs?** If
+  someone runs the dashboard against two different `report_settings.yaml`
+  files, should they get two separate SQLite files (simplest, matches
+  "one cache file per `--cache` path" precedent) or one DB with a
+  workspace-scoped view? Recommend one file per config to start,
+  consistent with how `--cache` already works.
+- **`--bind` default and exposure.** Default to loopback-only
+  (`127.0.0.1`) so "local on-demand" doesn't accidentally become
+  network-exposed before anyone's thought about auth (§0/§8) — require
+  an explicit `--bind 0.0.0.0:...` (or similar) to widen it.

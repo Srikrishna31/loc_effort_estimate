@@ -7,8 +7,10 @@ what the tool does today, see [`README.md`](./README.md); for how
 `--line-stats` classification works today, see
 [`LINE_STATS.md`](./LINE_STATS.md); for the larger, dedicated plan to
 fetch PR comments and analyze review effectiveness/sentiment, see
-[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md) instead
-of this file.
+[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md); for the
+dedicated plan for an on-demand, editable web dashboard (live PR status/
+remarks tracking, a new DB-backed runtime), see
+[`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md) — instead of this file.
 
 Each entry has:
 - **What** — the feature in one paragraph.

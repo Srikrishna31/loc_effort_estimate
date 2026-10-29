@@ -21,9 +21,11 @@ produce byte-for-byte identical table output.
 
 See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
 diff lines, [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for future
-enhancements, and [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
+enhancements, [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
 for the dedicated plan to fetch PR comments and analyze review
-effectiveness/sentiment (none of this is implemented yet).
+effectiveness/sentiment, and [`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md)
+for the dedicated plan for an on-demand, editable PR-tracking web
+dashboard (none of this is implemented yet).
 
 ---
 

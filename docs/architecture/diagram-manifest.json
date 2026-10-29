@@ -11,20 +11,23 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "c3e02297731bbf2baf96a57261d61ebbc3e882a117189fdbae9fc12b3bd4bc41"
+      "reviewed_hash": "82c19c0db4472ab000024050a09544fb3bfc6ae0bbdabdb47ab273b20ae71b48"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, planned dashboard server + store.",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store (built, phase 1) + planned dashboard server.",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
         "src/config.rs",
         "src/cache.rs",
+        "src/dashboard/mod.rs",
+        "src/dashboard/store.rs",
+        "migrations/0001_init.sql",
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "c604e552f0036208c6829b55229a751709f177a9e29069cc293ccfa996c04ca0"
+      "reviewed_hash": "566c5bdfcb97e6ecda71af7b8e03447d8b9821614e5b4ee395b89192e366f6d0"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -57,7 +60,7 @@
         "src/progress.rs",
         "src/dateutil.rs"
       ],
-      "reviewed_hash": "f474b4bb909862d8557b0960d159e05b6de4069d17a0dd4fd3feff37f43551b5"
+      "reviewed_hash": "9259aa664d1cd13203e9d423599dbe2ac15903a38f502bff4ee5b92e5a47e8a3"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -95,7 +98,7 @@
         "src/module_stats.rs",
         "src/emit/mod.rs"
       ],
-      "reviewed_hash": "9ca67f89b35a0fd3d29ebbb9d03195aaa299fb70e11dfe278b96e44686147d4b"
+      "reviewed_hash": "d0027be2bc6676bed64573b8786201930c84243636179344bb5cccbe20183091"
     }
   ]
 }

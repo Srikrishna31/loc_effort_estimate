@@ -1,15 +1,21 @@
-"""(column label, description) pairs describing every output column, used
-by the table footer, the Markdown/HTML Legend section, and the XLSX
-Legend sheet so all four stay in sync.
+"""(column label, description) pairs describing every output column, split
+into three sets matching the three tables every renderer produces (the
+Delivered (Merged) Summary, the main Report, and the optional Module
+Summary): each table gets its own legend, covering only the columns that
+table actually shows, placed immediately after it (table footer,
+Markdown/HTML "## .. Legend" sub-section, or XLSX legend block offset
+below-and-right of that same sheet's table) rather than one combined
+legend covering every column across every table.
 """
 
 
-def legend_columns() -> list[tuple[str, str]]:
-    """(column label, description) pairs covering every column in the
-    report, in the same order they appear in the table/CSV/XLSX output.
-    Shared by the table legend (joined into "Label: description" lines)
-    and the XLSX Legend sheet (laid out as a two-column table), so the two
-    stay in sync.
+def report_legend_columns() -> list[tuple[str, str]]:
+    """(column label, description) pairs for the main Report table/sheet:
+    "Row types" plus every column in main_table_headers, plus "PR Link"
+    (CSV/JSON only, but explains the "Title / File" hyperlink convention
+    every other renderer uses instead). Shared by the table footer legend,
+    the Markdown/HTML "Report" section's own Legend sub-section, and the
+    XLSX "LOC Report" sheet's embedded legend.
     """
     return [
         ("Row types", "a PR row is one matched pull request; a File row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's PRs within one repo (omitted when the user only has activity in a single repo, since it would then be identical to their TOTAL row); TOTAL sums a user across all repos; GRAND TOTAL sums every user."),
@@ -19,8 +25,6 @@ def legend_columns() -> list[tuple[str, str]]:
         ("File Status", "how the file changed: added, modified, removed, etc. (File rows only). Markdown/HTML/XLSX omit this column entirely when the report has no File rows (--file-details wasn't used), rather than showing it blank on every row."),
         ("Merged On", "the date the PR merged, YYYY-MM-DD (PR rows only; blank for closed PRs, which never merged)."),
         ("PR State", "\"merged\" or \"closed\" (declined) (PR/File rows only)."),
-        ("PRs", "pull request count. On the Delivered (Merged) Summary table/sheet only -- the main report table dropped this column since every row there is already one PR/file/summary entry; Repo there instead doubles as a row-type cue (\"TOTAL\" on across-repo rows)."),
-        ("Repo", "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User)."),
         ("Lines Added / Lines Removed", "lines added/removed by this row. On summary rows, total effort (merged + closed) combined."),
         ("Lines Net", "Lines Added minus Lines Removed."),
         ("Total Change", "Lines Added plus Lines Removed -- diff volume regardless of direction."),
@@ -29,21 +33,75 @@ def legend_columns() -> list[tuple[str, str]]:
         ("Added (Test) / Removed (Test)", "the subset of Lines Added/Removed in files matching a test-file pattern (see --test-pattern). Merged-only; blank unless computed."),
         ("Added (Production) / Removed (Production)", "the subset from files not matching a test-file pattern. Test + Production always sum back to Lines Added/Removed. Merged-only; blank unless computed."),
         ("Comment/Source/Blank Lines Added/Removed", "--line-stats line classification (independent counters, not nested under New/Modified). Merged-only; blank unless --line-stats is used."),
-        ("Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change", "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- the XLSX LOC Report sheet omits these columns in favor of the separate Delivered sheet, one row per user)."),
-        ("Avg Delivered Lines/PR", "average Delivered Lines Added per PR, per user (Delivered Lines Added \u00f7 Delivered PRs) -- flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review. On the Delivered (Merged) Summary table/sheet only."),
-        ("Closed PRs/Lines Added/Removed/Net/Total Change", "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only -- omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline."),
+        ("Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change", "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows. CSV/JSON/table only -- Markdown/HTML/XLSX break this out into its own Delivered (Merged) Summary table/sheet instead (see its own legend)."),
+        ("Closed PRs/Lines Added/Removed/Net/Total Change", "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows. CSV/JSON/table only -- Markdown/HTML/XLSX surface the closed PR count on the Delivered (Merged) Summary table/sheet instead (see its own legend). Delivered + Closed always sums back to the headline."),
+        ("Repo", "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User)."),
         ("PR Link", "Bitbucket's web URL for the PR (PR rows only). CSV/JSON only, as its own field (pr_url); the plain table view prints it on its own line under the PR. Markdown/HTML/XLSX have no separate PR Link field/column -- the \"Title / File\" cell/column is the hyperlink instead."),
     ]
 
 
-def legend_lines() -> list[str]:
-    """A short explanation of every column, appended once after the grand
-    total. The headline figures on every subtotal/total/grand_total row are
-    merged+closed combined ("effort"), which is easy to misread as "what
-    shipped" -- this spells out the full column-by-column meaning so a
-    reader doesn't have to guess.
+def delivered_legend_columns() -> list[tuple[str, str]]:
+    """(column label, description) pairs for the Delivered (Merged)
+    Summary table/sheet: one row per user's merged-only totals, so every
+    entry here describes a column of delivered_summary_headers/the XLSX
+    "Delivered" sheet, nothing from the Report or Module Summary tables.
     """
-    lines = ["Legend:"]
-    for label, desc in legend_columns():
-        lines.append(f"{label}: {desc}")
+    return [
+        ("User", "the PR author this row's merged-only totals are for, or \"GRAND TOTAL\" on the final row summing every user."),
+        ("Delivered PRs", "count of this user's merged pull requests (code that actually shipped) across every repo."),
+        ("Production Lines Added / Test Lines Added", "the split of Delivered Lines Added between files matching a test-file pattern and everything else. Test + Production always sum back to Delivered Lines Added."),
+        ("Delivered Lines Added / Delivered Lines Removed", "lines added/removed across this user's merged PRs only (declined/closed PRs are excluded)."),
+        ("Delivered Lines Net", "Delivered Lines Added minus Delivered Lines Removed."),
+        ("Delivered Total Change", "Delivered Lines Added plus Delivered Lines Removed -- merged-only diff volume regardless of direction."),
+        ("Avg Delivered Lines/PR", "average Delivered Lines Added per PR, per user (Delivered Lines Added \u00f7 Delivered PRs) -- flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review."),
+        ("Closed PRs", "count of this user's closed (declined) pull requests -- raised but never merged."),
+    ]
+
+
+def module_legend_columns() -> list[tuple[str, str]]:
+    """(column label, description) pairs for the optional Module Summary
+    table/sheet (only rendered when `modules:` is configured): every entry
+    here describes a column of module_summary_headers, plus the
+    pre-seeded "no activity" row convention (row_builders.module_row_no_activity).
+    """
+    return [
+        ("Module", "the configured module name (see `modules:` in config), the built-in \"(other)\" catch-all for files that matched no configured module (always last among real modules), or \"GRAND TOTAL\" on the final row summing every module with real activity."),
+        ("Delivered PRs / Delivered Files", "the count of merged pull requests/changed files that touched this module (merged-only)."),
+        ("Delivered Lines Added / Delivered Lines Removed / Delivered Lines Net", "lines added/removed/net in this module across merged pull requests only."),
+        ("Closed PRs", "count of closed (declined) pull requests that touched this module."),
+        ("Closed Lines Added / Closed Lines Removed / Closed Lines Net", "lines added/removed/net in this module across closed pull requests only."),
+        ("N/A row (no activity)", "a configured module that matched zero files is still listed (rather than silently dropped), with every numeric column shown as \"N/A\" and the row highlighted in red (\"[NO ACTIVITY]\" tag in the plain table) -- distinct from a real module whose activity happens to be zero, since that case still shows actual 0 values."),
+    ]
+
+
+def _legend_lines(header: str, columns: list[tuple[str, str]]) -> list[str]:
+    lines = [header]
+    for label, desc in columns:
+        lines.append(f"  {label}: {desc}")
     return lines
+
+
+def report_legend() -> list[str]:
+    """A short explanation of every Report-table column, appended once
+    after the grand total in the plain-text table renderer. The headline
+    figures on every subtotal/total/grand_total row are merged+closed
+    combined ("effort"), which is easy to misread as "what shipped" --
+    this spells out the full column-by-column meaning so a reader doesn't
+    have to guess.
+    """
+    return _legend_lines("Legend:", report_legend_columns())
+
+
+def delivered_legend() -> list[str]:
+    """Same as report_legend, but for the merged-only delivered/closed
+    figures the plain-text table prints inline within each
+    subtotal/total/grand_total block (the plain table has no separate
+    "Delivered Summary" section to follow, unlike Markdown/HTML/XLSX, so
+    this legend trails directly after report_legend's).
+    """
+    return _legend_lines("Legend (Delivered/Closed Summary):", delivered_legend_columns())
+
+
+def module_legend() -> list[str]:
+    """Same as report_legend, but for the optional Module Summary section."""
+    return _legend_lines("Legend (Module Summary):", module_legend_columns())

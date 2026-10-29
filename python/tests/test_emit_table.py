@@ -67,6 +67,10 @@ class TestRenderTable:
         text = render_table(sample_rows())
         assert "GRAND TOTAL:" in text
         assert "Legend:" in text
+        # The Delivered/Closed legend is separate and trails the Report one.
+        assert "Legend (Delivered/Closed Summary):" in text
+        assert "Avg Delivered Lines/PR:" in text
+        assert text.index("Legend:") < text.index("Legend (Delivered/Closed Summary):")
 
     def test_zero_pr_user_total_rendered(self):
         text = render_table(sample_rows())
@@ -135,11 +139,19 @@ class TestRenderTable:
         assert "worked on" not in text
         assert text.index("GRAND TOTAL:") < text.index("MODULE SUMMARY")
         # A single module's totals equal the trailing module GRAND TOTAL's.
-        module_section = text[text.index("MODULE SUMMARY"):]
+        # Restrict to the Module Summary section itself (up to its own
+        # trailing legend), since the legend text also mentions
+        # "GRAND TOTAL" in a column description.
+        module_idx = text.index("MODULE SUMMARY")
+        module_legend_idx = text.index("Legend (Module Summary):")
+        module_section = text[module_idx:module_legend_idx]
         assert "GRAND TOTAL" in module_section
         assert module_section.count("delivered (merged): 2 PR(s), 3 file(s), +40 -5 net 35 total 45") == 2
         assert module_section.count("closed: 1 PR(s), 1 file(s), +7 -2 net 5 total 9") == 2
         assert module_section.index("Comms") < module_section.rindex("GRAND TOTAL")
+        # The Module Summary's own legend follows the section.
+        assert "Legend (Module Summary):" in text
+        assert module_legend_idx > module_idx
 
     def test_renders_no_activity_module_as_na_with_tag(self):
         rows = sample_rows() + [module_row_no_activity("Util")]

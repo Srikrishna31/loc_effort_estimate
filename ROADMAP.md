@@ -216,14 +216,16 @@ gets a trailing "MODULE SUMMARY" block after the GRAND TOTAL/legend, with
 a `delivered (merged): ...`/`closed: ...` line per module (mirroring the
 subtotal/total delivered/closed sub-lines, no combined "worked on" line);
 Markdown/HTML get a "## Module Summary"/`<h2>Module Summary</h2>` section
-between Report and Legend with `Delivered`/`Closed` columns only (no
-"Worked On" group — it would always be exactly their sum); CSV/JSON carry
+right after Delivered (Merged) Summary, ahead of Report (and its own
+`### Legend` sub-section) with `Delivered`/
+`Closed` columns only (no "Worked On" group — it would always be exactly
+their sum); CSV/JSON carry
 `module`/`module_prs`/`module_file_count` (combined delivered+closed
 totals) plus 12 new `module_delivered_*`/`module_closed_*` columns/keys on
 module rows (blank elsewhere) — a flat data dump, unlike the human-facing
 renderers, so it keeps the combined figures for anyone who wants to derive
-them downstream; XLSX gets a dedicated "Module Summary" sheet (between
-"LOC Report" and "Legend") with Delivered/Closed columns only.
+them downstream; XLSX gets a dedicated "Module Summary" sheet (right after
+"Delivered", ahead of "LOC Report") with Delivered/Closed columns only.
 Module rows are excluded from the main per-user report table/sheet in
 every renderer, since they carry no user/repo/PR identity.
 - Rust: `ModuleRule` (`src/config.rs`); `OTHER_MODULE`, `ModuleMatcher`,
@@ -272,6 +274,96 @@ a no-activity row's `None` fields can't corrupt it.
   every `python/bb_loc_report/emit/*.py` renderer; `emit/__init__.py`'s CSV
   `DictWriter` uses `extrasaction="ignore"` since row dicts now carry this
   internal-only field that isn't one of CSV's fixed output columns.
+
+### 1.7 Per-table legends (not one combined legend) — ✅ implemented
+**What:** Split the single combined `Legend` (documenting every column
+across every table) into three separate legends — one each for the
+Delivered (Merged) Summary, the main Report, and the optional Module
+Summary — each listing only that table's own columns, placed immediately
+after that table rather than batched at the end of the document/workbook.
+
+**Why:** A combined legend mixed Report-only columns (`Row types`, `PR
+Link`, `S.No`, ...) with Delivered-only columns (`Avg Delivered Lines/PR`,
+...) and Module-only columns (`N/A row (no activity)`, ...) in one long
+list disconnected from the table it described, making it hard to tell
+which rows applied to which table, especially in XLSX where it lived on
+its own far-away sheet.
+
+Implemented as three column-set functions (`report_legend_columns()`,
+`delivered_legend_columns()`, `module_legend_columns()`) replacing the one
+combined `legend_columns()`, each paired with a line/section builder.
+Headers disambiguate table identity: the Report legend keeps the
+original bare `Legend:` header (backward-compatible with existing table
+output), Delivered gets `Legend (Delivered/Closed Summary):`, Module gets
+`Legend (Module Summary):`. Document/section order in Markdown/HTML/XLSX
+is Delivered + its legend → (if present) Module Summary + its legend →
+Report + its legend — Module Summary, when present, sits right after
+Delivered and ahead of Report rather than trailing at the end (see §1.8).
+The plain-text table renderer is structurally different (no leading
+Delivered Summary section — see §1.6) and keeps Report's legend + a blank
+line + Delivered's legend right after the single combined GRAND TOTAL
+block, with Module's legend (if present) trailing after the separate
+module GRAND TOTAL block at the very end; that ordering is unaffected by
+§1.8.
+- **table**: Report's legend + a blank line + Delivered's legend both
+  push right after the GRAND TOTAL block; Module's legend pushes after
+  the module GRAND TOTAL block.
+- **Markdown**: a `### Legend` sub-heading (nested under each table's own
+  `##` section) + two-column table, once per table.
+- **HTML**: an `<h3>Legend</h3>` sub-heading (nested under each table's
+  own `<h2>`) + two-column `<table>`, once per table; `h1, h2` CSS
+  selector extended to `h1, h2, h3`.
+- **XLSX**: no more standalone `Legend` sheet. Each of the three sheets
+  (`Delivered`, `Module Summary`, `LOC Report`) carries its own legend
+  block (bold "Legend" title + `Column`/`Meaning` table) written a few
+  rows below and well to the right of that sheet's own data columns
+  *and* any native charts, via a shared write-block helper, so it can
+  never visually collide with or have its width clobbered by the table.
+- CSV/JSON have no legend in either language and remain untouched —
+  confirmed out of scope.
+- Rust: `src/emit/legend.rs` (rewritten), `src/emit/table.rs`,
+  `src/emit/markdown.rs` (`md_legend_section`), `src/emit/html.rs`
+  (`html_legend_section`), `src/emit/xlsx/mod.rs`
+  (`write_xlsx_legend_block`, replacing `write_legend_sheet`).
+- Python: `python/bb_loc_report/emit/legend.py` (rewritten),
+  `emit/table.py`, `emit/markdown.py` (`_md_legend_section`),
+  `emit/html.py` (`_html_legend_section`), `emit/xlsx.py`
+  (`_write_xlsx_legend_block`, replacing the standalone `"Legend"` sheet).
+
+### 1.8 Module Summary moved right after Delivered Summary — ✅ implemented
+**What:** Reordered the optional Module Summary section/sheet so it sits
+right after the Delivered (Merged) Summary, ahead of the main Report,
+instead of trailing at the very end of the document/workbook.
+
+**Why:** Delivered and Module Summary are both compact, summary-level
+views ("what shipped, by person" / "what shipped, by module"); grouping
+them together ahead of the much longer row-level Report table lets a
+reader take in both summaries before scrolling/paging into the detail.
+
+This only touches Markdown, HTML, and XLSX — each previously rendered
+Delivered + its legend → Report + its legend → (if present) Module
+Summary + its legend, and now renders Delivered + its legend → (if
+present) Module Summary + its legend → Report + its legend. Each table's
+own legend moved as a unit with its table (never detached). The plain-text
+table renderer is unaffected: it has no leading Delivered Summary section
+to begin with (delivered/closed figures live inline on the combined
+GRAND TOTAL line), so its existing "MODULE SUMMARY" block, positioned
+after the GRAND TOTAL/legend, already satisfied "right after the
+delivered figures" and needed no change. CSV/JSON are flat per-row dumps
+with no section concept, so neither needed any change either.
+- Rust: `src/emit/markdown.rs` (moved the `module_rows` block above the
+  `## Report` block), `src/emit/html.rs` (same, moved above the `<h2>Report</h2>`
+  block, after the optional Delivered charts), `src/emit/xlsx/mod.rs`
+  (moved the `write_module_summary_sheet` call to right after
+  `write_delivered_sheet`, before the `"LOC Report"` sheet is created).
+  Updated ordering assertions in `src/emit/markdown.rs`,
+  `src/emit/html.rs`, and `src/emit/xlsx/tests.rs` (including a new
+  `xlsx_module_summary_sheet_comes_right_after_delivered` test).
+- Python: `python/bb_loc_report/emit/markdown.py`,
+  `python/bb_loc_report/emit/html.py`, `python/bb_loc_report/emit/xlsx.py`
+  — identical reorder. Updated ordering assertions in
+  `python/tests/test_emit_markdown.py`, `test_emit_html.py`, and
+  `test_emit_xlsx.py`.
 
 ---
 
@@ -649,8 +741,9 @@ renderable directly in most wikis/PR description fields.
 Implemented as `OutputFormat::Markdown` (Rust) / `"markdown"` (Python),
 selected automatically from a `.md`/`.markdown` `--outfile` extension.
 Renders the Delivered Summary table first, then one Markdown table per
-user for the main report (PR/file/subtotal/total rows), then the Legend
-— same section order as HTML/XLSX. Reuses the same `Row`
+user for the main report (PR/file/subtotal/total rows) — same section
+order as HTML/XLSX. Each table carries its own `### Legend` sub-section
+right below it (see §1.7). Reuses the same `Row`
 data/`delivered_summary_rows()` as every other emitter; no new data
 model.
 - Rust: `src/emit/markdown.rs`.

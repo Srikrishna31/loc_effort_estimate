@@ -1,7 +1,7 @@
 """The plain-text table renderer (the default, or .txt/.text outfile): one
 indented block per user/repo/PR, ending with a grand total and the legend.
 """
-from .legend import legend_lines
+from .legend import delivered_legend, module_legend, report_legend
 
 
 def _push_test_split(lines, indent, r):
@@ -78,6 +78,8 @@ def _push_module_summary(lines, rows):
         f"+{grand['closed_added']} -{grand['closed_removed']} "
         f"net {grand['closed_net']} total {grand['closed_total']}"
     )
+    lines.append("")
+    lines.extend(module_legend())
 
 
 def render_table(rows):
@@ -116,7 +118,9 @@ def render_table(rows):
                 f"net {r['closed_lines_net'] or 0} total {r['closed_lines_total_change'] or 0}"
             )
             lines.append("")
-            lines.extend(legend_lines())
+            lines.extend(report_legend())
+            lines.append("")
+            lines.extend(delivered_legend())
             continue
         if r["user"] != last_user:
             lines.append(f"\n{r['user']}")

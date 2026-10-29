@@ -1,11 +1,15 @@
-//! The `.xlsx` outfile renderer: a three-sheet workbook (Delivered, LOC
-//! Report, Legend -- Delivered leads, per the user's "first sheet"
-//! request), optionally with the five native charts from `xlsx_charts.rs`
-//! on the Delivered sheet.
+//! The `.xlsx` outfile renderer: a workbook with one sheet per table
+//! (Delivered, optionally Module Summary, LOC Report -- Delivered leads,
+//! per the user's "first sheet" request, and Module Summary (when present)
+//! follows it directly, ahead of LOC Report), optionally with the five native
+//! charts from `xlsx_charts.rs` on the Delivered sheet. Each sheet carries
+//! its own "Legend" block (covering only that sheet's columns) a few rows
+//! below and to the right of its table, rather than a single combined
+//! "Legend" sheet covering every column across every table.
 #[cfg(test)]
 mod tests;
 
-use super::legend::legend_columns;
+use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
 use super::shared::{
     compute_serial_numbers, has_file_rows, main_table_headers, module_summary_headers,
     module_summary_rows,
@@ -42,8 +46,17 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
 
     // "Delivered" is added first so it's the workbook's first sheet, per
     // the user's request (sheet order follows `add_worksheet()` call
-    // order in rust_xlsxwriter).
+    // order in rust_xlsxwriter). The optional "Module Summary" sheet comes
+    // right after it, ahead of "LOC Report".
     write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt, charts)?;
+
+    write_module_summary_sheet(
+        &mut workbook,
+        rows,
+        &header_fmt,
+        &grand_total_fmt,
+        &module_no_activity_fmt,
+    )?;
 
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
@@ -153,16 +166,45 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         worksheet.set_column_width(col as u16, *w)?;
     }
 
-    write_module_summary_sheet(
-        &mut workbook,
-        rows,
+    // This sheet's own Legend block, offset a couple of blank rows below
+    // the table and well to the right of every real data column (col 27
+    // clears "Repo", the last of up to 25 columns, with room to spare) so
+    // it never shares a column with (and can't have its width clobbered
+    // by) the table itself.
+    write_xlsx_legend_block(
+        worksheet,
+        next_sheet_row + 2,
+        27,
         &header_fmt,
-        &grand_total_fmt,
-        &module_no_activity_fmt,
+        &report_legend_columns(),
     )?;
-    write_legend_sheet(&mut workbook)?;
 
     workbook.save(outfile)?;
+    Ok(())
+}
+
+/// Writes one sheet's own "Legend" block: a bold "Legend" title followed
+/// by a "Column"/"Meaning" two-column table, starting at `(start_row,
+/// start_col)` -- a gap below and to the right of that same sheet's data
+/// table (see callers), rather than every sheet sharing one combined
+/// "Legend" sheet covering every column across every table.
+fn write_xlsx_legend_block(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    start_row: u32,
+    start_col: u16,
+    bold_fmt: &Format,
+    columns: &[(&'static str, &'static str)],
+) -> Result<()> {
+    sheet.write_with_format(start_row, start_col, "Legend", bold_fmt)?;
+    sheet.write_with_format(start_row + 1, start_col, "Column", bold_fmt)?;
+    sheet.write_with_format(start_row + 1, start_col + 1, "Meaning", bold_fmt)?;
+    for (idx, (label, desc)) in columns.iter().enumerate() {
+        let row = start_row + 2 + idx as u32;
+        sheet.write_with_format(row, start_col, *label, bold_fmt)?;
+        sheet.write(row, start_col + 1, *desc)?;
+    }
+    sheet.set_column_width(start_col, 42.0)?;
+    sheet.set_column_width(start_col + 1, 110.0)?;
     Ok(())
 }
 
@@ -218,22 +260,12 @@ fn write_module_summary_sheet(
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
-    Ok(())
-}
 
-fn write_legend_sheet(workbook: &mut Workbook) -> Result<()> {
-    let legend_sheet = workbook.add_worksheet();
-    legend_sheet.set_name("Legend")?;
-    legend_sheet.set_column_width(0, 42.0)?;
-    legend_sheet.set_column_width(1, 110.0)?;
-    let bold = Format::new().set_bold();
-    legend_sheet.write_with_format(0, 0, "Column", &bold)?;
-    legend_sheet.write_with_format(0, 1, "Meaning", &bold)?;
-    for (idx, (label, desc)) in legend_columns().iter().enumerate() {
-        let row = (idx + 1) as u32;
-        legend_sheet.write_with_format(row, 0, *label, &bold)?;
-        legend_sheet.write(row, 1, *desc)?;
-    }
+    // This sheet's own Legend block, a couple of blank rows below the
+    // table and a couple of columns to the right of it (the table only
+    // uses columns 0-9).
+    let legend_row = module_rows.len() as u32 + 1 + 2;
+    write_xlsx_legend_block(sheet, legend_row, 12, header_fmt, &module_legend_columns())?;
     Ok(())
 }
 
@@ -354,5 +386,18 @@ fn write_delivered_sheet(
     if charts && last_user_row >= 1 {
         write_delivered_charts(sheet, last_user_row)?;
     }
+
+    // This sheet's own Legend block, a couple of blank rows below the
+    // GRAND TOTAL row and well to the right of both the data columns
+    // (0-11) and the native charts (which float over columns K-R, i.e.
+    // 10-17, when `charts` is set) so it never visually collides with
+    // either.
+    write_xlsx_legend_block(
+        sheet,
+        next_row + 2,
+        24,
+        header_fmt,
+        &delivered_legend_columns(),
+    )?;
     Ok(())
 }

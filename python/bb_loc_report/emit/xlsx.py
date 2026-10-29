@@ -1,11 +1,15 @@
-"""The .xlsx outfile renderer: a three-sheet workbook (Delivered, LOC
-Report, Legend -- Delivered leads, per the user's "first sheet" request),
-optionally with the six native charts on the Delivered sheet. Requires
-openpyxl.
+"""The .xlsx outfile renderer: a workbook with one sheet per table
+(Delivered, optionally Module Summary, LOC Report -- Delivered leads, per
+the user's "first sheet" request, and Module Summary (when present)
+follows it directly, ahead of LOC Report), optionally with the six native
+charts on the Delivered sheet. Each sheet carries its own "Legend" block
+(covering only that sheet's columns) a few rows below and to the right of
+its table, rather than a single combined "Legend" sheet covering every
+column across every table. Requires openpyxl.
 """
 import sys
 
-from .legend import legend_columns
+from .legend import delivered_legend_columns, module_legend_columns, report_legend_columns
 from .shared import compute_serial_numbers, has_file_rows, module_summary_headers, module_summary_rows
 
 
@@ -40,6 +44,10 @@ def write_xlsx(rows, outfile, charts=False):
     delivered_ws = wb.active
     delivered_ws.title = "Delivered"
     _write_delivered_sheet(delivered_ws, rows, grand_total_fill, charts)
+
+    _write_module_summary_sheet(
+        wb, rows, Font, grand_total_fill, module_no_activity_fill, module_no_activity_font
+    )
 
     ws = wb.create_sheet("LOC Report")
 
@@ -135,21 +143,35 @@ def write_xlsx(rows, outfile, charts=False):
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
 
-    _write_module_summary_sheet(
-        wb, rows, Font, grand_total_fill, module_no_activity_fill, module_no_activity_font
-    )
-
-    legend_ws = wb.create_sheet("Legend")
-    legend_ws.column_dimensions["A"].width = 42
-    legend_ws.column_dimensions["B"].width = 110
-    legend_ws.append(["Column", "Meaning"])
-    for cell in legend_ws[1]:
-        cell.font = Font(bold=True)
-    for label, desc in legend_columns():
-        legend_ws.append([label, desc])
-        legend_ws.cell(row=legend_ws.max_row, column=1).font = Font(bold=True)
+    # This sheet's own Legend block, offset a couple of blank rows below
+    # the table and well to the right of every real data column (col 28
+    # clears "Repo", the last of up to 25 columns, with room to spare) so
+    # it never shares a column with (and can't have its width clobbered
+    # by) the table itself.
+    _write_xlsx_legend_block(ws, Font, ws.max_row + 3, 28, report_legend_columns())
 
     wb.save(outfile)
+
+
+def _write_xlsx_legend_block(sheet, Font, start_row, start_col, columns):
+    """Writes one sheet's own "Legend" block: a bold "Legend" title
+    followed by a "Column"/"Meaning" two-column table, starting at
+    (start_row, start_col) -- a gap below and to the right of that same
+    sheet's data table (see callers), rather than every sheet sharing one
+    combined "Legend" sheet covering every column across every table.
+    """
+    from openpyxl.utils import get_column_letter
+
+    bold = Font(bold=True)
+    sheet.cell(row=start_row, column=start_col, value="Legend").font = bold
+    sheet.cell(row=start_row + 1, column=start_col, value="Column").font = bold
+    sheet.cell(row=start_row + 1, column=start_col + 1, value="Meaning").font = bold
+    for i, (label, desc) in enumerate(columns):
+        row = start_row + 2 + i
+        sheet.cell(row=row, column=start_col, value=label).font = bold
+        sheet.cell(row=row, column=start_col + 1, value=desc)
+    sheet.column_dimensions[get_column_letter(start_col)].width = 42
+    sheet.column_dimensions[get_column_letter(start_col + 1)].width = 110
 
 
 def _write_module_summary_sheet(
@@ -203,6 +225,11 @@ def _write_module_summary_sheet(
     widths = [24, 14, 14, 16, 16, 14, 10, 16, 16, 14]
     for i, w in enumerate(widths, start=1):
         sheet.column_dimensions[sheet.cell(row=1, column=i).column_letter].width = w
+
+    # This sheet's own Legend block, a couple of blank rows below the
+    # table and a couple of columns to the right of it (the table only
+    # uses columns 1-10).
+    _write_xlsx_legend_block(sheet, Font, sheet.max_row + 3, 13, module_legend_columns())
 
 
 def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
@@ -293,6 +320,12 @@ def _write_delivered_sheet(ws, rows, grand_total_fill, charts=False):
 
     if charts and last_user_row >= 2:
         _write_delivered_charts(ws, last_user_row)
+
+    # This sheet's own Legend block, a couple of blank rows below the
+    # GRAND TOTAL row and well to the right of both the data columns (1-12)
+    # and the native charts (which float over columns K-R, i.e. 11-18,
+    # when `charts` is set) so it never visually collides with either.
+    _write_xlsx_legend_block(ws, Font, ws.max_row + 3, 25, delivered_legend_columns())
 
 
 def _write_delivered_charts(ws, last_user_row):

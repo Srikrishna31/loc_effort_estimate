@@ -402,14 +402,21 @@ counts:
   only** — they are not computed for closed PRs, since there's no shipped
   code to classify.
 
-A **Legend** covering every column (not just delivered/closed/effort — row
-types, Lines Net, Total Change, the new/modified split, `--line-stats`
-columns, PR Link, all of it) is appended once after the grand total in the
-table view, and as a two-column (`Column`/`Meaning`) **Legend** sheet in
-XLSX output.
+Each of the three tables (Delivered (Merged) Summary, the optional Module
+Summary, and the main Report) carries its **own** `Column`/`Meaning` legend
+documenting only that table's columns, placed immediately after it — not
+one combined legend covering every column from every table. In the table
+view this is a `Legend:`/`Legend (Delivered/Closed Summary):`/`Legend
+(Module Summary):` block right after each table's grand total; in
+Markdown/HTML it's a `### Legend`/`<h3>Legend</h3>` sub-section nested
+under each table's own heading. XLSX has no standalone `Legend` sheet —
+each sheet (`Delivered`, `Module Summary`, `LOC Report`) carries its own
+legend block a few rows below and well to the right of its own table (and
+any charts), so it never collides with the data.
 
 XLSX output also includes a **Delivered** sheet — it's the **first sheet**
-in the workbook, ahead of `LOC Report` and `Legend` — with one row per
+in the workbook, with the optional **Module Summary** sheet (when present)
+right after it, ahead of `LOC Report` — with one row per
 user: `Delivered PRs`, then `Production Lines Added`/`Test Lines Added`
 (Production first), then the merged-only (`delivered_*`)
 added/removed/net/total-change figures, `Avg Delivered Lines/PR`, and
@@ -456,9 +463,10 @@ tables have no native way to embed a chart.
 ### Markdown and HTML output
 
 A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both
-mirror the XLSX workbook's structure as three sections in a single
-document, rather than one flat table or one table per user. **Delivered
-Summary leads**, matching the XLSX workbook's sheet order:
+mirror the XLSX workbook's structure as sections in a single document,
+rather than one flat table or one table per user. **Delivered Summary
+leads**, with the optional **Module Summary** right after it, ahead of
+**Report** — matching the XLSX workbook's sheet order:
 
 1. **Delivered (Merged) Summary** — one row per user's merged-only totals
    plus a GRAND TOTAL row, matching the XLSX **Delivered** sheet's visible
@@ -470,14 +478,22 @@ Summary leads**, matching the XLSX workbook's sheet order:
    sheet alone keeps them as hidden chart-source columns). HTML
    additionally gets the same six charts as XLSX, right after this table,
    when `--charts` is passed (see above); Markdown never does.
-2. **Report** — the main PR/file/subtotal/total/grand-total table (same 25
+2. **Module Summary** (only when `modules` is configured and at least one
+   module row results) — one row per configured module plus a GRAND TOTAL
+   row, matching the XLSX **Module Summary** sheet's columns; see below.
+3. **Report** — the main PR/file/subtotal/total/grand-total table (same 25
    columns as the XLSX `LOC Report` sheet, including the `Comment/Source/
    Blank Lines` columns when `--line-stats` is used; no `Delivered
    (Merged)`/`Closed`/`PRs` columns — `PRs` is the Delivered (Merged)
    Summary's instead; see above). `S.No` leads the table (a per-user
-   serial number, PR rows only) and `Repo` trails it.
-3. **Legend** — the same column-by-column `Column`/`Meaning` table as the
-   XLSX **Legend** sheet.
+   serial number, PR rows only) and `Repo` trails it. Immediately followed
+   by its own `### Legend`/`<h3>Legend</h3>` sub-section.
+
+Each table's `Column`/`Meaning` legend (see above) is nested right under
+that table's own section heading rather than collected into one combined
+section at the end — Delivered Summary's legend before the optional
+Module Summary, Module Summary's (when present) before Report, Report's
+trailing everything.
 
 Markdown output is plain GitHub/Bitbucket-flavored tables (`| cell | cell
 |`), with literal `|` characters in cell values backslash-escaped so they

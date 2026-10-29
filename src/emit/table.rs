@@ -1,7 +1,7 @@
 //! The plain-text table renderer (the default, or `.txt`/`.text` outfile):
 //! one indented block per user/repo/PR, ending with a grand total and the
 //! legend.
-use super::legend::legend;
+use super::legend::{delivered_legend, module_legend, report_legend};
 use crate::rows::{Row, RowType};
 
 fn push_line_stats(lines: &mut Vec<String>, indent: &str, r: &Row) {
@@ -63,7 +63,9 @@ fn push_grand_total(lines: &mut Vec<String>, r: &Row) {
         r.closed_lines_total_change.unwrap_or(0),
     ));
     lines.push(String::new());
-    lines.extend(legend());
+    lines.extend(report_legend());
+    lines.push(String::new());
+    lines.extend(delivered_legend());
 }
 
 fn push_pr_row(lines: &mut Vec<String>, r: &Row) {
@@ -240,6 +242,8 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
         grand_closed_net,
         grand_closed_total,
     ));
+    lines.push(String::new());
+    lines.extend(module_legend());
 }
 
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
@@ -358,10 +362,16 @@ mod tests {
         assert!(text.contains("delivered (merged): 2 PR(s), +150 -45 net 105 total 195"));
         assert!(text.contains("closed: 1 PR(s), +5 -2 net 3 total 7"));
         assert!(text.contains("Legend:"));
-        // Legend must cover every column, not just the delivered/closed split.
+        // The Report legend covers every Report-table column.
         assert!(text.contains("Row types:"));
         assert!(text.contains("PR Link:"));
         assert!(text.contains("Comment/Source/Blank Lines Added/Removed:"));
+        // The Delivered/Closed legend is separate and trails the Report one.
+        assert!(text.contains("Legend (Delivered/Closed Summary):"));
+        assert!(text.contains("Avg Delivered Lines/PR:"));
+        let report_legend_idx = text.find("Legend:").unwrap();
+        let delivered_legend_idx = text.find("Legend (Delivered/Closed Summary):").unwrap();
+        assert!(delivered_legend_idx > report_legend_idx);
     }
 
     #[test]
@@ -417,10 +427,19 @@ mod tests {
         let legend_idx = text.find("Legend:").unwrap();
         let module_idx = text.find("MODULE SUMMARY").unwrap();
         assert!(module_idx > legend_idx);
-        // GRAND TOTAL must be the last module entry, after every real module.
-        let comms_idx = text.find("Comms").unwrap();
-        let grand_idx = text.rfind("GRAND TOTAL").unwrap();
+        // GRAND TOTAL must be the last module entry, after every real
+        // module. Restrict the search to the Module Summary section
+        // itself (up to its own trailing legend), since the legend text
+        // also mentions "GRAND TOTAL" in a column description.
+        let module_legend_idx = text.find("Legend (Module Summary):").unwrap();
+        let module_section = &text[module_idx..module_legend_idx];
+        let comms_idx = module_section.find("Comms").unwrap();
+        let grand_idx = module_section.rfind("GRAND TOTAL").unwrap();
         assert!(grand_idx > comms_idx);
+        // The Module Summary's own legend follows the section, after the
+        // GRAND TOTAL row.
+        assert!(text.contains("Legend (Module Summary):"));
+        assert!(module_legend_idx > module_idx);
     }
 
     #[test]

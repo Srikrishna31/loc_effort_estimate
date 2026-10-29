@@ -1,9 +1,10 @@
 """The .md/.markdown outfile renderer: GitHub/Bitbucket-flavored Markdown
-mirroring the XLSX workbook's three sections (Report, Delivered Summary,
-Legend). No chart support (Markdown has no inline-image-free way to draw
-one).
+mirroring the XLSX workbook's sections (Delivered Summary, optional
+Module Summary, Report), each with its own "### Legend" sub-section
+right after it rather than one combined Legend section at the end. No
+chart support (Markdown has no inline-image-free way to draw one).
 """
-from .legend import legend_columns
+from .legend import delivered_legend_columns, module_legend_columns, report_legend_columns
 from .shared import (
     compute_serial_numbers,
     delivered_summary_display_values,
@@ -30,11 +31,27 @@ def _md_table_header(headers):
     return "| " + " | ".join(headers) + " |\n|" + "---|" * len(headers) + "\n"
 
 
+def _md_legend_section(columns):
+    """Renders one table's own "Column | Meaning" legend as its own small
+    "### Legend" sub-section immediately below it -- each of the three
+    tables (Delivered (Merged) Summary, Report, Module Summary) gets its
+    own legend covering only the columns it actually shows, instead of one
+    combined legend at the end of the document covering every column
+    across every table.
+    """
+    out = ["\n### Legend\n\n"]
+    out.append(_md_table_header(["Column", "Meaning"]))
+    for label, desc in columns:
+        out.append(f"| {_md_escape(label)} | {_md_escape(desc)} |\n")
+    return "".join(out)
+
+
 def render_markdown(rows):
-    """Renders the same three sections as the XLSX workbook (Delivered
-    Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
-    sheet/HTML section order) as GitHub/Bitbucket-flavored Markdown,
-    suitable for pasting into a wiki page or PR description.
+    """Renders the same sections as the XLSX workbook (Delivered Summary,
+    optional Module Summary, Report -- Delivered Summary leads and Module
+    Summary (when present) follows it directly, ahead of Report, matching
+    the XLSX sheet/HTML section order) as GitHub/Bitbucket-flavored
+    Markdown, suitable for pasting into a wiki page or PR description.
     """
     out = ["# LOC Report\n\n"]
     include_file_status = has_file_rows(rows)
@@ -52,20 +69,7 @@ def render_markdown(rows):
             f"| {user_cell} | {prs} | {production_added} | {test_added} | {added} | "
             f"{removed} | {net} | {total_change} | {avg_per_pr:.1f} | {closed} |\n"
         )
-
-    out.append("\n## Report\n\n")
-    out.append(_md_table_header(main_table_headers(include_file_status)))
-    for r, serial in zip(rows, serials):
-        if r["row_type"] == "module":
-            continue
-        cells, pr_url = main_row_values(r, include_file_status, serial)
-        cell_strs = [_md_escape(c) for c in cells]
-        # "Title / File" is cell index 2; when a PR URL exists, make the
-        # title itself the clickable link straight through to Bitbucket,
-        # rather than a separate trailing link column.
-        if pr_url:
-            cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
-        out.append("| " + " | ".join(cell_strs) + " |\n")
+    out.append(_md_legend_section(delivered_legend_columns()))
 
     module_rows = module_summary_rows(rows)
     if module_rows:
@@ -90,10 +94,21 @@ def render_markdown(rows):
                 f"{_module_cell(entry['closed_prs'])} | {_module_cell(entry['closed_added'])} | "
                 f"{_module_cell(entry['closed_removed'])} | {_module_cell(entry['closed_net'])} |\n"
             )
+        out.append(_md_legend_section(module_legend_columns()))
 
-    out.append("\n## Legend\n\n")
-    out.append(_md_table_header(["Column", "Meaning"]))
-    for label, desc in legend_columns():
-        out.append(f"| {_md_escape(label)} | {_md_escape(desc)} |\n")
+    out.append("\n## Report\n\n")
+    out.append(_md_table_header(main_table_headers(include_file_status)))
+    for r, serial in zip(rows, serials):
+        if r["row_type"] == "module":
+            continue
+        cells, pr_url = main_row_values(r, include_file_status, serial)
+        cell_strs = [_md_escape(c) for c in cells]
+        # "Title / File" is cell index 2; when a PR URL exists, make the
+        # title itself the clickable link straight through to Bitbucket,
+        # rather than a separate trailing link column.
+        if pr_url:
+            cell_strs[2] = f"[{cell_strs[2]}]({pr_url})"
+        out.append("| " + " | ".join(cell_strs) + " |\n")
+    out.append(_md_legend_section(report_legend_columns()))
 
     return "".join(out)

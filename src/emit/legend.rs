@@ -1,12 +1,19 @@
-//! (column label, description) pairs describing every output column, used
-//! by the table footer, the Markdown/HTML Legend section, and the XLSX
-//! Legend sheet so all four stay in sync.
+//! (column label, description) pairs describing every output column, split
+//! into three sets matching the three tables every renderer produces (the
+//! Delivered (Merged) Summary, the main Report, and the optional Module
+//! Summary): each table gets its own legend, covering only the columns
+//! that table actually shows, placed immediately after it (table footer,
+//! Markdown/HTML `## .. Legend` sub-section, or XLSX legend block offset
+//! below-and-right of that same sheet's table) rather than one combined
+//! legend covering every column across every table.
 
-/// (column label, description) pairs covering every column in the report,
-/// in the same order they appear in the table/CSV/XLSX output. Shared by
-/// the table legend (joined into "Label: description" lines) and the XLSX
-/// Legend sheet (laid out as a two-column table), so the two stay in sync.
-pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
+/// (column label, description) pairs for the main Report table/sheet:
+/// `Row types` plus every column in `main_table_headers`, plus `PR Link`
+/// (CSV/JSON only, but explains the "Title / File" hyperlink convention
+/// every other renderer uses instead). Shared by the table footer legend,
+/// the Markdown/HTML "Report" section's own Legend sub-section, and the
+/// XLSX "LOC Report" sheet's embedded legend.
+pub(super) fn report_legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             "Row types",
@@ -35,14 +42,6 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
         (
             "PR State",
             "\"merged\" or \"closed\" (declined) (PR/File rows only).",
-        ),
-        (
-            "PRs",
-            "pull request count. On the Delivered (Merged) Summary table/sheet only -- the main report table dropped this column since every row there is already one PR/file/summary entry; Repo there instead doubles as a row-type cue (\"TOTAL\" on across-repo rows).",
-        ),
-        (
-            "Repo",
-            "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User).",
         ),
         (
             "Lines Added / Lines Removed",
@@ -75,15 +74,15 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change",
-            "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — the XLSX LOC Report sheet omits these columns in favor of the separate Delivered sheet, one row per user).",
-        ),
-        (
-            "Avg Delivered Lines/PR",
-            "average Delivered Lines Added per PR, per user (Delivered Lines Added ÷ Delivered PRs) — flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review. On the Delivered (Merged) Summary table/sheet only.",
+            "the merged-only subset of the headline PRs/Lines columns: code that actually shipped. Only populated on subtotal/total/grand_total rows. CSV/JSON/table only -- Markdown/HTML/XLSX break this out into its own Delivered (Merged) Summary table/sheet instead (see its own legend).",
         ),
         (
             "Closed PRs/Lines Added/Removed/Net/Total Change",
-            "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows (CSV/JSON/table only — omitted from the XLSX LOC Report sheet). Delivered + Closed always sums back to the headline.",
+            "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows. CSV/JSON/table only -- Markdown/HTML/XLSX surface the closed PR count on the Delivered (Merged) Summary table/sheet instead (see its own legend). Delivered + Closed always sums back to the headline.",
+        ),
+        (
+            "Repo",
+            "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User).",
         ),
         (
             "PR Link",
@@ -92,14 +91,110 @@ pub(super) fn legend_columns() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-/// A short explanation of every column, appended once after the grand
-/// total. The headline figures on every subtotal/total/grand_total row are
-/// merged+closed combined ("effort"), which is easy to misread as "what
-/// shipped" — this spells out the full column-by-column meaning so a
-/// reader doesn't have to guess.
-pub(super) fn legend() -> Vec<String> {
-    let mut lines = vec!["Legend:".to_string()];
-    for (label, desc) in legend_columns() {
+/// (column label, description) pairs for the Delivered (Merged) Summary
+/// table/sheet: one row per user's merged-only totals, so every entry here
+/// describes a column of `delivered_summary_headers`/the XLSX "Delivered"
+/// sheet, nothing from the Report or Module Summary tables.
+pub(super) fn delivered_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "User",
+            "the PR author this row's merged-only totals are for, or \"GRAND TOTAL\" on the final row summing every user.",
+        ),
+        (
+            "Delivered PRs",
+            "count of this user's merged pull requests (code that actually shipped) across every repo.",
+        ),
+        (
+            "Production Lines Added / Test Lines Added",
+            "the split of Delivered Lines Added between files matching a test-file pattern and everything else. Test + Production always sum back to Delivered Lines Added.",
+        ),
+        (
+            "Delivered Lines Added / Delivered Lines Removed",
+            "lines added/removed across this user's merged PRs only (declined/closed PRs are excluded).",
+        ),
+        (
+            "Delivered Lines Net",
+            "Delivered Lines Added minus Delivered Lines Removed.",
+        ),
+        (
+            "Delivered Total Change",
+            "Delivered Lines Added plus Delivered Lines Removed — merged-only diff volume regardless of direction.",
+        ),
+        (
+            "Avg Delivered Lines/PR",
+            "average Delivered Lines Added per PR, per user (Delivered Lines Added ÷ Delivered PRs) — flags reviewer workload, since the same total delivered LOC spread across fewer, larger PRs is harder to review.",
+        ),
+        (
+            "Closed PRs",
+            "count of this user's closed (declined) pull requests — raised but never merged.",
+        ),
+    ]
+}
+
+/// (column label, description) pairs for the optional Module Summary
+/// table/sheet (only rendered when `modules:` is configured): every entry
+/// here describes a column of `module_summary_headers`, plus the
+/// pre-seeded "no activity" row convention (`Row::module_no_activity`).
+pub(super) fn module_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "Module",
+            "the configured module name (see `modules:` in config), the built-in \"(other)\" catch-all for files that matched no configured module (always last among real modules), or \"GRAND TOTAL\" on the final row summing every module with real activity.",
+        ),
+        (
+            "Delivered PRs / Delivered Files",
+            "the count of merged pull requests/changed files that touched this module (merged-only).",
+        ),
+        (
+            "Delivered Lines Added / Delivered Lines Removed / Delivered Lines Net",
+            "lines added/removed/net in this module across merged pull requests only.",
+        ),
+        (
+            "Closed PRs",
+            "count of closed (declined) pull requests that touched this module.",
+        ),
+        (
+            "Closed Lines Added / Closed Lines Removed / Closed Lines Net",
+            "lines added/removed/net in this module across closed pull requests only.",
+        ),
+        (
+            "N/A row (no activity)",
+            "a configured module that matched zero files is still listed (rather than silently dropped), with every numeric column shown as \"N/A\" and the row highlighted in red (\"[NO ACTIVITY]\" tag in the plain table) — distinct from a real module whose activity happens to be zero, since that case still shows actual 0 values.",
+        ),
+    ]
+}
+
+/// A short explanation of every Report-table column, appended once after
+/// the grand total in the plain-text table renderer. The headline figures
+/// on every subtotal/total/grand_total row are merged+closed combined
+/// ("effort"), which is easy to misread as "what shipped" — this spells
+/// out the full column-by-column meaning so a reader doesn't have to
+/// guess.
+pub(super) fn report_legend() -> Vec<String> {
+    legend_lines("Legend:", &report_legend_columns())
+}
+
+/// Same as `report_legend`, but for the merged-only delivered/closed
+/// figures the plain-text table prints inline within each subtotal/total/
+/// grand_total block (the plain table has no separate "Delivered Summary"
+/// section to follow, unlike Markdown/HTML/XLSX, so this legend trails
+/// directly after `report_legend`'s).
+pub(super) fn delivered_legend() -> Vec<String> {
+    legend_lines(
+        "Legend (Delivered/Closed Summary):",
+        &delivered_legend_columns(),
+    )
+}
+
+/// Same as `report_legend`, but for the optional Module Summary section.
+pub(super) fn module_legend() -> Vec<String> {
+    legend_lines("Legend (Module Summary):", &module_legend_columns())
+}
+
+fn legend_lines(header: &str, columns: &[(&'static str, &'static str)]) -> Vec<String> {
+    let mut lines = vec![header.to_string()];
+    for (label, desc) in columns {
         lines.push(format!("  {label}: {desc}"));
     }
     lines

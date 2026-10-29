@@ -38,12 +38,39 @@ def _module_row(
     return row
 
 
+def _trimmed_header(ws):
+    """Row 1 of `ws`, trimmed of the trailing `None` cells that appear
+    once a sheet's own Legend block (written many columns to the right,
+    see _write_xlsx_legend_block) widens `ws.max_column`.
+    """
+    headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+    while headers and headers[-1] is None:
+        headers.pop()
+    return headers
+
+
+def _table_max_row(ws, col=1):
+    """The real last data row of `ws`'s table, trimmed of the trailing
+    blank/legend rows that appear below it once a sheet's own Legend
+    block (written below and to the right, see _write_xlsx_legend_block)
+    widens `ws.max_row`. Column `col` is assumed to hold real data for
+    every table row and nothing for the legend block's own (far to the
+    right) rows.
+    """
+    r = ws.max_row
+    while r > 1 and ws.cell(row=r, column=col).value is None:
+        r -= 1
+    return r
+
+
 class TestWriteXlsx:
-    def test_creates_three_sheets(self, tmp_path):
+    def test_creates_expected_sheets(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
-        assert wb.sheetnames == ["Delivered", "LOC Report", "Legend"]
+        # No more standalone "Legend" sheet -- each sheet now carries its
+        # own legend block, offset below and to the right of its own table.
+        assert wb.sheetnames == ["Delivered", "LOC Report"]
 
     def test_loc_report_header_row(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -53,7 +80,7 @@ class TestWriteXlsx:
         assert ws.cell(row=1, column=1).value == "S.No"
         assert ws.cell(row=1, column=2).value == "User"
         assert ws.cell(row=1, column=3).value == "Title / File"
-        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        headers = _trimmed_header(ws)
         assert "PR #" not in headers
         assert "PR Link" not in headers
         assert "PRs" not in headers
@@ -64,12 +91,15 @@ class TestWriteXlsx:
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
-        # header + 6 sample rows
-        assert ws.max_row == 1 + len(sample_rows())
+        # header + 6 sample rows (the sheet's own Legend block trails
+        # further down and to the right -- see _write_xlsx_legend_block --
+        # so the real table's last row is found via _table_max_row, not
+        # ws.max_row directly).
+        assert _table_max_row(ws, col=2) == 1 + len(sample_rows())
         assert ws.cell(row=2, column=1).value == 1
         assert ws.cell(row=2, column=2).value == "Krishna Addepalli"
         assert ws.cell(row=2, column=3).value == "Fix sensor fusion race condition"
-        assert ws.cell(row=2, column=ws.max_column).value == "eve"
+        assert ws.cell(row=2, column=len(_trimmed_header(ws))).value == "eve"
 
     def test_pr_link_hyperlink_set(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -89,19 +119,54 @@ class TestWriteXlsx:
         write_xlsx(rows, outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
-        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        headers = _trimmed_header(ws)
         assert "File Status" not in headers
         assert headers[:4] == ["S.No", "User", "Title / File", "Merged On"]
         assert headers[-1] == "Repo"
 
-    def test_legend_sheet_has_column_and_meaning_header(self, tmp_path):
+    def _find_legend_block(self, ws):
+        """Scans `ws` for the cell containing the literal text "Legend"
+        (the bold title each sheet's own legend block starts with -- see
+        _write_xlsx_legend_block) and returns its (row, column).
+        """
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.value == "Legend":
+                    return cell.row, cell.column
+        raise AssertionError(f"sheet {ws.title!r} must have its own Legend block")
+
+    def test_report_sheet_legend_covers_report_columns_only(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
-        legend_ws = wb["Legend"]
-        assert legend_ws.cell(row=1, column=1).value == "Column"
-        assert legend_ws.cell(row=1, column=2).value == "Meaning"
-        assert legend_ws.max_row > 1
+        ws = wb["LOC Report"]
+        row, col = self._find_legend_block(ws)
+        assert ws.cell(row=row + 1, column=col).value == "Column"
+        assert ws.cell(row=row + 1, column=col + 1).value == "Meaning"
+        labels = []
+        r = row + 2
+        while ws.cell(row=r, column=col).value:
+            labels.append(ws.cell(row=r, column=col).value)
+            r += 1
+        assert any(l.startswith("PR Link") for l in labels)
+        assert any(l == "Row types" for l in labels)
+        assert not any("Avg Delivered" in l for l in labels)
+
+    def test_delivered_sheet_legend_covers_delivered_columns_only(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        write_xlsx(sample_rows(), outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Delivered"]
+        row, col = self._find_legend_block(ws)
+        labels = []
+        r = row + 2
+        while ws.cell(row=r, column=col).value:
+            labels.append(ws.cell(row=r, column=col).value)
+            r += 1
+        assert any("Avg Delivered Lines/PR" in l for l in labels)
+        assert any(l == "Closed PRs" for l in labels)
+        assert not any(l == "Row types" for l in labels)
+        assert not any(l.startswith("PR Link") for l in labels)
 
     def test_delivered_sheet_has_per_user_rows_and_grand_total(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -109,7 +174,15 @@ class TestWriteXlsx:
         wb = openpyxl.load_workbook(outfile)
         ws = wb["Delivered"]
         assert ws.cell(row=1, column=1).value == "User"
-        names = [ws.cell(row=r, column=1).value for r in range(2, ws.max_row + 1)]
+        # Column 1 only carries real data rows (the sheet's own Legend
+        # block sits many columns to the right -- see
+        # _write_xlsx_legend_block), so None-padding below the data is
+        # dropped rather than tripping up names[-1].
+        names = [
+            ws.cell(row=r, column=1).value
+            for r in range(2, ws.max_row + 1)
+            if ws.cell(row=r, column=1).value is not None
+        ]
         assert "Krishna Addepalli" in names
         assert "Bhargav Nammi" in names
         assert names[-1] == "GRAND TOTAL"
@@ -119,7 +192,7 @@ class TestWriteXlsx:
         write_xlsx(sample_rows(), outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["Delivered"]
-        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        headers = _trimmed_header(ws)
         assert headers[:4] == ["User", "Delivered PRs", "Production Lines Added", "Test Lines Added"]
         # New/Modified Lines Added are chart-only now: present as hidden
         # trailing columns (K/L), not deleted outright.
@@ -207,7 +280,7 @@ class TestWriteXlsx:
         rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
         write_xlsx(rows, outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
-        assert wb.sheetnames == ["Delivered", "LOC Report", "Module Summary", "Legend"]
+        assert wb.sheetnames == ["Delivered", "Module Summary", "LOC Report"]
         ws = wb["Module Summary"]
         assert [ws.cell(row=1, column=c).value for c in range(1, 11)] == [
             "Module", "Delivered PRs", "Delivered Files",
@@ -221,7 +294,26 @@ class TestWriteXlsx:
         assert [ws.cell(row=3, column=c).value for c in range(1, 11)] == [
             "GRAND TOTAL", 2, 3, 40, 5, 35, 1, 7, 2, 5,
         ]
-        assert ws.max_row == 3
+        # Row 3 (GRAND TOTAL) is this sheet's last *data* row; its own
+        # Legend block (see _write_xlsx_legend_block) follows further
+        # down and to the right, so max_row now extends past 3.
+        assert ws.max_row > 3
+
+    def test_module_summary_sheet_legend_covers_module_columns_only(self, tmp_path):
+        outfile = str(tmp_path / "report.xlsx")
+        rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
+        write_xlsx(rows, outfile, charts=False)
+        wb = openpyxl.load_workbook(outfile)
+        ws = wb["Module Summary"]
+        row, col = self._find_legend_block(ws)
+        labels = []
+        r = row + 2
+        while ws.cell(row=r, column=col).value:
+            labels.append(ws.cell(row=r, column=col).value)
+            r += 1
+        assert any(l == "N/A row (no activity)" for l in labels)
+        assert not any(l == "Row types" for l in labels)
+        assert not any(l.startswith("PR Link") for l in labels)
 
     def test_module_rows_excluded_from_loc_report_sheet(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")
@@ -229,7 +321,7 @@ class TestWriteXlsx:
         write_xlsx(rows, outfile, charts=False)
         wb = openpyxl.load_workbook(outfile)
         ws = wb["LOC Report"]
-        assert ws.max_row == 1 + len(sample_rows())
+        assert _table_max_row(ws, col=2) == 1 + len(sample_rows())
 
     def test_module_summary_sheet_renders_no_activity_module_as_na(self, tmp_path):
         outfile = str(tmp_path / "report.xlsx")

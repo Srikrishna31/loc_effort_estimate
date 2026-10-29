@@ -21,6 +21,10 @@ fn open_xlsx(path: &std::path::Path) -> calamine::Xlsx<std::io::BufReader<std::f
     calamine::open_workbook(path).expect("xlsx must open with calamine")
 }
 
+/// Returns a sheet's header row (row 0), trimmed of the trailing empty
+/// cells `calamine` pads every row out to once a sheet's own Legend block
+/// (written many columns to the right of the real table, see
+/// `write_xlsx_legend_block`) widens `worksheet_range`'s bounding box.
 fn header_row(
     workbook: &mut calamine::Xlsx<std::io::BufReader<std::fs::File>>,
     sheet: &str,
@@ -29,12 +33,36 @@ fn header_row(
     let range = workbook
         .worksheet_range(sheet)
         .unwrap_or_else(|e| panic!("sheet {sheet} must exist: {e}"));
-    range
+    let mut row: Vec<String> = range
         .rows()
         .next()
         .expect("sheet must have a header row")
         .iter()
         .map(|c| c.to_string())
+        .collect();
+    while row.last().is_some_and(|s| s.is_empty()) {
+        row.pop();
+    }
+    row
+}
+
+/// Returns every data row (after the header) truncated to `width` columns
+/// -- the real table's column count, i.e. the padding `calamine` adds once
+/// the sheet's own Legend block (written far to the right) widens
+/// `worksheet_range`'s bounding box is dropped.
+fn data_rows_trimmed(
+    workbook: &mut calamine::Xlsx<std::io::BufReader<std::fs::File>>,
+    sheet: &str,
+    width: usize,
+) -> Vec<Vec<calamine::Data>> {
+    use calamine::Reader;
+    let range = workbook
+        .worksheet_range(sheet)
+        .unwrap_or_else(|e| panic!("sheet {sheet} must exist: {e}"));
+    range
+        .rows()
+        .skip(1)
+        .map(|r| r[..width.min(r.len())].to_vec())
         .collect()
 }
 
@@ -44,9 +72,33 @@ fn xlsx_has_expected_sheets_in_order() {
     let path = std::env::temp_dir().join("bb_loc_report_test_sheets.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
     let workbook = open_xlsx(&path);
+    // No more standalone "Legend" sheet -- each sheet now carries its own
+    // legend block, offset below and to the right of its own table. No
+    // Module rows here, so "Module Summary" is absent and the order is
+    // just Delivered -> LOC Report.
+    assert_eq!(workbook.sheet_names(), ["Delivered", "LOC Report"]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_module_summary_sheet_comes_right_after_delivered() {
+    use super::super::test_fixtures::base_row;
+    use crate::rows::RowType;
+    use calamine::Reader;
+
+    let mut rows = sample_rows();
+    let mut m = base_row(RowType::Module, "");
+    m.module = Some("Comms".to_string());
+    rows.push(m);
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_sheet_order_module.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    // Module Summary sheet now sits right after Delivered, ahead of LOC
+    // Report, instead of trailing at the very end.
     assert_eq!(
         workbook.sheet_names(),
-        ["Delivered", "LOC Report", "Legend"]
+        ["Delivered", "Module Summary", "LOC Report"]
     );
     let _ = std::fs::remove_file(&path);
 }
@@ -116,9 +168,13 @@ fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
         ]
     );
     assert!(!headers.iter().any(|h| h.contains("Worked On")));
-    let range = workbook.worksheet_range("Module Summary").unwrap();
-    let data_rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
-    // One module row plus a trailing GRAND TOTAL row summing every module.
+    // One module row plus a trailing GRAND TOTAL row summing every module;
+    // the sheet's own Legend block trails further down (see
+    // write_xlsx_legend_block), so only take the first 2 rows here.
+    let data_rows: Vec<Vec<Data>> = data_rows_trimmed(&mut workbook, "Module Summary", 10)
+        .into_iter()
+        .take(2)
+        .collect();
     assert_eq!(data_rows.len(), 2);
     assert_eq!(data_rows[0][0].to_string(), "Comms");
     assert_eq!(data_rows[0][1].as_i64(), Some(2));
@@ -146,7 +202,7 @@ fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
 #[test]
 fn xlsx_module_summary_sheet_renders_no_activity_module_as_na() {
     use crate::row_builders::module_row_no_activity;
-    use calamine::{Data, Reader};
+    use calamine::Data;
 
     let mut rows = sample_rows();
     rows.push(module_row_no_activity("Util"));
@@ -154,11 +210,14 @@ fn xlsx_module_summary_sheet_renders_no_activity_module_as_na() {
     let path = std::env::temp_dir().join("bb_loc_report_test_no_activity.xlsx");
     write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
     let mut workbook = open_xlsx(&path);
-    let range = workbook.worksheet_range("Module Summary").unwrap();
-    let data_rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    let data_rows: Vec<Vec<Data>> = data_rows_trimmed(&mut workbook, "Module Summary", 10)
+        .into_iter()
+        .take(2)
+        .collect();
     // GRAND TOTAL stays the sole real row's totals (0 in this case, since
     // sample_rows() carries no Module row of its own); Util trails it as
-    // an all-"N/A" row.
+    // an all-"N/A" row. The sheet's own Legend block trails further down
+    // (see write_xlsx_legend_block), hence the take(2) above.
     assert_eq!(data_rows.len(), 2);
     let util = &data_rows[0];
     assert_eq!(util[0].to_string(), "Util");
@@ -241,12 +300,11 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
 
 #[test]
 fn xlsx_loc_report_sheet_serial_numbers_and_trailing_repo() {
-    use calamine::{DataType, Reader};
+    use calamine::DataType;
     let path = std::env::temp_dir().join("bb_loc_report_test_serial.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
     let mut workbook = open_xlsx(&path);
-    let range = workbook.worksheet_range("LOC Report").unwrap();
-    let data_rows: Vec<Vec<calamine::Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
+    let data_rows: Vec<Vec<calamine::Data>> = data_rows_trimmed(&mut workbook, "LOC Report", 25);
     // First row is Krishna's PR row: S.No=1, User, ..., trailing Repo="eve".
     assert_eq!(data_rows[0][0].as_i64(), Some(1));
     assert_eq!(data_rows[0][1].to_string(), "Krishna Addepalli");
@@ -262,7 +320,7 @@ fn xlsx_loc_report_sheet_serial_numbers_and_trailing_repo() {
 
 #[test]
 fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
-    use calamine::{Data, DataType, Reader};
+    use calamine::{Data, DataType};
     let path = std::env::temp_dir().join("bb_loc_report_test_delivered.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
     let mut workbook = open_xlsx(&path);
@@ -285,9 +343,11 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
         ]
     );
 
-    let range = workbook.worksheet_range("Delivered").unwrap();
-    let rows: Vec<Vec<Data>> = range.rows().skip(1).map(|r| r.to_vec()).collect();
-    // sample_rows() has two users' Total rows (Krishna, Bhargav) plus a GRAND TOTAL row.
+    let all_rows = data_rows_trimmed(&mut workbook, "Delivered", 12);
+    // sample_rows() has two users' Total rows (Krishna, Bhargav) plus a
+    // GRAND TOTAL row; the sheet's own Legend block trails further down
+    // (see write_xlsx_legend_block), so only take the first 3 rows here.
+    let rows: Vec<Vec<Data>> = all_rows.into_iter().take(3).collect();
     assert_eq!(rows.len(), 3);
 
     let krishna = &rows[0];
@@ -364,20 +424,75 @@ fn xlsx_file_status_column_omitted_without_file_details() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// Scans `sheet` for a cell containing the literal text "Legend" (the
+/// bold title each sheet's own legend block starts with -- see
+/// `write_xlsx_legend_block`) and returns every label from the "Column"
+/// column of the "Column"/"Meaning" table immediately below it, i.e. the
+/// set of column names that sheet's own legend documents.
+fn legend_block_labels(
+    workbook: &mut calamine::Xlsx<std::io::BufReader<std::fs::File>>,
+    sheet: &str,
+) -> Vec<String> {
+    use calamine::Reader;
+    let range = workbook
+        .worksheet_range(sheet)
+        .unwrap_or_else(|e| panic!("sheet {sheet} must exist: {e}"));
+    let rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
+    let (legend_row, legend_col) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(r, row)| row.iter().position(|c| *c == "Legend").map(|c| (r, c)))
+        .unwrap_or_else(|| panic!("sheet {sheet} must have its own Legend block"));
+    assert_eq!(rows[legend_row + 1][legend_col].to_string(), "Column");
+    assert_eq!(rows[legend_row + 1][legend_col + 1].to_string(), "Meaning");
+    rows[legend_row + 2..]
+        .iter()
+        .map(|r| r[legend_col].to_string())
+        .take_while(|s| !s.is_empty())
+        .collect()
+}
+
 #[test]
-fn xlsx_legend_sheet_covers_every_column() {
-    let path = std::env::temp_dir().join("bb_loc_report_test_legend.xlsx");
+fn xlsx_report_sheet_legend_covers_report_columns_only() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_legend_report.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
     let mut workbook = open_xlsx(&path);
-    let headers = header_row(&mut workbook, "Legend");
-    assert_eq!(headers, vec!["Column", "Meaning"]);
-
-    use calamine::Reader;
-    let range = workbook.worksheet_range("Legend").unwrap();
-    let labels: Vec<String> = range.rows().skip(1).map(|r| r[0].to_string()).collect();
+    let labels = legend_block_labels(&mut workbook, "LOC Report");
     assert!(labels.iter().any(|l| l.starts_with("PR Link")));
-    assert!(labels.iter().any(|l| l.contains("Delivered (Merged)")));
-    assert!(labels.iter().any(|l| l.contains("Closed")));
+    assert!(labels.iter().any(|l| l == "Row types"));
+    assert!(!labels.iter().any(|l| l.contains("Avg Delivered")));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_legend_covers_delivered_columns_only() {
+    let path = std::env::temp_dir().join("bb_loc_report_test_legend_delivered.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "Delivered");
+    assert!(labels.iter().any(|l| l.contains("Avg Delivered Lines/PR")));
+    assert!(labels.iter().any(|l| l == "Closed PRs"));
+    assert!(!labels.iter().any(|l| l == "Row types"));
+    assert!(!labels.iter().any(|l| l.starts_with("PR Link")));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_module_summary_sheet_legend_covers_module_columns_only() {
+    use super::super::test_fixtures::base_row;
+    use crate::rows::RowType;
+
+    let mut rows = sample_rows();
+    let mut m = base_row(RowType::Module, "");
+    m.module = Some("Comms".to_string());
+    rows.push(m);
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_legend_module.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "Module Summary");
+    assert!(labels.iter().any(|l| l.contains("N/A row")));
+    assert!(!labels.iter().any(|l| l.starts_with("PR Link")));
     let _ = std::fs::remove_file(&path);
 }
 

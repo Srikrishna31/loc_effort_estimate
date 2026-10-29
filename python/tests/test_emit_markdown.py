@@ -38,7 +38,12 @@ class TestRenderMarkdown:
         text = render_markdown(sample_rows())
         assert "## Report" in text
         assert "## Delivered (Merged) Summary" in text
-        assert "## Legend" in text
+        # No combined "## Legend" heading anymore -- each table gets its
+        # own "### Legend" sub-section right below it instead. (Checking
+        # for the line itself rather than the substring "## Legend",
+        # since "### Legend" also contains "## Legend" one character in.)
+        assert not any(l == "## Legend" for l in text.splitlines())
+        assert text.count("### Legend") == 2
 
     def test_report_table_header_row(self):
         text = render_markdown(sample_rows())
@@ -52,8 +57,21 @@ class TestRenderMarkdown:
         text = render_markdown(sample_rows())
         summary_idx = text.index("## Delivered (Merged) Summary")
         report_idx = text.index("## Report")
-        legend_idx = text.index("## Legend")
-        assert summary_idx < report_idx < legend_idx
+        assert summary_idx < report_idx
+        # The Delivered Summary's own legend sits between it and Report,
+        # and must not contain Report-only columns like "Row types".
+        delivered_legend_section = text[summary_idx:report_idx]
+        assert "### Legend" in delivered_legend_section
+        assert "Avg Delivered Lines/PR" in delivered_legend_section
+        assert "Row types" not in delivered_legend_section
+        # The Report table's own legend is between the Report table and
+        # the end of the document (no Module Summary here), and covers
+        # only Report columns.
+        report_legend_idx = text.rfind("### Legend")
+        assert report_legend_idx > report_idx
+        report_legend_section = text[report_legend_idx:]
+        assert "Row types" in report_legend_section
+        assert "Avg Delivered Lines/PR" not in report_legend_section
 
     def test_delivered_summary_header_order_and_no_new_modified(self):
         text = render_markdown(sample_rows())
@@ -102,14 +120,23 @@ class TestRenderMarkdown:
         text = render_markdown(sample_rows())
         assert "## Module Summary" not in text
 
-    def test_module_summary_section_rendered_between_report_and_legend(self):
+    def test_module_summary_section_rendered_between_delivered_and_report(self):
         rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
         text = render_markdown(rows)
         assert "## Module Summary" in text
-        report_idx = text.index("## Report")
+        # Module Summary now sits right after Delivered Summary, ahead of
+        # Report -- not after it.
+        summary_idx = text.index("## Delivered (Merged) Summary")
         module_idx = text.index("## Module Summary")
-        legend_idx = text.index("## Legend")
-        assert report_idx < module_idx < legend_idx
+        report_idx = text.index("## Report")
+        assert summary_idx < module_idx
+        assert module_idx < report_idx
+        # The Module Summary's own legend sits between it and Report.
+        module_legend_idx = text.index("### Legend", module_idx)
+        assert module_idx < module_legend_idx < report_idx
+        module_legend_section = text[module_legend_idx:report_idx]
+        assert "N/A row (no activity)" in module_legend_section
+        assert "Row types" not in module_legend_section
         header_line = next(l for l in text.splitlines() if l.startswith("| Module |"))
         assert header_line == (
             "| Module | Delivered PRs | Delivered Files | Delivered Lines Added | "
@@ -123,7 +150,7 @@ class TestRenderMarkdown:
     def test_module_row_excluded_from_report_table(self):
         rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
         text = render_markdown(rows)
-        report_section = text[text.index("## Report"):text.index("## Module Summary")]
+        report_section = text[text.index("## Report"):]
         assert "Comms" not in report_section
 
     def test_renders_no_activity_module_as_na_with_red_span(self):

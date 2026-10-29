@@ -43,14 +43,29 @@ class TestRenderHtml:
         html = render_html(sample_rows())
         assert "<h2>Report</h2>" in html
         assert "<h2>Delivered (Merged) Summary</h2>" in html
-        assert "<h2>Legend</h2>" in html
+        # No combined "<h2>Legend</h2>" section anymore -- each table gets
+        # its own "<h3>Legend</h3>" sub-section right below it instead.
+        assert "<h2>Legend</h2>" not in html
+        assert html.count("<h3>Legend</h3>") == 2
 
     def test_delivered_summary_section_comes_first(self):
         html = render_html(sample_rows())
         summary_idx = html.index("<h2>Delivered (Merged) Summary</h2>")
         report_idx = html.index("<h2>Report</h2>")
-        legend_idx = html.index("<h2>Legend</h2>")
-        assert summary_idx < report_idx < legend_idx
+        assert summary_idx < report_idx
+        # The Delivered Summary's own legend sits between it and Report,
+        # and must not contain Report-only columns like "Row types".
+        delivered_legend_section = html[summary_idx:report_idx]
+        assert "<h3>Legend</h3>" in delivered_legend_section
+        assert "Avg Delivered Lines/PR" in delivered_legend_section
+        assert "Row types" not in delivered_legend_section
+        # The Report table's own legend trails it (no Module Summary here)
+        # and covers only Report columns.
+        report_legend_idx = html.rfind("<h3>Legend</h3>")
+        assert report_legend_idx > report_idx
+        report_legend_section = html[report_legend_idx:]
+        assert "Row types" in report_legend_section
+        assert "Avg Delivered Lines/PR" not in report_legend_section
 
     def test_delivered_summary_headers_reordered_and_no_new_modified(self):
         html = render_html(sample_rows())
@@ -121,14 +136,26 @@ class TestRenderHtml:
         html = render_html(sample_rows())
         assert "<h2>Module Summary</h2>" not in html
 
-    def test_module_summary_section_rendered_between_report_and_legend(self):
+    def test_module_summary_section_rendered_between_delivered_and_report(self):
         rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
         html = render_html(rows)
         assert "<h2>Module Summary</h2>" in html
-        report_idx = html.index("<h2>Report</h2>")
+        # Module Summary now sits right after Delivered Summary, ahead of
+        # Report -- not after it.
+        summary_idx = html.index("<h2>Delivered (Merged) Summary</h2>")
         module_idx = html.index("<h2>Module Summary</h2>")
-        legend_idx = html.index("<h2>Legend</h2>")
-        assert report_idx < module_idx < legend_idx
+        report_idx = html.index("<h2>Report</h2>")
+        assert summary_idx < module_idx
+        assert module_idx < report_idx
+        # Module rows must not leak into the main Report table.
+        report_section = html[report_idx:]
+        assert "Comms" not in report_section
+        # The Module Summary's own legend sits between it and Report.
+        module_legend_idx = html.index("<h3>Legend</h3>", module_idx)
+        assert module_idx < module_legend_idx < report_idx
+        module_legend_section = html[module_legend_idx:report_idx]
+        assert "N/A row (no activity)" in module_legend_section
+        assert "Row types" not in module_legend_section
         assert "<th>Module</th><th>Delivered PRs</th><th>Delivered Files</th>" in html
         assert "Worked On" not in html
         assert (
@@ -145,7 +172,7 @@ class TestRenderHtml:
     def test_module_row_excluded_from_report_table(self):
         rows = sample_rows() + [_module_row("Comms", 2, 3, 40, 5, 1, 1, 7, 2)]
         html = render_html(rows)
-        report_section = html[html.index("<h2>Report</h2>"):html.index("<h2>Module Summary</h2>")]
+        report_section = html[html.index("<h2>Report</h2>"):]
         assert "Comms" not in report_section
 
     def test_renders_no_activity_module_as_na_with_red_class(self):

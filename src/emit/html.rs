@@ -1,9 +1,9 @@
 //! The `.html`/`.htm` outfile renderer: a standalone HTML document mirroring the
-//! XLSX workbook's three sections (Report, Delivered Summary, Legend),
-//! plus the same six charts as the XLSX Delivered sheet (as inline SVG)
-//! when `--charts` is set.
+//! XLSX workbook's sections -- Delivered Summary, optional Module Summary,
+//! then Report -- each with its own legend, plus the same six charts as
+//! the XLSX Delivered sheet (as inline SVG) when `--charts` is set.
 use super::charts_svg::{svg_bar_chart, svg_pie_chart};
-use super::legend::legend_columns;
+use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
@@ -19,6 +19,28 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Renders one table's own "Column | Meaning" legend as its own small
+/// `<h3>Legend</h3>` table immediately below it -- each of the three
+/// tables (Delivered (Merged) Summary, Report, Module Summary) gets its
+/// own legend covering only the columns it actually shows, instead of one
+/// combined legend at the end of the document covering every column
+/// across every table.
+fn html_legend_section(columns: &[(&'static str, &'static str)]) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "<h3>Legend</h3>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
+    );
+    for (label, desc) in columns {
+        out.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>\n",
+            html_escape(label),
+            html_escape(desc)
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+    out
+}
+
 pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 <html>
 <head>
@@ -26,7 +48,7 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 <title>LOC Report</title>
 <style>
   body { font-family: sans-serif; }
-  h1, h2 { font-family: sans-serif; }
+  h1, h2, h3 { font-family: sans-serif; }
   table { border-collapse: collapse; margin-bottom: 2em; }
   th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
   th { font-weight: bold; background-color: #f0f0f0; }
@@ -151,12 +173,14 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     out
 }
 
-/// Renders the same three sections as the XLSX workbook (Delivered
-/// Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
-/// sheet order) as a standalone HTML document, with the same shading/link
-/// colors as the XLSX output. With `charts: true`, also adds the same six
-/// charts as the XLSX Delivered sheet (right after the Delivered Summary
-/// table), as inline SVG so the HTML stays a single self-contained file.
+/// Renders the same sections as the XLSX workbook (Delivered Summary,
+/// optional Module Summary, Report -- Delivered Summary leads and Module
+/// Summary (when present) follows it directly, ahead of Report, matching
+/// the XLSX sheet order) as a standalone HTML document, with the same
+/// shading/link colors as the XLSX output. With `charts: true`, also adds
+/// the same six charts as the XLSX Delivered sheet (right after the
+/// Delivered Summary table, still ahead of Module Summary/Report), as
+/// inline SVG so the HTML stays a single self-contained file.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut out = String::new();
     out.push_str(HTML_HEAD);
@@ -193,9 +217,39 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         ));
     }
     out.push_str("</tbody>\n</table>\n");
+    out.push_str(&html_legend_section(&delivered_legend_columns()));
 
     if charts {
         out.push_str(&render_delivered_charts_html(rows));
+    }
+
+    let module_rows = module_summary_rows(rows);
+    if !module_rows.is_empty() {
+        out.push_str("<h2>Module Summary</h2>\n<table>\n<thead><tr>");
+        for h in module_summary_headers() {
+            out.push_str(&format!("<th>{}</th>", html_escape(h)));
+        }
+        out.push_str("</tr></thead>\n<tbody>\n");
+        for entry in &module_rows {
+            let class_attr = module_row_style_class(entry)
+                .map(|c| format!(" class=\"{c}\""))
+                .unwrap_or_default();
+            let delivered_prs = module_cell_u64(entry.delivered_prs);
+            let delivered_files = module_cell_u64(entry.delivered_files);
+            let delivered_added = module_cell_i64(entry.delivered_added);
+            let delivered_removed = module_cell_i64(entry.delivered_removed);
+            let delivered_net = module_cell_i64(entry.delivered_net);
+            let closed_prs = module_cell_u64(entry.closed_prs);
+            let total_added = module_cell_i64(entry.closed_added);
+            let total_removed = module_cell_i64(entry.closed_removed);
+            let total_net = module_cell_i64(entry.closed_net);
+            out.push_str(&format!(
+                "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
+                html_escape(&entry.module)
+            ));
+        }
+        out.push_str("</tbody>\n</table>\n");
+        out.push_str(&html_legend_section(&module_legend_columns()));
     }
 
     out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
@@ -232,46 +286,9 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str("</tr>\n");
     }
     out.push_str("</tbody>\n</table>\n");
+    out.push_str(&html_legend_section(&report_legend_columns()));
 
-    let module_rows = module_summary_rows(rows);
-    if !module_rows.is_empty() {
-        out.push_str("<h2>Module Summary</h2>\n<table>\n<thead><tr>");
-        for h in module_summary_headers() {
-            out.push_str(&format!("<th>{}</th>", html_escape(h)));
-        }
-        out.push_str("</tr></thead>\n<tbody>\n");
-        for entry in &module_rows {
-            let class_attr = module_row_style_class(entry)
-                .map(|c| format!(" class=\"{c}\""))
-                .unwrap_or_default();
-            let delivered_prs = module_cell_u64(entry.delivered_prs);
-            let delivered_files = module_cell_u64(entry.delivered_files);
-            let delivered_added = module_cell_i64(entry.delivered_added);
-            let delivered_removed = module_cell_i64(entry.delivered_removed);
-            let delivered_net = module_cell_i64(entry.delivered_net);
-            let closed_prs = module_cell_u64(entry.closed_prs);
-            let total_added = module_cell_i64(entry.closed_added);
-            let total_removed = module_cell_i64(entry.closed_removed);
-            let total_net = module_cell_i64(entry.closed_net);
-            out.push_str(&format!(
-                "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
-                html_escape(&entry.module)
-            ));
-        }
-        out.push_str("</tbody>\n</table>\n");
-    }
-
-    out.push_str(
-        "<h2>Legend</h2>\n<table>\n<thead><tr><th>Column</th><th>Meaning</th></tr></thead>\n<tbody>\n",
-    );
-    for (label, desc) in legend_columns() {
-        out.push_str(&format!(
-            "<tr><td>{}</td><td>{}</td></tr>\n",
-            html_escape(label),
-            html_escape(desc)
-        ));
-    }
-    out.push_str("</tbody>\n</table>\n</body>\n</html>\n");
+    out.push_str("</body>\n</html>\n");
 
     out
 }
@@ -287,7 +304,10 @@ mod tests {
         let text = render_html(&sample_rows(), false);
         assert!(text.contains("<h2>Report</h2>"));
         assert!(text.contains("<h2>Delivered (Merged) Summary</h2>"));
-        assert!(text.contains("<h2>Legend</h2>"));
+        // No combined "<h2>Legend</h2>" section anymore -- each table gets
+        // its own "<h3>Legend</h3>" sub-section right below it instead.
+        assert!(!text.contains("<h2>Legend</h2>"));
+        assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
         assert!(text.contains("<th>User</th>"));
         assert!(text.contains("<th>Added (Test)</th>"));
         assert!(text.contains("<th>Added (Production)</th>"));
@@ -308,20 +328,29 @@ mod tests {
         assert!(text.contains("class=\"file-row\""));
         assert!(text.contains("<td>GRAND TOTAL</td>"));
         assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
-        // Delivered Summary leads the document, ahead of Report/Legend.
+        // Delivered Summary leads the document, ahead of Report.
         let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
         let report_idx = text.find("<h2>Report</h2>").unwrap();
-        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
         assert!(summary_idx < report_idx);
-        assert!(report_idx < legend_idx);
         // Delivered Summary headers: Production/Test right after Delivered
-        // PRs, no New/Modified Lines Added columns.
+        // PRs, no New/Modified Lines Added columns. Its own legend
+        // (between it and Report) covers only Delivered columns.
         let summary_section = &text[summary_idx..report_idx];
         assert!(summary_section.contains(
             "<th>User</th><th>Delivered PRs</th><th>Production Lines Added</th><th>Test Lines Added</th>"
         ));
         assert!(!summary_section.contains("New Lines Added"));
         assert!(!summary_section.contains("Modified Lines Added"));
+        assert!(summary_section.contains("<h3>Legend</h3>"));
+        assert!(summary_section.contains("Avg Delivered Lines/PR"));
+        assert!(!summary_section.contains("Row types"));
+        // The Report table's own legend trails it (no Module Summary here)
+        // and covers only Report columns.
+        let report_legend_idx = text.rfind("<h3>Legend</h3>").unwrap();
+        assert!(report_legend_idx > report_idx);
+        let report_legend_section = &text[report_legend_idx..];
+        assert!(report_legend_section.contains("Row types"));
+        assert!(!report_legend_section.contains("Avg Delivered Lines/PR"));
     }
 
     #[test]
@@ -370,13 +399,26 @@ mod tests {
         assert!(text.contains(
             "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
         ));
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        // Module Summary now sits right after Delivered Summary, ahead of
+        // Report -- not after it.
+        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
         let module_idx = text.find("<h2>Module Summary</h2>").unwrap();
-        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
-        assert!(report_idx < module_idx);
-        assert!(module_idx < legend_idx);
-        let report_section = &text[report_idx..module_idx];
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        assert!(summary_idx < module_idx);
+        assert!(module_idx < report_idx);
+        // Module rows must not leak into the main Report table.
+        let report_section = &text[report_idx..];
         assert!(!report_section.contains("Comms"));
+        // The Module Summary's own legend sits between it and Report.
+        let module_legend_idx = text[module_idx..report_idx]
+            .find("<h3>Legend</h3>")
+            .unwrap()
+            + module_idx;
+        assert!(module_legend_idx > module_idx);
+        assert!(module_legend_idx < report_idx);
+        let module_legend_section = &text[module_legend_idx..report_idx];
+        assert!(module_legend_section.contains("N/A row (no activity)"));
+        assert!(!module_legend_section.contains("Row types"));
     }
 
     #[test]
@@ -431,10 +473,10 @@ mod tests {
         let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
         let charts_idx = text.find("<h3>Charts</h3>").unwrap();
         let report_idx = text.find("<h2>Report</h2>").unwrap();
-        let legend_idx = text.find("<h2>Legend</h2>").unwrap();
         assert!(summary_idx < charts_idx);
         assert!(charts_idx < report_idx);
-        assert!(report_idx < legend_idx);
+        // The Delivered Summary's own legend sits between the table and the
+        // charts, since it immediately follows the table it belongs to.
         // GRAND TOTAL row is excluded from the charts, same as XLSX, so
         // only the two real users' names appear as SVG legend/axis labels.
         // (The Report table's own GRAND TOTAL row lives after the charts

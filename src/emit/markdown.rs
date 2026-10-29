@@ -1,8 +1,9 @@
 //! The `.md`/`.markdown` outfile renderer: GitHub/Bitbucket-flavored Markdown
-//! mirroring the XLSX workbook's three sections (Report, Delivered
-//! Summary, Legend). No chart support (Markdown has no inline-image-free
+//! mirroring the XLSX workbook's sections -- Delivered Summary, optional
+//! Module Summary, then Report -- each with its own legend sub-section
+//! right after it. No chart support (Markdown has no inline-image-free
 //! way to draw one).
-use super::legend::legend_columns;
+use super::legend::{delivered_legend_columns, module_legend_columns, report_legend_columns};
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, main_row_values, main_table_headers, module_cell_i64,
@@ -29,10 +30,27 @@ fn md_table_header(headers: &[&str]) -> String {
     s
 }
 
-/// Renders the same three sections as the XLSX workbook (Delivered
-/// Summary, Report, Legend -- Delivered Summary leads, matching the XLSX
-/// sheet/HTML section order) as GitHub/Bitbucket-flavored Markdown,
-/// suitable for pasting into a wiki page or PR description.
+/// Renders one table's own "Column | Meaning" legend as a Markdown
+/// sub-section titled `### Legend`, immediately below that table -- each of
+/// the three tables (Delivered (Merged) Summary, Report, Module Summary)
+/// gets its own legend covering only the columns it actually shows,
+/// instead of one combined legend at the end of the document covering
+/// every column across every table.
+fn md_legend_section(columns: &[(&'static str, &'static str)]) -> String {
+    let mut out = String::new();
+    out.push_str("\n### Legend\n\n");
+    out.push_str(&md_table_header(&["Column", "Meaning"]));
+    for (label, desc) in columns {
+        out.push_str(&format!("| {} | {} |\n", md_escape(label), md_escape(desc)));
+    }
+    out
+}
+
+/// Renders the same sections as the XLSX workbook (Delivered Summary,
+/// optional Module Summary, Report -- Delivered Summary leads and Module
+/// Summary (when present) follows it directly, ahead of Report, matching
+/// the XLSX sheet/HTML section order) as GitHub/Bitbucket-flavored
+/// Markdown, suitable for pasting into a wiki page or PR description.
 pub(super) fn render_markdown(rows: &[Row]) -> String {
     let mut out = String::new();
     out.push_str("# LOC Report\n\n");
@@ -63,24 +81,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             "| {user_cell} | {prs} | {production_added} | {test_added} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} |\n"
         ));
     }
-
-    out.push_str("\n## Report\n\n");
-    out.push_str(&md_table_header(&main_table_headers(include_file_status)));
-    for (r, serial) in rows
-        .iter()
-        .zip(serials.iter())
-        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
-    {
-        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
-        let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
-        // "Title / File" is cell index 2; when a PR URL exists, make the
-        // title itself the clickable link straight through to Bitbucket,
-        // rather than a separate trailing link column.
-        if let Some(url) = pr_url {
-            cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
-        }
-        out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
-    }
+    out.push_str(&md_legend_section(&delivered_legend_columns()));
 
     let module_rows = module_summary_rows(rows);
     if !module_rows.is_empty() {
@@ -115,13 +116,27 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
                 "| {module_cell} | {delivered_prs} | {delivered_files} | {delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | {closed_added} | {closed_removed} | {closed_net} |\n"
             ));
         }
+        out.push_str(&md_legend_section(&module_legend_columns()));
     }
 
-    out.push_str("\n## Legend\n\n");
-    out.push_str(&md_table_header(&["Column", "Meaning"]));
-    for (label, desc) in legend_columns() {
-        out.push_str(&format!("| {} | {} |\n", md_escape(label), md_escape(desc)));
+    out.push_str("\n## Report\n\n");
+    out.push_str(&md_table_header(&main_table_headers(include_file_status)));
+    for (r, serial) in rows
+        .iter()
+        .zip(serials.iter())
+        .filter(|(r, _)| !matches!(r.row_type, RowType::Module))
+    {
+        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
+        let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
+        // "Title / File" is cell index 2; when a PR URL exists, make the
+        // title itself the clickable link straight through to Bitbucket,
+        // rather than a separate trailing link column.
+        if let Some(url) = pr_url {
+            cell_strs[2] = format!("[{}]({url})", cell_strs[2]);
+        }
+        out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
     }
+    out.push_str(&md_legend_section(&report_legend_columns()));
 
     out
 }
@@ -137,7 +152,12 @@ mod tests {
         let text = render_markdown(&sample_rows());
         assert!(text.contains("## Report"));
         assert!(text.contains("## Delivered (Merged) Summary"));
-        assert!(text.contains("## Legend"));
+        // No combined "## Legend" heading anymore -- each table gets its
+        // own "### Legend" sub-section right below it instead. (Checking
+        // for the line itself rather than the substring "## Legend",
+        // since "### Legend" also contains "## Legend" one character in.)
+        assert!(!text.lines().any(|l| l == "## Legend"));
+        assert_eq!(text.matches("### Legend").count(), 2);
         // Main report table: header row, a PR row, a file row, no
         // Delivered/Closed columns (those are their own section), and no
         // separate "PR #"/"PR Link" columns -- the PR title cell itself
@@ -158,15 +178,26 @@ mod tests {
         assert!(
             text.contains("| **GRAND TOTAL** | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.0 | 1 |")
         );
-        // Delivered Summary leads the document, ahead of Report/Legend.
+        // Delivered Summary leads the document, ahead of Report.
         let summary_idx = text.find("## Delivered (Merged) Summary").unwrap();
         let report_idx = text.find("## Report").unwrap();
-        let legend_idx = text.find("## Legend").unwrap();
         assert!(summary_idx < report_idx);
-        assert!(report_idx < legend_idx);
-        // Legend covers every column, same shared data as the table/XLSX legend.
+        // The Report table's own legend is between the Report table and the
+        // end of the document (no Module Summary here), and covers only
+        // Report columns -- not Delivered-only ones like "Avg Delivered
+        // Lines/PR".
         assert!(text.contains("| Row types |"));
         assert!(text.contains("| PR Link |"));
+        let report_legend_idx = text.rfind("### Legend").unwrap();
+        assert!(report_legend_idx > report_idx);
+        let report_legend_section = &text[report_legend_idx..];
+        assert!(!report_legend_section.contains("Avg Delivered Lines/PR"));
+        // The Delivered Summary's own legend sits between it and Report,
+        // and must not contain Report-only columns like "Row types".
+        let delivered_legend_section = &text[summary_idx..report_idx];
+        assert!(delivered_legend_section.contains("### Legend"));
+        assert!(delivered_legend_section.contains("Avg Delivered Lines/PR"));
+        assert!(!delivered_legend_section.contains("Row types"));
     }
 
     #[test]
@@ -198,14 +229,24 @@ mod tests {
         assert!(text.contains("| Comms | 2 | 3 | 40 | 5 | 35 | 1 | 7 | 1 | 6 |"));
         // A single module's totals equal the GRAND TOTAL row's.
         assert!(text.contains("| **GRAND TOTAL** | 2 | 3 | 40 | 5 | 35 | 1 | 7 | 1 | 6 |"));
-        // Module rows must not leak into the main Report table.
-        let report_idx = text.find("## Report").unwrap();
+        // Module Summary now sits right after Delivered Summary, ahead of
+        // Report -- not after it.
+        let summary_idx = text.find("## Delivered (Merged) Summary").unwrap();
         let module_idx = text.find("## Module Summary").unwrap();
-        let legend_idx = text.find("## Legend").unwrap();
-        assert!(report_idx < module_idx);
-        assert!(module_idx < legend_idx);
-        let report_section = &text[report_idx..module_idx];
+        let report_idx = text.find("## Report").unwrap();
+        assert!(summary_idx < module_idx);
+        assert!(module_idx < report_idx);
+        // Module rows must not leak into the main Report table.
+        let report_section = &text[report_idx..];
         assert!(!report_section.contains("Comms"));
+        // The Module Summary's own legend sits between it and Report.
+        let module_legend_idx =
+            text[module_idx..report_idx].find("### Legend").unwrap() + module_idx;
+        assert!(module_legend_idx > module_idx);
+        assert!(module_legend_idx < report_idx);
+        let module_legend_section = &text[module_legend_idx..report_idx];
+        assert!(module_legend_section.contains("N/A row (no activity)"));
+        assert!(!module_legend_section.contains("Row types"));
     }
 
     #[test]

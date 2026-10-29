@@ -305,10 +305,20 @@ earlier phase's tests green.
    (`dep:sqlx` + `dep:tokio`, `cargo build --features dashboard`); the
    default CLI build is unaffected. `src/dashboard/mod.rs` carries a
    module-level `#![allow(dead_code)]` until phase 2/3 add a real caller.
-2. **🟢 Scan → store wiring.** Feed `open_rows::build_open_rows`'s output
-   (and, later, the merged/closed `Row`s) into phase 1's upsert, behind a
-   plain CLI command (no server) — confirms the join/merge-on-read logic
-   against real scan data before any web code exists.
+2. **🟢 Scan → store wiring — ✅ implemented.** `src/dashboard/sync.rs`:
+   new `--dashboard-db PATH` CLI flag (gated behind the `dashboard`
+   feature, see `cli.rs`), accepting a plain file path or a full `sqlx`
+   URL. After both scan passes and row-building finish, `main.rs` filters
+   the already-built `Vec<Row>` down to `Pr`/`OpenPr` rows (every other
+   row kind — `File`/`Subtotal`/`Total`/`GrandTotal`/`Module` — is
+   skipped), maps each to a `PrRecord`, and calls phase 1's
+   `store::replace_prs` for the configured workspace. `pr_overrides` is
+   never touched by this path. Runs via a throwaway current-thread Tokio
+   runtime spun up just for the call (`sync_rows_blocking`), since
+   `main.rs` itself stays synchronous — confirms the join/merge-on-read
+   logic against real scan data before any web code exists. 4 new unit
+   tests (row filtering/mapping + a round-trip through a real SQLite
+   file), no HTTP yet.
 3. **🟡 Read-only server.** `axum` server: `GET /api/prs` (JSON) + `GET /`
    rendering a plain (non-editable) HTML table from the same data. Proves
    the async-wrapping-blocking-scan shape (§5) without the added

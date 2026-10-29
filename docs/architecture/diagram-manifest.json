@@ -11,11 +11,11 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "82c19c0db4472ab000024050a09544fb3bfc6ae0bbdabdb47ab273b20ae71b48"
+      "reviewed_hash": "aa21e0f6a5bcb25ab72c58340cef3ff62f0c6d2a426d68ae9007b3196f6b7d9c"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store (built, phase 1) + planned dashboard server.",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store (built, phase 1-2, fed via --dashboard-db) + planned dashboard server.",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
@@ -23,11 +23,12 @@
         "src/cache.rs",
         "src/dashboard/mod.rs",
         "src/dashboard/store.rs",
+        "src/dashboard/sync.rs",
         "migrations/0001_init.sql",
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "566c5bdfcb97e6ecda71af7b8e03447d8b9821614e5b4ee395b89192e366f6d0"
+      "reviewed_hash": "7f98b4482ad289aa299628aa3e472d480709d57f909dfdfbcda503200ad9729b"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -58,9 +59,12 @@
         "src/rows.rs",
         "src/emit/mod.rs",
         "src/progress.rs",
-        "src/dateutil.rs"
+        "src/dateutil.rs",
+        "src/dashboard/mod.rs",
+        "src/dashboard/sync.rs",
+        "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "9259aa664d1cd13203e9d423599dbe2ac15903a38f502bff4ee5b92e5a47e8a3"
+      "reviewed_hash": "e44ae402108ff7ff625b6ce2a6808df5e32919da91a042e78f10911ec808d055"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -83,7 +87,7 @@
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
-      "description": "End-to-end sequence diagram for one `bb_loc_report` run: config/user resolution, the merged+closed scan pass, the open-PR scan pass, row building, and emit.",
+      "description": "End-to-end sequence diagram for one `bb_loc_report` run: config/user resolution, the merged+closed scan pass, the open-PR scan pass, row building, optional --dashboard-db sync, and emit.",
       "sources": [
         "src/main.rs",
         "src/config.rs",
@@ -96,9 +100,11 @@
         "src/build_rows.rs",
         "src/open_rows.rs",
         "src/module_stats.rs",
-        "src/emit/mod.rs"
+        "src/emit/mod.rs",
+        "src/dashboard/sync.rs",
+        "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "d0027be2bc6676bed64573b8786201930c84243636179344bb5cccbe20183091"
+      "reviewed_hash": "bc36aee026015b3de22a09817607361b8395c8418adf1d6772f3ce96b3518fbb"
     }
   ]
 }

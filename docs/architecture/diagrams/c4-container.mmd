@@ -10,7 +10,7 @@ C4Container
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
     Container(dashboard_srv, "Dashboard server (PLANNED, not built)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "New subcommand. Long-running HTTP server; reuses scan.rs/open_rows.rs on a background thread. See DASHBOARD_DESIGN.md.")
-    ContainerDb(dashboard_db, "Dashboard store (phase 1 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). No HTTP/scan wiring yet -- exercised only by its own tests.")
+    ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed today via --dashboard-db + src/dashboard/sync.rs, a plain CLI flag on rust_cli -- no HTTP server yet.")
   }
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API")
@@ -24,6 +24,7 @@ C4Container
   Rel(py_cli, cache_file, "reads/writes (per repo, flushed after each)")
   Rel(rust_cli, bitbucket, "HTTPS/REST, Bearer token")
   Rel(py_cli, bitbucket, "HTTPS/REST, Bearer token")
+  Rel(rust_cli, dashboard_db, "optional --dashboard-db: replace_prs(Pr/OpenPr rows) via dashboard/sync.rs", "'dashboard' feature")
 
   Rel(user, browser, "opens dashboard URL", "PLANNED")
   Rel(browser, dashboard_srv, "GET /, GET /api/prs, PATCH /api/prs/..., POST /api/scan", "HTTP/JSON, PLANNED")

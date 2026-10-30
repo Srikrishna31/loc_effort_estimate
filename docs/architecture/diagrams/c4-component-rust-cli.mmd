@@ -24,7 +24,8 @@ C4Component
     Component(progressMod, "progress.rs", "", "TTY-aware stderr progress/status/verbose lines")
     Component(dateutilMod, "dateutil.rs", "chrono", "Timestamp parsing, since/until window checks")
     Component(dashboardSync, "dashboard/sync.rs ('dashboard' feature)", "tokio (current-thread)", "Optional --dashboard-db: filters rows to Pr/OpenPr, maps to PrRecord, drives store.rs from the sync CLI via a throwaway Tokio runtime")
-    Component(dashboardStore, "dashboard/store.rs ('dashboard' feature)", "sqlx (SQLite, Postgres-portable schema)", "connect/migrate/replace_prs/upsert_override/list_prs against prs + pr_overrides (phase 1-2 of DASHBOARD_DESIGN.md; no HTTP yet)")
+    Component(dashboardStore, "dashboard/store.rs ('dashboard' feature)", "sqlx (SQLite, Postgres-portable schema)", "connect/migrate/replace_prs/upsert_override/list_prs against prs + pr_overrides (phase 1-2 of DASHBOARD_DESIGN.md)")
+    Component(dashboardServer, "dashboard/server.rs ('dashboard' feature)", "axum + tokio (multi-thread runtime)", "`bb_loc_report dashboard` subcommand: GET / (HTML table) + GET /api/prs (JSON), both ?state=-filterable, via store::list_prs. Read-only (phase 3); editable overrides/refresh are phases 4-5.")
   }
 
   System_Ext(bitbucketApi, "Bitbucket Cloud REST API")
@@ -61,5 +62,7 @@ C4Component
   Rel(scanMod, dateutilMod, "within_window/parse_bb_ts")
   Rel(main, dashboardSync, "optional --dashboard-db: sync_rows_blocking(rows)")
   Rel(dashboardSync, dashboardStore, "replace_prs (Pr/OpenPr rows only)")
+  Rel(main, dashboardServer, "`dashboard` subcommand: serve(bind, db, workspace)")
+  Rel(dashboardServer, dashboardStore, "list_prs(workspace, state filter)")
 
   UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")

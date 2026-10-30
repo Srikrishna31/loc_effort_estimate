@@ -9,12 +9,12 @@ C4Container
     ContainerDb(cache_file, "Diffstat cache", "JSON file", "Keyed by workspace/repo/pr_id; raw per-file diffstat entries + optional line_stats. Shared format between Rust and Python.")
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
-    Container(dashboard_srv, "Dashboard server (PLANNED, not built)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "New subcommand. Long-running HTTP server; reuses scan.rs/open_rows.rs on a background thread. See DASHBOARD_DESIGN.md.")
-    ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed today via --dashboard-db + src/dashboard/sync.rs, a plain CLI flag on rust_cli -- no HTTP server yet.")
+    Container(dashboard_srv, "Dashboard server (phase 1-3 built: read-only)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (HTML table) + GET /api/prs (JSON), both ?state=-filterable, read dashboard_db only. Does not scan Bitbucket itself yet (no refresh/editable-overrides route -- phases 4-5). See DASHBOARD_DESIGN.md.")
+    ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed today via --dashboard-db + src/dashboard/sync.rs, a plain CLI flag on rust_cli; served read-only by dashboard_srv.")
   }
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API")
-  System_Ext(browser, "Web browser (PLANNED)", "Renders the dashboard's server-rendered HTML + small JS edit calls")
+  System_Ext(browser, "Web browser", "Renders the dashboard's server-rendered HTML; JS edit calls still PLANNED (phase 4)")
 
   Rel(user, rust_cli, "invokes with --config/--outfile/...", "CLI args")
   Rel(user, py_cli, "invokes with --config/--outfile/...", "CLI args")
@@ -26,10 +26,10 @@ C4Container
   Rel(py_cli, bitbucket, "HTTPS/REST, Bearer token")
   Rel(rust_cli, dashboard_db, "optional --dashboard-db: replace_prs(Pr/OpenPr rows) via dashboard/sync.rs", "'dashboard' feature")
 
-  Rel(user, browser, "opens dashboard URL", "PLANNED")
-  Rel(browser, dashboard_srv, "GET /, GET /api/prs, PATCH /api/prs/..., POST /api/scan", "HTTP/JSON, PLANNED")
-  Rel(dashboard_srv, config_file, "reads (same config as the CLI)", "PLANNED")
-  Rel(dashboard_srv, bitbucket, "HTTPS/REST via the existing scan.rs pipeline, spawn_blocking", "PLANNED")
-  Rel(dashboard_srv, dashboard_db, "reads (joined view) / upserts scan results & overrides", "PLANNED")
+  Rel(user, browser, "opens dashboard URL")
+  Rel(browser, dashboard_srv, "GET /, GET /api/prs (built) -- PATCH /api/prs/..., POST /api/scan still PLANNED", "HTTP/JSON")
+  Rel(dashboard_srv, config_file, "reads (workspace only, via --config)")
+  Rel(dashboard_srv, bitbucket, "PLANNED: HTTPS/REST via the existing scan.rs pipeline (in-app refresh, phase 5)")
+  Rel(dashboard_srv, dashboard_db, "reads joined view (list_prs); upserting overrides still PLANNED (phase 4)")
 
   UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")

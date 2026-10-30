@@ -54,6 +54,11 @@ fn run() -> Result<()> {
     let args = Args::parse();
     set_verbosity(args.quiet, args.verbose);
 
+    #[cfg(feature = "dashboard")]
+    if let Some(cli::Command::Dashboard(dashboard_args)) = &args.command {
+        return run_dashboard_server(dashboard_args);
+    }
+
     let fmt = match cli::resolve_output_format(args.outfile.as_deref()) {
         Ok(fmt) => fmt,
         Err(e) => {
@@ -206,4 +211,24 @@ fn run() -> Result<()> {
 
     emit::emit(&rows, fmt, args.outfile.as_deref(), args.charts)?;
     Ok(())
+}
+
+/// `bb_loc_report dashboard ...`: loads just enough config to know the
+/// workspace, then hands off to the read-only `axum` server
+/// (`dashboard::server::serve`) via a throwaway Tokio runtime -- same
+/// shape as `dashboard::sync::sync_rows_blocking`, since this binary has
+/// no async runtime of its own outside the `dashboard` feature.
+#[cfg(feature = "dashboard")]
+fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
+    let config = config::load_config(&args.config)?;
+    let database_url = dashboard::sync::normalize_database_url(&args.db);
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(dashboard::server::serve(
+        &args.bind,
+        &database_url,
+        &config.workspace,
+    ))
 }

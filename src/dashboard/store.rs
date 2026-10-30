@@ -55,7 +55,7 @@ pub struct OverridePatch {
 /// One row of `prs LEFT JOIN pr_overrides` -- the shape `GET /api/prs`
 /// returns (§6). `status_*`/`remarks`/`override_updated_by` are `None`
 /// when no override has ever been recorded for this PR.
-#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
 pub struct DashboardPrRow {
     pub workspace: String,
     pub repo: String,

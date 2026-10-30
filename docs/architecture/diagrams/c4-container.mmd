@@ -9,12 +9,12 @@ C4Container
     ContainerDb(cache_file, "Diffstat cache", "JSON file", "Keyed by workspace/repo/pr_id; raw per-file diffstat entries + optional line_stats. Shared format between Rust and Python.")
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
-    Container(dashboard_srv, "Dashboard server (phase 1-3 built: read-only)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (HTML table) + GET /api/prs (JSON), both ?state=-filterable, read dashboard_db only. Does not scan Bitbucket itself yet (no refresh/editable-overrides route -- phases 4-5). See DASHBOARD_DESIGN.md.")
-    ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed today via --dashboard-db + src/dashboard/sync.rs, a plain CLI flag on rust_cli; served read-only by dashboard_srv.")
+    Container(dashboard_srv, "Dashboard server (phase 1-4 built: read + edit)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (editable HTML table) + GET /api/prs (JSON) + PATCH /api/prs/{workspace}/{repo}/{pr_id} (status/color/remarks override), all against dashboard_db. Trusts an X-Forwarded-User header for attribution when present, else 'unknown' -- no app-side auth. Does not scan Bitbucket itself yet (no refresh route -- phase 5). See DASHBOARD_DESIGN.md.")
+    ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed today via --dashboard-db + src/dashboard/sync.rs, a plain CLI flag on rust_cli; read and written by dashboard_srv.")
   }
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API")
-  System_Ext(browser, "Web browser", "Renders the dashboard's server-rendered HTML; JS edit calls still PLANNED (phase 4)")
+  System_Ext(browser, "Web browser", "Renders the dashboard's server-rendered HTML; edits each row's status/color/remarks inline via a small vanilla-JS fetch() PATCH on change (§7)")
 
   Rel(user, rust_cli, "invokes with --config/--outfile/...", "CLI args")
   Rel(user, py_cli, "invokes with --config/--outfile/...", "CLI args")

@@ -319,10 +319,21 @@ earlier phase's tests green.
    logic against real scan data before any web code exists. 4 new unit
    tests (row filtering/mapping + a round-trip through a real SQLite
    file), no HTTP yet.
-3. **🟡 Read-only server.** `axum` server: `GET /api/prs` (JSON) + `GET /`
-   rendering a plain (non-editable) HTML table from the same data. Proves
-   the async-wrapping-blocking-scan shape (§5) without the added
-   complexity of mutation/concurrency handling yet.
+3. **🟢 Read-only server — ✅ implemented.** New `bb_loc_report dashboard`
+   subcommand (`cli.rs::Command::Dashboard`/`DashboardArgs`: `--config`,
+   `--bind` default `127.0.0.1:8080` loopback-only, `--db` default
+   `dashboard.sqlite`), wired in `main.rs::run_dashboard_server` via a
+   multi-thread Tokio runtime calling `dashboard::server::serve`.
+   `src/dashboard/server.rs`: `axum` router serving `GET /api/prs` (JSON,
+   reusing `DashboardPrRow`, now also `Deserialize` for round-trip tests)
+   and `GET /` (a plain, non-editable, escaped HTML table), both
+   `?state=open|merged|closed`-filterable against `store::list_prs`. Does
+   not scan Bitbucket or touch `pr_overrides` — serves whatever the store
+   already has, populated separately via phase 2's `--dashboard-db`. 4 new
+   unit tests (JSON shape, state filter, HTML escaping) plus a manual
+   end-to-end smoke test (binary start → `GET /` 200, `GET /api/prs`
+   `[]`). Proves the async-wrapping-blocking-scan shape (§5) without the
+   added complexity of mutation/concurrency handling yet.
 4. **🟡 Editable overrides.** Add `PATCH /api/prs/{...}` + the status/
    remarks editing UI (§7). This is the phase that actually delivers the
    user's ask.

@@ -3,7 +3,7 @@
   "diagrams": [
     {
       "file": "diagrams/c4-context.mmd",
-      "description": "System context: users, bb_loc_report, Bitbucket Cloud API, filesystem, planned Grafana/dashboard integration.",
+      "description": "System context: users, bb_loc_report (incl. its built read-only dashboard server), Bitbucket Cloud API, filesystem, planned Grafana integration.",
       "sources": [
         "src/main.rs",
         "src/config.rs",
@@ -11,11 +11,11 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "aa21e0f6a5bcb25ab72c58340cef3ff62f0c6d2a426d68ae9007b3196f6b7d9c"
+      "reviewed_hash": "75a9efdc179f199e1450091b8d50ff9607301871ff166384e6f359363e6e5760"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store (built, phase 1-2, fed via --dashboard-db) + planned dashboard server.",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-3, read-only; editable overrides/refresh still planned).",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
@@ -24,11 +24,12 @@
         "src/dashboard/mod.rs",
         "src/dashboard/store.rs",
         "src/dashboard/sync.rs",
+        "src/dashboard/server.rs",
         "migrations/0001_init.sql",
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "7f98b4482ad289aa299628aa3e472d480709d57f909dfdfbcda503200ad9729b"
+      "reviewed_hash": "3fe3ca6d797a1570eab146056f36816514d949c0c9c500e3e512fb3044252194"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -62,9 +63,10 @@
         "src/dateutil.rs",
         "src/dashboard/mod.rs",
         "src/dashboard/sync.rs",
-        "src/dashboard/store.rs"
+        "src/dashboard/store.rs",
+        "src/dashboard/server.rs"
       ],
-      "reviewed_hash": "e44ae402108ff7ff625b6ce2a6808df5e32919da91a042e78f10911ec808d055"
+      "reviewed_hash": "e747d5320b25662a9a6028d6062141af62ef7bcaf291423303a8c32981e279e5"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -104,7 +106,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "bc36aee026015b3de22a09817607361b8395c8418adf1d6772f3ce96b3518fbb"
+      "reviewed_hash": "c9a90a73ed959a24fe866b37bcc28188b1969f5b2e5d1cf8398b9b7d2a3ff3ed"
     }
   ]
 }

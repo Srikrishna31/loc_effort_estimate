@@ -1,4 +1,6 @@
 use clap::Parser;
+#[cfg(feature = "dashboard")]
+use clap::Subcommand;
 use std::fmt;
 use std::path::Path;
 
@@ -94,6 +96,14 @@ pub fn resolve_output_format(outfile: Option<&str>) -> Result<OutputFormat, Stri
 #[derive(Debug, Parser)]
 #[command(author, version, about, long_about = None, verbatim_doc_comment)]
 pub struct Args {
+    /// (requires building with `--features dashboard`) run the read-only
+    /// dashboard HTTP server instead of a one-shot scan+report; see
+    /// DASHBOARD_DESIGN.md. With no subcommand, every flag below behaves
+    /// exactly as before (the normal report run)
+    #[cfg(feature = "dashboard")]
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
     #[arg(long, default_value = "report_settings.yaml")]
     pub config: String,
 
@@ -196,6 +206,39 @@ pub struct Args {
     #[cfg(feature = "dashboard")]
     #[arg(long)]
     pub dashboard_db: Option<String>,
+}
+
+#[cfg(feature = "dashboard")]
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Serve the dashboard store read-only over HTTP: `GET /` (HTML
+    /// table) and `GET /api/prs` (JSON), both optionally filtered with
+    /// `?state=open|merged|closed`. Does not scan Bitbucket itself --
+    /// populate the database first with a normal run's `--dashboard-db`
+    /// (phase 5 will add an in-app refresh button; see
+    /// DASHBOARD_DESIGN.md §10).
+    Dashboard(DashboardArgs),
+}
+
+#[cfg(feature = "dashboard")]
+#[derive(Debug, clap::Args)]
+pub struct DashboardArgs {
+    /// same config file as a normal run; only `workspace` is used, to
+    /// scope which rows are served
+    #[arg(long, default_value = "report_settings.yaml")]
+    pub config: String,
+
+    /// address:port to listen on; defaults to loopback-only so "local
+    /// on-demand" doesn't accidentally become network-exposed before
+    /// anyone's thought about auth (see DASHBOARD_DESIGN.md §11)
+    #[arg(long, default_value = "127.0.0.1:8080")]
+    pub bind: String,
+
+    /// the dashboard SQLite database to serve (plain file path, or a
+    /// full sqlx connection URL); must already exist and contain data
+    /// written by a prior `--dashboard-db` run
+    #[arg(long, default_value = "dashboard.sqlite")]
+    pub db: String,
 }
 
 #[cfg(test)]

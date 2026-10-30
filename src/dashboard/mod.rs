@@ -11,16 +11,17 @@
 //! behind a plain CLI flag (`--dashboard-db`), proving the join/merge-on-
 //! read logic against real scan data.
 //!
-//! Phase 3 (`server`): a read-only `axum` server (`bb_loc_report
-//! dashboard`) over the same store -- `GET /` (HTML) and `GET /api/prs`
-//! (JSON), both state-filterable. Doesn't scan Bitbucket itself; the
-//! database is populated separately via `--dashboard-db` (phase 2) until
-//! phase 5 adds an in-app refresh button.
+//! Phase 3 (`server`): an `axum` server (`bb_loc_report dashboard`) over
+//! the same store -- `GET /` (HTML) and `GET /api/prs` (JSON), both
+//! state-filterable.
 //!
-//! `store::upsert_override` has no caller yet outside its own tests --
-//! that's phase 4 (editable overrides, needs the HTTP `PATCH` endpoint).
-//! Remove this `allow` once that wiring lands.
-#![allow(dead_code)]
+//! Phase 4 (`server::patch_pr`): `PATCH /api/prs/{workspace}/{repo}/
+//! {pr_id}` edits one PR's `status_text`/`status_color`/`remarks`
+//! override via `store::upsert_override`, plus a small vanilla-JS sprinkle
+//! in the `GET /` HTML (§7) so each row is directly editable. Neither
+//! route scans Bitbucket itself; the database is populated separately via
+//! `--dashboard-db` (phase 2) until phase 5 adds an in-app refresh
+//! button.
 
 pub mod server;
 pub mod store;

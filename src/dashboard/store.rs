@@ -207,6 +207,37 @@ pub async fn list_prs(
     Ok(rows)
 }
 
+/// The same joined read as `list_prs`, narrowed to one PR -- `None` if
+/// `workspace/repo/pr_id` isn't in `prs` (e.g. never scanned, or scanned
+/// under a different repo/id). Used by `PATCH /api/prs/{...}` (server.rs)
+/// both to reject edits against a PR that was never scanned -- an
+/// override row with no matching `prs` row would be silently invisible
+/// forever, since every read joins FROM `prs` -- and to return the
+/// merged row the edit produced.
+pub async fn get_pr(
+    pool: &SqlitePool,
+    workspace: &str,
+    repo: &str,
+    pr_id: i64,
+) -> Result<Option<DashboardPrRow>> {
+    let row = sqlx::query_as::<_, DashboardPrRow>(
+        "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.pr_state, \
+                p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
+                o.status_text, o.status_color, o.remarks, \
+                o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
+         FROM prs p \
+         LEFT JOIN pr_overrides o USING (workspace, repo, pr_id) \
+         WHERE p.workspace = ? AND p.repo = ? AND p.pr_id = ?",
+    )
+    .bind(workspace)
+    .bind(repo)
+    .bind(pr_id)
+    .fetch_optional(pool)
+    .await
+    .with_context(|| format!("fetching pr {workspace}/{repo}/{pr_id}"))?;
+    Ok(row)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -422,5 +453,46 @@ mod tests {
         let pool = test_pool().await;
         let rows = list_prs(&pool, "aevainc", None).await.unwrap();
         assert!(rows.is_empty());
+    }
+
+    #[tokio::test]
+    async fn get_pr_returns_none_for_an_unknown_pr() {
+        let pool = test_pool().await;
+        replace_prs(&pool, "aevainc", &[record("eve", 1, "Alice", "open", 20)])
+            .await
+            .unwrap();
+
+        assert!(get_pr(&pool, "aevainc", "eve", 2).await.unwrap().is_none());
+        assert!(
+            get_pr(&pool, "other-workspace", "eve", 1)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn get_pr_returns_the_joined_row_including_its_override() {
+        let pool = test_pool().await;
+        replace_prs(&pool, "aevainc", &[record("eve", 1, "Alice", "open", 20)])
+            .await
+            .unwrap();
+        upsert_override(
+            &pool,
+            "aevainc",
+            "eve",
+            1,
+            &OverridePatch {
+                status_text: Some("Blocked".to_string()),
+                updated_at: "2026-01-03T00:00:00Z".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+        assert_eq!(row.user_name, "Alice");
+        assert_eq!(row.status_text.as_deref(), Some("Blocked"));
     }
 }

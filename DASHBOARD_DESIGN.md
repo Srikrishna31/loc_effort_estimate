@@ -334,10 +334,25 @@ earlier phase's tests green.
    end-to-end smoke test (binary start → `GET /` 200, `GET /api/prs`
    `[]`). Proves the async-wrapping-blocking-scan shape (§5) without the
    added complexity of mutation/concurrency handling yet.
-4. **🟡 Editable overrides.** Add `PATCH /api/prs/{...}` + the status/
-   remarks editing UI (§7). This is the phase that actually delivers the
-   user's ask.
-5. **🟢 Manual refresh.** `POST /api/scan` + `GET /api/scan/status` wired
+4. **🟢 Editable overrides — ✅ implemented.** `src/dashboard/store.rs`:
+   new `get_pr` (phase 1's joined query narrowed to one PR, used to
+   reject edits on a PR the store has never seen and to return the
+   merged row after a write). `src/dashboard/server.rs`: `PATCH
+   /api/prs/{workspace}/{repo}/{pr_id}` (any subset of `status_text`/
+   `status_color`/`remarks`, matching §6's partial-update contract;
+   trusts `X-Forwarded-User` when present else `"unknown"`, per §8) calls
+   `store::upsert_override` then `get_pr`, returning the updated row as
+   JSON (404 if the PR was never scanned). `GET /`'s HTML table (§7) is
+   now editable: each row carries `data-workspace`/`data-repo`/
+   `data-pr-id`, status/color/remarks render as `<input>`s, and a small
+   delegated-event `<script>` block `fetch()`es the `PATCH` on change
+   (`alert()` on failure) — no SPA/build step added. 3 new unit tests
+   (partial-update semantics, header-vs-default attribution, 404 for an
+   unscanned PR) plus a manual end-to-end smoke test against the real
+   binary (seeded SQLite row → `PATCH` with a `#rrggbb` color and a
+   remark → `GET /api/prs` reflects it → `PATCH` on an unknown PR → 404).
+   This is the phase that actually delivers the user's ask.
+5. **🔴 Manual refresh.** `POST /api/scan` + `GET /api/scan/status` wired
    to the existing blocking scan via `spawn_blocking`, with the
    in-progress guard (§5).
 6. **Later, only if/when needed:** SSO header-trust wiring (§8), a

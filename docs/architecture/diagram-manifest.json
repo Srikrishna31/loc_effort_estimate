@@ -3,7 +3,7 @@
   "diagrams": [
     {
       "file": "diagrams/c4-context.mmd",
-      "description": "System context: users, bb_loc_report (incl. its built dashboard server -- read + editable overrides, phase 1-4), Bitbucket Cloud API, filesystem, planned Grafana integration.",
+      "description": "System context: users, bb_loc_report (incl. its built dashboard server -- read + editable overrides + refresh + Grafana-ready pagination/token gate, phase 1-6), Bitbucket Cloud API, filesystem, planned Grafana integration.",
       "sources": [
         "src/main.rs",
         "src/config.rs",
@@ -11,11 +11,11 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "820cd4c8d7fe948e01c54c2e364ce58885a215d2d0f3df8051b129444a7f4e2b"
+      "reviewed_hash": "a5e549e40cf0fa40f4b0b8af4f22f4cf62886cbeed00cfe4e5e79bc6723bb8db"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-5: read + editable overrides + in-app refresh).",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-6: read + editable overrides + in-app refresh + paginated/token-gated GET /api/prs for Grafana).",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
@@ -30,7 +30,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "7b93081002ea3616d7589a623b48ce339bdec1f0d4f3063002e35856eeaefa24"
+      "reviewed_hash": "88081420d60710e58ab7ff27127335e1149c67c8d989060d6f039042cfe5f52f"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -68,7 +68,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "189d898dc64f995a91e5d7f88d7992d18fae2e4686039efc8eec125ea8d7a337"
+      "reviewed_hash": "de4da2b9db98a9b008e827ba26cb201ff51c6ea92063f42ec15f0720da1455fb"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -108,7 +108,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "6c91ba13309e1e249e64cc5e7e1edcb4af7106d21198d9c849bfb5329f08c6d6"
+      "reviewed_hash": "3af587439d40d6acddf8e5bf880e9cd5a231f963cd91f8dc837d4eb7417b07e3"
     }
   ]
 }

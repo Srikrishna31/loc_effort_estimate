@@ -220,6 +220,10 @@ fn run() -> Result<()> {
 /// runtime of its own outside the `dashboard` feature. `BB_API_TOKEN` is
 /// required up front (not just lazily on the first `POST /api/scan`)
 /// since a server that can never honor "Refresh" isn't worth starting.
+/// `DASHBOARD_API_TOKEN` is optional (§9 phase 6): when set, it gates
+/// `GET /api/prs` for external BI consumers (e.g. Grafana); unset, that
+/// route stays open like every other one, matching the "small, trusted"
+/// zero-config default.
 ///
 /// The `BitbucketClient` (wrapping a `reqwest::blocking::Client`) is
 /// built here, *before* the Tokio runtime exists -- `reqwest::blocking`
@@ -237,6 +241,7 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         std::process::exit(1);
     };
     let client = BitbucketClient::new(&token)?;
+    let api_token = std::env::var("DASHBOARD_API_TOKEN").ok();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -246,5 +251,6 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         &database_url,
         config,
         client,
+        api_token,
     ))
 }

@@ -212,12 +212,16 @@ pub struct Args {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Serve the dashboard store over HTTP: `GET /` (HTML table) and
-    /// `GET /api/prs` (JSON), both optionally filtered with
-    /// `?state=open|merged|closed`; `PATCH /api/prs/{workspace}/{repo}/
-    /// {pr_id}` edits one PR's status/remarks override; `POST /api/scan`
-    /// re-runs the scan pipeline in the background (`GET
+    /// `GET /api/prs` (JSON, paginated via `?limit=&offset=` with an
+    /// `X-Total-Count` response header -- Grafana's JSON API/Infinity
+    /// datasource feed, DASHBOARD_DESIGN.md §9), both optionally filtered
+    /// with `?state=open|merged|closed`; `PATCH /api/prs/{workspace}/
+    /// {repo}/{pr_id}` edits one PR's status/remarks override; `POST
+    /// /api/scan` re-runs the scan pipeline in the background (`GET
     /// /api/scan/status` polls it) -- requires `BB_API_TOKEN` in the
-    /// environment, same as a normal run. See DASHBOARD_DESIGN.md §10.
+    /// environment, same as a normal run. Set `DASHBOARD_API_TOKEN` to
+    /// require `Authorization: Bearer <token>` on `GET /api/prs` only
+    /// (optional, unset by default). See DASHBOARD_DESIGN.md §10.
     Dashboard(DashboardArgs),
 }
 

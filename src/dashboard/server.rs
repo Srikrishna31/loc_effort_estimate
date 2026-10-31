@@ -1,9 +1,11 @@
-//! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 5: an `axum` server over
+//! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 6: an `axum` server over
 //! the store phases 1/2 already populate. `GET /` renders a
 //! server-rendered HTML table; `GET /api/prs` returns the same joined
-//! rows as JSON, doubling as the future Grafana JSON-datasource feed per
-//! §9; `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
-//! `status_text`/`status_color`/`remarks` override, trusting an
+//! rows as JSON, paginated (`?limit=&offset=`, via an `X-Total-Count`
+//! response header) and optionally token-gated (`DASHBOARD_API_TOKEN`) now
+//! that it also serves as Grafana's JSON API/Infinity datasource feed per
+//! §9 (phase 6); `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits
+//! one PR's `status_text`/`status_color`/`remarks` override, trusting an
 //! `X-Forwarded-User` header for `updated_by` when a reverse proxy sets
 //! one (§8), falling back to `"unknown"` otherwise -- no app-side auth
 //! code. `POST /api/scan` (phase 5, §5/§6) re-runs the existing blocking
@@ -13,7 +15,7 @@
 //! concurrent writers; `GET /api/scan/status` polls the same handle.
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
@@ -26,6 +28,14 @@ use super::store::{self, DashboardPrRow, OverridePatch};
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
 
+/// `GET /api/prs`'s default page size and the hard cap on `?limit=`
+/// (DASHBOARD_DESIGN.md §9) -- generous enough that a small/medium
+/// workspace never needs to think about paging at all, but bounded so a
+/// BI tool can't accidentally ask for the whole table in one request
+/// against a large deployment.
+const DEFAULT_PAGE_LIMIT: i64 = 200;
+const MAX_PAGE_LIMIT: i64 = 1000;
+
 #[derive(Clone)]
 struct AppState {
     pool: SqlitePool,
@@ -33,6 +43,14 @@ struct AppState {
     config: Config,
     client: BitbucketClient,
     scan: ScanHandle,
+    /// §9 phase 6 hardening: when set (from `DASHBOARD_API_TOKEN`), `GET
+    /// /api/prs` requires `Authorization: Bearer <token>`. `None` (the
+    /// default) skips the check entirely -- same zero-config, "small,
+    /// trusted" posture as every other route (§1/§8); this only exists
+    /// because `/api/prs` may now be hit by an external BI tool instead of
+    /// just the single trusted browser session the rest of the app
+    /// assumes.
+    api_token: Option<String>,
 }
 
 /// Opens `database_url` (must already exist/contain data -- `GET`/
@@ -45,12 +63,15 @@ struct AppState {
 /// every other route, exactly as before. `client` must be built by the
 /// caller *before* entering the Tokio runtime -- `reqwest::blocking`
 /// panics (debug builds) if constructed from a thread that already has
-/// a runtime entered, so `serve` cannot build it itself.
+/// a runtime entered, so `serve` cannot build it itself. `api_token`
+/// (from `DASHBOARD_API_TOKEN`, optional) gates `GET /api/prs` only --
+/// see `AppState::api_token`'s doc comment.
 pub(crate) async fn serve(
     bind: &str,
     database_url: &str,
     config: Config,
     client: BitbucketClient,
+    api_token: Option<String>,
 ) -> Result<()> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
@@ -62,6 +83,7 @@ pub(crate) async fn serve(
         config,
         client,
         scan: ScanHandle::new(),
+        api_token,
     });
 
     let app = build_router(state);
@@ -91,6 +113,43 @@ fn state_filter(params: &HashMap<String, String>) -> Option<&str> {
     params.get("state").map(String::as_str)
 }
 
+/// `?limit=&offset=` for `GET /api/prs` (§9): missing/unparsable falls
+/// back to the default; `limit` is clamped into `1..=MAX_PAGE_LIMIT` and
+/// `offset` into `0..` so a malformed value degrades to "something
+/// reasonable" rather than a `400` -- this is a read-only BI feed, not
+/// worth rejecting requests over.
+fn parse_pagination(params: &HashMap<String, String>) -> (i64, i64) {
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(DEFAULT_PAGE_LIMIT)
+        .clamp(1, MAX_PAGE_LIMIT);
+    let offset = params
+        .get("offset")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0)
+        .max(0);
+    (limit, offset)
+}
+
+/// §9 phase 6: `401` unless `state.api_token` is unset (no auth
+/// configured -- the default) or the request's `Authorization: Bearer
+/// <token>` header matches it exactly.
+fn check_api_token(state: &AppState, headers: &HeaderMap) -> Option<Response> {
+    let Some(expected) = &state.api_token else {
+        return None;
+    };
+    let provided = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if provided == Some(expected.as_str()) {
+        None
+    } else {
+        Some((StatusCode::UNAUTHORIZED, "invalid or missing API token").into_response())
+    }
+}
+
 /// `500` with a message -- every handler's fallback for a store error
 /// that isn't a normal "not found"/"bad request" outcome (those get a
 /// more specific status from the handler itself).
@@ -105,12 +164,38 @@ async fn fetch_rows(
     store::list_prs(&state.pool, &state.workspace, state_filter(params)).await
 }
 
+/// `GET /api/prs` (§9, phase 6): token-gated (see `check_api_token`),
+/// paginated via `?limit=&offset=` (see `parse_pagination`) with the
+/// unsliced total row count surfaced as an `X-Total-Count` response
+/// header so a paging client doesn't need a second request to know when
+/// it has reached the end.
 async fn dashboard_json(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    match fetch_rows(&state, &params).await {
-        Ok(rows) => Json(rows).into_response(),
+    if let Some(unauthorized) = check_api_token(&state, &headers) {
+        return unauthorized;
+    }
+    let (limit, offset) = parse_pagination(&params);
+    match store::list_prs_page(
+        &state.pool,
+        &state.workspace,
+        state_filter(&params),
+        limit,
+        offset,
+    )
+    .await
+    {
+        Ok((rows, total)) => {
+            let mut response = Json(rows).into_response();
+            response.headers_mut().insert(
+                HeaderName::from_static("x-total-count"),
+                HeaderValue::from_str(&total.to_string())
+                    .unwrap_or_else(|_| HeaderValue::from_static("0")),
+            );
+            response
+        }
         Err(e) => internal_error("error listing PRs", e),
     }
 }
@@ -444,8 +529,19 @@ mod tests {
     /// `serve`'s doc comment): `BitbucketClient::for_tests` wraps a
     /// `reqwest::blocking::Client`, which panics (debug builds) if built
     /// directly on a thread that already has a Tokio runtime entered --
-    /// which every `#[tokio::test]` body's thread does.
+    /// which every `#[tokio::test]` body's thread does. `api_token: None`
+    /// matches production's zero-config default; pass `Some(..)` only in
+    /// tests that specifically exercise §9's token gate.
     async fn test_state(pool: SqlitePool, workspace: &str, base_url: &str) -> Arc<AppState> {
+        test_state_with_token(pool, workspace, base_url, None).await
+    }
+
+    async fn test_state_with_token(
+        pool: SqlitePool,
+        workspace: &str,
+        base_url: &str,
+        api_token: Option<&str>,
+    ) -> Arc<AppState> {
         let workspace = workspace.to_string();
         let base_url = base_url.to_string();
         let client = tokio::task::spawn_blocking(move || {
@@ -459,6 +555,7 @@ mod tests {
             workspace,
             client,
             scan: ScanHandle::new(),
+            api_token: api_token.map(str::to_string),
         })
     }
 
@@ -537,6 +634,113 @@ mod tests {
         let parsed: Vec<DashboardPrRow> = serde_json::from_slice(&body).unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].pr_id, 2);
+    }
+
+    #[tokio::test]
+    async fn api_prs_reports_total_count_header_and_honors_limit() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prs?limit=1")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let total_count = response
+            .headers()
+            .get("x-total-count")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        assert_eq!(total_count.as_deref(), Some("2"));
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let parsed: Vec<DashboardPrRow> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed.len(), 1, "limit=1 must slice the page to one row");
+    }
+
+    #[tokio::test]
+    async fn api_prs_offset_skips_rows_already_seen() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prs?limit=1&offset=1")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let parsed: Vec<DashboardPrRow> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed.len(), 1);
+        // seeded_app orders by updated_on DESC; pr_id 2 (2026-01-03) comes
+        // first, so offset=1 must land on pr_id 1 (2026-01-01).
+        assert_eq!(parsed[0].pr_id, 1);
+    }
+
+    #[tokio::test]
+    async fn api_prs_rejects_requests_without_the_configured_token() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state =
+            test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+        let app = build_router(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prs")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn api_prs_accepts_the_correct_bearer_token() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state =
+            test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+        let app = build_router(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prs")
+                    .header("authorization", "Bearer secret")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn api_prs_rejects_a_mismatched_bearer_token() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state =
+            test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+        let app = build_router(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/prs")
+                    .header("authorization", "Bearer wrong")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

@@ -207,6 +207,54 @@ pub async fn list_prs(
     Ok(rows)
 }
 
+/// The paginated variant `GET /api/prs` uses (`DASHBOARD_DESIGN.md` §9):
+/// identical rows/ordering/filtering to `list_prs`, sliced by
+/// `LIMIT`/`OFFSET`, plus the total matching row count (computed over the
+/// *unsliced* result) so a paging BI client -- Grafana's JSON API/Infinity
+/// datasource plugin, or anything else consuming this feed -- can tell how
+/// many pages remain without a second, separate request. `list_prs` itself
+/// is untouched (still used by `GET /` and by every existing caller/test)
+/// since the HTML view has no pagination UI and doesn't need one yet.
+pub async fn list_prs_page(
+    pool: &SqlitePool,
+    workspace: &str,
+    state_filter: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<DashboardPrRow>, i64)> {
+    let rows = sqlx::query_as::<_, DashboardPrRow>(
+        "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.pr_state, \
+                p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
+                o.status_text, o.status_color, o.remarks, \
+                o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
+         FROM prs p \
+         LEFT JOIN pr_overrides o USING (workspace, repo, pr_id) \
+         WHERE p.workspace = ? AND (? IS NULL OR p.pr_state = ?) \
+         ORDER BY p.updated_on DESC \
+         LIMIT ? OFFSET ?",
+    )
+    .bind(workspace)
+    .bind(state_filter)
+    .bind(state_filter)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+    .context("listing a page of dashboard prs")?;
+
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM prs p WHERE p.workspace = ? AND (? IS NULL OR p.pr_state = ?)",
+    )
+    .bind(workspace)
+    .bind(state_filter)
+    .bind(state_filter)
+    .fetch_one(pool)
+    .await
+    .context("counting dashboard prs")?;
+
+    Ok((rows, total))
+}
+
 /// The same joined read as `list_prs`, narrowed to one PR -- `None` if
 /// `workspace/repo/pr_id` isn't in `prs` (e.g. never scanned, or scanned
 /// under a different repo/id). Used by `PATCH /api/prs/{...}` (server.rs)
@@ -333,6 +381,54 @@ mod tests {
         let open = list_prs(&pool, "aevainc", Some("open")).await.unwrap();
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].pr_id, 1);
+    }
+
+    #[tokio::test]
+    async fn list_prs_page_slices_rows_and_reports_the_unsliced_total() {
+        let pool = test_pool().await;
+        replace_prs(
+            &pool,
+            "aevainc",
+            &[
+                record("eve", 1, "Alice", "open", 1),
+                record("eve", 2, "Alice", "open", 2),
+                record("eve", 3, "Alice", "open", 3),
+            ],
+        )
+        .await
+        .unwrap();
+
+        let (page, total) = list_prs_page(&pool, "aevainc", None, 2, 0).await.unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!(
+            total, 3,
+            "total must reflect all matching rows, not just the page"
+        );
+
+        let (page2, total2) = list_prs_page(&pool, "aevainc", None, 2, 2).await.unwrap();
+        assert_eq!(page2.len(), 1);
+        assert_eq!(total2, 3);
+    }
+
+    #[tokio::test]
+    async fn list_prs_page_total_respects_the_state_filter() {
+        let pool = test_pool().await;
+        replace_prs(
+            &pool,
+            "aevainc",
+            &[
+                record("eve", 1, "Alice", "open", 1),
+                record("eve", 2, "Alice", "merged", 2),
+            ],
+        )
+        .await
+        .unwrap();
+
+        let (page, total) = list_prs_page(&pool, "aevainc", Some("open"), 50, 0)
+            .await
+            .unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(total, 1);
     }
 
     #[tokio::test]

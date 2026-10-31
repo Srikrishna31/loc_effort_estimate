@@ -272,11 +272,13 @@ autoincrementing id, so there's nothing to reconcile when moving
 backends.
 
 Once centralized, `GET /api/prs` is already Grafana's simplest on-ramp
-(its JSON API / infinity datasource plugin can read it directly); a
-native Postgres data source is the more idiomatic path once the DB
-itself is centralized, and needs no schema change to adopt — just a
-Grafana-side data source + query, which is out of scope for this
-document (§0).
+(its JSON API / infinity datasource plugin can read it directly) —
+phase 6 (§10) hardens that same endpoint with pagination and an
+optional bearer token ahead of the migration, since both are useful
+regardless of backend; a native Postgres data source is the more
+idiomatic path once the DB itself is centralized, and needs no schema
+change to adopt — just a Grafana-side data source + query, which is
+out of scope for this document (§0).
 
 If/when the team outgrows "manual refresh, single in-process guard"
 (§5), revisit with a real job queue (e.g. a `scan_runs` table tracking
@@ -372,10 +374,32 @@ earlier phase's tests green.
    tests (`ScanHandle` start/finish-ok/finish-err, idle status, 409 on a
    concurrent request, and a `mockito`-backed end-to-end scan writing rows
    into the store).
-6. **Later, only if/when needed:** SSO header-trust wiring (§8), a
-   Grafana-facing endpoint/data source (§9), merged/closed history in the
-   same dashboard (today's scope is open/WIP PRs per the original ask),
-   a real job queue if refresh needs to run concurrently with itself.
+6. **🟢 Harden `GET /api/prs` for Grafana use — ✅ implemented.** Rather
+   than a dedicated Grafana-only endpoint (which §9 explicitly calls out
+   of scope until a Postgres migration), this phase hardens the existing
+   `GET /api/prs` feed that §9 already identified as Grafana's on-ramp
+   (its JSON API/Infinity datasource plugin reads arbitrary JSON arrays
+   directly): `src/dashboard/store.rs`'s new `list_prs_page` adds
+   `LIMIT`/`OFFSET` slicing plus an unsliced total-row count, exposed via
+   `GET /api/prs?limit=&offset=` (`server.rs`, default limit 200, hard
+   cap 1000) and an `X-Total-Count` response header so a paging BI client
+   doesn't need a second request to know when it has reached the end.
+   Field shape is already uniform JSON (every `DashboardPrRow` field is
+   always present, `null` rather than omitted, so column auto-detection
+   sees the same keys on every row). A new optional `DASHBOARD_API_TOKEN`
+   env var gates `GET /api/prs` only (`Authorization: Bearer <token>`,
+   `401` if configured and missing/wrong) now that this feed may be hit
+   by something other than the single trusted browser session the rest
+   of the app assumes (§8); unset (the default) skips the check, same
+   zero-config posture as everywhere else. `GET /`, `PATCH`, and `POST
+   /api/scan` are unaffected. 7 new tests (pagination slicing + total
+   count at the store layer; `X-Total-Count` header, `limit`/`offset`
+   behavior, and all three token-gate outcomes at the HTTP layer).
+7. **Later, only if/when needed:** SSO header-trust wiring (§8), merged/
+   closed history in the same dashboard (today's scope is open/WIP PRs
+   per the original ask), a real job queue if refresh needs to run
+   concurrently with itself, a native Postgres-backed Grafana data source
+   once the store itself moves off SQLite (§9).
 
 ---
 

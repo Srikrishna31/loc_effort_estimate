@@ -602,3 +602,47 @@ fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn xlsx_share_of_effort_charts_are_pareto_not_pie() {
+    // The two "Share of..." charts used to be one-slice-per-user pie
+    // charts; they're now Pareto charts (a column series combined with a
+    // cumulative-% line series on a secondary axis). Assert the chart XML
+    // has no `<c:pieChart>` at all, and that exactly the expected two
+    // `<c:lineChart>` elements (one per Pareto chart's cumulative-%
+    // series) are present alongside the bar charts.
+    let path = std::env::temp_dir().join("bb_loc_report_test_pareto_chart_shape.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), true).unwrap();
+    let chart_xml = all_chart_xml(&path);
+
+    assert!(!chart_xml.contains("<c:pieChart>"));
+    assert_eq!(chart_xml.matches("<c:lineChart>").count(), 2);
+    assert!(chart_xml.contains("Cumulative %"));
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_writes_sorted_cumulative_helper_columns() {
+    // Columns 13-15 and 16-18 are the hidden Pareto helper columns the
+    // two combo charts above read their sorted-descending categories,
+    // values, and cumulative fractions from.
+    let path = std::env::temp_dir().join("bb_loc_report_test_pareto_helper_columns.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), true).unwrap();
+
+    let mut workbook = open_xlsx(&path);
+    use calamine::{Data, Reader};
+    let range = workbook.worksheet_range("Delivered").unwrap();
+    let mut rows = range.rows();
+    let _header = rows.next().unwrap();
+    let first_user_row = rows.next().unwrap();
+
+    // Both helper blocks' cumulative fraction (columns 15 and 18) must
+    // reach exactly 1.0 by the last user row -- checked here on the first
+    // data row since the fixture's dominant user ends up sorted first
+    // with a 100% share.
+    assert!(matches!(first_user_row[15], Data::Float(f) if f == 1.0));
+    assert!(matches!(first_user_row[18], Data::Float(f) if f == 1.0));
+
+    let _ = std::fs::remove_file(&path);
+}

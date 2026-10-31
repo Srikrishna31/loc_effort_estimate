@@ -2,7 +2,7 @@
 //! XLSX workbook's sections -- Delivered Summary, optional Module Summary,
 //! then Report -- each with its own legend, plus the same seven charts as
 //! the XLSX Delivered sheet (as inline SVG) when `--charts` is set.
-use super::charts_svg::{svg_bar_chart, svg_pie_chart};
+use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
 };
@@ -10,7 +10,7 @@ use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
-    module_summary_rows, row_style_class,
+    module_summary_rows, pareto_sort_and_accumulate, row_style_class,
 };
 use crate::rows::{Row, RowType};
 
@@ -94,10 +94,12 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 /// The same seven charts as the XLSX Delivered sheet (see
 /// `write_delivered_charts`), rendered as inline SVG instead of XLSX
 /// native charts: added-vs-removed volume, merged-vs-closed PR split,
-/// each user's share of total delivered effort, a new-vs-modified
-/// breakdown, and each user's share of total effort (merged + closed
-/// combined). All exclude the GRAND TOTAL row, same as XLSX, so per-user
-/// bars/slices aren't dwarfed by the sum of everyone.
+/// each user's share of total delivered effort (as a Pareto chart: bars
+/// sorted descending by share + a cumulative-% line closing at 100%), a
+/// new-vs-modified breakdown, and each user's share of total effort
+/// (merged + closed combined, also a Pareto chart). All exclude the
+/// GRAND TOTAL row, same as XLSX, so per-user bars aren't dwarfed by the
+/// sum of everyone.
 fn render_delivered_charts_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
     if summary.len() <= 1 {
@@ -143,11 +145,20 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
         0,
     ));
 
-    out.push_str(&svg_pie_chart(
-        "Share of Total Delivered Effort by User",
-        &categories,
-        &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
-    ));
+    {
+        let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+            &categories,
+            &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
+        );
+        out.push_str(&svg_pareto_chart(
+            "Share of Total Delivered Effort by User",
+            &sorted_cats,
+            &sorted_vals,
+            &cumulative,
+            "Lines of Code",
+            0,
+        ));
+    }
 
     out.push_str(&svg_bar_chart(
         "New vs Modified Lines Added by User",
@@ -197,11 +208,20 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
         0,
     ));
 
-    out.push_str(&svg_pie_chart(
-        "Share of Total Effort (Merged + Closed) by User",
-        &categories,
-        &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
-    ));
+    {
+        let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+            &categories,
+            &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
+        );
+        out.push_str(&svg_pareto_chart(
+            "Share of Total Effort (Merged + Closed) by User",
+            &sorted_cats,
+            &sorted_vals,
+            &cumulative,
+            "Lines of Code",
+            0,
+        ));
+    }
 
     out.push_str("</div>\n");
     out

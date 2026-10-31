@@ -182,8 +182,10 @@ pub struct Args {
     pub no_module_summary: bool,
 
     /// skip scanning/rendering the "Open/WIP PRs" table (full diffstat for
-    /// every tracked user's still-open pull requests); fetched and shown
-    /// by default, so this is the opt-out
+    /// every tracked user's still-open pull requests, including drafts --
+    /// Bitbucket reports a draft PR's state as OPEN too, so this table
+    /// already counts them); fetched and shown by default, so this is the
+    /// opt-out
     #[arg(long)]
     pub no_open_prs: bool,
 

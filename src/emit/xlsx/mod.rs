@@ -14,7 +14,7 @@ use super::legend::{
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, main_table_headers,
-    module_summary_headers, module_summary_rows,
+    module_summary_headers, module_summary_rows, pareto_sort_and_accumulate,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -495,6 +495,13 @@ fn write_delivered_sheet(
     let mut grand = (
         0u64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64,
     );
+    // Collected alongside the main per-user columns so the two Pareto
+    // charts' sorted-descending-with-cumulative-% helper columns (13-15,
+    // 16-18, written after this loop) can be built from the same data
+    // without a second pass over `rows`.
+    let mut pareto_users: Vec<String> = Vec::new();
+    let mut delivered_total_change_vals: Vec<f64> = Vec::new();
+    let mut total_effort_change_vals: Vec<f64> = Vec::new();
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         let delivered_prs = r.delivered_prs.unwrap_or(0);
         let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
@@ -516,6 +523,9 @@ fn write_delivered_sheet(
         write_cell_opt_i64(sheet, next_row, 10, r.lines_added_new, None)?;
         write_cell_opt_i64(sheet, next_row, 11, r.lines_added_modified, None)?;
         write_cell_i64(sheet, next_row, 12, r.lines_total_change, None)?;
+        pareto_users.push(r.user.clone());
+        delivered_total_change_vals.push(r.delivered_lines_total_change.unwrap_or(0) as f64);
+        total_effort_change_vals.push(r.lines_total_change as f64);
         grand.0 += delivered_prs;
         grand.1 += r.lines_added_production.unwrap_or(0);
         grand.2 += r.lines_added_test.unwrap_or(0);
@@ -553,8 +563,36 @@ fn write_delivered_sheet(
     write_cell_opt_i64(sheet, next_row, 11, Some(grand.9), Some(grand_total_fmt))?;
     write_cell_i64(sheet, next_row, 12, grand.10, Some(grand_total_fmt))?;
 
-    let widths: [f64; 13] = [
-        20.0, 14.0, 18.0, 16.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0, 22.0,
+    // Chart-only helper columns 13-15 and 16-18: the same per-user names
+    // and "Delivered Total Change"/"Total Change (Merged + Closed)"
+    // values as columns 0/7/12 above, but sorted descending by value with
+    // a running cumulative-share fraction alongside -- what the two
+    // Pareto charts in `write_delivered_charts` plot their bars and
+    // cumulative-% line from (a native XLSX chart can only reference real
+    // sheet cells, so the sort/accumulate has to be materialized here
+    // rather than computed chart-side). Mirrors
+    // `pareto_sort_and_accumulate`'s use in the HTML/SVG renderer exactly,
+    // so both outputs agree.
+    let (sorted_users_a, sorted_vals_a, cumulative_a) =
+        pareto_sort_and_accumulate(&pareto_users, &delivered_total_change_vals);
+    let (sorted_users_b, sorted_vals_b, cumulative_b) =
+        pareto_sort_and_accumulate(&pareto_users, &total_effort_change_vals);
+    for (i, user) in sorted_users_a.iter().enumerate() {
+        let row = 1 + i as u32;
+        write_cell_str(sheet, row, 13, user, None)?;
+        write_cell_opt_f64(sheet, row, 14, Some(sorted_vals_a[i]), None)?;
+        write_cell_opt_f64(sheet, row, 15, Some(cumulative_a[i]), None)?;
+    }
+    for (i, user) in sorted_users_b.iter().enumerate() {
+        let row = 1 + i as u32;
+        write_cell_str(sheet, row, 16, user, None)?;
+        write_cell_opt_f64(sheet, row, 17, Some(sorted_vals_b[i]), None)?;
+        write_cell_opt_f64(sheet, row, 18, Some(cumulative_b[i]), None)?;
+    }
+
+    let widths: [f64; 19] = [
+        20.0, 14.0, 18.0, 16.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0, 22.0, 20.0, 18.0,
+        14.0, 20.0, 18.0, 14.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
@@ -564,9 +602,16 @@ fn write_delivered_sheet(
     // shared.rs, which the Markdown/HTML renderers use to drop them from
     // display); hide the columns here too rather than deleting them, so
     // write_delivered_charts below still has real cells to point its
-    // series at.
+    // series at. Columns 13-18 are the Pareto helper columns above --
+    // chart-only in the same sense, never meant for display.
     sheet.set_column_hidden(10)?;
     sheet.set_column_hidden(11)?;
+    sheet.set_column_hidden(13)?;
+    sheet.set_column_hidden(14)?;
+    sheet.set_column_hidden(15)?;
+    sheet.set_column_hidden(16)?;
+    sheet.set_column_hidden(17)?;
+    sheet.set_column_hidden(18)?;
     sheet.set_column_hidden(12)?;
 
     if charts && last_user_row >= 1 {

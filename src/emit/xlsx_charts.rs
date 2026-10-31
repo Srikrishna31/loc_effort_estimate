@@ -7,11 +7,14 @@ use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 /// Seven charts covering different aspects of the same per-user Delivered
 /// data, stacked vertically starting at column K (past the data columns):
 /// added-vs-removed volume, merged-vs-closed PR split, each user's share of
-/// total delivered effort, a new-vs-modified breakdown of what they added,
-/// an average-lines-per-PR column chart, a test-vs-production breakdown of
-/// what they added, and each user's share of total effort (merged +
-/// closed combined). All exclude the GRAND TOTAL row so per-user
-/// bars/slices aren't dwarfed by the sum of everyone.
+/// total delivered effort (as a Pareto chart: a column series sorted
+/// descending, combined via `Chart::combine` with a line series on a
+/// secondary 0-100% axis for the running cumulative percentage), a
+/// new-vs-modified breakdown of what they added, an average-lines-per-PR
+/// column chart, a test-vs-production breakdown of what they added, and
+/// each user's share of total effort (merged + closed combined, also a
+/// Pareto chart). All exclude the GRAND TOTAL row so per-user bars aren't
+/// dwarfed by the sum of everyone.
 pub(super) fn write_delivered_charts(
     sheet: &mut rust_xlsxwriter::Worksheet,
     last_user_row: u32,
@@ -69,25 +72,59 @@ pub(super) fn write_delivered_charts(
     pr_split.y_axis().set_name("PR Count").set_num_format("0");
     sheet.insert_chart(16, chart_col, &pr_split)?;
 
-    // No set_num_format() here: Excel/LibreOffice apply a data label's
-    // num_format to BOTH show_value and show_percentage, so a plain
-    // "#,##0" format mangles the 0-1 percentage fraction (e.g. 0.75 rounds
-    // down to "1") instead of leaving the percentage in its own default
-    // "0%"-style format.
-    let mut contribution_share_label = ChartDataLabel::new();
-    contribution_share_label.show_percentage().show_value();
+    // Pareto chart: a column series (per-user "Delivered Total Change",
+    // sorted descending -- see the hidden helper columns 13-15 written by
+    // `write_delivered_sheet` via `pareto_sort_and_accumulate`) combined
+    // with a line series on a secondary 0-100% axis for the running
+    // cumulative share, closing out at exactly 100% on the last bar.
+    // Replaces the old one-slice-per-user pie chart, which got unreadable
+    // as the user count grew.
+    let mut pareto_bar_label = ChartDataLabel::new();
+    pareto_bar_label.show_value().set_num_format("#,##0");
 
-    let mut contribution_share = Chart::new(ChartType::Pie);
-    contribution_share
+    let mut delivered_effort_bars = Chart::new(ChartType::Column);
+    delivered_effort_bars
         .add_series()
         .set_name("Delivered Total Change")
-        .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 7, last_user_row, 7))
-        .set_data_label(&contribution_share_label);
-    contribution_share
+        .set_categories(("Delivered", 1, 13, last_user_row, 13))
+        .set_values(("Delivered", 1, 14, last_user_row, 14))
+        .set_data_label(&pareto_bar_label);
+    delivered_effort_bars
         .title()
         .set_name("Share of Total Delivered Effort by User");
-    sheet.insert_chart(32, chart_col, &contribution_share)?;
+    delivered_effort_bars
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    delivered_effort_bars.x_axis().set_name("User");
+    delivered_effort_bars
+        .y_axis()
+        .set_name("Lines of Code")
+        .set_num_format("#,##0");
+
+    // Same no-num_format caveat as the data-label comment elsewhere: a
+    // data label's num_format affects show_value's rendering directly
+    // here (there's no show_percentage involved), so "0%" is safe and
+    // intentional on this line series.
+    let mut pareto_line_label = ChartDataLabel::new();
+    pareto_line_label.show_value().set_num_format("0%");
+
+    let mut delivered_effort_cumulative = Chart::new(ChartType::Line);
+    delivered_effort_cumulative
+        .add_series()
+        .set_name("Cumulative %")
+        .set_categories(("Delivered", 1, 13, last_user_row, 13))
+        .set_values(("Delivered", 1, 15, last_user_row, 15))
+        .set_data_label(&pareto_line_label)
+        .set_secondary_axis(true);
+
+    delivered_effort_bars.combine(&delivered_effort_cumulative);
+    delivered_effort_bars
+        .y2_axis()
+        .set_name("Cumulative %")
+        .set_num_format("0%")
+        .set_min(0.0)
+        .set_max(1.0);
+    sheet.insert_chart(32, chart_col, &delivered_effort_bars)?;
 
     let mut new_vs_modified = Chart::new(ChartType::ColumnStacked);
     new_vs_modified
@@ -164,22 +201,51 @@ pub(super) fn write_delivered_charts(
         .set_num_format("#,##0");
     sheet.insert_chart(80, chart_col, &test_vs_production)?;
 
-    // Same no-num_format caveat as `contribution_share` above: a data
-    // label's num_format applies to both show_value and show_percentage.
-    let mut total_effort_share_label = ChartDataLabel::new();
-    total_effort_share_label.show_percentage().show_value();
+    // Same Pareto construction as `delivered_effort_bars` above, over the
+    // sorted-and-accumulated "Total Change (Merged + Closed)" helper
+    // columns 16-18.
+    let mut total_effort_bar_label = ChartDataLabel::new();
+    total_effort_bar_label.show_value().set_num_format("#,##0");
 
-    let mut total_effort_share = Chart::new(ChartType::Pie);
-    total_effort_share
+    let mut total_effort_bars = Chart::new(ChartType::Column);
+    total_effort_bars
         .add_series()
         .set_name("Total Change (Merged + Closed)")
-        .set_categories(("Delivered", 1, 0, last_user_row, 0))
-        .set_values(("Delivered", 1, 12, last_user_row, 12))
-        .set_data_label(&total_effort_share_label);
-    total_effort_share
+        .set_categories(("Delivered", 1, 16, last_user_row, 16))
+        .set_values(("Delivered", 1, 17, last_user_row, 17))
+        .set_data_label(&total_effort_bar_label);
+    total_effort_bars
         .title()
         .set_name("Share of Total Effort (Merged + Closed) by User");
-    sheet.insert_chart(96, chart_col, &total_effort_share)?;
+    total_effort_bars
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    total_effort_bars.x_axis().set_name("User");
+    total_effort_bars
+        .y_axis()
+        .set_name("Lines of Code")
+        .set_num_format("#,##0");
+
+    let mut total_effort_line_label = ChartDataLabel::new();
+    total_effort_line_label.show_value().set_num_format("0%");
+
+    let mut total_effort_cumulative = Chart::new(ChartType::Line);
+    total_effort_cumulative
+        .add_series()
+        .set_name("Cumulative %")
+        .set_categories(("Delivered", 1, 16, last_user_row, 16))
+        .set_values(("Delivered", 1, 18, last_user_row, 18))
+        .set_data_label(&total_effort_line_label)
+        .set_secondary_axis(true);
+
+    total_effort_bars.combine(&total_effort_cumulative);
+    total_effort_bars
+        .y2_axis()
+        .set_name("Cumulative %")
+        .set_num_format("0%")
+        .set_min(0.0)
+        .set_max(1.0);
+    sheet.insert_chart(96, chart_col, &total_effort_bars)?;
 
     Ok(())
 }

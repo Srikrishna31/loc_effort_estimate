@@ -424,6 +424,17 @@ earlier phase's tests green.
    Postgres-backed Grafana data source once the store itself moves off
    SQLite (§9).
 
+**Draft PRs are already included, no code change needed.** Bitbucket
+Cloud reports a draft pull request's `state` as `OPEN`, identical to a
+regular in-review PR — `draft` is a separate boolean on the PR resource
+that this tool has never read. Since the open-PR scan
+(`scan::match_open_prs_in_repo`) filters only on `state=OPEN`, draft PRs
+already flow through unchanged into both the CLI's "Open/WIP PRs" table
+and the dashboard board's counts/totals today. There is no `is_draft`
+flag or `[draft]` tag anywhere in the row/render pipeline to visually
+tell a draft apart from a regular open PR — confirmed, during the
+2026-10-30 session, to be intentionally out of scope rather than a gap.
+
 ---
 
 ## 11. Open questions for phase-1 kickoff

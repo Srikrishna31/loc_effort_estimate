@@ -13,6 +13,7 @@ users:
   - "{11eff9a7-91d1-4ed5-9447-acdd7d391bed}"
   - "{7702be58-fd63-4207-8c8a-c39c0c463dd1}"
   - "{ab68e035-9a0b-45da-876a-6f007b3eb86f}"
+  - "{c534245b-a751-42cf-9283-73f152930110}"
   # - "{756d88d2-662b-40f1-a29d-7e8d01ac2233}"
   # - "adityag101"
   # -
@@ -22,6 +23,12 @@ users:
 # Optional date filter (ISO 8601). Null disables the bound.
 since: null   # e.g. "2025-01-01"
 until: null   # e.g. "2025-12-31"
+
+# Only match PRs whose destination branch matches one of these glob
+# patterns; --dest-branch on the CLI adds to this list (additive, not
+# override). Omit this key entirely to match every destination branch.
+dest_branch_patterns:
+  - master
 
 # Glob patterns (matched against the full file path and against its
 # basename) of files to drop from every LOC total. Omit this key entirely

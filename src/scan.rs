@@ -435,6 +435,12 @@ fn scan_open_repo(
 /// `merged_on`, so this is the closest equivalent Bitbucket exposes), and
 /// the early-stop-once-older-than-`since` optimization still holds since
 /// the listing is still sorted by `-updated_on`.
+///
+/// Draft pull requests are included here with no special-casing: Bitbucket
+/// reports a draft PR's `state` as `OPEN` too (`draft` is a separate
+/// boolean this tool doesn't read), so filtering on `state=OPEN` alone
+/// already counts them into the "Open/WIP PRs" table/dashboard board —
+/// see `DASHBOARD_DESIGN.md` §10's "Draft PRs" note.
 fn match_open_prs_in_repo(
     client: &BitbucketClient,
     workspace: &str,

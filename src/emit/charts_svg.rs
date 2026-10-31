@@ -1,7 +1,7 @@
-//! Hand-rolled inline SVG bar/pie charts used by the HTML renderer (no JS,
-//! no external resources, so the HTML report stays a single file), mirroring
-//! the native XLSX charts in `xlsx_charts.rs` exactly (same titles, same
-//! colors, same data).
+//! Hand-rolled inline SVG bar/Pareto charts used by the HTML renderer (no
+//! JS, no external resources, so the HTML report stays a single file),
+//! mirroring the native XLSX charts in `xlsx_charts.rs` exactly (same
+//! titles, same colors, same data).
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -258,90 +258,227 @@ pub(super) fn svg_bar_chart(
     s
 }
 
-/// A pie chart as an inline SVG, with each slice labeled by its percentage
-/// share of the total and its absolute value (matching the XLSX pie
-/// chart's `show_percentage()` + `show_value()` data labels).
-pub(super) fn svg_pie_chart(title: &str, categories: &[String], values: &[f64]) -> String {
-    let width = 620.0_f64;
-    let height = 340.0_f64;
-    let cx = 190.0_f64;
-    let cy = 180.0_f64;
-    let r = 130.0_f64;
+/// Excel's typical cumulative-line color for a Pareto chart (a dark red),
+/// deliberately distinct from `CHART_COLORS[0]` (used for the bars) so the
+/// line reads clearly against them.
+const PARETO_LINE_COLOR: &str = "#C00000";
 
-    let total: f64 = values.iter().sum();
-    let total = if total <= 0.0 { 1.0 } else { total };
+/// A Pareto chart as an inline SVG: one bar per category against a
+/// primary (left) value axis, plus a cumulative-percentage line against a
+/// secondary (right) 0-100% axis, connecting each category's running
+/// share of the total and closing out at exactly 100% on the last bar.
+/// `categories`/`values`/`cumulative_fractions` must already be sorted
+/// descending by value with cumulative shares computed -- see
+/// `shared::pareto_sort_and_accumulate`, which both this and the XLSX
+/// combo chart in `xlsx_charts.rs` are built from, so the two stay in
+/// sync. Replaces the old one-slice-per-user pie chart: unlike a pie this
+/// scales to any number of users (the chart just gets taller, not more
+/// crowded) and the line additionally answers "how many people account
+/// for N% of the total", which a pie can't show at all.
+pub(super) fn svg_pareto_chart(
+    title: &str,
+    categories: &[String],
+    values: &[f64],
+    cumulative_fractions: &[f64],
+    y_axis_label: &str,
+    decimals: usize,
+) -> String {
+    let width = 640.0_f64;
+    let margin_left = 70.0_f64;
+    let margin_right = 55.0_f64;
+    let margin_top = 40.0_f64;
+    let base_margin_bottom = 90.0_f64;
+    let plot_w = width - margin_left - margin_right;
+    let plot_h = 380.0_f64 - margin_top - base_margin_bottom;
+
+    // Same long-label accommodation as svg_bar_chart: grow the bottom
+    // margin (not the plot area) to fit a rotated long category name.
+    let longest_label_chars = categories
+        .iter()
+        .map(|c| c.chars().count())
+        .max()
+        .unwrap_or(0);
+    let approx_label_px = longest_label_chars as f64 * 6.5;
+    let rotated_label_drop = approx_label_px * 30f64.to_radians().sin();
+    let margin_bottom = base_margin_bottom.max(14.0 + rotated_label_drop + 6.0 + 10.0 + 20.0 + 8.0);
+    let height = margin_top + plot_h + margin_bottom;
+
+    let n = categories.len().max(1);
+    let raw_max_val = values.iter().copied().fold(0.0_f64, f64::max);
+    let raw_max_val = if raw_max_val <= 0.0 { 1.0 } else { raw_max_val };
+    let step = nice_axis_step(raw_max_val, 5);
+    let axis_max = (raw_max_val / step).ceil() * step;
+    let tick_count = (axis_max / step).round() as u32;
 
     let mut s = String::new();
     s.push_str(&format!(
         "<svg viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
     ));
     s.push_str(&format!(
-        "<text x=\"{tx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",
-        tx = width / 2.0,
+        "<text x=\"{cx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",
+        cx = width / 2.0,
         title = html_escape(title)
     ));
 
-    // A slice spanning (close to) the full circle degenerates under the
-    // "move-to-center, arc, close" path below, since its start and end
-    // points coincide -- draw it as a plain circle instead.
-    let full_circle_count = values.iter().filter(|v| **v > 0.0).count();
-    if full_circle_count == 1 {
-        let slice_idx = values.iter().position(|v| *v > 0.0).unwrap_or(0);
-        let color = CHART_COLORS[slice_idx % CHART_COLORS.len()];
+    // Left (primary) axis: gridlines + value tick labels for the bars.
+    for tick in 0..=tick_count {
+        let val = tick as f64 * step;
+        let y = margin_top + plot_h - (val / axis_max) * plot_h;
         s.push_str(&format!(
-            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{color}\"/>\n"
+            "<line x1=\"{margin_left}\" y1=\"{y:.1}\" x2=\"{x2}\" y2=\"{y:.1}\" stroke=\"#e0e0e0\"/>\n",
+            x2 = margin_left + plot_w
         ));
         s.push_str(&format!(
-            "<text x=\"{cx:.1}\" y=\"{cy:.1}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#fff\">100% ({value})</text>\n",
-            value = format_scaled_value(values[slice_idx], 0)
+            "<text x=\"{tx}\" y=\"{ty:.1}\" text-anchor=\"end\" font-size=\"10\">{label}</text>\n",
+            tx = margin_left - 6.0,
+            ty = y + 3.0,
+            label = format_scaled_value(val, decimals)
         ));
-    } else {
-        let mut start_angle = -std::f64::consts::FRAC_PI_2;
-        for (i, v) in values.iter().enumerate() {
-            let frac = v / total;
-            let sweep = frac * std::f64::consts::TAU;
-            let end_angle = start_angle + sweep;
-            let x1 = cx + r * start_angle.cos();
-            let y1 = cy + r * start_angle.sin();
-            let x2 = cx + r * end_angle.cos();
-            let y2 = cy + r * end_angle.sin();
-            let large_arc = if sweep > std::f64::consts::PI { 1 } else { 0 };
-            let color = CHART_COLORS[i % CHART_COLORS.len()];
-            if *v > 0.0 {
-                s.push_str(&format!(
-                    "<path d=\"M {cx:.1},{cy:.1} L {x1:.2},{y1:.2} A {r},{r} 0 {large_arc} 1 {x2:.2},{y2:.2} Z\" fill=\"{color}\"/>\n"
-                ));
-                let mid_angle = start_angle + sweep / 2.0;
-                let label_r = r * 0.65;
-                let lx = cx + label_r * mid_angle.cos();
-                let ly = cy + label_r * mid_angle.sin();
-                let pct = (frac * 100.0).round();
-                if pct > 0.0 {
-                    s.push_str(&format!(
-                        "<text x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"11\" fill=\"#fff\">{pct:.0}% ({value})</text>\n",
-                        value = format_scaled_value(*v, 0)
-                    ));
-                }
-            }
-            start_angle = end_angle;
-        }
+    }
+    // Right (secondary) axis: fixed 0/20/40/60/80/100% ticks for the
+    // cumulative line -- no gridlines of its own, to avoid doubling up
+    // with the primary axis's.
+    for pct_tick in 0..=5 {
+        let frac = pct_tick as f64 * 0.2;
+        let y = margin_top + plot_h - frac * plot_h;
+        s.push_str(&format!(
+            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" text-anchor=\"start\" font-size=\"10\">{label:.0}%</text>\n",
+            tx = margin_left + plot_w + 6.0,
+            ty = y + 3.0,
+            label = frac * 100.0
+        ));
     }
 
-    let legend_x = cx + r + 30.0;
-    let mut legend_y = cy - r + 10.0;
-    for (i, cat) in categories.iter().enumerate() {
-        let color = CHART_COLORS[i % CHART_COLORS.len()];
+    s.push_str(&format!(
+        "<line x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        x = margin_left,
+        top = margin_top,
+        bottom = margin_top + plot_h
+    ));
+    s.push_str(&format!(
+        "<line x1=\"{x:.1}\" y1=\"{top}\" x2=\"{x:.1}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        x = margin_left + plot_w,
+        top = margin_top,
+        bottom = margin_top + plot_h
+    ));
+    s.push_str(&format!(
+        "<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
+        x1 = margin_left,
+        x2 = margin_left + plot_w,
+        y = margin_top + plot_h
+    ));
+    if !y_axis_label.is_empty() {
         s.push_str(&format!(
-            "<rect x=\"{legend_x:.1}\" y=\"{legend_y:.1}\" width=\"10\" height=\"10\" fill=\"{color}\"/>\n"
+            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" transform=\"rotate(-90 {tx:.1},{ty:.1})\">{label}</text>\n",
+            tx = 14.0,
+            ty = margin_top + plot_h / 2.0,
+            label = html_escape(y_axis_label)
         ));
+    }
+    s.push_str(&format!(
+        "<text x=\"{tx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" transform=\"rotate(90 {tx:.1},{ty:.1})\">Cumulative %</text>\n",
+        tx = width - 12.0,
+        ty = margin_top + plot_h / 2.0
+    ));
+
+    let group_w = plot_w / n as f64;
+    let bar_w = group_w * 0.6;
+    let mut points: Vec<(f64, f64)> = Vec::with_capacity(categories.len());
+    for (i, cat) in categories.iter().enumerate() {
+        let group_x = margin_left + i as f64 * group_w;
+        let v = values.get(i).copied().unwrap_or(0.0);
+        let bar_h = (v / axis_max) * plot_h;
+        let bar_x = group_x + (group_w - bar_w) / 2.0;
+        let bar_top = margin_top + plot_h - bar_h;
         s.push_str(&format!(
-            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"11\">{cat}</text>\n",
-            tx = legend_x + 14.0,
-            ty = legend_y + 9.0,
+            "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+            color = CHART_COLORS[0]
+        ));
+        if v > 0.0 {
+            s.push_str(&format!(
+                "<text x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\">{label}</text>\n",
+                lx = bar_x + bar_w / 2.0,
+                ly = bar_top - 3.0,
+                label = format_scaled_value(v, decimals)
+            ));
+        }
+        let label_x = group_x + group_w / 2.0;
+        let label_y = margin_top + plot_h + 14.0;
+        s.push_str(&format!(
+            "<text x=\"{label_x:.1}\" y=\"{label_y:.1}\" text-anchor=\"end\" font-size=\"10\" transform=\"rotate(-30 {label_x:.1},{label_y:.1})\">{cat}</text>\n",
             cat = html_escape(cat)
         ));
-        legend_y += 16.0;
+
+        let frac = cumulative_fractions
+            .get(i)
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        points.push((group_x + group_w / 2.0, margin_top + plot_h - frac * plot_h));
     }
+
+    // Cumulative-% line + point markers, drawn after the bars so the line
+    // reads on top of them rather than being occluded by a tall bar.
+    if points.len() == 1 {
+        s.push_str(&format!(
+            "<circle cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n",
+            px = points[0].0,
+            py = points[0].1
+        ));
+    } else if !points.is_empty() {
+        let poly = points
+            .iter()
+            .map(|(x, y)| format!("{x:.1},{y:.1}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        s.push_str(&format!(
+            "<polyline points=\"{poly}\" fill=\"none\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n"
+        ));
+        for (px, py) in &points {
+            s.push_str(&format!(
+                "<circle cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n"
+            ));
+        }
+    }
+    for (i, (px, py)) in points.iter().enumerate() {
+        let pct = cumulative_fractions.get(i).copied().unwrap_or(0.0) * 100.0;
+        s.push_str(&format!(
+            "<text x=\"{px:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"{PARETO_LINE_COLOR}\">{pct:.0}%</text>\n",
+            ly = py - 8.0
+        ));
+    }
+
+    // Legend: the bar series (named after the value axis) and the
+    // cumulative-% line.
+    let legend_y = height - 25.0;
+    let mut legend_x = margin_left;
+    let bar_series_name = if y_axis_label.is_empty() {
+        "Value"
+    } else {
+        y_axis_label
+    };
+    s.push_str(&format!(
+        "<rect x=\"{legend_x:.1}\" y=\"{legend_y:.1}\" width=\"10\" height=\"10\" fill=\"{color}\"/>\n",
+        color = CHART_COLORS[0]
+    ));
+    s.push_str(&format!(
+        "<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"11\">{name}</text>\n",
+        tx = legend_x + 14.0,
+        ty = legend_y + 9.0,
+        name = html_escape(bar_series_name)
+    ));
+    legend_x += 20.0 + (bar_series_name.len() as f64 * 6.0) + 20.0;
+    s.push_str(&format!(
+        "<line x1=\"{x1:.1}\" y1=\"{y:.1}\" x2=\"{x2:.1}\" y2=\"{y:.1}\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n",
+        x1 = legend_x,
+        x2 = legend_x + 10.0,
+        y = legend_y + 5.0
+    ));
+    s.push_str(&format!(
+        "<text x=\"{tx:.1}\" y=\"{ty:.1}\" font-size=\"11\">Cumulative %</text>\n",
+        tx = legend_x + 14.0,
+        ty = legend_y + 9.0
+    ));
 
     s.push_str("</svg>\n");
     s
@@ -352,28 +489,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn svg_pie_chart_single_nonzero_slice_draws_a_full_circle() {
-        // A single user with 100% of the total is the degenerate case for
-        // the "move-to-center, arc, close" path construction (start and end
-        // points of the arc coincide) -- must fall back to a plain <circle>
-        // instead of silently rendering nothing.
-        let svg = svg_pie_chart(
+    fn svg_pareto_chart_single_category_draws_a_single_point() {
+        let svg = svg_pareto_chart(
             "Share",
-            &["Only User".to_string(), "Zero User".to_string()],
-            &[100.0, 0.0],
+            &["Only User".to_string()],
+            &[100.0],
+            &[1.0],
+            "Lines of Code",
+            0,
         );
         assert!(svg.contains("<circle"));
-        assert!(!svg.contains("<path"));
+        assert!(!svg.contains("<polyline"));
         assert!(svg.contains("100%"));
     }
 
     #[test]
-    fn svg_pie_chart_multiple_slices_draws_paths() {
-        let svg = svg_pie_chart("Share", &["A".to_string(), "B".to_string()], &[75.0, 25.0]);
-        assert!(svg.contains("<path"));
-        assert!(!svg.contains("<circle"));
+    fn svg_pareto_chart_sorts_and_draws_cumulative_line_reaching_100_percent() {
+        let svg = svg_pareto_chart(
+            "Share",
+            &["B".to_string(), "A".to_string()],
+            &[75.0, 25.0],
+            &[0.75, 1.0],
+            "Lines of Code",
+            0,
+        );
+        assert!(svg.contains("<rect"));
+        assert!(svg.contains("<polyline"));
         assert!(svg.contains("75%"));
-        assert!(svg.contains("25%"));
+        assert!(svg.contains("100%"));
+        assert!(svg.contains("Cumulative %"));
     }
 
     #[test]

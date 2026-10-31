@@ -456,6 +456,52 @@ pub(super) fn delivered_summary_rows(
     result
 }
 
+/// Sorts `(category, value)` pairs by value descending (stable, so ties
+/// keep their original relative order) and computes each entry's running
+/// share of the total as a 0-1 fraction -- feeds a Pareto chart's bars +
+/// cumulative-%-line series in both the XLSX combo chart
+/// (`xlsx_charts::write_delivered_charts`) and the inline SVG renderer
+/// (`charts_svg::svg_pareto_chart`), replacing the old one-slice-per-user
+/// pie chart (which got unreadable as the user count grew). The final
+/// fraction is forced to exactly `1.0` whenever the total is positive,
+/// guarding against floating-point summation drift (e.g. summing to
+/// `0.9999999999999999` instead of `1.0`) so the line visibly closes out
+/// at 100% on the last bar, as a Pareto chart's cumulative line should.
+/// Returns three parallel vectors the same length as `categories`/
+/// `values`; an empty input yields three empty vectors, and an all-zero
+/// `values` yields a cumulative fraction of `0.0` throughout (the
+/// division by `total` is guarded).
+pub(super) fn pareto_sort_and_accumulate(
+    categories: &[String],
+    values: &[f64],
+) -> (Vec<String>, Vec<f64>, Vec<f64>) {
+    let mut paired: Vec<(String, f64)> = categories
+        .iter()
+        .cloned()
+        .zip(values.iter().copied())
+        .collect();
+    paired.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    let total: f64 = values.iter().sum();
+    let last_index = paired.len().saturating_sub(1);
+    let mut running = 0.0;
+    let mut cumulative = Vec::with_capacity(paired.len());
+    for (i, (_, v)) in paired.iter().enumerate() {
+        running += v;
+        let frac = if total > 0.0 { running / total } else { 0.0 };
+        let frac = if i == last_index && total > 0.0 {
+            1.0
+        } else {
+            frac
+        };
+        cumulative.push(frac);
+    }
+
+    let sorted_categories = paired.iter().map(|(c, _)| c.clone()).collect();
+    let sorted_values = paired.iter().map(|(_, v)| *v).collect();
+    (sorted_categories, sorted_values, cumulative)
+}
+
 pub(super) fn opt_i64(v: Option<i64>) -> String {
     v.map(|v| v.to_string()).unwrap_or_default()
 }
@@ -632,5 +678,41 @@ mod tests {
         assert_eq!(added, 150);
         assert_eq!(avg_per_pr, 75.0);
         assert_eq!(closed, 1);
+    }
+
+    #[test]
+    fn pareto_sort_and_accumulate_sorts_descending_and_reaches_100_percent() {
+        let categories = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+        let values = vec![10.0, 50.0, 40.0];
+        let (sorted_cats, sorted_vals, cumulative) =
+            pareto_sort_and_accumulate(&categories, &values);
+        assert_eq!(sorted_cats, vec!["B", "C", "A"]);
+        assert_eq!(sorted_vals, vec![50.0, 40.0, 10.0]);
+        assert_eq!(cumulative, vec![0.5, 0.9, 1.0]);
+    }
+
+    #[test]
+    fn pareto_sort_and_accumulate_stable_for_ties() {
+        let categories = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+        let values = vec![10.0, 10.0, 5.0];
+        let (sorted_cats, _, _) = pareto_sort_and_accumulate(&categories, &values);
+        // Equal values (A, B) keep their original relative order.
+        assert_eq!(sorted_cats, vec!["A", "B", "C"]);
+    }
+
+    #[test]
+    fn pareto_sort_and_accumulate_guards_divide_by_zero_when_total_is_zero() {
+        let categories = vec!["A".to_string(), "B".to_string()];
+        let values = vec![0.0, 0.0];
+        let (_, _, cumulative) = pareto_sort_and_accumulate(&categories, &values);
+        assert_eq!(cumulative, vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn pareto_sort_and_accumulate_empty_input_yields_empty_output() {
+        let (cats, vals, cumulative) = pareto_sort_and_accumulate(&[], &[]);
+        assert!(cats.is_empty());
+        assert!(vals.is_empty());
+        assert!(cumulative.is_empty());
     }
 }

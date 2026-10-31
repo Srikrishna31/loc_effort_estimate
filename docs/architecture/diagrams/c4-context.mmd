@@ -1,10 +1,10 @@
 C4Context
-  title bb_loc_report — System Context (current + planned Dashboard)
+  title bb_loc_report — System Context (Dashboard phases 1-5 built)
 
-  Person(user, "Report user", "A lead/reviewer running a one-off LOC/PR report, or browsing/editing the (phase 1-4 built) live dashboard")
+  Person(user, "Report user", "A lead/reviewer running a one-off LOC/PR report, or browsing/editing/refreshing the (phase 1-5 built) live dashboard")
   Person(configurer, "Config maintainer", "Edits report_settings.yaml: workspace, repos, users, module rules")
 
-  System(bb_loc_report, "bb_loc_report", "CLI tool (Rust primary, Python secondary) that scans Bitbucket PRs and emits a LOC/effort report. Also (Rust, 'dashboard' feature): an on-demand local web dashboard -- `bb_loc_report dashboard` serves GET / (editable table), GET /api/prs, and PATCH /api/prs/{...} (status/color/remarks overrides) over a SQLite store populated by a prior scan's --dashboard-db. In-app refresh is still planned (see DASHBOARD_DESIGN.md).")
+  System(bb_loc_report, "bb_loc_report", "CLI tool (Rust primary, Python secondary) that scans Bitbucket PRs and emits a LOC/effort report. Also (Rust, 'dashboard' feature): an on-demand local web dashboard -- `bb_loc_report dashboard` serves GET / (editable table with a Refresh button), GET /api/prs, PATCH /api/prs/{...} (status/color/remarks overrides), and POST /api/scan + GET /api/scan/status (re-runs the scan pipeline in-process and writes results back into the store) over a SQLite store initially populated by a prior scan's --dashboard-db. See DASHBOARD_DESIGN.md.")
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API", "Pull requests, diffstats, diffs, workspace members. Bearer-token auth (pullrequest + account scopes).")
 

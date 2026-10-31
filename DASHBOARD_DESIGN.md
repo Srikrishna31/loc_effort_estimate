@@ -352,9 +352,26 @@ earlier phase's tests green.
    binary (seeded SQLite row → `PATCH` with a `#rrggbb` color and a
    remark → `GET /api/prs` reflects it → `PATCH` on an unknown PR → 404).
    This is the phase that actually delivers the user's ask.
-5. **🔴 Manual refresh.** `POST /api/scan` + `GET /api/scan/status` wired
-   to the existing blocking scan via `spawn_blocking`, with the
-   in-progress guard (§5).
+5. **🟢 Manual refresh — ✅ implemented.** `src/dashboard/refresh.rs`:
+   `run_scan_with_client` re-runs `scan_all_repos`/`scan_all_open_repos`
+   and `build_rows`/`build_open_rows` against an already-built
+   `BitbucketClient`, off the async runtime via `tokio::task::spawn_blocking`
+   (§5) — the client is now built in `main.rs::run_dashboard_server`
+   *before* the Tokio runtime exists, since `reqwest::blocking` panics if
+   driven from a thread that already has a runtime entered. `ScanHandle`
+   (`try_start`/`finish_ok`/`finish_err`/`snapshot`) is a `Mutex`-backed
+   in-progress guard plus last-result snapshot, exposed via
+   `AppState.scan`. `src/dashboard/server.rs`: `POST /api/scan` returns
+   `202 Accepted` and kicks off the scan in the background, or `409
+   Conflict` if one is already running; on success it writes results back
+   via `sync::sync_rows_on_pool` (reused directly, avoiding a nested Tokio
+   runtime). `GET /api/scan/status` returns a point-in-time `ScanStatus`
+   snapshot. `GET /`'s HTML table gained a Refresh button that POSTs
+   `/api/scan` and polls `/api/scan/status` every second, reloading on
+   success or showing the error on failure/409. 6 new unit/integration
+   tests (`ScanHandle` start/finish-ok/finish-err, idle status, 409 on a
+   concurrent request, and a `mockito`-backed end-to-end scan writing rows
+   into the store).
 6. **Later, only if/when needed:** SSO header-trust wiring (§8), a
    Grafana-facing endpoint/data source (§9), merged/closed history in the
    same dashboard (today's scope is open/WIP PRs per the original ask),

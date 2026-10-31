@@ -18,11 +18,16 @@
 //! Phase 4 (`server::patch_pr`): `PATCH /api/prs/{workspace}/{repo}/
 //! {pr_id}` edits one PR's `status_text`/`status_color`/`remarks`
 //! override via `store::upsert_override`, plus a small vanilla-JS sprinkle
-//! in the `GET /` HTML (§7) so each row is directly editable. Neither
-//! route scans Bitbucket itself; the database is populated separately via
-//! `--dashboard-db` (phase 2) until phase 5 adds an in-app refresh
-//! button.
+//! in the `GET /` HTML (§7) so each row is directly editable.
+//!
+//! Phase 5 (`refresh`): `POST /api/scan` re-runs the existing blocking
+//! scan pipeline on a `spawn_blocking` thread and writes the result into
+//! the store via `sync::sync_rows_on_pool`, guarded by `refresh::
+//! ScanHandle`'s in-process "scan in progress" flag (§5) so a second
+//! click mid-scan is rejected instead of racing the DB with two
+//! concurrent writers; `GET /api/scan/status` polls the same handle.
 
+pub mod refresh;
 pub mod server;
 pub mod store;
 pub mod sync;

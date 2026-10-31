@@ -213,15 +213,30 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// `bb_loc_report dashboard ...`: loads just enough config to know the
-/// workspace, then hands off to the read-only `axum` server
-/// (`dashboard::server::serve`) via a throwaway Tokio runtime -- same
-/// shape as `dashboard::sync::sync_rows_blocking`, since this binary has
-/// no async runtime of its own outside the `dashboard` feature.
+/// `bb_loc_report dashboard ...`: loads the same config a normal scan
+/// would, then hands off to the `axum` server (`dashboard::server::serve`)
+/// via a throwaway Tokio runtime -- same shape as
+/// `dashboard::sync::sync_rows_blocking`, since this binary has no async
+/// runtime of its own outside the `dashboard` feature. `BB_API_TOKEN` is
+/// required up front (not just lazily on the first `POST /api/scan`)
+/// since a server that can never honor "Refresh" isn't worth starting.
+///
+/// The `BitbucketClient` (wrapping a `reqwest::blocking::Client`) is
+/// built here, *before* the Tokio runtime exists -- `reqwest::blocking`
+/// refuses (panics, in debug builds) to construct or drive a client from
+/// a thread that already has a Tokio runtime entered, so `serve()` must
+/// receive an already-built client rather than building one itself.
 #[cfg(feature = "dashboard")]
 fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
     let config = config::load_config(&args.config)?;
     let database_url = dashboard::sync::normalize_database_url(&args.db);
+
+    let token = std::env::var("BB_API_TOKEN").ok();
+    let Some(token) = token else {
+        eprintln!("ERROR: set BB_API_TOKEN in the environment");
+        std::process::exit(1);
+    };
+    let client = BitbucketClient::new(&token)?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -229,6 +244,7 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
     runtime.block_on(dashboard::server::serve(
         &args.bind,
         &database_url,
-        &config.workspace,
+        config,
+        client,
     ))
 }

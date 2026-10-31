@@ -56,6 +56,26 @@ pub(crate) fn normalize_database_url(input: &str) -> String {
     }
 }
 
+/// Replaces every `prs` row for `workspace` on an already-open `pool`
+/// with the `Pr`/`OpenPr` rows found in `rows` -- `pr_overrides` is never
+/// touched (see `store::replace_prs`). Returns the number of PR records
+/// written. Used directly (no extra runtime hop) by the async dashboard
+/// server's `POST /api/scan` handler (phase 5, `refresh.rs`), which is
+/// already on a Tokio task; `sync_rows`/`sync_rows_blocking` below stay
+/// around for the sync `main.rs` CLI path, which has no pool of its own
+/// to reuse.
+pub(crate) async fn sync_rows_on_pool(
+    pool: &sqlx::sqlite::SqlitePool,
+    workspace: &str,
+    rows: &[Row],
+) -> Result<usize> {
+    let scanned_at = Utc::now().to_rfc3339();
+    let records = rows_to_pr_records(rows, &scanned_at);
+    let count = records.len();
+    store::replace_prs(pool, workspace, &records).await?;
+    Ok(count)
+}
+
 /// Connects to (creating if absent) `database_url`, runs migrations, and
 /// replaces every `prs` row for `workspace` with the `Pr`/`OpenPr` rows
 /// found in `rows` -- `pr_overrides` is never touched (see
@@ -63,12 +83,7 @@ pub(crate) fn normalize_database_url(input: &str) -> String {
 async fn sync_rows(database_url: &str, workspace: &str, rows: &[Row]) -> Result<usize> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
-
-    let scanned_at = Utc::now().to_rfc3339();
-    let records = rows_to_pr_records(rows, &scanned_at);
-    let count = records.len();
-    store::replace_prs(&pool, workspace, &records).await?;
-    Ok(count)
+    sync_rows_on_pool(&pool, workspace, rows).await
 }
 
 /// Synchronous entry point for `main.rs` (which has no async runtime of

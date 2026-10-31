@@ -211,12 +211,13 @@ pub struct Args {
 #[cfg(feature = "dashboard")]
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Serve the dashboard store read-only over HTTP: `GET /` (HTML
-    /// table) and `GET /api/prs` (JSON), both optionally filtered with
-    /// `?state=open|merged|closed`. Does not scan Bitbucket itself --
-    /// populate the database first with a normal run's `--dashboard-db`
-    /// (phase 5 will add an in-app refresh button; see
-    /// DASHBOARD_DESIGN.md §10).
+    /// Serve the dashboard store over HTTP: `GET /` (HTML table) and
+    /// `GET /api/prs` (JSON), both optionally filtered with
+    /// `?state=open|merged|closed`; `PATCH /api/prs/{workspace}/{repo}/
+    /// {pr_id}` edits one PR's status/remarks override; `POST /api/scan`
+    /// re-runs the scan pipeline in the background (`GET
+    /// /api/scan/status` polls it) -- requires `BB_API_TOKEN` in the
+    /// environment, same as a normal run. See DASHBOARD_DESIGN.md §10.
     Dashboard(DashboardArgs),
 }
 

@@ -1,50 +1,70 @@
-//! Phases 3 (`DASHBOARD_DESIGN.md` §10) and 4: an `axum` server over the
-//! store phases 1/2 already populate. `GET /` renders a server-rendered
-//! HTML table; `GET /api/prs` returns the same joined rows as JSON,
-//! doubling as the future Grafana JSON-datasource feed per §9; `PATCH
-//! /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
+//! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 5: an `axum` server over
+//! the store phases 1/2 already populate. `GET /` renders a
+//! server-rendered HTML table; `GET /api/prs` returns the same joined
+//! rows as JSON, doubling as the future Grafana JSON-datasource feed per
+//! §9; `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
 //! `status_text`/`status_color`/`remarks` override, trusting an
 //! `X-Forwarded-User` header for `updated_by` when a reverse proxy sets
 //! one (§8), falling back to `"unknown"` otherwise -- no app-side auth
-//! code. Nothing here touches Bitbucket or the scan pipeline -- "Refresh"
-//! (re-running a scan to repopulate the database) is phase 5.
+//! code. `POST /api/scan` (phase 5, §5/§6) re-runs the existing blocking
+//! scan pipeline (`dashboard::refresh::run_scan_with_client`) on a
+//! `spawn_blocking` thread, guarded by `refresh::ScanHandle` so a second
+//! click mid-scan is rejected instead of racing the DB with two
+//! concurrent writers; `GET /api/scan/status` polls the same handle.
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::refresh::{self, ScanHandle};
 use super::store::{self, DashboardPrRow, OverridePatch};
+use crate::bitbucket::BitbucketClient;
+use crate::config::Config;
 
 #[derive(Clone)]
 struct AppState {
     pool: SqlitePool,
     workspace: String,
+    config: Config,
+    client: BitbucketClient,
+    scan: ScanHandle,
 }
 
-/// Opens `database_url` (must already exist/contain data -- this does not
-/// scan Bitbucket), runs migrations (a no-op if already current), and
+/// Opens `database_url` (must already exist/contain data -- `GET`/
+/// `PATCH` routes never scan Bitbucket themselves, only `POST
+/// /api/scan` does), runs migrations (a no-op if already current), and
 /// serves it on `bind` until the process is killed (`Ctrl-C`/signal --
 /// there is no graceful-shutdown API yet, matching every other one-shot
-/// command this binary has had so far).
-pub(crate) async fn serve(bind: &str, database_url: &str, workspace: &str) -> Result<()> {
+/// command this binary has had so far). `config`/`client` are only used
+/// by `POST /api/scan` to re-run a scan; `config.workspace` also scopes
+/// every other route, exactly as before. `client` must be built by the
+/// caller *before* entering the Tokio runtime -- `reqwest::blocking`
+/// panics (debug builds) if constructed from a thread that already has
+/// a runtime entered, so `serve` cannot build it itself.
+pub(crate) async fn serve(
+    bind: &str,
+    database_url: &str,
+    config: Config,
+    client: BitbucketClient,
+) -> Result<()> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
+    let workspace = config.workspace.clone();
 
     let state = Arc::new(AppState {
         pool,
-        workspace: workspace.to_string(),
+        workspace,
+        config,
+        client,
+        scan: ScanHandle::new(),
     });
 
-    let app = Router::new()
-        .route("/", get(dashboard_html))
-        .route("/api/prs", get(dashboard_json))
-        .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
-        .with_state(state);
+    let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(bind)
         .await
@@ -55,6 +75,16 @@ pub(crate) async fn serve(bind: &str, database_url: &str, workspace: &str) -> Re
     axum::serve(listener, app)
         .await
         .context("running dashboard server")
+}
+
+fn build_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/", get(dashboard_html))
+        .route("/api/prs", get(dashboard_json))
+        .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
+        .route("/api/scan", post(post_scan))
+        .route("/api/scan/status", get(get_scan_status))
+        .with_state(state)
 }
 
 fn state_filter(params: &HashMap<String, String>) -> Option<&str> {
@@ -168,6 +198,64 @@ async fn patch_pr(
     }
 }
 
+/// `POST /api/scan` (§5/§6): rejects with `409 Conflict` if a scan is
+/// already running (the in-progress guard), otherwise returns `202
+/// Accepted` immediately and runs the scan in the background -- the
+/// response doesn't wait for the scan to finish; poll `GET
+/// /api/scan/status` for that. The blocking scan pipeline itself runs on
+/// `spawn_blocking` (§5) so it never ties up an async worker thread;
+/// success or failure is written back into `state.scan` and, on success,
+/// into the store via `sync::sync_rows_on_pool`.
+async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
+    if !state.scan.try_start() {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error": "a scan is already in progress"})),
+        )
+            .into_response();
+    }
+
+    let client = state.client.clone();
+    let config = state.config.clone();
+    let pool = state.pool.clone();
+    let workspace = state.workspace.clone();
+    let scan = state.scan.clone();
+
+    tokio::spawn(async move {
+        let scan_result =
+            tokio::task::spawn_blocking(move || refresh::run_scan_with_client(&client, &config))
+                .await;
+        let rows = match scan_result {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(e)) => {
+                scan.finish_err(&e);
+                return;
+            }
+            Err(join_err) => {
+                scan.finish_err(&anyhow::anyhow!("scan task panicked: {join_err}"));
+                return;
+            }
+        };
+
+        match super::sync::sync_rows_on_pool(&pool, &workspace, &rows).await {
+            Ok(count) => scan.finish_ok(count),
+            Err(e) => scan.finish_err(&e),
+        }
+    });
+
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({"status": "started"})),
+    )
+        .into_response()
+}
+
+/// `GET /api/scan/status` (§6): a point-in-time snapshot of the same
+/// `refresh::ScanHandle` state `POST /api/scan` guards/updates.
+async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
+    Json(state.scan.snapshot()).into_response()
+}
+
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -216,6 +304,10 @@ fn render_html(workspace: &str, state_filter: Option<&str>, rows: &[DashboardPrR
         }
     }
     out.push_str("</p>\n");
+    out.push_str(
+        "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
+         <span id=\"refresh-status\"></span></p>\n",
+    );
 
     out.push_str(
         "<table>\n<thead><tr><th>Repo</th><th>PR</th><th>Title</th><th>User</th>\
@@ -274,6 +366,50 @@ fn render_html(workspace: &str, state_filter: Option<&str>, rows: &[DashboardPrR
          });\n\
          </script>\n",
     );
+    out.push_str(
+        "<script>\n\
+         (() => {\n\
+         \x20 const btn = document.getElementById('refresh-btn');\n\
+         \x20 const statusEl = document.getElementById('refresh-status');\n\
+         \x20 let polling = false;\n\
+         \x20 async function poll() {\n\
+         \x20   const res = await fetch('/api/scan/status');\n\
+         \x20   const s = await res.json();\n\
+         \x20   if (s.running) {\n\
+         \x20     statusEl.textContent = 'Scanning...';\n\
+         \x20     setTimeout(poll, 1000);\n\
+         \x20   } else {\n\
+         \x20     polling = false;\n\
+         \x20     btn.disabled = false;\n\
+         \x20     if (s.last_result === 'error') {\n\
+         \x20       statusEl.textContent = 'Last scan failed: ' + s.last_error;\n\
+         \x20     } else {\n\
+         \x20       statusEl.textContent = 'Done -- reloading...';\n\
+         \x20       location.reload();\n\
+         \x20     }\n\
+         \x20   }\n\
+         \x20 }\n\
+         \x20 btn.addEventListener('click', async () => {\n\
+         \x20   if (polling) return;\n\
+         \x20   btn.disabled = true;\n\
+         \x20   statusEl.textContent = 'Starting...';\n\
+         \x20   const res = await fetch('/api/scan', { method: 'POST' });\n\
+         \x20   if (res.status === 409) {\n\
+         \x20     statusEl.textContent = 'A scan is already in progress.';\n\
+         \x20     btn.disabled = false;\n\
+         \x20     return;\n\
+         \x20   }\n\
+         \x20   if (!res.ok) {\n\
+         \x20     statusEl.textContent = 'Failed to start scan: ' + await res.text();\n\
+         \x20     btn.disabled = false;\n\
+         \x20     return;\n\
+         \x20   }\n\
+         \x20   polling = true;\n\
+         \x20   poll();\n\
+         \x20 });\n\
+         })();\n\
+         </script>\n",
+    );
     out.push_str("</body>\n</html>\n");
     out
 }
@@ -286,6 +422,45 @@ mod tests {
     use axum::body::to_bytes;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    fn test_config(workspace: &str) -> Config {
+        Config {
+            workspace: workspace.to_string(),
+            repos: vec!["eve".to_string()],
+            users: vec!["{alice}".to_string()],
+            since: None,
+            until: None,
+            exclude_patterns: None,
+            test_file_patterns: None,
+            dest_branch_patterns: None,
+            comment_styles: HashMap::new(),
+            modules: None,
+        }
+    }
+
+    /// `base_url` only matters to tests that actually exercise `POST
+    /// /api/scan`; every other route never touches `state.client`. Built
+    /// via `spawn_blocking`, exactly as production code must (see
+    /// `serve`'s doc comment): `BitbucketClient::for_tests` wraps a
+    /// `reqwest::blocking::Client`, which panics (debug builds) if built
+    /// directly on a thread that already has a Tokio runtime entered --
+    /// which every `#[tokio::test]` body's thread does.
+    async fn test_state(pool: SqlitePool, workspace: &str, base_url: &str) -> Arc<AppState> {
+        let workspace = workspace.to_string();
+        let base_url = base_url.to_string();
+        let client = tokio::task::spawn_blocking(move || {
+            BitbucketClient::for_tests("tok", &base_url).unwrap()
+        })
+        .await
+        .unwrap();
+        Arc::new(AppState {
+            pool,
+            config: test_config(&workspace),
+            workspace,
+            client,
+            scan: ScanHandle::new(),
+        })
+    }
 
     async fn seeded_app() -> Router {
         let pool = connect("sqlite::memory:").await.unwrap();
@@ -323,15 +498,8 @@ mod tests {
         .await
         .unwrap();
 
-        let state = Arc::new(AppState {
-            pool,
-            workspace: "aevainc".to_string(),
-        });
-        Router::new()
-            .route("/", get(dashboard_html))
-            .route("/api/prs", get(dashboard_json))
-            .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
-            .with_state(state)
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+        build_router(state)
     }
 
     #[tokio::test]
@@ -393,13 +561,8 @@ mod tests {
         )
         .await
         .unwrap();
-        let state = Arc::new(AppState {
-            pool,
-            workspace: "aevainc".to_string(),
-        });
-        let app = Router::new()
-            .route("/", get(dashboard_html))
-            .with_state(state);
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+        let app = build_router(state);
 
         let response = app
             .oneshot(
@@ -557,5 +720,136 @@ mod tests {
             html_escape("<a href=\"x\">&amp;</a>"),
             "&lt;a href=&quot;x&quot;&gt;&amp;amp;&lt;/a&gt;"
         );
+    }
+
+    #[tokio::test]
+    async fn scan_status_starts_idle() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/scan/status")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let status: refresh::ScanStatus = serde_json::from_slice(&body).unwrap();
+        assert!(!status.running);
+        assert!(status.last_result.is_none());
+    }
+
+    #[tokio::test]
+    async fn post_scan_rejects_a_second_concurrent_request() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+        // Simulate a scan already in progress, without actually running
+        // one, to exercise the §5 in-progress guard deterministically.
+        assert!(state.scan.try_start());
+        let app = build_router(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/scan")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
+        // `new_async` (not `new`, which does its own internal
+        // `block_on`) -- this test already runs inside a Tokio runtime.
+        let mut server = mockito::Server::new_async().await;
+        let _probe = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "q".into(),
+                "author.uuid=\"{alice}\"".into(),
+            ))
+            .with_status(400)
+            .with_body("BBQL not supported")
+            .create();
+        let _merged_list = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            // See refresh.rs's equivalent test: `state` is sent twice
+            // (`MERGED` + `DECLINED`); mockito's `UrlEncoded` matcher
+            // collapses that duplicate key to its last occurrence.
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("sort".into(), "-updated_on".into()),
+                mockito::Matcher::UrlEncoded("state".into(), "DECLINED".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "MERGED", "title": "Add widget",
+                     "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )
+            .create();
+        let _merged_diffstat = server
+            .mock("GET", "/repositories/ws/eve/pullrequests/1/diffstat")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
+                ]}"#,
+            )
+            .create();
+        let _open_list = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("sort".into(), "-updated_on".into()),
+                mockito::Matcher::UrlEncoded("state".into(), "OPEN".into()),
+            ]))
+            .with_status(200)
+            .with_body(r#"{"values": []}"#)
+            .create();
+
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state = test_state(pool.clone(), "ws", &server.url()).await;
+        let scan = state.scan.clone();
+        let app = build_router(state);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/scan")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+
+        for _ in 0..200 {
+            if !scan.snapshot().running {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let snapshot = scan.snapshot();
+        assert!(!snapshot.running, "scan should have finished by now");
+        assert_eq!(snapshot.last_result.as_deref(), Some("ok"));
+        assert_eq!(snapshot.last_pr_count, Some(1));
+
+        let written = store::list_prs(&pool, "ws", None).await.unwrap();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].pr_id, 1);
+        assert_eq!(written[0].lines_added, 20);
     }
 }

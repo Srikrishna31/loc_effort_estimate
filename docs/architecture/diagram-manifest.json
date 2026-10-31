@@ -11,11 +11,11 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "09f03153afb0e2847348ceb5741d09c24434455c8a01e99ff3fdd618173f7207"
+      "reviewed_hash": "820cd4c8d7fe948e01c54c2e364ce58885a215d2d0f3df8051b129444a7f4e2b"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-4: read + editable overrides; refresh still planned).",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-5: read + editable overrides + in-app refresh).",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
@@ -25,11 +25,12 @@
         "src/dashboard/store.rs",
         "src/dashboard/sync.rs",
         "src/dashboard/server.rs",
+        "src/dashboard/refresh.rs",
         "migrations/0001_init.sql",
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "171605d0f908c63f8f95f1f2f40ed2c3b701b28c1dedc9d7156245206d49c7d0"
+      "reviewed_hash": "7b93081002ea3616d7589a623b48ce339bdec1f0d4f3063002e35856eeaefa24"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -64,9 +65,10 @@
         "src/dashboard/mod.rs",
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs",
-        "src/dashboard/server.rs"
+        "src/dashboard/server.rs",
+        "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "37efa8d614685c5d72d097a7d7f0615e9605bec4013b35c985912e2583635b67"
+      "reviewed_hash": "189d898dc64f995a91e5d7f88d7992d18fae2e4686039efc8eec125ea8d7a337"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -85,7 +87,7 @@
         "src/open_rows.rs",
         "src/module_stats.rs"
       ],
-      "reviewed_hash": "315ea1ccd5de006937c6801d25abf55103ba8ec575350bec985d4a6eec429590"
+      "reviewed_hash": "c8278112e70aedad7415d80a9ee766822878e8e1aa832c6012cf13b79ca243fa"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -106,7 +108,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "99630edb6d1498fb35d2d6cc2ef375da286b8c8adaf52818114c2ef3736f11d8"
+      "reviewed_hash": "6c91ba13309e1e249e64cc5e7e1edcb4af7106d21198d9c849bfb5329f08c6d6"
     }
   ]
 }

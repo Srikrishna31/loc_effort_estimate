@@ -1,0 +1,391 @@
+//! Phase 5 of `DASHBOARD_DESIGN.md` §10/§5: `POST /api/scan` re-runs the
+//! existing blocking scan pipeline (the same `scan.rs`/`build_rows.rs`/
+//! `open_rows.rs` a plain CLI run uses, see `main.rs::run`) on a
+//! `spawn_blocking` thread and writes the resulting rows into the
+//! dashboard store via `sync::sync_rows` -- "scan/cache/fetch code reused
+//! byte-for-byte, only the thing that *calls* it changes" (§5).
+//!
+//! `ScanHandle` is the in-process "scan in progress" flag §5 calls for:
+//! `try_start` atomically flips idle -> running (or refuses, if a scan is
+//! already running), so `POST /api/scan`'s concurrency guard has no
+//! check-then-act race with itself, and `GET /api/scan/status` reads the
+//! same shared state the guard just updated.
+use crate::bitbucket::BitbucketClient;
+use crate::build_rows::build_rows;
+use crate::cache::Cache;
+use crate::comments::CommentStyleTable;
+use crate::config::Config;
+use crate::dateutil::to_utc_dt;
+use crate::filters::{
+    ExcludeMatcher, resolve_dest_branch_patterns, resolve_exclude_patterns,
+    resolve_test_file_patterns,
+};
+use crate::open_rows::build_open_rows;
+use crate::resolve_users::resolve_users;
+use crate::rows::Row;
+use crate::scan::{scan_all_open_repos, scan_all_repos};
+use crate::stats::{PrDetail, RepoStats};
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// Runs one full merged+closed scan pass plus one open-PR scan pass
+/// against `config`'s workspace/repos/users using `client`, producing the
+/// same flat `Vec<Row>` a plain CLI run would -- minus `--file-details`/
+/// `--line-stats`/module-summary rows, none of which
+/// `sync::rows_to_pr_records` keeps anyway (it only looks at `Pr`/
+/// `OpenPr` rows), so there's no point paying for them here. No on-disk
+/// cache: each refresh is a one-off, in-memory-cached pass (a `--cache`
+/// file is a plain-CLI-only concept; nothing here reuses or needs one).
+///
+/// Split out from `run_scan_blocking` so tests can pass a
+/// `BitbucketClient::for_tests` pointed at a local mock server instead of
+/// a real token/Bitbucket.
+pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) -> Result<Vec<Row>> {
+    let since = to_utc_dt(config.since.as_deref())?;
+    let until = to_utc_dt(config.until.as_deref())?;
+
+    let exclude_patterns = resolve_exclude_patterns(config.exclude_patterns.as_deref(), &[]);
+    let matcher = ExcludeMatcher::new(&exclude_patterns)?;
+    let test_file_patterns = resolve_test_file_patterns(config.test_file_patterns.as_deref(), &[]);
+    let test_matcher = ExcludeMatcher::new(&test_file_patterns)?;
+    let dest_branch_patterns =
+        resolve_dest_branch_patterns(config.dest_branch_patterns.as_deref(), &[]);
+    let dest_branch_matcher = if dest_branch_patterns.is_empty() {
+        None
+    } else {
+        Some(ExcludeMatcher::new(&dest_branch_patterns)?)
+    };
+    let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
+
+    let mut cache = Cache::new();
+    let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(client, config)?;
+    if uuid_to_name.is_empty() {
+        bail!("no users could be resolved, aborting scan");
+    }
+
+    let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+    let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+    let tracked_uuids: Vec<String> = uuid_to_name.keys().cloned().collect();
+
+    scan_all_repos(
+        client,
+        &config.workspace,
+        &config.repos,
+        &tracked_uuids,
+        &mut uuid_to_name,
+        &mut raw_uuid_idents,
+        since,
+        until,
+        &matcher,
+        &test_matcher,
+        dest_branch_matcher.as_ref(),
+        &comment_styles,
+        &mut cache,
+        &mut results,
+        &mut pr_details,
+        false,
+        |_cache| Ok(()),
+    )?;
+
+    // Best-effort display-name lookup for any UUID with zero matching
+    // merged PRs (so it never got a display_name off an author object) --
+    // same fallback `main.rs::run` applies.
+    for uuid in raw_uuid_idents.iter().cloned().collect::<Vec<_>>() {
+        if let Ok(acct) = client.resolve_user(&uuid) {
+            let name = acct
+                .get("display_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&uuid)
+                .to_string();
+            uuid_to_name.insert(uuid, name);
+        }
+    }
+
+    let mut rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false);
+
+    let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+    let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+    scan_all_open_repos(
+        client,
+        &config.workspace,
+        &config.repos,
+        &tracked_uuids,
+        &mut uuid_to_name,
+        &mut raw_uuid_idents,
+        since,
+        until,
+        &matcher,
+        &test_matcher,
+        dest_branch_matcher.as_ref(),
+        &comment_styles,
+        &mut cache,
+        &mut open_results,
+        &mut open_pr_details,
+        false,
+        |_cache| Ok(()),
+    )?;
+
+    rows.extend(build_open_rows(
+        &uuid_to_name,
+        &open_results,
+        &mut open_pr_details,
+        false,
+    ));
+
+    Ok(rows)
+}
+
+/// A snapshot of the in-process refresh state, as served by
+/// `GET /api/scan/status` (§6).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ScanStatus {
+    pub(crate) running: bool,
+    pub(crate) started_at: Option<String>,
+    pub(crate) finished_at: Option<String>,
+    /// `"ok"` or `"error"` once a scan has completed at least once;
+    /// `None` until then.
+    pub(crate) last_result: Option<String>,
+    pub(crate) last_pr_count: Option<usize>,
+    pub(crate) last_error: Option<String>,
+}
+
+/// Shared handle around one `Mutex<ScanStatus>` -- cheap to `Clone` (an
+/// `Arc` underneath) so both the `POST /api/scan` and
+/// `GET /api/scan/status` handlers can hold their own copy pointing at
+/// the same state.
+#[derive(Clone)]
+pub(crate) struct ScanHandle(Arc<Mutex<ScanStatus>>);
+
+impl ScanHandle {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(Mutex::new(ScanStatus::default())))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ScanStatus> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn snapshot(&self) -> ScanStatus {
+        self.lock().clone()
+    }
+
+    /// The §5 in-progress guard: atomically flips `running` from `false`
+    /// to `true` and returns `true` (the caller may proceed), or leaves
+    /// it untouched and returns `false` if a scan is already running (the
+    /// caller must reject the request instead of starting a second
+    /// concurrent scan).
+    pub(crate) fn try_start(&self) -> bool {
+        let mut status = self.lock();
+        if status.running {
+            return false;
+        }
+        status.running = true;
+        status.started_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last_error = None;
+        true
+    }
+
+    pub(crate) fn finish_ok(&self, pr_count: usize) {
+        let mut status = self.lock();
+        status.running = false;
+        status.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last_result = Some("ok".to_string());
+        status.last_pr_count = Some(pr_count);
+        status.last_error = None;
+    }
+
+    pub(crate) fn finish_err(&self, error: &anyhow::Error) {
+        let mut status = self.lock();
+        status.running = false;
+        status.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last_result = Some("error".to_string());
+        status.last_error = Some(error.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::config::Config;
+    use mockito::Server;
+    use std::collections::HashMap as StdHashMap;
+
+    fn test_config(workspace: &str, repos: &[&str]) -> Config {
+        Config {
+            workspace: workspace.to_string(),
+            repos: repos.iter().map(|r| r.to_string()).collect(),
+            users: vec!["{alice}".to_string()],
+            since: None,
+            until: None,
+            exclude_patterns: None,
+            test_file_patterns: None,
+            dest_branch_patterns: None,
+            comment_styles: StdHashMap::new(),
+            modules: None,
+        }
+    }
+
+    #[test]
+    fn run_scan_with_client_combines_merged_and_open_rows() {
+        let mut server = Server::new();
+        // Both scan passes probe `supports_author_query` first with an
+        // identical-shaped request (state=MERGED, pagelen=1, q=...,
+        // regardless of which pass is about to run); answering it once
+        // with a 4xx covers both passes' probes, falling back to
+        // unfiltered listing for each.
+        let _probe = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "q".into(),
+                "author.uuid=\"{alice}\"".into(),
+            ))
+            .with_status(400)
+            .with_body("BBQL not supported")
+            .create();
+        let _merged_list = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            // `state` is sent twice (`MERGED` + `DECLINED`, see scan.rs's
+            // `match_prs_in_repo`); mockito's `UrlEncoded` matcher parses
+            // the query into a `HashMap`, so a duplicate key collapses to
+            // its *last* occurrence -- matching on `DECLINED` (not
+            // `MERGED`) is what actually survives that collapse.
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("sort".into(), "-updated_on".into()),
+                mockito::Matcher::UrlEncoded("state".into(), "DECLINED".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "MERGED", "title": "Add widget",
+                     "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )
+            .create();
+        let _merged_diffstat = server
+            .mock("GET", "/repositories/ws/eve/pullrequests/1/diffstat")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
+                ]}"#,
+            )
+            .create();
+        let _open_list = server
+            .mock("GET", "/repositories/ws/eve/pullrequests")
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("sort".into(), "-updated_on".into()),
+                mockito::Matcher::UrlEncoded("state".into(), "OPEN".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 2, "state": "OPEN", "title": "WIP feature",
+                     "updated_on": "2026-01-02T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )
+            .create();
+        let _open_diffstat = server
+            .mock("GET", "/repositories/ws/eve/pullrequests/2/diffstat")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"status": "added", "lines_added": 5, "lines_removed": 1, "new": {"path": "b.py"}}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let config = test_config("ws", &["eve"]);
+
+        let rows = run_scan_with_client(&client, &config).unwrap();
+
+        let pr_rows: Vec<&Row> = rows
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r.row_type,
+                    crate::rows::RowType::Pr | crate::rows::RowType::OpenPr
+                )
+            })
+            .collect();
+        assert_eq!(pr_rows.len(), 2, "expected one merged row + one open row");
+        assert!(
+            pr_rows
+                .iter()
+                .any(|r| r.pr_id == Some(1) && r.lines_added == 20)
+        );
+        assert!(
+            pr_rows
+                .iter()
+                .any(|r| r.pr_id == Some(2) && r.lines_added == 5)
+        );
+    }
+
+    #[test]
+    fn run_scan_with_client_fails_fast_when_no_users_resolve() {
+        let config = Config {
+            users: vec![],
+            ..test_config("ws", &["eve"])
+        };
+        let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
+        let err = run_scan_with_client(&client, &config).unwrap_err();
+        assert!(err.to_string().contains("no users could be resolved"));
+    }
+
+    #[test]
+    fn scan_handle_rejects_a_second_start_while_running() {
+        let handle = ScanHandle::new();
+        assert!(handle.try_start());
+        assert!(
+            !handle.try_start(),
+            "a second concurrent start must be rejected"
+        );
+
+        let snapshot = handle.snapshot();
+        assert!(snapshot.running);
+        assert!(snapshot.started_at.is_some());
+    }
+
+    #[test]
+    fn scan_handle_finish_ok_records_result_and_frees_the_guard() {
+        let handle = ScanHandle::new();
+        assert!(handle.try_start());
+        handle.finish_ok(3);
+
+        let snapshot = handle.snapshot();
+        assert!(!snapshot.running);
+        assert_eq!(snapshot.last_result.as_deref(), Some("ok"));
+        assert_eq!(snapshot.last_pr_count, Some(3));
+        assert!(snapshot.last_error.is_none());
+        assert!(snapshot.finished_at.is_some());
+
+        // The guard is free again -- a subsequent scan may start.
+        assert!(handle.try_start());
+    }
+
+    #[test]
+    fn scan_handle_finish_err_records_the_error_and_frees_the_guard() {
+        let handle = ScanHandle::new();
+        assert!(handle.try_start());
+        handle.finish_err(&anyhow::anyhow!("boom"));
+
+        let snapshot = handle.snapshot();
+        assert!(!snapshot.running);
+        assert_eq!(snapshot.last_result.as_deref(), Some("error"));
+        assert_eq!(snapshot.last_error.as_deref(), Some("boom"));
+        assert!(snapshot.last_pr_count.is_none());
+        assert!(handle.try_start());
+    }
+}

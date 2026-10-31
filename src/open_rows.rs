@@ -136,6 +136,7 @@ mod tests {
             id,
             title: "WIP: do the thing".to_string(),
             merged_on: "2026-01-01T00:00:00Z".to_string(),
+            created_on: "2026-01-01T00:00:00Z".to_string(),
             state: PrState::Open,
             url: "https://example.com".to_string(),
             added,

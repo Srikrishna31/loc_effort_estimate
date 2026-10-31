@@ -12,6 +12,8 @@ pub(crate) struct PrDetail {
     pub(crate) id: u64,
     pub(crate) title: String,
     pub(crate) merged_on: String,
+    /// See `MatchedPr::created_on` -- carried through unchanged.
+    pub(crate) created_on: String,
     pub(crate) state: PrState,
     pub(crate) url: String,
     pub(crate) added: i64,
@@ -122,6 +124,7 @@ pub(crate) fn apply_diffstat(
             id: mp.pr_id,
             title: mp.title.clone(),
             merged_on: mp.merged_on.clone(),
+            created_on: mp.created_on.clone(),
             state: mp.state,
             url: pr_url(workspace, repo, mp.pr_id),
             added: summary.added,

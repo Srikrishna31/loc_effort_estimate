@@ -93,6 +93,65 @@ a human skimming trends, but a bigger rewrite of `write_xlsx`.
 
 ---
 
+### 1.2.1 Monthly merged/opened PR counts (global trend, not per-user)
+**What:** A narrower, global-not-per-user variant of §1.2, specifically
+for *counts* rather than LOC: how many PRs were opened and how many were
+merged in each calendar month, across all tracked users — "PRs
+opened/month" and "PRs merged/month" as two time series, not a user ×
+bucket matrix. Feeds both the CLI report (new section, all four
+emitters) and a new dashboard chart panel (`DASHBOARD_DESIGN.md` §10
+phase 9), from the same underlying bucketing logic.
+
+**Why:** Confirmed with the user (2026-10-30 session): CLI + dashboard,
+true "opened" semantics (the PR's actual creation month, not its last-
+activity month).
+
+**The one real gap:** this tool has never read a PR's `created_on` field
+(Bitbucket Cloud returns it on every PR-list response, alongside
+`updated_on`, which is the only timestamp read today and is used — per
+existing `scan.rs` comments — as a merge-time *proxy*, not a true merge
+date). `created_on` must be added end to end before any bucketing can
+happen:
+- `src/pr_state.rs`: `MatchedPr` gains `created_on: String`.
+- `src/scan.rs`: both `match_prs_in_repo` and `match_open_prs_in_repo`
+  parse `pr.get("created_on")` (same response payload already fetched —
+  no new API call).
+- `src/stats.rs`: `PrDetail` gains `created_on: String`, carried through
+  `apply_diffstat`.
+- `src/rows.rs`/`row_builders.rs`: `Row` gains `created_on: Option<String>`
+  (`Some` on `Pr`/`OpenPr` rows, `None` elsewhere) — same "extra optional
+  field" shape as the `Module` row fields, so every existing `Row {}`
+  literal across the emitters/test fixtures needs the new field added.
+
+**Design sketch (bucketing/rendering):** New `src/monthly_stats.rs`,
+mirroring `module_stats.rs`'s shape (pure post-processing over
+already-built `pr_details`, no new scan pass): bucket key is
+`created_on[..7]` ("YYYY-MM", plain string slicing, no new date-math
+dependency). From the merged/closed `pr_details`, count by bucket →
+`opened_count` (keyed by `created_on`) and `merged_count`/`closed_count`
+(keyed by `merged_on`, i.e. today's `updated_on` proxy). From the open
+`pr_details`, count by `created_on` bucket too, so a PR opened in month N
+and still open today still counts toward month N's `opened_count`. Emit
+as a new `RowType::MonthlyTrend` row (month + three counts), the same
+"extra fields on the shared `Row`" convention `Module` rows use, so CSV/
+JSON pick it up for free. Table/markdown get a new "MONTHLY TRENDS"
+section; HTML/XLSX get a new **grouped bar chart** (months on the X axis
+in chronological order, opened/merged/closed as separate series) — this
+needs a new chart primitive, since the existing Pareto chart
+(`svg_pareto_chart`, sorted-by-value + cumulative line) doesn't fit a
+chronological multi-series shape.
+
+**Effort:** 🟡 medium — small, additive schema change (`created_on`) but
+touches every renderer (same "every `Row {}` literal" sweep as other
+`Row`-field additions in this codebase) plus one new chart primitive.
+
+**Open questions:** Should zero-activity months within the since/until
+window still appear as explicit zero rows (matches the zero-PR `TOTAL`
+row convention elsewhere), or only months with at least one bucketed PR?
+Recommend the former for an unbroken chart X axis.
+
+---
+
 ### 1.3 Review/PR turnaround metrics
 **What:** For each PR, in addition to LOC, report the gap between
 `created_on` and `updated_on`/merge time (Bitbucket's PR list/detail

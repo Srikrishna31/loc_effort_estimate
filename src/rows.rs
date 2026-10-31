@@ -58,6 +58,12 @@ pub struct Row {
     pub pr_id: Option<u64>,
     pub title: Option<String>,
     pub merged_on: Option<String>,
+    /// The PR's true creation timestamp (`MatchedPr`/`PrDetail`'s
+    /// `created_on`), set only on `Pr`/`OpenPr` rows -- `None` everywhere
+    /// else, same pattern as `merged_on` above. Added for monthly
+    /// opened/merged trend reporting (see `DASHBOARD_DESIGN.md` §10
+    /// phase 9); not shown in the existing human-facing renderers.
+    pub created_on: Option<String>,
     /// "merged" or "closed", set only on `Pr` rows (and their nested `File`
     /// rows carry it too, for filtering convenience) — `None` on
     /// subtotal/total/grand_total rows, which span both.

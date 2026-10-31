@@ -48,6 +48,12 @@ pub(crate) struct MatchedPr {
     pub(crate) pr_id: u64,
     pub(crate) title: String,
     pub(crate) merged_on: String,
+    /// The PR's true creation timestamp (Bitbucket's `created_on`), as
+    /// opposed to `merged_on` above (which is actually `updated_on` --
+    /// a merge-time *proxy*, see `scan::match_prs_in_repo`). Added
+    /// specifically for monthly opened/merged trend reporting (see
+    /// `DASHBOARD_DESIGN.md` §10 phase 9); unused elsewhere.
+    pub(crate) created_on: String,
     pub(crate) state: PrState,
 }
 

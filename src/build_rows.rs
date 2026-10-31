@@ -173,6 +173,7 @@ mod tests {
             id,
             title: "x".to_string(),
             merged_on: "2026-01-01T00:00:00Z".to_string(),
+            created_on: "2026-01-01T00:00:00Z".to_string(),
             state: PrState::Merged,
             url: "https://example.com".to_string(),
             added,

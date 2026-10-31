@@ -178,6 +178,10 @@ not by state.
 from the start, even though there's only one today — this is the
 cheapest point to establish the habit, and avoids a "we should've done
 migrations from day one" retrofit once a second table/column is needed.
+Phase 9 (§10) is the first to actually need a second migration file:
+`prs` gains a `created_on TEXT NOT NULL` column (PR creation timestamp,
+the same field the CLI side gains on `MatchedPr`/`PrDetail`), additive
+and backward-compatible, not folded into `0001_init.sql`.
 
 ---
 
@@ -225,6 +229,7 @@ for now (see §9 if that stops being true).
 | `PATCH /api/prs/{workspace}/{repo}/{pr_id}` | Upsert `status_text`/`status_color`/`remarks` for one PR |
 | `POST /api/scan` | Trigger a refresh (rejected with a clear error if one is already running) |
 | `GET /api/scan/status` | Poll whether a refresh is in progress / when it last completed |
+| `GET /api/trends/monthly` | Phase 9 (§10): per-month `opened_count`/`merged_count`/`closed_count`, bucketed by `created_on`/`updated_on` |
 
 `PATCH` payload shape (example): `{"status_text": "Blocked", "status_color": "#e53935", "remarks": "waiting on infra ticket INFRA-123"}` — any subset of fields may be sent; omitted fields are left unchanged (a true partial update, not a full-row overwrite).
 
@@ -423,6 +428,36 @@ earlier phase's tests green.
    job queue if refresh needs to run concurrently with itself, a native
    Postgres-backed Grafana data source once the store itself moves off
    SQLite (§9).
+9. **Monthly merged/opened PR trends (CLI + dashboard).** Scoped
+   2026-10-30: builds on `ROADMAP.md` §1.2.1, confirmed as both surfaces
+   (not dashboard-only), with "opened" meaning the PR's true creation
+   month (`created_on`), not its first-seen-by-scan month. The one real
+   gap is that `created_on` has never been read anywhere in this
+   codebase — only `updated_on` is, as a merge-time proxy — so it has to
+   be threaded through before any bucketing can happen:
+   `src/pr_state.rs`'s `MatchedPr` gains `created_on`, both
+   `match_prs_in_repo`/`match_open_prs_in_repo` (`src/scan.rs`) parse it
+   from the same already-fetched PR payload (no new API call), and it
+   flows into `PrDetail` (`src/stats.rs`) and `Row`/`RowType`
+   (`src/rows.rs`/`row_builders.rs`, `Some` on `Pr`/`OpenPr` rows only,
+   same shape as the existing `Module` row fields). On the CLI side, a
+   new `src/monthly_stats.rs` (mirroring `module_stats.rs`) buckets by
+   `created_on[..7]` ("YYYY-MM") to produce `opened_count` (from
+   `created_on`, across open + merged/closed PRs — a PR opened in month N
+   counts there even if still open today) and `merged_count`/
+   `closed_count` (from `merged_on`/`updated_on`), surfaced as a new
+   `RowType::MonthlyTrend`, a new "MONTHLY TRENDS" table/markdown/HTML
+   section, and a new XLSX sheet with a chronological grouped bar chart
+   (a new chart helper, since the existing `svg_pareto_chart` is
+   sorted-by-value + cumulative, not chronological/multi-series). On the
+   dashboard side: a new migration adds `created_on` to `prs` (§4);
+   `store.rs` gets it on `PrRecord`/`DashboardPrRow` plus a
+   `monthly_trends(pool, workspace)` query using the ANSI-portable
+   `substr(created_on, 1, 7)` (not SQLite-only `strftime`, keeping the
+   Postgres-migration path intact per §9); `sync.rs` populates it from
+   scan results; `server.rs` adds `GET /api/trends/monthly` (§6) and a
+   board panel rendered the same hand-rolled-HTML way as the rest of the
+   dashboard. Not yet implemented as of this write-up.
 
 **Draft PRs are already included, no code change needed.** Bitbucket
 Cloud reports a draft pull request's `state` as `OPEN`, identical to a

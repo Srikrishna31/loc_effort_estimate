@@ -288,11 +288,17 @@ fn match_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let created_on = pr
+                .get("created_on")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
                 title,
                 merged_on: merge_ts.unwrap_or_default(),
+                created_on,
                 state,
             });
             true
@@ -562,11 +568,17 @@ fn match_open_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let created_on = pr
+                .get("created_on")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
                 title,
                 merged_on: updated_ts.unwrap_or_default(),
+                created_on,
                 state: PrState::Open,
             });
             true

@@ -211,17 +211,23 @@ pub struct Args {
 #[cfg(feature = "dashboard")]
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Serve the dashboard store over HTTP: `GET /` (HTML table) and
-    /// `GET /api/prs` (JSON, paginated via `?limit=&offset=` with an
-    /// `X-Total-Count` response header -- Grafana's JSON API/Infinity
-    /// datasource feed, DASHBOARD_DESIGN.md §9), both optionally filtered
-    /// with `?state=open|merged|closed`; `PATCH /api/prs/{workspace}/
-    /// {repo}/{pr_id}` edits one PR's status/remarks override; `POST
-    /// /api/scan` re-runs the scan pipeline in the background (`GET
-    /// /api/scan/status` polls it) -- requires `BB_API_TOKEN` in the
-    /// environment, same as a normal run. Set `DASHBOARD_API_TOKEN` to
-    /// require `Authorization: Bearer <token>` on `GET /api/prs` only
-    /// (optional, unset by default). See DASHBOARD_DESIGN.md §10.
+    /// Serve the dashboard store over HTTP: `GET /` is the open/WIP
+    /// board (HTML table, editable); `GET /history` is the same table
+    /// scoped to merged/closed PRs instead, `?state=merged|closed`-
+    /// narrowable, so historical rows don't clutter the live-edit board
+    /// (DASHBOARD_DESIGN.md §10 phase 7) -- each page links to the
+    /// other. `GET /api/prs` (JSON, paginated via `?limit=&offset=` with
+    /// an `X-Total-Count` response header -- Grafana's JSON API/Infinity
+    /// datasource feed, §9) still returns any/all states via
+    /// `?state=open|merged|closed`, unlike the two HTML pages. `PATCH
+    /// /api/prs/{workspace}/{repo}/{pr_id}` edits one PR's status/
+    /// remarks override from either HTML page; `POST /api/scan`
+    /// re-runs the scan pipeline in the background (`GET
+    /// /api/scan/status` polls it, board-only -- a scan refreshes every
+    /// state at once) -- requires `BB_API_TOKEN` in the environment,
+    /// same as a normal run. Set `DASHBOARD_API_TOKEN` to require
+    /// `Authorization: Bearer <token>` on `GET /api/prs` only (optional,
+    /// unset by default). See DASHBOARD_DESIGN.md §10.
     Dashboard(DashboardArgs),
 }
 

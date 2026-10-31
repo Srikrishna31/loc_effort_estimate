@@ -1,5 +1,5 @@
 C4Container
-  title bb_loc_report — Container diagram (Dashboard phases 1-6 built)
+  title bb_loc_report — Container diagram (Dashboard phases 1-7 built)
 
   Person(user, "Report user")
 
@@ -9,12 +9,12 @@ C4Container
     ContainerDb(cache_file, "Diffstat cache", "JSON file", "Keyed by workspace/repo/pr_id; raw per-file diffstat entries + optional line_stats. Shared format between Rust and Python.")
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
-    Container(dashboard_srv, "Dashboard server (phase 1-6 built: read + edit + refresh + BI hardening)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (editable HTML table, incl. a Refresh button) + GET /api/prs (JSON, paginated via ?limit=&offset= with an X-Total-Count header, optionally gated by DASHBOARD_API_TOKEN -- Grafana's JSON API/Infinity datasource feed) + PATCH /api/prs/{workspace}/{repo}/{pr_id} (status/color/remarks override) + POST /api/scan (re-run the scan pipeline in the background) + GET /api/scan/status, all against dashboard_db. Trusts an X-Forwarded-User header for attribution when present, else 'unknown' -- no app-side auth on any other route. See DASHBOARD_DESIGN.md.")
+    Container(dashboard_srv, "Dashboard server (phase 1-7 built: read + edit + refresh + BI hardening + history page)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (open/WIP board only, editable HTML table, incl. a Refresh button) + GET /history (same table scoped to merged/closed PRs instead, ?state=merged|closed-narrowable -- phase 7) + GET /api/prs (JSON, any/all states via ?state=, paginated via ?limit=&offset= with an X-Total-Count header, optionally gated by DASHBOARD_API_TOKEN -- Grafana's JSON API/Infinity datasource feed) + PATCH /api/prs/{workspace}/{repo}/{pr_id} (status/color/remarks override, from either HTML page) + POST /api/scan (re-run the scan pipeline in the background) + GET /api/scan/status, all against dashboard_db. Trusts an X-Forwarded-User header for attribution when present, else 'unknown' -- no app-side auth on any other route. See DASHBOARD_DESIGN.md.")
     ContainerDb(dashboard_db, "Dashboard store (phase 1-2 built)", "SQLite (sqlx, Postgres-portable schema), 'dashboard' Cargo feature", "src/dashboard/store.rs. prs (refreshed on scan) + pr_overrides (user-entered status/remarks, never overwritten by a scan). Fed via --dashboard-db + src/dashboard/sync.rs (plain CLI flag on rust_cli) and now also by dashboard_srv's own POST /api/scan (src/dashboard/refresh.rs + sync::sync_rows_on_pool); read and written by dashboard_srv.")
   }
 
   System_Ext(bitbucket, "Bitbucket Cloud REST API")
-  System_Ext(browser, "Web browser", "Renders the dashboard's server-rendered HTML; edits each row's status/color/remarks inline via a small vanilla-JS fetch() PATCH on change (§7); a Refresh button POSTs /api/scan and polls /api/scan/status")
+  System_Ext(browser, "Web browser", "Renders the dashboard's server-rendered HTML (board at / and history at /history, linked to each other); edits each row's status/color/remarks inline via a small vanilla-JS fetch() PATCH on change (§7) from either page; a Refresh button on the board POSTs /api/scan and polls /api/scan/status")
   System_Ext(grafana, "Grafana / BI tooling", "PLANNED, not built: a JSON API/Infinity datasource (or similar) pointed at GET /api/prs, using ?limit=&offset=/X-Total-Count to page and DASHBOARD_API_TOKEN if configured (phase 6, §9)")
 
   Rel(user, rust_cli, "invokes with --config/--outfile/...", "CLI args")
@@ -28,7 +28,7 @@ C4Container
   Rel(rust_cli, dashboard_db, "optional --dashboard-db: replace_prs(Pr/OpenPr rows) via dashboard/sync.rs", "'dashboard' feature")
 
   Rel(user, browser, "opens dashboard URL")
-  Rel(browser, dashboard_srv, "GET /, GET /api/prs, PATCH /api/prs/..., POST /api/scan, GET /api/scan/status", "HTTP/JSON")
+  Rel(browser, dashboard_srv, "GET /, GET /history, GET /api/prs, PATCH /api/prs/..., POST /api/scan, GET /api/scan/status", "HTTP/JSON")
   Rel(dashboard_srv, config_file, "reads (workspace + scan settings, via --config)")
   Rel(dashboard_srv, bitbucket, "HTTPS/REST via the existing scan.rs pipeline, run on spawn_blocking and guarded by refresh::ScanHandle so only one scan runs at a time (phase 5)")
   Rel(dashboard_srv, dashboard_db, "reads joined view (list_prs); upserts overrides (phase 4); writes scan results via sync_rows_on_pool (phase 5)")

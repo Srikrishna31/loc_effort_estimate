@@ -1,18 +1,23 @@
-//! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 6: an `axum` server over
-//! the store phases 1/2 already populate. `GET /` renders a
-//! server-rendered HTML table; `GET /api/prs` returns the same joined
-//! rows as JSON, paginated (`?limit=&offset=`, via an `X-Total-Count`
-//! response header) and optionally token-gated (`DASHBOARD_API_TOKEN`) now
-//! that it also serves as Grafana's JSON API/Infinity datasource feed per
-//! §9 (phase 6); `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits
-//! one PR's `status_text`/`status_color`/`remarks` override, trusting an
-//! `X-Forwarded-User` header for `updated_by` when a reverse proxy sets
-//! one (§8), falling back to `"unknown"` otherwise -- no app-side auth
-//! code. `POST /api/scan` (phase 5, §5/§6) re-runs the existing blocking
-//! scan pipeline (`dashboard::refresh::run_scan_with_client`) on a
-//! `spawn_blocking` thread, guarded by `refresh::ScanHandle` so a second
-//! click mid-scan is rejected instead of racing the DB with two
-//! concurrent writers; `GET /api/scan/status` polls the same handle.
+//! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 7: an `axum` server over
+//! the store phases 1/2 already populate. `GET /` is the open/WIP board
+//! (server-rendered HTML table, scoped to `pr_state = 'open'`); `GET
+//! /history` (phase 7) is the same table scoped to merged/closed PRs
+//! instead, `?state=merged`/`?state=closed`-filterable, so historical
+//! rows don't clutter the live-edit board. `GET /api/prs` returns the
+//! same joined rows as JSON (any/all states, unlike the two HTML pages),
+//! paginated (`?limit=&offset=`, via an `X-Total-Count` response header)
+//! and optionally token-gated (`DASHBOARD_API_TOKEN`) now that it also
+//! serves as Grafana's JSON API/Infinity datasource feed per §9 (phase
+//! 6); `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
+//! `status_text`/`status_color`/`remarks` override (from either HTML
+//! page), trusting an `X-Forwarded-User` header for `updated_by` when a
+//! reverse proxy sets one (§8), falling back to `"unknown"` otherwise --
+//! no app-side auth code. `POST /api/scan` (phase 5, §5/§6) re-runs the
+//! existing blocking scan pipeline
+//! (`dashboard::refresh::run_scan_with_client`) on a `spawn_blocking`
+//! thread, guarded by `refresh::ScanHandle` so a second click mid-scan is
+//! rejected instead of racing the DB with two concurrent writers; `GET
+//! /api/scan/status` polls the same handle.
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -102,6 +107,7 @@ pub(crate) async fn serve(
 fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(dashboard_html))
+        .route("/history", get(history_html))
         .route("/api/prs", get(dashboard_json))
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
@@ -200,13 +206,40 @@ async fn dashboard_json(
     }
 }
 
-async fn dashboard_html(
+/// `GET /` (the open/WIP board, §0's original ask): always scoped to
+/// `pr_state = 'open'` regardless of any `?state=` query param -- merged/
+/// closed history moved to its own page (`/history`, §10 phase 7) so the
+/// live-edit board stays focused on PRs still in flight rather than
+/// growing without bound as history accumulates.
+async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
+    match store::list_prs(&state.pool, &state.workspace, Some("open")).await {
+        Ok(rows) => Html(render_html(&state.workspace, &rows)).into_response(),
+        Err(e) => internal_error("error listing PRs", e),
+    }
+}
+
+/// `GET /history` (§10 phase 7): merged + closed PRs, each still
+/// editable via the same `PATCH` flow as the board. `?state=merged` or
+/// `?state=closed` narrows to one state (reusing `/api/prs`'s exact-match
+/// `?state=` semantics via `fetch_rows`); unfiltered (the default) means
+/// "merged or closed", i.e. everything except `open` -- open PRs live on
+/// the board (`/`), not here. Filtering the already-small unfiltered
+/// result set in Rust rather than adding a second SQL shape to store.rs
+/// is deliberate: this is a small internal dashboard, not a place to
+/// optimize a query that already returns at most a few thousand rows.
+async fn history_html(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     match fetch_rows(&state, &params).await {
         Ok(rows) => {
-            Html(render_html(&state.workspace, state_filter(&params), &rows)).into_response()
+            let requested = state_filter(&params);
+            let rows: Vec<DashboardPrRow> = if requested.is_none() {
+                rows.into_iter().filter(|r| r.pr_state != "open").collect()
+            } else {
+                rows
+            };
+            Html(render_history_html(&state.workspace, requested, &rows)).into_response()
         }
         Err(e) => internal_error("error listing PRs", e),
     }
@@ -348,52 +381,29 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Shared `<head>`/`<body>` opener for both HTML pages (board + history)
+/// -- same look as before the pages split, just parameterized on title.
+fn html_head(title: &str) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{title}</title>\n\
+         <style>\n  body {{ font-family: sans-serif; }}\n  table {{ border-collapse: collapse; }}\n\
+         \n  th, td {{ border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }}\n\
+         \n  th {{ background: #eee; }}\n  input[type=text] {{ width: 100%; box-sizing: border-box; }}\n\
+         \n</style>\n</head>\n<body>\n"
+    )
+}
+
 /// Server-rendered table -- same column set as `GET /api/prs`, styled
 /// close to `emit/html.rs`'s existing report tables for visual
 /// consistency even though this is a different renderer (no shared code:
 /// that one renders a static `Vec<Row>` to a string once per CLI run,
 /// this one renders a live DB query once per HTTP request). Status/color/
-/// remarks are plain `<input>`s that `PATCH` on `change` (§7) -- a single
-/// delegated listener reads `data-*` attributes rather than interpolating
-/// workspace/repo into an inline JS string, so nothing here needs
-/// JS-string escaping on top of `html_escape`'s HTML-attribute escaping.
-fn render_html(workspace: &str, state_filter: Option<&str>, rows: &[DashboardPrRow]) -> String {
+/// remarks are plain `<input>`s that `PATCH` on `change` (§7) via
+/// `EDIT_SCRIPT`'s delegated listener -- shared by both the board (`/`)
+/// and history (`/history`) pages, which differ only in which rows they
+/// pass in and the chrome (title/nav/filters) around this table.
+fn render_table(workspace: &str, rows: &[DashboardPrRow]) -> String {
     let mut out = String::new();
-    out.push_str(
-        "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Dashboard</title>\n\
-         <style>\n  body { font-family: sans-serif; }\n  table { border-collapse: collapse; }\n\
-         \n  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }\n\
-         \n  th { background: #eee; }\n  input[type=text] { width: 100%; box-sizing: border-box; }\n\
-         \n</style>\n</head>\n<body>\n",
-    );
-    out.push_str(&format!(
-        "<h1>Dashboard -- {}</h1>\n",
-        html_escape(workspace)
-    ));
-    out.push_str("<p>Filter: ");
-    for (label, href) in [
-        ("all", "/".to_string()),
-        ("open", "/?state=open".to_string()),
-        ("merged", "/?state=merged".to_string()),
-        ("closed", "/?state=closed".to_string()),
-    ] {
-        let current = match (state_filter, label) {
-            (None, "all") => true,
-            (Some(s), l) if s == l => true,
-            _ => false,
-        };
-        if current {
-            out.push_str(&format!("<strong>{label}</strong> "));
-        } else {
-            out.push_str(&format!("<a href=\"{href}\">{label}</a> "));
-        }
-    }
-    out.push_str("</p>\n");
-    out.push_str(
-        "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
-         <span id=\"refresh-status\"></span></p>\n",
-    );
-
     out.push_str(
         "<table>\n<thead><tr><th>Repo</th><th>PR</th><th>Title</th><th>User</th>\
          <th>State</th><th>Updated</th><th>+Lines</th><th>-Lines</th>\
@@ -428,73 +438,141 @@ fn render_html(workspace: &str, state_filter: Option<&str>, rows: &[DashboardPrR
         ));
     }
     out.push_str("</tbody>\n</table>\n");
-    out.push_str(
-        "<script>\n\
-         document.querySelector('tbody').addEventListener('change', async (ev) => {\n\
-         \x20 const el = ev.target;\n\
-         \x20 if (!el.dataset.field) return;\n\
-         \x20 const tr = el.closest('tr');\n\
-         \x20 const url = `/api/prs/${encodeURIComponent(tr.dataset.workspace)}\
+    out
+}
+
+/// Delegated `change` listener driving `PATCH /api/prs/{...}` (§7) --
+/// identical on the board and history pages (both tables share the same
+/// `data-*` attributes), so it's one constant instead of being
+/// duplicated per-renderer. Reads `data-*` attributes rather than
+/// interpolating workspace/repo into an inline JS string, so nothing here
+/// needs JS-string escaping on top of `html_escape`'s HTML-attribute
+/// escaping.
+const EDIT_SCRIPT: &str = "<script>\n\
+     document.querySelector('tbody').addEventListener('change', async (ev) => {\n\
+     \x20 const el = ev.target;\n\
+     \x20 if (!el.dataset.field) return;\n\
+     \x20 const tr = el.closest('tr');\n\
+     \x20 const url = `/api/prs/${encodeURIComponent(tr.dataset.workspace)}\
 /${encodeURIComponent(tr.dataset.repo)}/${encodeURIComponent(tr.dataset.prId)}`;\n\
-         \x20 const body = {};\n\
-         \x20 body[el.dataset.field] = el.value;\n\
-         \x20 try {\n\
-         \x20   const res = await fetch(url, {\n\
-         \x20     method: 'PATCH',\n\
-         \x20     headers: {'Content-Type': 'application/json'},\n\
-         \x20     body: JSON.stringify(body),\n\
-         \x20   });\n\
-         \x20   if (!res.ok) alert('Update failed: ' + await res.text());\n\
-         \x20 } catch (e) {\n\
-         \x20   alert('Update failed: ' + e);\n\
-         \x20 }\n\
-         });\n\
-         </script>\n",
-    );
+     \x20 const body = {};\n\
+     \x20 body[el.dataset.field] = el.value;\n\
+     \x20 try {\n\
+     \x20   const res = await fetch(url, {\n\
+     \x20     method: 'PATCH',\n\
+     \x20     headers: {'Content-Type': 'application/json'},\n\
+     \x20     body: JSON.stringify(body),\n\
+     \x20   });\n\
+     \x20   if (!res.ok) alert('Update failed: ' + await res.text());\n\
+     \x20 } catch (e) {\n\
+     \x20   alert('Update failed: ' + e);\n\
+     \x20 }\n\
+     });\n\
+     </script>\n";
+
+/// Refresh button + `POST /api/scan`/poll-`GET /api/scan/status` driver
+/// (§5/§6). Board-only: a scan refreshes every state (open/merged/
+/// closed) at once, so there's nothing extra for the history page to
+/// trigger, and the board is one click away via its nav link.
+const REFRESH_SCRIPT: &str = "<script>\n\
+     (() => {\n\
+     \x20 const btn = document.getElementById('refresh-btn');\n\
+     \x20 const statusEl = document.getElementById('refresh-status');\n\
+     \x20 let polling = false;\n\
+     \x20 async function poll() {\n\
+     \x20   const res = await fetch('/api/scan/status');\n\
+     \x20   const s = await res.json();\n\
+     \x20   if (s.running) {\n\
+     \x20     statusEl.textContent = 'Scanning...';\n\
+     \x20     setTimeout(poll, 1000);\n\
+     \x20   } else {\n\
+     \x20     polling = false;\n\
+     \x20     btn.disabled = false;\n\
+     \x20     if (s.last_result === 'error') {\n\
+     \x20       statusEl.textContent = 'Last scan failed: ' + s.last_error;\n\
+     \x20     } else {\n\
+     \x20       statusEl.textContent = 'Done -- reloading...';\n\
+     \x20       location.reload();\n\
+     \x20     }\n\
+     \x20   }\n\
+     \x20 }\n\
+     \x20 btn.addEventListener('click', async () => {\n\
+     \x20   if (polling) return;\n\
+     \x20   btn.disabled = true;\n\
+     \x20   statusEl.textContent = 'Starting...';\n\
+     \x20   const res = await fetch('/api/scan', { method: 'POST' });\n\
+     \x20   if (res.status === 409) {\n\
+     \x20     statusEl.textContent = 'A scan is already in progress.';\n\
+     \x20     btn.disabled = false;\n\
+     \x20     return;\n\
+     \x20   }\n\
+     \x20   if (!res.ok) {\n\
+     \x20     statusEl.textContent = 'Failed to start scan: ' + await res.text();\n\
+     \x20     btn.disabled = false;\n\
+     \x20     return;\n\
+     \x20   }\n\
+     \x20   polling = true;\n\
+     \x20   poll();\n\
+     \x20 });\n\
+     })();\n\
+     </script>\n";
+
+/// `GET /` (the open/WIP board, §0's original ask): always `pr_state =
+/// 'open'` rows (see `dashboard_html`). Includes the Refresh button;
+/// links to `/history` for merged/closed.
+fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
+    let mut out = html_head("Dashboard");
+    out.push_str(&format!(
+        "<h1>Dashboard -- {}</h1>\n",
+        html_escape(workspace)
+    ));
+    out.push_str("<p><a href=\"/history\">View merged/closed history &rarr;</a></p>\n");
     out.push_str(
-        "<script>\n\
-         (() => {\n\
-         \x20 const btn = document.getElementById('refresh-btn');\n\
-         \x20 const statusEl = document.getElementById('refresh-status');\n\
-         \x20 let polling = false;\n\
-         \x20 async function poll() {\n\
-         \x20   const res = await fetch('/api/scan/status');\n\
-         \x20   const s = await res.json();\n\
-         \x20   if (s.running) {\n\
-         \x20     statusEl.textContent = 'Scanning...';\n\
-         \x20     setTimeout(poll, 1000);\n\
-         \x20   } else {\n\
-         \x20     polling = false;\n\
-         \x20     btn.disabled = false;\n\
-         \x20     if (s.last_result === 'error') {\n\
-         \x20       statusEl.textContent = 'Last scan failed: ' + s.last_error;\n\
-         \x20     } else {\n\
-         \x20       statusEl.textContent = 'Done -- reloading...';\n\
-         \x20       location.reload();\n\
-         \x20     }\n\
-         \x20   }\n\
-         \x20 }\n\
-         \x20 btn.addEventListener('click', async () => {\n\
-         \x20   if (polling) return;\n\
-         \x20   btn.disabled = true;\n\
-         \x20   statusEl.textContent = 'Starting...';\n\
-         \x20   const res = await fetch('/api/scan', { method: 'POST' });\n\
-         \x20   if (res.status === 409) {\n\
-         \x20     statusEl.textContent = 'A scan is already in progress.';\n\
-         \x20     btn.disabled = false;\n\
-         \x20     return;\n\
-         \x20   }\n\
-         \x20   if (!res.ok) {\n\
-         \x20     statusEl.textContent = 'Failed to start scan: ' + await res.text();\n\
-         \x20     btn.disabled = false;\n\
-         \x20     return;\n\
-         \x20   }\n\
-         \x20   polling = true;\n\
-         \x20   poll();\n\
-         \x20 });\n\
-         })();\n\
-         </script>\n",
+        "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
+         <span id=\"refresh-status\"></span></p>\n",
     );
+    out.push_str(&render_table(workspace, rows));
+    out.push_str(EDIT_SCRIPT);
+    out.push_str(REFRESH_SCRIPT);
+    out.push_str("</body>\n</html>\n");
+    out
+}
+
+/// `GET /history` (§10 phase 7): merged + closed PRs, `?state=merged`/
+/// `?state=closed`-filterable (unfiltered means "both" -- see
+/// `history_html`). Links back to the board (`/`); no Refresh button
+/// (see `REFRESH_SCRIPT`'s doc comment).
+fn render_history_html(
+    workspace: &str,
+    state_filter: Option<&str>,
+    rows: &[DashboardPrRow],
+) -> String {
+    let mut out = html_head("PR History");
+    out.push_str(&format!(
+        "<h1>PR History -- {}</h1>\n",
+        html_escape(workspace)
+    ));
+    out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
+    out.push_str("<p>Filter: ");
+    for (label, href) in [
+        ("all", "/history".to_string()),
+        ("merged", "/history?state=merged".to_string()),
+        ("closed", "/history?state=closed".to_string()),
+    ] {
+        let current = match (state_filter, label) {
+            (None, "all") => true,
+            (Some(s), l) if s == l => true,
+            _ => false,
+        };
+        if current {
+            out.push_str(&format!("<strong>{label}</strong> "));
+        } else {
+            out.push_str(&format!("<a href=\"{href}\">{label}</a> "));
+        }
+    }
+    out.push_str("</p>\n");
+    out.push_str(&render_table(workspace, rows));
+    out.push_str(EDIT_SCRIPT);
     out.push_str("</body>\n</html>\n");
     out
 }
@@ -782,6 +860,117 @@ mod tests {
         let html = String::from_utf8(body.to_vec()).unwrap();
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>alert"));
+    }
+
+    fn three_state_pr_records() -> Vec<PrRecord> {
+        vec![
+            PrRecord {
+                repo: "eve".to_string(),
+                pr_id: 1,
+                user_name: "Alice".to_string(),
+                title: "Open PR".to_string(),
+                pr_state: "open".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+                lines_added: 1,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
+            PrRecord {
+                repo: "eve".to_string(),
+                pr_id: 2,
+                user_name: "Bob".to_string(),
+                title: "Merged PR".to_string(),
+                pr_state: "merged".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+                lines_added: 2,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
+            PrRecord {
+                repo: "eve".to_string(),
+                pr_id: 3,
+                user_name: "Carol".to_string(),
+                title: "Closed PR".to_string(),
+                pr_state: "closed".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
+                lines_added: 3,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
+        ]
+    }
+
+    async fn get_html(app: Router, uri: &str) -> String {
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    /// §10 phase 7: the board (`/`) only ever shows `pr_state = 'open'`
+    /// rows, regardless of what else is in the store -- merged/closed
+    /// history lives on `/history` instead.
+    #[tokio::test]
+    async fn board_shows_only_open_prs_even_when_history_exists() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        replace_prs(&pool, "aevainc", &three_state_pr_records())
+            .await
+            .unwrap();
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+
+        let html = get_html(build_router(state), "/").await;
+        assert!(html.contains("Open PR"));
+        assert!(!html.contains("Merged PR"));
+        assert!(!html.contains("Closed PR"));
+        assert!(html.contains("href=\"/history\""));
+    }
+
+    /// Unfiltered `/history` means "merged or closed" -- open PRs (which
+    /// live on the board) are excluded even though the store's unfiltered
+    /// `list_prs` would otherwise include them.
+    #[tokio::test]
+    async fn history_shows_merged_and_closed_but_not_open_by_default() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        replace_prs(&pool, "aevainc", &three_state_pr_records())
+            .await
+            .unwrap();
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+
+        let html = get_html(build_router(state), "/history").await;
+        assert!(html.contains("Merged PR"));
+        assert!(html.contains("Closed PR"));
+        assert!(!html.contains("Open PR"));
+        assert!(html.contains("href=\"/\""));
+    }
+
+    /// `/history?state=merged` narrows to exactly one state, same
+    /// exact-match semantics as `/api/prs?state=`.
+    #[tokio::test]
+    async fn history_state_param_narrows_to_one_state() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        replace_prs(&pool, "aevainc", &three_state_pr_records())
+            .await
+            .unwrap();
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+
+        let html = get_html(build_router(state), "/history?state=merged").await;
+        assert!(html.contains("Merged PR"));
+        assert!(!html.contains("Closed PR"));
+        assert!(!html.contains("Open PR"));
     }
 
     fn patch_request(

@@ -395,11 +395,34 @@ earlier phase's tests green.
    /api/scan` are unaffected. 7 new tests (pagination slicing + total
    count at the store layer; `X-Total-Count` header, `limit`/`offset`
    behavior, and all three token-gate outcomes at the HTTP layer).
-7. **Later, only if/when needed:** SSO header-trust wiring (§8), merged/
-   closed history in the same dashboard (today's scope is open/WIP PRs
-   per the original ask), a real job queue if refresh needs to run
-   concurrently with itself, a native Postgres-backed Grafana data source
-   once the store itself moves off SQLite (§9).
+7. **🟢 Dedicated merged/closed PR history page — ✅ implemented.** The
+   data was already there from phase 3 (`store::list_prs`/`list_prs_page`
+   carry all three `pr_state`s, `GET /api/prs` is `?state=`-filterable to
+   any of them), but it was surfaced as same-page filter links on the
+   live-edit board, mixing in-flight and historical PRs in one table.
+   This phase splits that into two pages: `GET /` (the board, §0's
+   original ask) now always queries `pr_state = 'open'` only, dropping
+   its own `?state=` filter entirely; a new `GET /history` route shows
+   merged + closed PRs instead, `?state=merged`/`?state=closed`-narrowable
+   (unfiltered means "merged or closed", i.e. everything except open --
+   filtered client-side in `server.rs` from the same unfiltered
+   `store::list_prs` query rather than adding a second SQL shape, since
+   result sets here are small). Both pages share the same row-rendering/
+   edit-script code (`render_table`, `EDIT_SCRIPT` consts in
+   `server.rs`), so `PATCH` editing works identically on either -- a PR's
+   override still survives its own state transition either way (existing
+   `override_survives_a_prs_state_transition` coverage, phase 2). Each
+   page links to the other (board → "View merged/closed history →",
+   history → "← Back to board"); only the board keeps the Refresh button,
+   since one scan refreshes every state at once. `GET /api/prs` is
+   unaffected (all states, as before) -- Grafana and other API consumers
+   still see everything regardless of the HTML split. 3 new tests (board
+   excludes merged/closed even when present; history excludes open by
+   default; `?state=` narrows history to one state).
+8. **Later, only if/when needed:** SSO header-trust wiring (§8), a real
+   job queue if refresh needs to run concurrently with itself, a native
+   Postgres-backed Grafana data source once the store itself moves off
+   SQLite (§9).
 
 ---
 

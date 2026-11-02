@@ -1,7 +1,9 @@
 //! The `.html`/`.htm` outfile renderer: a standalone HTML document mirroring the
 //! XLSX workbook's sections -- Delivered Summary, optional Module Summary,
-//! then Report -- each with its own legend, plus the same seven charts as
-//! the XLSX Delivered sheet (as inline SVG) when `--charts` is set.
+//! then Report -- each with its own legend, plus one combined "Charts"
+//! gallery (as inline SVG) when `--charts` is set: the same seven charts
+//! as the XLSX Delivered sheet, plus the "Opened vs Merged PRs by Month"
+//! chart (Monthly Trends has no table/section of its own in HTML).
 use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
@@ -10,7 +12,7 @@ use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
-    module_summary_rows, pareto_sort_and_accumulate, row_style_class,
+    module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
 };
 use crate::rows::{Row, RowType};
 
@@ -20,6 +22,7 @@ fn is_report_row(r: &Row) -> bool {
     !matches!(
         r.row_type,
         RowType::Module
+            | RowType::MonthlyTrend
             | RowType::OpenPr
             | RowType::OpenFile
             | RowType::OpenSubtotal
@@ -99,126 +102,165 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 /// new-vs-modified breakdown, and each user's share of total effort
 /// (merged + closed combined, also a Pareto chart). All exclude the
 /// GRAND TOTAL row, same as XLSX, so per-user bars aren't dwarfed by the
-/// sum of everyone.
-fn render_delivered_charts_html(rows: &[Row]) -> String {
+/// sum of everyone. Also folds in the "Opened vs Merged PRs by Month"
+/// chart (see `monthly_trend_rows`) as an eighth tile in the same
+/// `<div class="charts">`, rather than a separate "Monthly Trends"
+/// section with its own "Charts" heading -- one chart gallery, not two.
+/// Each half renders independently of the other being present (e.g. no
+/// delivered users but trend data still draws just that one chart, and
+/// vice versa), and the whole function returns empty only when neither
+/// has anything to draw.
+fn render_charts_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
-    if summary.len() <= 1 {
-        // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+    // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
+    let user_rows: &[_] = if summary.len() > 1 {
+        &summary[..summary.len() - 1]
+    } else {
+        &[]
+    };
+    let trend_rows = monthly_trend_rows(rows);
+    let month_rows: Vec<&(String, u64, u64)> =
+        trend_rows.iter().filter(|(m, _, _)| m != "TOTAL").collect();
+
+    if user_rows.is_empty() && month_rows.is_empty() {
         return String::new();
     }
-    let user_rows = &summary[..summary.len() - 1];
-    let categories: Vec<String> = user_rows.iter().map(|r| r.0.clone()).collect();
 
     let mut out = String::new();
     out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
 
-    out.push_str(&svg_bar_chart(
-        "Delivered Lines Added vs Removed by User",
-        &categories,
-        &[
-            (
-                "Delivered Lines Added",
-                user_rows.iter().map(|r| r.2 as f64).collect(),
-            ),
-            (
-                "Delivered Lines Removed",
-                user_rows.iter().map(|r| r.3 as f64).collect(),
-            ),
-        ],
-        false,
-        "Lines of Code",
-        0,
-    ));
+    if !user_rows.is_empty() {
+        let categories: Vec<String> = user_rows.iter().map(|r| r.0.clone()).collect();
 
-    out.push_str(&svg_bar_chart(
-        "Merged vs Closed PRs by User",
-        &categories,
-        &[
-            (
-                "Delivered (Merged) PRs",
-                user_rows.iter().map(|r| r.1 as f64).collect(),
-            ),
-            ("Closed PRs", user_rows.iter().map(|r| r.7 as f64).collect()),
-        ],
-        false,
-        "PR Count",
-        0,
-    ));
-
-    {
-        let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+        out.push_str(&svg_bar_chart(
+            "Delivered Lines Added vs Removed by User",
             &categories,
-            &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
-        );
-        out.push_str(&svg_pareto_chart(
-            "Share of Total Delivered Effort by User",
-            &sorted_cats,
-            &sorted_vals,
-            &cumulative,
+            &[
+                (
+                    "Delivered Lines Added",
+                    user_rows.iter().map(|r| r.2 as f64).collect(),
+                ),
+                (
+                    "Delivered Lines Removed",
+                    user_rows.iter().map(|r| r.3 as f64).collect(),
+                ),
+            ],
+            false,
             "Lines of Code",
             0,
         ));
+
+        out.push_str(&svg_bar_chart(
+            "Merged vs Closed PRs by User",
+            &categories,
+            &[
+                (
+                    "Delivered (Merged) PRs",
+                    user_rows.iter().map(|r| r.1 as f64).collect(),
+                ),
+                ("Closed PRs", user_rows.iter().map(|r| r.7 as f64).collect()),
+            ],
+            false,
+            "PR Count",
+            0,
+        ));
+
+        {
+            let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+                &categories,
+                &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
+            );
+            out.push_str(&svg_pareto_chart(
+                "Share of Total Delivered Effort by User",
+                &sorted_cats,
+                &sorted_vals,
+                &cumulative,
+                "Lines of Code",
+                0,
+            ));
+        }
+
+        out.push_str(&svg_bar_chart(
+            "New vs Modified Lines Added by User",
+            &categories,
+            &[
+                (
+                    "New Lines Added",
+                    user_rows.iter().map(|r| r.8 as f64).collect(),
+                ),
+                (
+                    "Modified Lines Added",
+                    user_rows.iter().map(|r| r.9 as f64).collect(),
+                ),
+            ],
+            true,
+            "Lines of Code",
+            0,
+        ));
+
+        out.push_str(&svg_bar_chart(
+            "Average Delivered Lines per PR by User",
+            &categories,
+            &[(
+                "Avg Delivered Lines/PR",
+                user_rows.iter().map(|r| r.6).collect(),
+            )],
+            false,
+            "Lines per PR",
+            1,
+        ));
+
+        out.push_str(&svg_bar_chart(
+            "Test vs Production Lines Added by User",
+            &categories,
+            &[
+                (
+                    "Test Lines Added",
+                    user_rows.iter().map(|r| r.10 as f64).collect(),
+                ),
+                (
+                    "Production Lines Added",
+                    user_rows.iter().map(|r| r.11 as f64).collect(),
+                ),
+            ],
+            true,
+            "Lines of Code",
+            0,
+        ));
+
+        {
+            let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+                &categories,
+                &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
+            );
+            out.push_str(&svg_pareto_chart(
+                "Share of Total Effort (Merged + Closed) by User",
+                &sorted_cats,
+                &sorted_vals,
+                &cumulative,
+                "Lines of Code",
+                0,
+            ));
+        }
     }
 
-    out.push_str(&svg_bar_chart(
-        "New vs Modified Lines Added by User",
-        &categories,
-        &[
-            (
-                "New Lines Added",
-                user_rows.iter().map(|r| r.8 as f64).collect(),
-            ),
-            (
-                "Modified Lines Added",
-                user_rows.iter().map(|r| r.9 as f64).collect(),
-            ),
-        ],
-        true,
-        "Lines of Code",
-        0,
-    ));
-
-    out.push_str(&svg_bar_chart(
-        "Average Delivered Lines per PR by User",
-        &categories,
-        &[(
-            "Avg Delivered Lines/PR",
-            user_rows.iter().map(|r| r.6).collect(),
-        )],
-        false,
-        "Lines per PR",
-        1,
-    ));
-
-    out.push_str(&svg_bar_chart(
-        "Test vs Production Lines Added by User",
-        &categories,
-        &[
-            (
-                "Test Lines Added",
-                user_rows.iter().map(|r| r.10 as f64).collect(),
-            ),
-            (
-                "Production Lines Added",
-                user_rows.iter().map(|r| r.11 as f64).collect(),
-            ),
-        ],
-        true,
-        "Lines of Code",
-        0,
-    ));
-
-    {
-        let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
+    if !month_rows.is_empty() {
+        let categories: Vec<String> = month_rows.iter().map(|(m, _, _)| m.clone()).collect();
+        out.push_str(&svg_bar_chart(
+            "Opened vs Merged PRs by Month",
             &categories,
-            &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
-        );
-        out.push_str(&svg_pareto_chart(
-            "Share of Total Effort (Merged + Closed) by User",
-            &sorted_cats,
-            &sorted_vals,
-            &cumulative,
-            "Lines of Code",
+            &[
+                (
+                    "Opened PRs",
+                    month_rows.iter().map(|(_, o, _)| *o as f64).collect(),
+                ),
+                (
+                    "Merged PRs",
+                    month_rows.iter().map(|(_, _, m)| *m as f64).collect(),
+                ),
+            ],
+            false,
+            "PR Count",
             0,
         ));
     }
@@ -232,9 +274,12 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
 /// Summary (when present) follows it directly, ahead of Report, matching
 /// the XLSX sheet order) as a standalone HTML document, with the same
 /// shading/link colors as the XLSX output. With `charts: true`, also adds
-/// the same seven charts as the XLSX Delivered sheet (right after the
-/// Delivered Summary table, still ahead of Module Summary/Report), as
-/// inline SVG so the HTML stays a single self-contained file.
+/// one combined chart gallery (right after the Delivered Summary table,
+/// still ahead of Module Summary/Report), as inline SVG so the HTML stays
+/// a single self-contained file: the same seven charts as the XLSX
+/// Delivered sheet plus, when monthly trend data is present, "Opened vs
+/// Merged PRs by Month" (see `render_charts_html`) -- Monthly Trends has
+/// no table/heading of its own in HTML, chart-only and folded in here.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut out = String::new();
     out.push_str(HTML_HEAD);
@@ -274,7 +319,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     out.push_str(&html_legend_section(&delivered_legend_columns()));
 
     if charts {
-        out.push_str(&render_delivered_charts_html(rows));
+        out.push_str(&render_charts_html(rows));
     }
 
     let module_rows = module_summary_rows(rows);
@@ -306,6 +351,13 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str(&html_legend_section(&module_legend_columns()));
     }
 
+    // Monthly Trends has no section of its own anymore: chart-only, and
+    // its chart is folded into the one "Charts" gallery above (see
+    // `render_charts_html`) rather than getting a second "<h2>"/"Charts"
+    // heading pair, and it carries no separate legend -- the chart's own
+    // inline per-series legend (drawn by `svg_bar_chart` itself) is
+    // already everything a reader needs, since there's no data table
+    // left for a Column/Meaning legend to describe.
     out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
     for h in main_table_headers(include_file_status) {
         out.push_str(&format!("<th>{}</th>", html_escape(h)));
@@ -522,6 +574,54 @@ mod tests {
             "<tr class=\"module-no-activity\"><td>Util</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>"
         ));
         assert!(text.contains("tr.module-no-activity"));
+    }
+
+    #[test]
+    fn html_omits_monthly_trends_chart_when_charts_disabled() {
+        // Chart-only: trend rows are present, but with no chart
+        // requested there is nothing to show (no heading, no chart).
+        use super::super::test_fixtures::sample_monthly_trend_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_monthly_trend_rows());
+
+        let text = render_html(&rows, false);
+        assert!(!text.contains("Monthly Trends"));
+        assert!(!text.contains("Opened vs Merged PRs by Month"));
+        assert!(!text.contains("2026-08"));
+    }
+
+    #[test]
+    fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
+        // No separate "Monthly Trends" heading/section and no separate
+        // legend -- the chart is just another tile in the same "Charts"
+        // gallery as the Delivered charts, and its own inline per-series
+        // legend (drawn by svg_bar_chart) is all a reader needs.
+        use super::super::test_fixtures::sample_monthly_trend_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_monthly_trend_rows());
+
+        let text = render_html(&rows, true);
+        assert!(!text.contains("<h2>Monthly Trends</h2>"));
+        assert!(text.contains("Opened vs Merged PRs by Month"));
+        // Exactly one "Charts" gallery in the whole document.
+        assert_eq!(text.matches("<h3>Charts</h3>").count(), 1);
+        let charts_idx = text.find("<h3>Charts</h3>").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let charts_section = &text[charts_idx..report_idx];
+        assert!(charts_section.contains("Opened vs Merged PRs by Month"));
+        assert!(charts_section.contains("Delivered Lines Added vs Removed by User"));
+        // No Column/Meaning legend table for Monthly Trends anymore --
+        // only the Delivered Summary and Report tables' legends exist
+        // (Module Summary is absent here, same baseline as
+        // `html_has_three_tables_with_expected_content`'s count of 2).
+        assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
+    }
+
+    #[test]
+    fn html_omits_monthly_trends_chart_when_absent() {
+        let text = render_html(&sample_rows(), true);
+        assert!(!text.contains("Monthly Trends"));
+        assert!(!text.contains("Opened vs Merged PRs by Month"));
     }
 
     #[test]

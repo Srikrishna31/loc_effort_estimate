@@ -9,7 +9,7 @@ sequenceDiagram
   participant Cache as cache.rs
   participant BB as bitbucket:: (BitbucketClient)
   participant Stats as stats.rs
-  participant Build as build_rows.rs / open_rows.rs / module_stats.rs
+  participant Build as build_rows.rs / open_rows.rs / module_stats.rs / monthly_stats.rs
   participant Emit as emit:: (table/csv/json/md/html/xlsx)
   participant DbSync as dashboard/sync.rs ('dashboard' feature)
   participant DbStore as dashboard/store.rs ('dashboard' feature)
@@ -72,6 +72,9 @@ sequenceDiagram
   Main->>Build: build_open_rows(uuid_to_name, open_results, open_pr_details, file_details)
   Build-->>Main: Vec<Row> (OpenPr/OpenFile/OpenSubtotal/OpenTotal/OpenGrandTotal, appended)
   end
+
+  Main->>Build: build_monthly_trend_rows(pr_details, Some(open_pr_details), since, until)
+  Build-->>Main: Vec<Row> (MonthlyTrend, one per calendar month, zero-filled -- still-open PRs count toward Opened via created_on, never toward Merged)
 
   opt --dashboard-db PATH ('dashboard' feature build)
   Main->>DbSync: sync_rows_blocking(db_url, workspace, rows)

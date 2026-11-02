@@ -12,6 +12,7 @@ mod fetch;
 mod filters;
 mod list_members;
 mod module_stats;
+mod monthly_stats;
 mod open_rows;
 mod pr_state;
 mod progress;
@@ -162,6 +163,7 @@ fn run() -> Result<()> {
         rows.extend(build_module_rows(&pr_details, &module_matchers));
     }
 
+    let mut trend_open_pr_details: Option<HashMap<String, HashMap<String, Vec<PrDetail>>>> = None;
     if !args.no_open_prs {
         // A wholly separate scan pass/maps from the merged+closed one
         // above, so the Report/Delivered/Module Summary sections above
@@ -195,7 +197,15 @@ fn run() -> Result<()> {
             &mut open_pr_details,
             args.file_details,
         ));
+        trend_open_pr_details = Some(open_pr_details);
     }
+
+    rows.extend(monthly_stats::build_monthly_trend_rows(
+        &pr_details,
+        trend_open_pr_details.as_ref(),
+        since,
+        until,
+    ));
 
     #[cfg(feature = "dashboard")]
     if let Some(db) = args.dashboard_db.as_deref() {

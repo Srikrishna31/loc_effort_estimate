@@ -11,7 +11,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "552481f547f2242fce25cb8683f5a33c7c8dd915dd1bfa1707c5315fda228205"
+      "reviewed_hash": "276bf46ed2cc94d050eb7e02625bf479e52676dd6a83660d1bdc20c5e8cbcf9a"
     },
     {
       "file": "diagrams/c4-container.mmd",
@@ -30,7 +30,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "6416944697e0a087660b9eed0b9056562a5e4caae1c63ea52c7b230a317838a1"
+      "reviewed_hash": "154224df610b4da55eb5fac68c69b1c4d0542e3f3a13e3b6287d3775ca3ec833"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -57,6 +57,7 @@
         "src/build_rows.rs",
         "src/open_rows.rs",
         "src/module_stats.rs",
+        "src/monthly_stats.rs",
         "src/row_builders.rs",
         "src/rows.rs",
         "src/emit/mod.rs",
@@ -68,7 +69,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "0411feb28f4009fcaa1dd53c1fa2bed894b822571d2e99bd36226d521f20f6cd"
+      "reviewed_hash": "7b7cd027e21958bc71ae87b3c18944087d1a9a2cf4300ce96b78489d7f87d1d4"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -85,9 +86,10 @@
         "src/fetch.rs",
         "src/build_rows.rs",
         "src/open_rows.rs",
-        "src/module_stats.rs"
+        "src/module_stats.rs",
+        "src/monthly_stats.rs"
       ],
-      "reviewed_hash": "a215cd57beb452ba985b8957c6a84ae139a948f4023741c21066fb9bfda648a2"
+      "reviewed_hash": "d9df7ea2a85a8cc4ef67615aba28a82f04c391613ae8f8120af567aed45bb4b2"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -104,11 +106,12 @@
         "src/build_rows.rs",
         "src/open_rows.rs",
         "src/module_stats.rs",
+        "src/monthly_stats.rs",
         "src/emit/mod.rs",
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "c401c0e5b14c9193fafb1c6164f50777e12ddac1978efd2ac2cb549ea26234dd"
+      "reviewed_hash": "49d317a2329570a3e657b60f2a3adffc5f2c84ad9c98fc5e7fa2a21a33981d72"
     }
   ]
 }

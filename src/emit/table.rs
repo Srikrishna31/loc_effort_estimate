@@ -246,6 +246,11 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
     lines.extend(module_legend());
 }
 
+// Monthly Trends is chart-only now (see the HTML/XLSX renderers'
+// equivalent sections); the plain table has no chart primitive, so it
+// never renders that section (its rows are simply skipped below, same
+// as Module rows interleaved among the per-user blocks).
+
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
     lines.push(format!(
         "  TOTAL across repos: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
@@ -441,17 +446,19 @@ pub(super) fn render_table(rows: &[Row]) -> String {
         if matches!(
             r.row_type,
             RowType::Module
+                | RowType::MonthlyTrend
                 | RowType::OpenPr
                 | RowType::OpenFile
                 | RowType::OpenSubtotal
                 | RowType::OpenTotal
                 | RowType::OpenGrandTotal
         ) {
-            // Module rows carry no user/repo and are rendered as their own
-            // section after the grand total/legend instead of being
-            // interleaved into the per-user blocks above; Open* rows
-            // belong to the separate "Open/WIP PRs" section, rendered by
-            // `push_open_prs_section` after that.
+            // Module/MonthlyTrend rows carry no user/repo and are
+            // rendered as their own sections after the grand total/
+            // legend instead of being interleaved into the per-user
+            // blocks above; Open* rows belong to the separate "Open/WIP
+            // PRs" section, rendered by `push_open_prs_section` after
+            // that.
             continue;
         }
         if matches!(r.row_type, RowType::GrandTotal) {
@@ -483,7 +490,7 @@ pub(super) fn render_table(rows: &[Row]) -> String {
                 push_total_row(&mut lines, r);
                 last_repo = None;
             }
-            RowType::GrandTotal | RowType::Module => {
+            RowType::GrandTotal | RowType::Module | RowType::MonthlyTrend => {
                 unreachable!("handled above via `continue`")
             }
             RowType::OpenPr
@@ -648,6 +655,27 @@ mod tests {
             grand_idx > bhargav_idx,
             "grand total must come after every user section"
         );
+    }
+
+    #[test]
+    fn table_never_renders_monthly_trends_section() {
+        // Chart-only now (see html.rs/xlsx's equivalent sections); the
+        // plain table has no chart primitive, so Monthly Trends never
+        // appears here, present or not.
+        use super::super::test_fixtures::sample_monthly_trend_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_monthly_trend_rows());
+
+        let text = render_table(&rows);
+        assert!(!text.contains("MONTHLY TRENDS"));
+        assert!(!text.contains("Legend (Monthly Trends):"));
+        assert!(!text.contains("2026-08"));
+    }
+
+    #[test]
+    fn table_omits_monthly_trends_section_when_absent() {
+        let text = render_table(&sample_rows());
+        assert!(!text.contains("MONTHLY TRENDS"));
     }
 
     #[test]

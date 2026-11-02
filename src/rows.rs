@@ -44,6 +44,12 @@ pub enum RowType {
     /// The open-PR total across every user, mirroring `GrandTotal`.
     #[serde(rename = "open_grand_total")]
     OpenGrandTotal,
+    /// One calendar month's opened/merged PR counts, for the "Monthly
+    /// Trends" section/sheet (see `monthly_stats::build_monthly_trend_rows`).
+    /// Carries no user/repo (like `Module`): built once, after every other
+    /// row type, from the already-computed merged+closed `PrDetail`s.
+    #[serde(rename = "monthly_trend")]
+    MonthlyTrend,
 }
 
 /// A single output row: one matched PR, optionally one changed file within
@@ -181,4 +187,20 @@ pub struct Row {
     /// up (rather than silently vanishing) without reading as "0 activity"
     /// the same way a real but genuinely-idle module would.
     pub module_no_activity: bool,
+    /// Set only on `MonthlyTrend` rows (see `RowType::MonthlyTrend`/
+    /// `monthly_stats::build_monthly_trend_rows`): the calendar month,
+    /// "YYYY-MM" (UTC), this row summarizes -- one row per month in the
+    /// `--since`/`--until` window, including months with zero PRs either
+    /// way (zero-filled, so a chart's X-axis never has a gap). `None` on
+    /// every other row type.
+    pub month: Option<String>,
+    /// Count of PRs created in this month (`created_on`), across every
+    /// tracked user/repo, from the merged+closed scan pass only -- a
+    /// still-open PR's creation month isn't reflected until it merges or
+    /// closes (see `monthly_stats` module docs). Set only on
+    /// `MonthlyTrend` rows.
+    pub monthly_opened_prs: Option<u64>,
+    /// Count of PRs merged in this month (`merged_on`, state == merged),
+    /// across every tracked user/repo. Set only on `MonthlyTrend` rows.
+    pub monthly_merged_prs: Option<u64>,
 }

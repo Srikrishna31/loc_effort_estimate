@@ -62,8 +62,18 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
         "module_closed_lines_removed",
         "module_closed_lines_net",
         "module_closed_lines_total_change",
+        "month",
+        "monthly_opened_prs",
+        "monthly_merged_prs",
     ])?;
     for r in rows {
+        // Monthly Trends is chart-only now (see the HTML/XLSX renderers'
+        // equivalent sections); CSV has no chart primitive either, so
+        // these rows are dropped entirely rather than appearing as
+        // otherwise-unreachable flat data.
+        if matches!(r.row_type, RowType::MonthlyTrend) {
+            continue;
+        }
         let row_type = match r.row_type {
             RowType::Pr => "pr",
             RowType::File => "file",
@@ -76,6 +86,7 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             RowType::OpenSubtotal => "open_subtotal",
             RowType::OpenTotal => "open_total",
             RowType::OpenGrandTotal => "open_grand_total",
+            RowType::MonthlyTrend => "monthly_trend",
         };
         wtr.write_record([
             row_type.to_string(),
@@ -132,6 +143,9 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             opt_i64(r.module_closed_lines_removed),
             opt_i64(r.module_closed_lines_net),
             opt_i64(r.module_closed_lines_total_change),
+            r.month.clone().unwrap_or_default(),
+            opt_u64(r.monthly_opened_prs),
+            opt_u64(r.monthly_merged_prs),
         ])?;
     }
     let bytes = wtr.into_inner()?;
@@ -150,7 +164,7 @@ mod tests {
         let mut lines = text.lines();
         assert_eq!(
             lines.next().unwrap(),
-            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,lines_added_test,lines_removed_test,lines_added_production,lines_removed_production,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change,module,module_prs,module_file_count,module_delivered_prs,module_delivered_file_count,module_delivered_lines_added,module_delivered_lines_removed,module_delivered_lines_net,module_delivered_lines_total_change,module_closed_prs,module_closed_file_count,module_closed_lines_added,module_closed_lines_removed,module_closed_lines_net,module_closed_lines_total_change"
+            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,lines_added_test,lines_removed_test,lines_added_production,lines_removed_production,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change,module,module_prs,module_file_count,module_delivered_prs,module_delivered_file_count,module_delivered_lines_added,module_delivered_lines_removed,module_delivered_lines_net,module_delivered_lines_total_change,module_closed_prs,module_closed_file_count,module_closed_lines_added,module_closed_lines_removed,module_closed_lines_net,module_closed_lines_total_change,month,monthly_opened_prs,monthly_merged_prs"
         );
         assert_eq!(lines.clone().count(), 7);
         assert!(lines.clone().any(|l| l.starts_with("file,")));
@@ -160,6 +174,20 @@ mod tests {
                 .any(|l| l.starts_with("grand_total,GRAND TOTAL,TOTAL,"))
         );
         assert!(lines.any(|l| l.contains("https://bitbucket.org/aevainc/eve/pull-requests/101")));
+    }
+
+    #[test]
+    fn csv_omits_monthly_trend_rows() {
+        // Chart-only now (see html.rs/xlsx's equivalent sections); CSV
+        // has no chart primitive, so these rows are dropped entirely,
+        // even though the header still carries their columns.
+        use super::super::test_fixtures::sample_monthly_trend_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_monthly_trend_rows());
+
+        let text = render_csv(&rows).unwrap();
+        assert!(!text.lines().any(|l| l.starts_with("monthly_trend,")));
+        assert!(!text.contains("2026-08"));
     }
 
     #[test]
@@ -189,7 +217,7 @@ mod tests {
         let text = render_csv(&rows).unwrap();
         assert!(
             text.lines().any(|l| l.starts_with("module,")
-                && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8"))
+                && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8,,,"))
         );
     }
 }

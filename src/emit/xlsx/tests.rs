@@ -118,11 +118,9 @@ fn xlsx_adds_open_prs_sheet_last_when_open_rows_present() {
                 .join(",")
         })
         .collect();
-    assert!(
-        joined
-            .iter()
-            .any(|l| l.contains("refactor telemetry pipeline"))
-    );
+    assert!(joined
+        .iter()
+        .any(|l| l.contains("refactor telemetry pipeline")));
     assert!(joined.iter().any(|l| l.contains("src/telemetry.py")));
     assert!(joined.iter().any(|l| l.contains("GRAND TOTAL")));
     let _ = std::fs::remove_file(&path);
@@ -157,11 +155,9 @@ fn xlsx_omits_module_summary_sheet_when_no_module_rows() {
     let path = std::env::temp_dir().join("bb_loc_report_test_no_modules.xlsx");
     write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
     let workbook = open_xlsx(&path);
-    assert!(
-        !workbook
-            .sheet_names()
-            .contains(&"Module Summary".to_string())
-    );
+    assert!(!workbook
+        .sheet_names()
+        .contains(&"Module Summary".to_string()));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -193,11 +189,9 @@ fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
     let path = std::env::temp_dir().join("bb_loc_report_test_modules.xlsx");
     write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
     let mut workbook = open_xlsx(&path);
-    assert!(
-        workbook
-            .sheet_names()
-            .contains(&"Module Summary".to_string())
-    );
+    assert!(workbook
+        .sheet_names()
+        .contains(&"Module Summary".to_string()));
 
     let headers = header_row(&mut workbook, "Module Summary");
     assert_eq!(
@@ -619,6 +613,165 @@ fn xlsx_share_of_effort_charts_are_pareto_not_pie() {
     assert_eq!(chart_xml.matches("<c:lineChart>").count(), 2);
     assert!(chart_xml.contains("Cumulative %"));
 
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_never_has_a_dedicated_monthly_trends_sheet() {
+    // Monthly Trends has no sheet of its own anymore (nor a table, nor a
+    // legend): its data lives in hidden columns on "Delivered" and its
+    // chart is folded into that sheet's own chart stack -- true whether
+    // or not any `MonthlyTrend` rows or `--charts` are present.
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+    use calamine::Reader;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    for charts in [false, true] {
+        let path = std::env::temp_dir().join(format!(
+            "bb_loc_report_test_no_monthly_trends_sheet_{charts}.xlsx"
+        ));
+        write_xlsx(&rows, path.to_str().unwrap(), charts).unwrap();
+        let workbook = open_xlsx(&path);
+        assert!(
+            !workbook
+                .sheet_names()
+                .contains(&"Monthly Trends".to_string())
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[test]
+fn xlsx_delivered_sheet_carries_monthly_trend_data_in_hidden_columns_when_charts_enabled() {
+    use super::super::test_fixtures::{base_row, sample_monthly_trend_rows};
+    use crate::rows::RowType;
+    use calamine::{Data, DataType, Reader};
+
+    let mut rows = sample_rows();
+    let mut m = base_row(RowType::Module, "");
+    m.module = Some("Comms".to_string());
+    rows.push(m);
+    rows.extend(sample_monthly_trend_rows());
+
+    // Sheet order is unaffected by Monthly Trends data -- it never adds
+    // a sheet of its own, just three extra hidden columns on Delivered.
+    let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_on_delivered.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert_eq!(
+        workbook.sheet_names(),
+        ["Delivered", "Module Summary", "LOC Report"]
+    );
+
+    let headers = header_row(&mut workbook, "Delivered");
+    assert_eq!(headers[19], "Month");
+    assert_eq!(headers[20], "Opened PRs");
+    assert_eq!(headers[21], "Merged PRs");
+
+    // Two months plus a trailing "TOTAL" row.
+    let data_rows: Vec<Vec<Data>> = data_rows_trimmed(&mut workbook, "Delivered", 22)
+        .into_iter()
+        .map(|r| r[19..22].to_vec())
+        .filter(|r| !r[0].to_string().is_empty())
+        .collect();
+    assert_eq!(data_rows.len(), 3);
+    assert_eq!(data_rows[0][0].to_string(), "2026-08");
+    assert_eq!(data_rows[0][1].as_i64(), Some(3));
+    assert_eq!(data_rows[0][2].as_i64(), Some(2));
+    assert_eq!(data_rows[1][0].to_string(), "2026-09");
+    assert_eq!(data_rows[1][1].as_i64(), Some(0));
+    assert_eq!(data_rows[1][2].as_i64(), Some(1));
+    assert_eq!(data_rows[2][0].to_string(), "TOTAL");
+    assert_eq!(data_rows[2][1].as_i64(), Some(3));
+    assert_eq!(data_rows[2][2].as_i64(), Some(3));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_omits_monthly_trend_hidden_columns_when_charts_disabled() {
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    // Chart-only: with no chart requested there's nothing to show, so
+    // the hidden Month/Opened/Merged columns must be skipped entirely
+    // rather than sitting unused on the Delivered sheet.
+    let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_no_charts.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "Delivered");
+    assert!(!headers.iter().any(|h| h == "Month"));
+    assert!(!headers.iter().any(|h| h == "Opened PRs"));
+    assert!(!headers.iter().any(|h| h == "Merged PRs"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_legend_has_no_monthly_trends_entries() {
+    // No legend for Monthly Trends anywhere: its chart's own inline
+    // per-series legend is the only explanation it gets, same as HTML.
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_monthly_trends_legend.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "Delivered");
+    assert!(!labels.iter().any(|l| l == "Month"));
+    assert!(!labels.iter().any(|l| l == "Opened PRs"));
+    assert!(!labels.iter().any(|l| l == "Merged PRs"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_delivered_sheet_has_monthly_trends_chart_when_enabled() {
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_chart.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let chart_xml = all_chart_xml(&path);
+    assert!(chart_xml.contains("Opened vs Merged PRs by Month"));
+    assert!(chart_xml.contains("Opened PRs"));
+    assert!(chart_xml.contains("Merged PRs"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_monthly_trends_hidden_columns_dont_add_an_extra_hidden_sheet() {
+    // Delivered already hides its own chart-only helper columns; folding
+    // Monthly Trends' Month/Opened/Merged grid into the same sheet must
+    // not add a second sheet with hidden columns -- exactly one sheet
+    // (Delivered) should have any.
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_hidden.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut sheets_with_hidden_cols = 0;
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).unwrap();
+        let name = f.name().unwrap_or_default().to_string();
+        if name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml") {
+            let mut content = String::new();
+            std::io::Read::read_to_string(&mut f, &mut content).unwrap();
+            if content.contains("hidden=\"1\"") {
+                sheets_with_hidden_cols += 1;
+            }
+        }
+    }
+    assert_eq!(sheets_with_hidden_cols, 1);
     let _ = std::fs::remove_file(&path);
 }
 

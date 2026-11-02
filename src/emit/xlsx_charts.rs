@@ -1,6 +1,8 @@
-//! The seven native XLSX charts on the Delivered sheet, mirroring the
-//! inline-SVG HTML charts in `charts_svg.rs` exactly (same titles, same
-//! data, GRAND TOTAL excluded).
+//! The eight native XLSX charts on the Delivered sheet -- seven over
+//! per-user data plus "Opened vs Merged PRs by Month" (Monthly Trends has
+//! no sheet of its own; its chart is folded into this same stack) --
+//! mirroring the inline-SVG HTML charts in `charts_svg.rs` exactly (same
+//! titles, same data, GRAND TOTAL/trailing TOTAL row excluded).
 use anyhow::Result;
 use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 
@@ -14,7 +16,11 @@ use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 /// column chart, a test-vs-production breakdown of what they added, and
 /// each user's share of total effort (merged + closed combined, also a
 /// Pareto chart). All exclude the GRAND TOTAL row so per-user bars aren't
-/// dwarfed by the sum of everyone.
+/// dwarfed by the sum of everyone. An eighth chart, "Opened vs Merged PRs
+/// by Month" (see `write_monthly_trends_chart`), continues the same
+/// vertical stack when monthly trend data is present -- call it
+/// separately since it renders independently of whether any delivered
+/// users exist.
 pub(super) fn write_delivered_charts(
     sheet: &mut rust_xlsxwriter::Worksheet,
     last_user_row: u32,
@@ -246,6 +252,60 @@ pub(super) fn write_delivered_charts(
         .set_min(0.0)
         .set_max(1.0);
     sheet.insert_chart(96, chart_col, &total_effort_bars)?;
+
+    Ok(())
+}
+
+/// The eighth chart in the Delivered sheet's stack (see
+/// `write_delivered_charts`, same `chart_col`, continuing the same
+/// 16-row vertical spacing one slot past "Share of Total Effort (Merged +
+/// Closed) by User" at row 96): a grouped column chart comparing "Opened
+/// PRs" (by `created_on`, including still-open PRs) against "Merged PRs"
+/// for each month in chronological order -- mirroring
+/// `render_charts_html`'s inline-SVG equivalent exactly (same titles,
+/// same data, trailing "TOTAL" row excluded). Reads from the Delivered
+/// sheet's own hidden Month/Opened PRs/Merged PRs columns (19-21, written
+/// by `write_delivered_sheet`) rather than a separate "Monthly Trends"
+/// sheet -- Monthly Trends has no sheet, table, or legend of its own
+/// anymore, chart-only and folded into this one gallery. `last_month_row`
+/// is the sheet row of the last real month (the hidden grid starts at
+/// row 1; the trailing "TOTAL" row sits one row past it and is
+/// deliberately not included here, same reasoning as the other charts
+/// excluding GRAND TOTAL).
+pub(super) fn write_monthly_trends_chart(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    last_month_row: u32,
+) -> Result<()> {
+    let chart_col = 10u16;
+
+    let mut pr_count_label = ChartDataLabel::new();
+    pr_count_label.show_value();
+
+    let mut opened_vs_merged = Chart::new(ChartType::Column);
+    opened_vs_merged
+        .add_series()
+        .set_name("Opened PRs")
+        .set_categories(("Delivered", 1, 19, last_month_row, 19))
+        .set_values(("Delivered", 1, 20, last_month_row, 20))
+        .set_data_label(&pr_count_label);
+    opened_vs_merged
+        .add_series()
+        .set_name("Merged PRs")
+        .set_categories(("Delivered", 1, 19, last_month_row, 19))
+        .set_values(("Delivered", 1, 21, last_month_row, 21))
+        .set_data_label(&pr_count_label);
+    opened_vs_merged
+        .title()
+        .set_name("Opened vs Merged PRs by Month");
+    opened_vs_merged
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
+    opened_vs_merged.x_axis().set_name("Month");
+    opened_vs_merged
+        .y_axis()
+        .set_name("PR Count")
+        .set_num_format("0");
+    sheet.insert_chart(112, chart_col, &opened_vs_merged)?;
 
     Ok(())
 }

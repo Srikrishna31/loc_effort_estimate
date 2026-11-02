@@ -4,7 +4,8 @@
 //! right after it. No chart support (Markdown has no inline-image-free
 //! way to draw one).
 use super::legend::{
-    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    delivered_legend_columns, module_legend_columns, open_prs_legend_columns,
+    report_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -14,12 +15,13 @@ use super::shared::{
 use crate::rows::{Row, RowType};
 
 /// True for any row belonging to the Report table proper, i.e. not a
-/// `Module` row (own section) nor an `Open*` row (own "Open/WIP PRs"
-/// section below it).
+/// `Module`/`MonthlyTrend` row (own section) nor an `Open*` row (own
+/// "Open/WIP PRs" section below it).
 fn is_report_row(r: &Row) -> bool {
     !matches!(
         r.row_type,
         RowType::Module
+            | RowType::MonthlyTrend
             | RowType::OpenPr
             | RowType::OpenFile
             | RowType::OpenSubtotal
@@ -136,6 +138,10 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         out.push_str(&md_legend_section(&module_legend_columns()));
     }
 
+    // Monthly Trends is chart-only now (see the HTML/XLSX renderers'
+    // equivalent sections); Markdown has no chart primitive, so the
+    // section is dropped here entirely rather than falling back to a
+    // plain table.
     out.push_str("\n## Report\n\n");
     out.push_str(&md_table_header(&main_table_headers(include_file_status)));
     for (r, serial) in rows
@@ -315,6 +321,26 @@ mod tests {
         assert!(text.contains(
             "| <span style=\"color:red\">Util</span> | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |"
         ));
+    }
+
+    #[test]
+    fn markdown_never_renders_monthly_trends_section() {
+        // Chart-only now (see html.rs/xlsx's equivalent sections);
+        // Markdown has no chart primitive, so Monthly Trends never
+        // appears here, present or not.
+        use super::super::test_fixtures::sample_monthly_trend_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_monthly_trend_rows());
+
+        let text = render_markdown(&rows);
+        assert!(!text.contains("Monthly Trends"));
+        assert!(!text.contains("2026-08"));
+    }
+
+    #[test]
+    fn markdown_omits_monthly_trends_section_when_absent() {
+        let text = render_markdown(&sample_rows());
+        assert!(!text.contains("## Monthly Trends"));
     }
 
     #[test]

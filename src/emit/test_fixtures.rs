@@ -64,6 +64,9 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -303,6 +306,27 @@ pub(super) fn sample_open_rows() -> Vec<Row> {
             lines_added_production: Some(25),
             lines_removed_production: Some(2),
             ..base_row(RowType::OpenGrandTotal, "GRAND TOTAL")
+        },
+    ]
+}
+
+/// A small set of "Monthly Trends" rows (two months, the second with zero
+/// opened PRs to exercise zero-fill), appended to a base `rows` vec by
+/// callers that want to exercise the separate "Monthly Trends" section
+/// without otherwise altering `sample_rows()`.
+pub(super) fn sample_monthly_trend_rows() -> Vec<Row> {
+    vec![
+        Row {
+            month: Some("2026-08".to_string()),
+            monthly_opened_prs: Some(3),
+            monthly_merged_prs: Some(2),
+            ..base_row(RowType::MonthlyTrend, "")
+        },
+        Row {
+            month: Some("2026-09".to_string()),
+            monthly_opened_prs: Some(0),
+            monthly_merged_prs: Some(1),
+            ..base_row(RowType::MonthlyTrend, "")
         },
     ]
 }

@@ -1,11 +1,14 @@
 //! The `.xlsx` outfile renderer: a workbook with one sheet per table
 //! (Delivered, optionally Module Summary, LOC Report -- Delivered leads,
-//! per the user's "first sheet" request, and Module Summary (when present)
-//! follows it directly, ahead of LOC Report), optionally with the five native
-//! charts from `xlsx_charts.rs` on the Delivered sheet. Each sheet carries
-//! its own "Legend" block (covering only that sheet's columns) a few rows
-//! below and to the right of its table, rather than a single combined
-//! "Legend" sheet covering every column across every table.
+//! per the user's "first sheet" request, and Module Summary (when
+//! present) follows it directly, ahead of LOC Report), optionally with
+//! the native charts from `xlsx_charts.rs` on the Delivered sheet (eight
+//! of them: seven over per-user data, plus "Opened vs Merged PRs by
+//! Month" folded into the same stack -- Monthly Trends has no sheet of
+//! its own). Each sheet carries its own "Legend" block (covering only
+//! that sheet's columns) a few rows below and to the right of its table,
+//! rather than a single combined "Legend" sheet covering every column
+//! across every table.
 #[cfg(test)]
 mod tests;
 
@@ -14,13 +17,14 @@ use super::legend::{
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, main_table_headers,
-    module_summary_headers, module_summary_rows, pareto_sort_and_accumulate,
+    module_summary_headers, module_summary_rows, monthly_trend_headers, monthly_trend_rows,
+    pareto_sort_and_accumulate,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
     write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
 };
-use super::xlsx_charts::write_delivered_charts;
+use super::xlsx_charts::{write_delivered_charts, write_monthly_trends_chart};
 use crate::rows::{Row, RowType};
 use anyhow::Result;
 use rust_xlsxwriter::{Color, Format, Url, Workbook};
@@ -49,7 +53,9 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     // "Delivered" is added first so it's the workbook's first sheet, per
     // the user's request (sheet order follows `add_worksheet()` call
     // order in rust_xlsxwriter). The optional "Module Summary" sheet comes
-    // right after it, ahead of "LOC Report".
+    // right after it, ahead of "LOC Report". Monthly Trends has no sheet
+    // of its own -- its hidden data columns and chart are written by
+    // `write_delivered_sheet` as part of the Delivered sheet.
     write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt, charts)?;
 
     write_module_summary_sheet(
@@ -83,7 +89,9 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
 
     // `Module` rows have no user/repo/PR data -- they belong on their own
     // "Module Summary" sheet below, not this one. `Open*` rows belong on
-    // the separate "Open-WIP PRs" sheet below that.
+    // the separate "Open-WIP PRs" sheet below that. `MonthlyTrend` rows
+    // belong on their own "Monthly Trends" sheet, written just after
+    // "Module Summary" below.
     let mut next_sheet_row = 1u32;
     for (idx, r) in rows.iter().enumerate() {
         if matches!(
@@ -94,6 +102,7 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
                 | RowType::OpenSubtotal
                 | RowType::OpenTotal
                 | RowType::OpenGrandTotal
+                | RowType::MonthlyTrend
         ) {
             continue;
         }
@@ -121,8 +130,9 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
             | RowType::OpenFile
             | RowType::OpenSubtotal
             | RowType::OpenTotal
-            | RowType::OpenGrandTotal => {
-                unreachable!("Open* rows are filtered out of this sheet above")
+            | RowType::OpenGrandTotal
+            | RowType::MonthlyTrend => {
+                unreachable!("Open*/MonthlyTrend rows are filtered out of this sheet above")
             }
         };
 
@@ -458,7 +468,15 @@ fn write_module_summary_sheet(
 /// column (M) carries each user's **total effort** `lines_total_change`
 /// (merged + closed combined, the same `Total` row's headline figure, not
 /// the merged-only `delivered_lines_total_change`), feeding the "Share of
-/// Total Effort (Merged + Closed) by User" chart.
+/// Total Effort (Merged + Closed) by User" chart. Three more trailing
+/// *hidden* columns (T/U/V, 19-21) carry the Month/Opened PRs/Merged PRs
+/// grid (one row per calendar month, zero-filled, chronological, plus a
+/// trailing "TOTAL" row -- see `monthly_trend_rows`), written only when
+/// at least one `MonthlyTrend` row is present: Monthly Trends has no
+/// sheet, table, or legend of its own, chart-only and folded into this
+/// sheet's own chart stack (see `write_monthly_trends_chart`) right after
+/// the seven per-user charts, mirroring the HTML renderer's single
+/// combined gallery (`render_charts_html`).
 fn write_delivered_sheet(
     workbook: &mut Workbook,
     rows: &[Row],
@@ -613,6 +631,42 @@ fn write_delivered_sheet(
     sheet.set_column_hidden(17)?;
     sheet.set_column_hidden(18)?;
     sheet.set_column_hidden(12)?;
+
+    // The Month/Opened PRs/Merged PRs grid, chart-only (see the doc
+    // comment above): only written with `--charts` set, since without it
+    // there is no chart to show and a hidden-but-present grid would serve
+    // no purpose (mirrors the old standalone sheet's "skip entirely"
+    // behavior). Excludes the trailing "TOTAL" row from the chart's
+    // x-axis -- same reasoning as the per-user charts excluding GRAND
+    // TOTAL -- and needs at least one real month row for a meaningful
+    // chart.
+    if charts {
+        let trend_rows = monthly_trend_rows(rows);
+        if !trend_rows.is_empty() {
+            let last_month_row = trend_rows.len() as u32 - 1;
+            if last_month_row >= 1 {
+                let headers = monthly_trend_headers();
+                for (col, h) in headers.iter().enumerate() {
+                    sheet.write_with_format(0, 19 + col as u16, *h, header_fmt)?;
+                }
+                for (idx, (month, opened, merged)) in trend_rows.iter().enumerate() {
+                    let row = (idx + 1) as u32;
+                    let fmt = (month == "TOTAL").then_some(grand_total_fmt);
+                    write_cell_str(sheet, row, 19, month, fmt)?;
+                    write_cell_opt_u64(sheet, row, 20, Some(*opened), fmt)?;
+                    write_cell_opt_u64(sheet, row, 21, Some(*merged), fmt)?;
+                }
+                sheet.set_column_width(19, 14.0)?;
+                sheet.set_column_width(20, 14.0)?;
+                sheet.set_column_width(21, 14.0)?;
+                sheet.set_column_hidden(19)?;
+                sheet.set_column_hidden(20)?;
+                sheet.set_column_hidden(21)?;
+
+                write_monthly_trends_chart(sheet, last_month_row)?;
+            }
+        }
+    }
 
     if charts && last_user_row >= 1 {
         write_delivered_charts(sheet, last_user_row)?;

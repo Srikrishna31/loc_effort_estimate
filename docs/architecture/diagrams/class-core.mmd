@@ -106,6 +106,8 @@ classDiagram
     +delivered_*/closed_*: Option
     +module/module_*: Option
     +module_no_activity: bool
+    +month: Option~String~
+    +monthly_opened_prs/monthly_merged_prs: Option~u64~
   }
 
   class RowType {
@@ -121,6 +123,7 @@ classDiagram
     OpenSubtotal
     OpenTotal
     OpenGrandTotal
+    MonthlyTrend
   }
   Row --> RowType
 
@@ -176,6 +179,10 @@ classDiagram
     <<module>>
     +build_module_rows(...) Vec~Row~
   }
+  class monthly_stats_rs["monthly_stats.rs"] {
+    <<module>>
+    +build_monthly_trend_rows(pr_details, open_pr_details, since, until) Vec~Row~
+  }
 
   scan_rs --> BitbucketClient : lists/matches PRs via
   scan_rs ..> MatchedPr : produces
@@ -193,3 +200,6 @@ classDiagram
   module_stats_rs --> PrDetail : reads
   module_stats_rs --> ModuleMatcher : classify_module
   module_stats_rs ..> Row : builds (Module rows)
+  monthly_stats_rs --> PrDetail : reads (merged+closed pr_details)
+  monthly_stats_rs --> PrDetail : reads (open_pr_details, opened-only)
+  monthly_stats_rs ..> Row : builds (MonthlyTrend rows, zero-filled)

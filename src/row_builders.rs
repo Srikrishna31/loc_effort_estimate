@@ -64,6 +64,9 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -142,6 +145,9 @@ pub(crate) fn file_row(
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -219,6 +225,9 @@ pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats:
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -298,6 +307,9 @@ pub(crate) fn summary_row(
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -385,6 +397,9 @@ pub(crate) fn module_row(
         module_closed_lines_net: Some(closed_added - closed_removed),
         module_closed_lines_total_change: Some(closed_added + closed_removed),
         module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
     }
 }
 
@@ -454,5 +469,78 @@ pub(crate) fn module_row_no_activity(module: &str) -> Row {
         module_closed_lines_net: None,
         module_closed_lines_total_change: None,
         module_no_activity: true,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
+    }
+}
+
+/// Build one `RowType::MonthlyTrend` row for the "Monthly Trends"
+/// section/sheet (see `monthly_stats::build_monthly_trend_rows`): one
+/// calendar month's opened/merged PR counts, across every tracked
+/// user/repo. Carries no user/repo (like `module_row`); every field other
+/// than `month`/`monthly_opened_prs`/`monthly_merged_prs` is `None`/empty/
+/// zero, since none of them apply to this row type.
+pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -> Row {
+    Row {
+        row_type: RowType::MonthlyTrend,
+        user: String::new(),
+        repo: String::new(),
+        pr_id: None,
+        title: None,
+        merged_on: None,
+        created_on: None,
+        pr_state: None,
+        pr_url: None,
+        file_path: None,
+        file_status: None,
+        prs: None,
+        lines_added: 0,
+        lines_removed: 0,
+        lines_net: 0,
+        lines_total_change: 0,
+        lines_added_new: None,
+        lines_removed_new: None,
+        lines_added_modified: None,
+        lines_removed_modified: None,
+        lines_added_test: None,
+        lines_removed_test: None,
+        lines_added_production: None,
+        lines_removed_production: None,
+        comment_lines_added: None,
+        comment_lines_removed: None,
+        source_lines_added: None,
+        source_lines_removed: None,
+        blank_lines_added: None,
+        blank_lines_removed: None,
+        delivered_prs: None,
+        delivered_lines_added: None,
+        delivered_lines_removed: None,
+        delivered_lines_net: None,
+        delivered_lines_total_change: None,
+        closed_prs: None,
+        closed_lines_added: None,
+        closed_lines_removed: None,
+        closed_lines_net: None,
+        closed_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
+        module_no_activity: false,
+        month: Some(month.to_string()),
+        monthly_opened_prs: Some(opened_prs),
+        monthly_merged_prs: Some(merged_prs),
     }
 }

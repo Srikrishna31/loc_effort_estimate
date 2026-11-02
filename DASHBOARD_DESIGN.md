@@ -440,24 +440,56 @@ earlier phase's tests green.
    from the same already-fetched PR payload (no new API call), and it
    flows into `PrDetail` (`src/stats.rs`) and `Row`/`RowType`
    (`src/rows.rs`/`row_builders.rs`, `Some` on `Pr`/`OpenPr` rows only,
-   same shape as the existing `Module` row fields). On the CLI side, a
+   same shape as the existing `Module` row fields). **CLI side, done:** a
    new `src/monthly_stats.rs` (mirroring `module_stats.rs`) buckets by
-   `created_on[..7]` ("YYYY-MM") to produce `opened_count` (from
-   `created_on`, across open + merged/closed PRs — a PR opened in month N
-   counts there even if still open today) and `merged_count`/
-   `closed_count` (from `merged_on`/`updated_on`), surfaced as a new
-   `RowType::MonthlyTrend`, a new "MONTHLY TRENDS" table/markdown/HTML
-   section, and a new XLSX sheet with a chronological grouped bar chart
-   (a new chart helper, since the existing `svg_pareto_chart` is
-   sorted-by-value + cumulative, not chronological/multi-series). On the
-   dashboard side: a new migration adds `created_on` to `prs` (§4);
-   `store.rs` gets it on `PrRecord`/`DashboardPrRow` plus a
-   `monthly_trends(pool, workspace)` query using the ANSI-portable
-   `substr(created_on, 1, 7)` (not SQLite-only `strftime`, keeping the
-   Postgres-migration path intact per §9); `sync.rs` populates it from
-   scan results; `server.rs` adds `GET /api/trends/monthly` (§6) and a
-   board panel rendered the same hand-rolled-HTML way as the rest of the
-   dashboard. Not yet implemented as of this write-up.
+   `created_on[..7]` ("YYYY-MM") into `build_monthly_trend_rows`, zero-
+   filling every month in the `--since`/`--until` window (a month with no
+   PRs either way still appears, as an explicit zero row, so a chart's X
+   axis never gaps). It produces exactly two counts per month —
+   `monthly_opened_prs` (from `created_on`, across merged + closed +
+   still-open PRs; a PR opened in month N counts there even if still open
+   today) and `monthly_merged_prs` (merged-only; a still-open PR never
+   counts here, and neither does a declined/closed one) — on a new
+   `RowType::MonthlyTrend`/`Row` fields `month`/`monthly_opened_prs`/
+   `monthly_merged_prs` (no separate `closed_count` column, unlike the
+   original sketch above). Wired into every emitter, but **chart-only in
+   the two formats that can draw one, 2026-10-30:** a "MONTHLY TRENDS"
+   table section (plain text), a "## Monthly Trends" Markdown section,
+   and a CSV header/rows still render it as flat data, each with its own
+   legend (no chart primitive available in those three formats). HTML
+   and XLSX instead drop the data table/grid entirely and show only the
+   chart — and, per a follow-up 2026-10-30 request, that chart is folded
+   into each format's one existing chart gallery rather than getting a
+   section/sheet of its own, and carries no legend at all (its own
+   inline per-series legend is enough; a Column/Meaning legend block
+   would only be needed to explain a visible table, and there isn't
+   one). HTML's `render_charts_html` (renamed from
+   `render_delivered_charts_html`) appends the grouped Opened-vs-Merged
+   bar chart as an eighth tile in the same `<h3>Charts</h3>` gallery as
+   the seven per-user charts (via the existing `svg_bar_chart`
+   primitive — chronological/multi-series, unlike the sorted-by-value +
+   cumulative `svg_pareto_chart`), gated on `--charts` plus at least one
+   `MonthlyTrend` row; there is no separate "Monthly Trends" heading or
+   legend left in the HTML output at all. XLSX has no "Monthly Trends"
+   sheet either: `write_delivered_sheet` writes the Month/Opened/Merged
+   grid into three more trailing *hidden* columns on "Delivered" itself
+   (same convention as its Pareto helper columns), and
+   `write_monthly_trends_chart` floats the native grouped column chart
+   in the same vertical stack as `write_delivered_charts`' seven charts,
+   one slot below the last of them — both the grid and the chart are
+   gated on `--charts` plus at least one real month row, same as before,
+   just relocated onto the Delivered sheet instead of a dedicated one.
+   Every new row type is still excluded from the other sections'
+   row-type filters so it never leaks into the main Report/Open-WIP
+   tables. **Dashboard side, not yet
+   implemented:** a new
+   migration adds `created_on` to `prs` (§4); `store.rs` gets it on
+   `PrRecord`/`DashboardPrRow` plus a `monthly_trends(pool, workspace)`
+   query using the ANSI-portable `substr(created_on, 1, 7)` (not
+   SQLite-only `strftime`, keeping the Postgres-migration path intact per
+   §9); `sync.rs` populates it from scan results; `server.rs` adds
+   `GET /api/trends/monthly` (§6) and a board panel rendered the same
+   hand-rolled-HTML way as the rest of the dashboard.
 
 **Draft PRs are already included, no code change needed.** Bitbucket
 Cloud reports a draft pull request's `state` as `OPEN`, identical to a

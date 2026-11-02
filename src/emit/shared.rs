@@ -160,7 +160,7 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
         RowType::Total | RowType::OpenTotal => Some("total"),
         RowType::GrandTotal | RowType::OpenGrandTotal => Some("grand-total"),
         RowType::File | RowType::OpenFile => Some("file-row"),
-        RowType::Pr | RowType::OpenPr | RowType::Module => None,
+        RowType::Pr | RowType::OpenPr | RowType::Module | RowType::MonthlyTrend => None,
     }
 }
 
@@ -500,6 +500,46 @@ pub(super) fn pareto_sort_and_accumulate(
     let sorted_categories = paired.iter().map(|(c, _)| c.clone()).collect();
     let sorted_values = paired.iter().map(|(_, v)| *v).collect();
     (sorted_categories, sorted_values, cumulative)
+}
+
+/// The 3 columns of the "Monthly Trends" chart's underlying data grid
+/// (only built when at least one `MonthlyTrend` row is present -- see
+/// `monthly_stats::build_monthly_trend_rows`). Monthly Trends is
+/// chart-only (HTML/XLSX, gated on `--charts`): CSV/table/Markdown have
+/// no chart primitive and don't render this section at all, so these
+/// headers only back the (hidden, in XLSX) data cells the chart series
+/// read from.
+pub(super) fn monthly_trend_headers() -> [&'static str; 3] {
+    ["Month", "Opened PRs", "Merged PRs"]
+}
+
+/// `MonthlyTrend` rows in the chronological order `build_monthly_trend_rows`
+/// already guarantees (zero-filled across the since/until window, no
+/// month skipped), followed by a final `"TOTAL"` row summing every
+/// month's Opened/Merged PRs -- same trailing-summary convention as
+/// `module_summary_rows`/`delivered_summary_rows`. Shared by `render_html`
+/// (chart-only, gated on `--charts`) and the XLSX "Monthly Trends" sheet
+/// (chart-only, same gating, data columns hidden). Returns an empty `Vec`
+/// (no trailing TOTAL either) when there are no `MonthlyTrend` rows, so
+/// callers' existing `is_empty()` checks keep working.
+pub(super) fn monthly_trend_rows(rows: &[Row]) -> Vec<(String, u64, u64)> {
+    let mut result: Vec<(String, u64, u64)> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::MonthlyTrend))
+        .map(|r| {
+            (
+                r.month.clone().unwrap_or_default(),
+                r.monthly_opened_prs.unwrap_or(0),
+                r.monthly_merged_prs.unwrap_or(0),
+            )
+        })
+        .collect();
+    if !result.is_empty() {
+        let total_opened: u64 = result.iter().map(|(_, o, _)| *o).sum();
+        let total_merged: u64 = result.iter().map(|(_, _, m)| *m).sum();
+        result.push(("TOTAL".to_string(), total_opened, total_merged));
+    }
+    result
 }
 
 pub(super) fn opt_i64(v: Option<i64>) -> String {

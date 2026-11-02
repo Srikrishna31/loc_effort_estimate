@@ -16,8 +16,9 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
+use threadpool::ThreadPool;
 
-/// Scan every configured repo in turn, flushing `cache` (via `flush_cache`)
+/// Scan every configured repo, flushing `cache` (via `flush_cache`)
 /// immediately after each repo -- success or failure -- instead of only
 /// once at the very end. This way a crash partway through a multi-repo
 /// scan (network error, a repo that fails outright) never discards
@@ -25,9 +26,13 @@ use std::time::Instant;
 /// which were already paid for with real API calls; the next run picks up
 /// exactly where this one left off, cache-hit by cache-hit.
 ///
-/// Stops at the first repo that errors (after flushing its partial
-/// progress) and returns that error, matching the previous behavior of a
-/// plain `for repo in repos { scan_repo(...)?; }` loop.
+/// `pool` is one diffstat/diff-fetch worker pool (`fetch::MAX_WORKERS`)
+/// shared across every repo this call scans -- including repos scanned
+/// concurrently -- so total in-flight Bitbucket HTTP requests stay bounded
+/// regardless of `repo_concurrency` (ROADMAP.md §4.2's "global shared
+/// pool" answer to its own open question). `repo_concurrency` (normally
+/// `--repo-concurrency`, default 1) is how many repos run at once; see
+/// `run_repo_scans` for exactly what changes once it's above 1.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_all_repos(
     client: &BitbucketClient,
@@ -46,31 +51,32 @@ pub(crate) fn scan_all_repos(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
-    mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+    pool: &ThreadPool,
+    repo_concurrency: usize,
+    flush_cache: impl FnMut(&Cache) -> Result<()>,
 ) -> Result<()> {
-    for repo in repos {
-        let scan_result = scan_repo(
-            client,
-            workspace,
-            repo,
-            tracked_uuids,
-            uuid_to_name,
-            raw_uuid_idents,
-            since,
-            until,
-            matcher,
-            test_matcher,
-            dest_branch_matcher,
-            styles,
-            cache,
-            results,
-            pr_details,
-            line_stats,
-        );
-        flush_cache(cache)?;
-        scan_result?;
-    }
-    Ok(())
+    run_repo_scans(
+        scan_repo,
+        client,
+        workspace,
+        repos,
+        tracked_uuids,
+        uuid_to_name,
+        raw_uuid_idents,
+        since,
+        until,
+        matcher,
+        test_matcher,
+        dest_branch_matcher,
+        styles,
+        cache,
+        results,
+        pr_details,
+        line_stats,
+        pool,
+        repo_concurrency,
+        flush_cache,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -91,6 +97,7 @@ pub(crate) fn scan_repo(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
     status(&format!("Scanning repo {workspace}/{repo} ..."));
@@ -123,6 +130,7 @@ pub(crate) fn scan_repo(
         cache,
         results,
         pr_details,
+        pool,
     )?;
 
     if line_stats {
@@ -136,6 +144,7 @@ pub(crate) fn scan_repo(
             cache,
             results,
             pr_details,
+            pool,
         )?;
     }
 
@@ -144,6 +153,241 @@ pub(crate) fn scan_repo(
         format_duration(repo_start.elapsed().as_secs_f64())
     ));
     Ok(())
+}
+
+/// Matches `scan_repo`'s and `scan_open_repo`'s identical parameter list,
+/// so `run_repo_scans` can dispatch to either as a plain function pointer
+/// instead of duplicating its chunking/merge logic for each.
+type ScanRepoFn = fn(
+    &BitbucketClient,
+    &str,
+    &str,
+    &[String],
+    &mut HashMap<String, String>,
+    &mut HashSet<String>,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+    &ExcludeMatcher,
+    &ExcludeMatcher,
+    Option<&ExcludeMatcher>,
+    &CommentStyleTable,
+    &mut Cache,
+    &mut HashMap<String, HashMap<String, RepoStats>>,
+    &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    bool,
+    &ThreadPool,
+) -> Result<()>;
+
+/// One repo's worth of thread-local state handed back after a concurrent
+/// scan, ready to be merged into the caller's real maps. See
+/// `run_repo_scans`'s "concurrent path" for why each thread works on its
+/// own clone rather than a shared `&mut`/`Mutex`.
+struct RepoScanOutcome {
+    cache: Cache,
+    names: HashMap<String, String>,
+    raw: HashSet<String>,
+    results: HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    result: Result<()>,
+}
+
+/// Shared implementation behind `scan_all_repos` and `scan_all_open_repos`
+/// (`scan_one` is `scan_repo`/`scan_open_repo` respectively): scans
+/// `repos` in batches of `repo_concurrency.max(1)`, flushing `cache` after
+/// every repo -- success or failure -- same as the old fully-serial loop.
+///
+/// `repo_concurrency <= 1` (the `--repo-concurrency` default) takes a
+/// fast path that is *exactly* the original serial loop: each repo scans
+/// directly against the real `uuid_to_name`/`raw_uuid_idents`/`cache`/
+/// `results`/`pr_details`, so default behavior (including "stop at the
+/// first repo that errors") is unchanged byte-for-byte.
+///
+/// Above that, repos within one batch run on their own scoped thread
+/// against a private clone of the shared state (see `RepoScanOutcome`),
+/// then get merged back in `repos`' original order once the whole batch
+/// finishes:
+/// - `cache` entries are namespaced `workspace/repo/pr_id`
+///   (`cache.rs`), so two repos' entries never collide -- each thread
+///   only needs (and is handed) its own repo's slice, and merging it back
+///   is a plain `extend`.
+/// - `results`/`pr_details` are keyed `uuid -> repo -> ..`; repos in a
+///   batch are distinct so the only overlap is the outer `uuid` map when
+///   two repos share a contributor, which a plain inner-map `extend` after
+///   the batch joins handles with no lost updates.
+/// - `uuid_to_name`/`raw_uuid_idents` can genuinely be touched by two
+///   repos in the same batch for the same contributor (e.g. the uuid's
+///   display-name backfill); each thread gets a clone taken before the
+///   batch starts, and only the entries it actually changed are folded
+///   back (see `merge_user_resolution`), so two repos resolving the same
+///   uuid the same way is a harmless no-op race rather than a data race.
+///
+/// One real behavior change above `repo_concurrency == 1`: every repo in
+/// a batch has already run by the time an error is noticed (there is no
+/// "stop before starting the next repo" once a batch is in flight), so an
+/// error is only guaranteed to stop the *next* batch from starting, not
+/// mid-batch. Every repo up to and including the failing one still gets
+/// its cache flushed.
+#[allow(clippy::too_many_arguments)]
+fn run_repo_scans(
+    scan_one: ScanRepoFn,
+    client: &BitbucketClient,
+    workspace: &str,
+    repos: &[String],
+    tracked_uuids: &[String],
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+    since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+    matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
+    dest_branch_matcher: Option<&ExcludeMatcher>,
+    styles: &CommentStyleTable,
+    cache: &mut Cache,
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    line_stats: bool,
+    pool: &ThreadPool,
+    repo_concurrency: usize,
+    mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+) -> Result<()> {
+    let chunk_size = repo_concurrency.max(1);
+
+    for chunk in repos.chunks(chunk_size) {
+        if chunk.len() == 1 {
+            let repo = &chunk[0];
+            let scan_result = scan_one(
+                client,
+                workspace,
+                repo,
+                tracked_uuids,
+                uuid_to_name,
+                raw_uuid_idents,
+                since,
+                until,
+                matcher,
+                test_matcher,
+                dest_branch_matcher,
+                styles,
+                cache,
+                results,
+                pr_details,
+                line_stats,
+                pool,
+            );
+            flush_cache(cache)?;
+            scan_result?;
+            continue;
+        }
+
+        let before_names = uuid_to_name.clone();
+        let before_raw = raw_uuid_idents.clone();
+
+        let outcomes: Vec<RepoScanOutcome> = std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|repo| {
+                    let repo_prefix = format!("{workspace}/{repo}/");
+                    let mut local_cache: Cache = cache
+                        .iter()
+                        .filter(|(k, _)| k.starts_with(&repo_prefix))
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                    let mut local_names = before_names.clone();
+                    let mut local_raw = before_raw.clone();
+                    scope.spawn(move || {
+                        let mut local_results = HashMap::new();
+                        let mut local_pr_details = HashMap::new();
+                        let result = scan_one(
+                            client,
+                            workspace,
+                            repo,
+                            tracked_uuids,
+                            &mut local_names,
+                            &mut local_raw,
+                            since,
+                            until,
+                            matcher,
+                            test_matcher,
+                            dest_branch_matcher,
+                            styles,
+                            &mut local_cache,
+                            &mut local_results,
+                            &mut local_pr_details,
+                            line_stats,
+                            pool,
+                        );
+                        RepoScanOutcome {
+                            cache: local_cache,
+                            names: local_names,
+                            raw: local_raw,
+                            results: local_results,
+                            pr_details: local_pr_details,
+                            result,
+                        }
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+
+        let mut first_err = None;
+        for outcome in outcomes {
+            cache.extend(outcome.cache);
+            merge_user_resolution(
+                &before_names,
+                &before_raw,
+                outcome.names,
+                outcome.raw,
+                uuid_to_name,
+                raw_uuid_idents,
+            );
+            for (uuid, repo_map) in outcome.results {
+                results.entry(uuid).or_default().extend(repo_map);
+            }
+            for (uuid, repo_map) in outcome.pr_details {
+                pr_details.entry(uuid).or_default().extend(repo_map);
+            }
+            flush_cache(cache)?;
+            if first_err.is_none() {
+                first_err = outcome.result.err();
+            }
+        }
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+/// Fold one thread's `uuid_to_name`/`raw_uuid_idents` clone back into the
+/// shared maps, applying only what that thread actually changed relative
+/// to the `before_*` snapshot every thread in the batch started from --
+/// see `run_repo_scans`'s doc comment for why this (rather than a `Mutex`)
+/// is safe here.
+fn merge_user_resolution(
+    before_names: &HashMap<String, String>,
+    before_raw: &HashSet<String>,
+    local_names: HashMap<String, String>,
+    local_raw: HashSet<String>,
+    uuid_to_name: &mut HashMap<String, String>,
+    raw_uuid_idents: &mut HashSet<String>,
+) {
+    for uuid in before_raw {
+        if local_raw.contains(uuid) {
+            continue;
+        }
+        // This thread resolved `uuid`'s display name -- `local_names`
+        // holds the value it resolved to.
+        raw_uuid_idents.remove(uuid);
+        if let Some(name) = local_names.get(uuid)
+            && before_names.get(uuid) != Some(name)
+        {
+            uuid_to_name.insert(uuid.clone(), name.clone());
+        }
+    }
 }
 
 /// List a repo's merged+closed PRs (narrowed server-side to the tracked
@@ -335,31 +579,32 @@ pub(crate) fn scan_all_open_repos(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
-    mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+    pool: &ThreadPool,
+    repo_concurrency: usize,
+    flush_cache: impl FnMut(&Cache) -> Result<()>,
 ) -> Result<()> {
-    for repo in repos {
-        let scan_result = scan_open_repo(
-            client,
-            workspace,
-            repo,
-            tracked_uuids,
-            uuid_to_name,
-            raw_uuid_idents,
-            since,
-            until,
-            matcher,
-            test_matcher,
-            dest_branch_matcher,
-            styles,
-            cache,
-            results,
-            pr_details,
-            line_stats,
-        );
-        flush_cache(cache)?;
-        scan_result?;
-    }
-    Ok(())
+    run_repo_scans(
+        scan_open_repo,
+        client,
+        workspace,
+        repos,
+        tracked_uuids,
+        uuid_to_name,
+        raw_uuid_idents,
+        since,
+        until,
+        matcher,
+        test_matcher,
+        dest_branch_matcher,
+        styles,
+        cache,
+        results,
+        pr_details,
+        line_stats,
+        pool,
+        repo_concurrency,
+        flush_cache,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -380,6 +625,7 @@ fn scan_open_repo(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
     status(&format!("Scanning repo {workspace}/{repo} for open PRs..."));
@@ -412,6 +658,7 @@ fn scan_open_repo(
         cache,
         results,
         pr_details,
+        pool,
     )?;
 
     if line_stats {
@@ -425,6 +672,7 @@ fn scan_open_repo(
             cache,
             results,
             pr_details,
+            pool,
         )?;
     }
 
@@ -772,6 +1020,8 @@ mod tests {
             &mut results,
             &mut pr_details,
             false,
+            &ThreadPool::new(1),
+            1,
             |c| {
                 flush_snapshots.push(c.clone());
                 Ok(())
@@ -795,5 +1045,118 @@ mod tests {
         // the good repo's work intact for the caller to inspect/flush
         // again if it wants, even though the overall call errored.
         assert!(cache.contains_key("ws/good/1"));
+    }
+
+    /// `repo_concurrency > 1` scans a batch of repos on their own scoped
+    /// threads against private clones of the shared state (see
+    /// `run_repo_scans`), then merges the results back. Two repos sharing
+    /// a contributor (`alice`, here) exercises exactly the merge path
+    /// that a fully-partitioned-by-repo scheme wouldn't need: both
+    /// threads touch `results`/`pr_details`/`uuid_to_name` for the same
+    /// uuid, and nothing may be lost or clobbered in the merge.
+    #[test]
+    fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
+        let mut server = Server::new();
+        for repo in ["r1", "r2"] {
+            let _probe = server
+                .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+                .match_query(mockito::Matcher::UrlEncoded(
+                    "q".into(),
+                    "author.uuid=\"{alice}\"".into(),
+                ))
+                .with_status(400)
+                .with_body("BBQL not supported")
+                .create();
+            let pr_id = if repo == "r1" { 1 } else { 2 };
+            let _list = server
+                .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+                .match_query(mockito::Matcher::Any)
+                .with_status(200)
+                .with_body(format!(
+                    r#"{{"values": [
+                        {{"id": {pr_id}, "state": "MERGED", "title": "work",
+                         "updated_on": "2026-01-01T00:00:00Z",
+                         "author": {{"uuid": "{{alice}}", "display_name": "Alice"}},
+                         "destination": {{"branch": {{"name": "main"}}}}}}
+                    ]}}"#
+                ))
+                .create();
+            let _diffstat = server
+                .mock(
+                    "GET",
+                    format!("/repositories/ws/{repo}/pullrequests/{pr_id}/diffstat").as_str(),
+                )
+                .match_query(mockito::Matcher::Any)
+                .with_status(200)
+                .with_body(
+                    r#"{"values": [
+                        {"status": "added", "lines_added": 3, "lines_removed": 0, "new": {"path": "a.py"}}
+                    ]}"#,
+                )
+                .create();
+        }
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "{alice}".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+        raw_uuid_idents.insert("{alice}".to_string());
+        let matcher = ExcludeMatcher::new(&[]).unwrap();
+        let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+        let styles = CommentStyleTable::built_in();
+        let mut cache: Cache = HashMap::new();
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+        let mut flush_count = 0usize;
+        let repos = vec!["r1".to_string(), "r2".to_string()];
+
+        scan_all_repos(
+            &client,
+            "ws",
+            &repos,
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            &matcher,
+            &test_matcher,
+            None,
+            &styles,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            false,
+            &ThreadPool::new(4),
+            2,
+            |_c| {
+                flush_count += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(flush_count, 2, "cache still flushed once per repo");
+        assert!(cache.contains_key("ws/r1/1"));
+        assert!(cache.contains_key("ws/r2/2"));
+
+        let alice_repos = results.get("{alice}").expect("alice must have results");
+        assert_eq!(
+            alice_repos.len(),
+            2,
+            "both repos' contributions must be present under the shared uuid"
+        );
+        assert_eq!(alice_repos["r1"].merged.prs, 1);
+        assert_eq!(alice_repos["r2"].merged.prs, 1);
+
+        let alice_prs = pr_details.get("{alice}").expect("alice must have pr_details");
+        assert_eq!(alice_prs["r1"].len(), 1);
+        assert_eq!(alice_prs["r2"].len(), 1);
+
+        // Both repos resolved the same uuid's display name the same way;
+        // the merge must leave the correct final value, not panic/clobber.
+        assert_eq!(uuid_to_name.get("{alice}").map(String::as_str), Some("Alice"));
+        assert!(!raw_uuid_idents.contains("{alice}"));
     }
 }

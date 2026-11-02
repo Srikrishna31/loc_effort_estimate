@@ -42,6 +42,7 @@ use scan::{scan_all_open_repos, scan_all_repos};
 use stats::{PrDetail, RepoStats};
 use std::collections::HashMap;
 use std::time::Instant;
+use threadpool::ThreadPool;
 
 fn main() {
     if let Err(e) = run() {
@@ -116,6 +117,13 @@ fn run() -> Result<()> {
 
     let tracked_uuids: Vec<String> = uuid_to_name.keys().cloned().collect();
 
+    // One diffstat/diff-fetch worker pool shared across every repo in both
+    // scan passes below -- including repos scanned concurrently via
+    // --repo-concurrency -- so raising repo concurrency widens how many
+    // repos run at once without multiplying total in-flight Bitbucket
+    // requests (ROADMAP.md §4.2's "global shared pool" choice).
+    let pool = ThreadPool::new(fetch::MAX_WORKERS);
+
     scan_all_repos(
         &client,
         &config.workspace,
@@ -133,6 +141,8 @@ fn run() -> Result<()> {
         &mut results,
         &mut pr_details,
         args.line_stats,
+        &pool,
+        args.repo_concurrency,
         |cache| cache::save_cache(args.cache.as_deref(), cache),
     )?;
 
@@ -188,6 +198,8 @@ fn run() -> Result<()> {
             &mut open_results,
             &mut open_pr_details,
             args.line_stats,
+            &pool,
+            args.repo_concurrency,
             |cache| cache::save_cache(args.cache.as_deref(), cache),
         )?;
 

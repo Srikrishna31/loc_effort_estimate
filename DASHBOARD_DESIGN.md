@@ -14,7 +14,9 @@ document has been built yet.**
 For what the tool does today, see [`README.md`](./README.md); for the
 general CLI feature backlog, see [`ROADMAP.md`](./ROADMAP.md); for the
 PR-comments/review-sentiment plan, see
-[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md).
+[`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md); for how
+to build, configure, and run the dashboard server described below in a
+real environment, see [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md).
 
 ---
 

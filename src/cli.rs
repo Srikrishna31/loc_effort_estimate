@@ -200,6 +200,15 @@ pub struct Args {
     #[arg(long, conflicts_with = "quiet")]
     pub verbose: bool,
 
+    /// scan this many repos concurrently; default 1 (fully sequential,
+    /// identical to every prior release). Diffstat/diff HTTP fetches
+    /// always share one global worker pool across every repo regardless
+    /// of this setting, so raising it widens how many repos may be
+    /// in-flight at once without multiplying total concurrent Bitbucket
+    /// requests -- see ROADMAP.md §4.2
+    #[arg(long, default_value_t = 1)]
+    pub repo_concurrency: usize,
+
     /// (requires building with `--features dashboard`) also write every
     /// scanned PR/open-PR row into this SQLite dashboard database (created
     /// if absent), alongside the normal --outfile report; see
@@ -280,6 +289,13 @@ mod tests {
         assert!(!args.no_open_prs);
         assert!(!args.quiet);
         assert!(!args.verbose);
+        assert_eq!(args.repo_concurrency, 1);
+    }
+
+    #[test]
+    fn parses_repo_concurrency_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--repo-concurrency", "4"]);
+        assert_eq!(args.repo_concurrency, 4);
     }
 
     #[test]

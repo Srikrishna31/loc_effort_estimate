@@ -23,9 +23,11 @@ See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
 diff lines, [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for future
 enhancements, [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
 for the dedicated plan to fetch PR comments and analyze review
-effectiveness/sentiment, and [`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md)
-for the dedicated plan for an on-demand, editable PR-tracking web
-dashboard (none of this is implemented yet). For diagrams of the
+effectiveness/sentiment, [`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md)
+for the design of the on-demand, editable PR-tracking web dashboard
+(`bb_loc_report dashboard`, behind the `dashboard` Cargo feature), and
+[`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
+configure, and run that dashboard in practice. For diagrams of the
 **current** architecture (C4 context/container/component, a core-domain
 class diagram, and a scan→report sequence diagram, kept in sync with a
 pre-commit check), see

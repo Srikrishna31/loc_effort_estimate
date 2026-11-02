@@ -745,9 +745,9 @@ CLI flags in both implementations.
 
 ---
 
-### 4.2 Parallel repo scanning
-**What:** Scan multiple repos concurrently (today, `scan_repo` is called
-in a sequential loop over `config.repos`; concurrency only exists
+### 4.2 Parallel repo scanning — 🟡 Rust implemented, Python not started
+**What:** Scan multiple repos concurrently (previously, `scan_repo` was
+called in a sequential loop over `config.repos`; concurrency only existed
 *within* a single repo's diffstat/diff fetches).
 
 **Why:** A config with several repos pays each repo's full scan time
@@ -756,28 +756,48 @@ running repos in parallel (with a shared, slightly larger worker-pool
 budget, or one pool per repo as now) would meaningfully cut wall-clock
 time for multi-repo configs.
 
-**Design sketch:** The per-repo mutable state (`results`, `pr_details`,
-`cache`, `uuid_to_name`) is currently shared and mutated directly inside
-`scan_repo`'s signature — moving to parallel repos means each repo needs
-either its own copy merged back afterward, or these need to become
-thread-safe shared structures (`Mutex`/`Arc` in Rust, a lock or
-per-thread accumulation + merge in Python). The cache file write
-(`save_cache`) also currently happens once at the very end — would need
-its own synchronization if written to concurrently, or (simpler) kept as
-a single post-merge write as today.
+**Implementation (Rust):** New `--repo-concurrency N` flag (`src/cli.rs`),
+default `1` — fully sequential, byte-for-byte identical to the old
+behavior (including "stop at the first repo that errors"). Above 1,
+`scan::run_repo_scans` (shared by `scan_all_repos`/`scan_all_open_repos`)
+batches `repos` into chunks of `repo_concurrency` and runs each chunk's
+repos on their own `std::thread::scope` thread:
+- Diffstat/diff fetches across *every* repo, concurrent or not, share one
+  `threadpool::ThreadPool` sized by `fetch::MAX_WORKERS` (built once in
+  `main.rs`/`dashboard::refresh.rs` and passed down) — this is the
+  "global shared pool" answer to this section's old open question: raising
+  `--repo-concurrency` widens how many repos may be in flight without
+  multiplying total concurrent Bitbucket requests.
+- `cache` entries are namespaced `workspace/repo/pr_id`, so each thread
+  gets a clone of just its own repo's slice and the result merges back
+  with a plain `extend` — no lock needed.
+- `results`/`pr_details` (keyed `uuid -> repo -> ..`) and
+  `uuid_to_name`/`raw_uuid_idents` can genuinely be touched by two repos
+  in a batch sharing a contributor; each thread works off a snapshot taken
+  before the batch starts and only what it actually changed is folded back
+  after `thread::scope` joins (see `scan::merge_user_resolution`), so two
+  repos resolving the same uuid is a harmless no-op race rather than a
+  data race.
+- `cache` is still flushed once per repo (now once per repo *after its
+  batch finishes*, in `repos`' original order) — same contract as 4.3.
+- One real, documented behavior change above `repo_concurrency == 1`:
+  every repo in a batch has already run by the time an error surfaces (no
+  "stop before starting the next repo" mid-batch), so an error now only
+  guarantees the *next* batch doesn't start, not every later repo within
+  the same batch.
+- Tests: `scan::tests::repo_concurrency_above_one_merges_every_repos_results_and_cache`
+  (two repos sharing a contributor, concurrency 2) plus the existing
+  `scan_all_repos_flushes_cache_after_each_repo_even_when_a_later_repo_fails`
+  (concurrency 1, unchanged serial path).
 
-**Effort:** 🟡 medium — the existing single-repo concurrency pattern
-(ThreadPool + channel) generalizes, but merging per-repo results back into
-shared maps safely needs care, especially in Rust where `results`/
-`pr_details`/`cache` are currently passed as plain `&mut` references, not
-behind a mutex.
+**Not done:** Python (`python/bb_loc_report/scan.py`) is still the
+original sequential loop — per the project's Python/Rust parity
+convention (§8), this item isn't complete until Python gets the same
+`--repo-concurrency` flag and an equivalent concurrent-scan test.
 
-**Open questions:** Should total worker count across all repos be capped
-globally (to respect Bitbucket API rate limits across the whole run,
-not just per repo), or allowed to multiply per repo (current per-repo cap
-× number of repos scanned concurrently)? Given the existing 429 retry/
-backoff logic, this matters — more concurrent repos means more
-simultaneous requests against the same rate limit.
+**Open questions (resolved for Rust):** total worker count is capped
+globally via one shared pool, not multiplied per repo — see
+"Implementation" above.
 
 ---
 
@@ -1062,7 +1082,7 @@ flag is simpler and safer to start with.
 | 3.2 | Include-only patterns | 🟢 | No | No |
 | 3.3 | Destination-branch filter | 🟢 | No | No |
 | 4.1 | `--quiet`/`--verbose` | 🟢 | No | No |
-| 4.2 | Parallel repo scanning | 🟡 | No | No |
+| 4.2 | Parallel repo scanning | 🟡 Rust done, Python not started | No | No |
 | 4.3 | Retry/resume | ✅ implemented | No | No |
 | 4.4 | `--check-config` | 🟢 | Yes (cheap, pre-flight) | No |
 | 5.1 | Markdown output | ✅ implemented | No | No |

@@ -17,9 +17,17 @@ use std::sync::mpsc;
 use std::time::Instant;
 use threadpool::ThreadPool;
 
-const MAX_WORKERS: usize = 8;
+/// Default size of the shared diffstat/diff-fetch worker pool (one pool,
+/// built once in `main.rs`/`dashboard::refresh` and passed down through
+/// `scan.rs`, shared by every repo scanned -- including repos scanned
+/// concurrently via `--repo-concurrency`). Keeping this a single shared
+/// pool, rather than a fresh one per repo, is what keeps total concurrent
+/// Bitbucket HTTP requests bounded at `MAX_WORKERS` regardless of how many
+/// repos run at once (see `ROADMAP.md` §4.2's "Open questions").
+pub(crate) const MAX_WORKERS: usize = 8;
 
-/// Diffstat fetches are independent HTTP calls, so run them concurrently.
+/// Diffstat fetches are independent HTTP calls, so run them concurrently
+/// on `pool` (shared across every repo in this run -- see `MAX_WORKERS`).
 /// The cache stores raw, unfiltered per-file entries; filtering against
 /// the current exclude patterns happens on every load (cache hit or miss
 /// alike) so a cached PR is re-summarized correctly if the exclude list
@@ -35,6 +43,7 @@ pub(crate) fn fetch_diffstats(
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    pool: &ThreadPool,
 ) -> Result<()> {
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
@@ -50,7 +59,6 @@ pub(crate) fn fetch_diffstats(
     if to_fetch.is_empty() {
         return Ok(());
     }
-    let pool = ThreadPool::new(MAX_WORKERS.min(to_fetch.len().max(1)));
     let (tx, rx) = mpsc::channel();
     let total = to_fetch.len();
 
@@ -91,7 +99,9 @@ pub(crate) fn fetch_diffstats(
 /// Optional second pass: fetch each PR's full diff and classify its
 /// added/removed lines as comment/source/blank. Independent of the
 /// diffstat fetch (different endpoint, its own cache entry), so it's only
-/// run when --line-stats is requested.
+/// run when --line-stats is requested. Shares `pool` with
+/// `fetch_diffstats` (see `MAX_WORKERS`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_line_stats(
     client: &BitbucketClient,
     workspace: &str,
@@ -102,6 +112,7 @@ pub(crate) fn fetch_line_stats(
     cache: &mut Cache,
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    pool: &ThreadPool,
 ) -> Result<()> {
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
@@ -125,7 +136,6 @@ pub(crate) fn fetch_line_stats(
     if to_fetch.is_empty() {
         return Ok(());
     }
-    let pool = ThreadPool::new(MAX_WORKERS.min(to_fetch.len().max(1)));
     let (tx, rx) = mpsc::channel();
     let total = to_fetch.len();
 

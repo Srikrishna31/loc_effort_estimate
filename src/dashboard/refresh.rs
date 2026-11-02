@@ -29,6 +29,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use threadpool::ThreadPool;
 
 /// Runs one full merged+closed scan pass plus one open-PR scan pass
 /// against `config`'s workspace/repos/users using `client`, producing the
@@ -69,6 +70,11 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
     let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
     let tracked_uuids: Vec<String> = uuid_to_name.keys().cloned().collect();
 
+    // Dashboard refreshes stay sequential for now (repo_concurrency = 1);
+    // see `scan::scan_all_repos` for the shared-pool/`--repo-concurrency`
+    // design this pool size matches.
+    let pool = ThreadPool::new(crate::fetch::MAX_WORKERS);
+
     scan_all_repos(
         client,
         &config.workspace,
@@ -86,6 +92,8 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &mut results,
         &mut pr_details,
         false,
+        &pool,
+        1,
         |_cache| Ok(()),
     )?;
 
@@ -125,6 +133,8 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &mut open_results,
         &mut open_pr_details,
         false,
+        &pool,
+        1,
         |_cache| Ok(()),
     )?;
 

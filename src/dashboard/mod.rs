@@ -26,8 +26,15 @@
 //! ScanHandle`'s in-process "scan in progress" flag (§5) so a second
 //! click mid-scan is rejected instead of racing the DB with two
 //! concurrent writers; `GET /api/scan/status` polls the same handle.
+//!
+//! Phase 9 (`server`'s `/trends` routes, `xlsx_export`): time-bucketed
+//! trend reporting (`ROADMAP.md` §1.2/§1.2.1) -- monthly opened/merged PR
+//! counts and per-user weekly/monthly LOC velocity, the latter also
+//! downloadable as a pivot-shaped `.xlsx` (`xlsx_export::
+//! write_loc_trends_xlsx`).
 
 pub mod refresh;
 pub mod server;
 pub mod store;
 pub mod sync;
+pub mod xlsx_export;

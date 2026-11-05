@@ -63,7 +63,7 @@ recommended), and should it be gated behind a flag (e.g.
 
 ---
 
-### 1.2 Time-bucketed trends (weekly/monthly velocity)
+### 1.2 Time-bucketed trends (weekly/monthly velocity) — 🟡 Dashboard implemented, CLI `--bucket` flag not started
 **What:** Break each user's LOC totals into buckets by PR merge date
 (ISO week or calendar month), so the report shows "lines changed per
 week" rather than one flat since/until window.
@@ -72,28 +72,66 @@ week" rather than one flat since/until window.
 bursty, and makes it easy to spot a sprint/release crunch or a long dry
 spell.
 
-**Design sketch:** This is a different output shape, not just an extra
-row — it's naturally a matrix (user × time-bucket). Simplest version:
-add a `--bucket {week,month}` flag; when set, replace (or supplement) the
-per-user `TOTAL` row with N per-bucket rows, each scoped to PRs whose
-`merged_on` falls in that bucket. Bucketing itself is a pure function over
-already-fetched PR data (no new API calls) — `merged_on` is already on
-every `PrDetail`/`pr` dict. The bucket key can be computed with
-`chrono`'s ISO week support (Rust) / `datetime.isocalendar()` (Python).
+**Design sketch (CLI, not yet built):** This is a different output shape,
+not just an extra row — it's naturally a matrix (user × time-bucket).
+Simplest version: add a `--bucket {week,month}` flag; when set, replace
+(or supplement) the per-user `TOTAL` row with N per-bucket rows, each
+scoped to PRs whose `merged_on` falls in that bucket. Bucketing itself is
+a pure function over already-fetched PR data (no new API calls) —
+`merged_on` is already on every `PrDetail`/`pr` dict. The bucket key can
+be computed with `chrono`'s ISO week support (Rust) /
+`datetime.isocalendar()` (Python).
 
-**Effort:** 🟡 medium — no new API calls, but changes row-building logic
-non-trivially and needs new output formatting in all four emitters
+**Effort (CLI):** 🟡 medium — no new API calls, but changes row-building
+logic non-trivially and needs new output formatting in all four emitters
 (table/CSV/JSON/xlsx), plus decisions about how `--file-details` and
 `--line-stats` rows nest under bucketed rows.
 
-**Open questions:** Should buckets with zero activity still appear (like
-the existing zero-PR `TOTAL` row policy)? Should XLSX use buckets as
-columns (pivot-table style) instead of extra rows — much more useful for
-a human skimming trends, but a bigger rewrite of `write_xlsx`.
+**Implemented (dashboard side, 2026-10-30 session):** The user × bucket
+matrix, built entirely in `src/dashboard/` rather than via a CLI flag —
+mirrors §1.2.1's "dashboard never reuses CLI rendering code" precedent
+(`store.rs`'s module doc comment), so this is a separate implementation
+from the CLI design sketch above, not a port of it:
+- `src/dashboard/store.rs`: `Bucket` enum (`Week`/`Month`), `LocTrendRow`,
+  `loc_trends(pool, workspace, bucket)` — sums `lines_added`/
+  `lines_removed` per user per bucket from `pr_state = 'merged'` rows,
+  bucketed by `updated_on` (this schema's merge-time proxy, same as
+  `monthly_trends`). `Month` buckets via "YYYY-MM" string slicing (same
+  convention as `monthly_trends`); `Week` buckets via a real ISO 8601
+  week key ("YYYY-Www") computed with `chrono` (ISO week-based year, not
+  naive string slicing, so year-boundary weeks like 2026-W53/2027-W01
+  resolve correctly).
+- `src/dashboard/server.rs`: `GET /api/trends/loc?bucket=week|month`
+  (JSON, defaults to `month` on an absent/unrecognized param) and a pivot
+  table panel (buckets as columns, one row per user) on `GET /trends`,
+  with a `?bucket=` toggle link, alongside §1.2.1's monthly PR chart.
+- `src/dashboard/xlsx_export.rs`: `GET /api/trends/loc.xlsx?bucket=...`
+  — the same data as a downloadable pivot-shaped workbook (buckets as two
+  numeric columns each, Added/Removed, rather than extra rows), linked
+  from the `/trends` page.
+- Tests: `dashboard::store::tests::loc_trends_*` (zero-fill matrix,
+  workspace scoping, ISO week bucketing, merged-only filter),
+  `dashboard::server::tests::api_trends_loc_*`/`trends_html_renders_the_loc_*`,
+  `dashboard::xlsx_export::tests::*`.
+
+**Not done:** The CLI `--bucket` flag itself (table/CSV/JSON/xlsx
+emitters) is not implemented — only the dashboard has time-bucketed LOC
+data today. `--file-details`/`--line-stats` nesting under bucketed rows
+is therefore still an open design question for whenever the CLI side is
+picked up.
+
+**Open questions (resolved for the dashboard):** zero-activity buckets
+*do* appear (zero-filled across the full observed bucket range × every
+user who ever had a merged PR in the workspace — matches the `TOTAL`-row
+and `monthly_trends` zero-fill convention). XLSX uses buckets as columns
+(pivot-table style), per explicit user confirmation — implemented as
+described above. Both answers are specific to the dashboard's `loc_trends`
+API, not yet decided for a hypothetical CLI `--bucket` flag's own
+table/CSV/JSON/xlsx output.
 
 ---
 
-### 1.2.1 Monthly merged/opened PR counts (global trend, not per-user)
+### 1.2.1 Monthly merged/opened PR counts (global trend, not per-user) — ✅ implemented (CLI + dashboard)
 **What:** A narrower, global-not-per-user variant of §1.2, specifically
 for *counts* rather than LOC: how many PRs were opened and how many were
 merged in each calendar month, across all tracked users — "PRs
@@ -101,6 +139,30 @@ opened/month" and "PRs merged/month" as two time series, not a user ×
 bucket matrix. Feeds both the CLI report (new section, all four
 emitters) and a new dashboard chart panel (`DASHBOARD_DESIGN.md` §10
 phase 9), from the same underlying bucketing logic.
+
+**Implemented as (final shape, deviates from the design sketch below in
+one respect — see "Design sketch" for what changed):**
+- `src/monthly_stats.rs::build_monthly_trend_rows` — exactly the design
+  sketch's bucketing: `created_on` (opened, including still-open PRs) and
+  `merged_on`/`updated_on` (merged), zero-filled across the `--since`/
+  `--until` window or the observed data range. No `closed_count` (the
+  design sketch's three-series idea was narrowed to the two the "What"
+  above actually asks for).
+- Rendering ended up **chart-only**, not the sketch's "new MONTHLY TRENDS
+  section in table/markdown": CSV and table/markdown drop
+  `RowType::MonthlyTrend` rows entirely (`emit::csv::render_csv`,
+  `table_never_renders_monthly_trends_section`/
+  `markdown_never_renders_monthly_trends_section`); JSON keeps them
+  (`"row_type": "monthly_trend"`); HTML/XLSX get the grouped-bar-chart
+  the sketch called for, but folded into the existing Delivered sheet's
+  chart stack/gallery rather than a dedicated sheet or section
+  (`xlsx_charts::write_monthly_trends_chart`,
+  `html_folds_monthly_trends_chart_into_the_one_charts_gallery`).
+- Dashboard side (2026-10-30 session, does **not** reuse any of the
+  above — see `store.rs`'s module doc comment on why): `src/dashboard/
+  store.rs::monthly_trends` (own query, own zero-fill), `GET /api/trends/
+  monthly` (JSON) + `GET /trends` (hand-rolled HTML/CSS bar chart, no
+  `charts_svg`/client-side JS), linked from the board page.
 
 **Why:** Confirmed with the user (2026-10-30 session): CLI + dashboard,
 true "opened" semantics (the PR's actual creation month, not its last-
@@ -145,10 +207,10 @@ chronological multi-series shape.
 touches every renderer (same "every `Row {}` literal" sweep as other
 `Row`-field additions in this codebase) plus one new chart primitive.
 
-**Open questions:** Should zero-activity months within the since/until
-window still appear as explicit zero rows (matches the zero-PR `TOTAL`
-row convention elsewhere), or only months with at least one bucketed PR?
-Recommend the former for an unbroken chart X axis.
+**Open questions (resolved):** zero-activity months within the since/
+until window do still appear as explicit zero rows (matches the zero-PR
+`TOTAL` row convention elsewhere) — implemented as recommended, in both
+the CLI's `build_monthly_trend_rows` and the dashboard's `monthly_trends`.
 
 ---
 
@@ -1071,7 +1133,8 @@ flag is simpler and safer to start with.
 | # | Feature | Effort | New API calls? | New dependency? |
 |---|---|---|---|---|
 | 1.1 | Per-repo grand totals | 🟢 | No | No |
-| 1.2 | Time-bucketed trends | 🟡 | No | No |
+| 1.2 | Time-bucketed trends (LOC velocity) | 🟡 Dashboard done, CLI flag not started | No | No |
+| 1.2.1 | Monthly opened/merged PR counts | ✅ implemented (CLI + dashboard) | No | No |
 | 1.3 | PR review turnaround | 🟢 | No | No |
 | 1.4 | Churn rate | 🔴 | Yes (per-file history) | Maybe (git access) |
 | 1.5 | Average PR size | 🟢 | No | No |
@@ -1119,8 +1182,9 @@ flag is simpler and safer to start with.
 
 ## 9. Suggested starting order
 
-Done so far: 1.5, 2.1, 2.2, 3.3, 4.1, 4.3, 5.1, 5.3 (✅ above). Of what
-remains, by effort-to-value:
+Done so far: 1.2.1, 1.5, 2.1, 2.2, 3.3, 4.1, 4.3, 5.1, 5.3 (✅ above); 1.2
+and 4.2 are partially done (dashboard/Rust side respectively — see their
+sections). Of what remains, by effort-to-value:
 
 1. **6.2 Safety-critical file flag** and **1.3 PR review turnaround** —
    both 🟢, reuse existing infrastructure almost entirely (glob matcher,
@@ -1132,6 +1196,6 @@ remains, by effort-to-value:
 4. **5.2 Per-user XLSX sheets** — 🟢/🟡, worth validating the real pain
    point (see its open questions) before committing to a design.
 5. Everything else, scoped in more detail once there's a concrete need
-   driving it (especially 1.2, 1.4, 2.3, 4.2, 5.4, and 6.1, which are 🟡/🔴
-   or need external data/tooling decisions made before design can really
-   start).
+   driving it (especially 1.2's CLI `--bucket` flag, 1.4, 2.3, 4.2's
+   Python half, 5.4, and 6.1, which are 🟡/🔴 or need external data/
+   tooling decisions made before design can really start).

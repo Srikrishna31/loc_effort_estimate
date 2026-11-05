@@ -55,6 +55,16 @@ pub(crate) struct MatchedPr {
     /// `DASHBOARD_DESIGN.md` §10 phase 9); unused elsewhere.
     pub(crate) created_on: String,
     pub(crate) state: PrState,
+    /// The PR's `destination.commit.hash` from the list response -- the
+    /// commit the destination branch pointed to when the PR was raised,
+    /// i.e. the base/"pre-PR" commit the diff is computed against. Comes
+    /// free with the PR list response (no extra API call); used by
+    /// `churn_stats`/`fetch::fetch_file_churn_sizes` as the ref to fetch a
+    /// changed file's pre-PR content from (`GET
+    /// /repositories/{ws}/{repo}/src/{commit}/{path}`) when computing High-
+    /// Churn Files' denominator. Empty string if Bitbucket ever omits it
+    /// (defensive default, same convention as `title`/`created_on` above).
+    pub(crate) dest_commit_hash: String,
 }
 
 /// Bitbucket Cloud's web (not API) URL for a pull request, so a reader can

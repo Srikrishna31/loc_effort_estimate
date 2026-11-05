@@ -67,6 +67,13 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -148,6 +155,13 @@ pub(crate) fn file_row(
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -157,6 +171,35 @@ pub(crate) fn open_file_row(name: &str, repo: &str, pr_id: u64, file: &DiffstatF
     Row {
         row_type: RowType::OpenFile,
         ..file_row(name, repo, pr_id, PrState::Open, file)
+    }
+}
+
+/// One ranked entry in the "High-Churn Files" section (see
+/// `RowType::ChurnFile`/`churn_stats::build_churn_file_rows`). Reuses
+/// every `File`-row field via `file_row` (`lines_added`/`lines_removed`/
+/// `lines_net`/`lines_total_change`/`file_path`/`file_status`/
+/// `pr_state`), but unlike `file_row` also sets `pr_url` to `Some` --
+/// a ranked, cross-PR file list benefits from a direct link back to the
+/// PR that touched it, more than a nested per-PR file row does.
+/// `pre_pr_lines`/`churn_pct` are the caller's already-computed values
+/// (`None`/`None` on a failed fetch; `Some(0)`/`Some(0.0)` for a
+/// binary/untrackable-rename file -- see `RowType::ChurnFile`).
+pub(crate) fn churn_file_row(
+    name: &str,
+    repo: &str,
+    pr_id: u64,
+    pr_state: PrState,
+    pr_url: &str,
+    file: &DiffstatFile,
+    pre_pr_lines: Option<i64>,
+    churn_pct: Option<f64>,
+) -> Row {
+    Row {
+        row_type: RowType::ChurnFile,
+        pr_url: Some(pr_url.to_string()),
+        pre_pr_lines,
+        churn_pct,
+        ..file_row(name, repo, pr_id, pr_state, file)
     }
 }
 
@@ -228,6 +271,13 @@ pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats:
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -310,6 +360,13 @@ pub(crate) fn summary_row(
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -400,6 +457,13 @@ pub(crate) fn module_row(
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -472,6 +536,13 @@ pub(crate) fn module_row_no_activity(module: &str) -> Row {
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -542,5 +613,97 @@ pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -
         month: Some(month.to_string()),
         monthly_opened_prs: Some(opened_prs),
         monthly_merged_prs: Some(merged_prs),
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
+    }
+}
+
+/// Build one `RowType::LocVelocity` row for the "LOC Velocity by User"
+/// pivot (see `loc_velocity_stats::build_loc_velocity_rows`): one
+/// (bucket, user) cell's PR counts (opened by `created_on`, merged by
+/// `merged_on`) and merged-only lines added/removed. Unlike
+/// `monthly_trend_row`, `user` is a real author name here (the pivot is
+/// per-user, not a flat total); every other field is `None`/empty/zero,
+/// mirroring `monthly_trend_row`'s "carries nothing else" shape.
+pub(crate) fn loc_velocity_row(
+    bucket: &str,
+    user: &str,
+    prs_opened: i64,
+    prs_merged: i64,
+    lines_added: i64,
+    lines_removed: i64,
+) -> Row {
+    Row {
+        row_type: RowType::LocVelocity,
+        user: user.to_string(),
+        repo: String::new(),
+        pr_id: None,
+        title: None,
+        merged_on: None,
+        created_on: None,
+        pr_state: None,
+        pr_url: None,
+        file_path: None,
+        file_status: None,
+        prs: None,
+        lines_added: 0,
+        lines_removed: 0,
+        lines_net: 0,
+        lines_total_change: 0,
+        lines_added_new: None,
+        lines_removed_new: None,
+        lines_added_modified: None,
+        lines_removed_modified: None,
+        lines_added_test: None,
+        lines_removed_test: None,
+        lines_added_production: None,
+        lines_removed_production: None,
+        comment_lines_added: None,
+        comment_lines_removed: None,
+        source_lines_added: None,
+        source_lines_removed: None,
+        blank_lines_added: None,
+        blank_lines_removed: None,
+        delivered_prs: None,
+        delivered_lines_added: None,
+        delivered_lines_removed: None,
+        delivered_lines_net: None,
+        delivered_lines_total_change: None,
+        closed_prs: None,
+        closed_lines_added: None,
+        closed_lines_removed: None,
+        closed_lines_net: None,
+        closed_lines_total_change: None,
+        module: None,
+        module_prs: None,
+        module_file_count: None,
+        module_delivered_prs: None,
+        module_delivered_file_count: None,
+        module_delivered_lines_added: None,
+        module_delivered_lines_removed: None,
+        module_delivered_lines_net: None,
+        module_delivered_lines_total_change: None,
+        module_closed_prs: None,
+        module_closed_file_count: None,
+        module_closed_lines_added: None,
+        module_closed_lines_removed: None,
+        module_closed_lines_net: None,
+        module_closed_lines_total_change: None,
+        module_no_activity: false,
+        month: None,
+        monthly_opened_prs: None,
+        monthly_merged_prs: None,
+        bucket: Some(bucket.to_string()),
+        bucket_lines_added: Some(lines_added),
+        bucket_lines_removed: Some(lines_removed),
+        bucket_prs_opened: Some(prs_opened),
+        bucket_prs_merged: Some(prs_merged),
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }

@@ -29,7 +29,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::refresh::{self, ScanHandle};
-use super::store::{self, DashboardPrRow, OverridePatch};
+use super::store::{self, Bucket, DashboardPrRow, LocTrendRow, MonthlyTrendRow, OverridePatch};
+use super::xlsx_export::write_loc_trends_xlsx;
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
 
@@ -112,6 +113,10 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
         .route("/api/scan/status", get(get_scan_status))
+        .route("/trends", get(trends_html))
+        .route("/api/trends/monthly", get(get_monthly_trends))
+        .route("/api/trends/loc", get(get_loc_trends))
+        .route("/api/trends/loc.xlsx", get(get_loc_trends_xlsx))
         .with_state(state)
 }
 
@@ -374,6 +379,107 @@ async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
     Json(state.scan.snapshot()).into_response()
 }
 
+/// `GET /api/trends/monthly` (phase 9, `DASHBOARD_DESIGN.md` §10): plain
+/// JSON, not token-gated -- same posture as every route except `/api/prs`
+/// (see `AppState::api_token`'s doc comment; this is a BI-feed concern
+/// specific to that one route, not a general policy).
+async fn get_monthly_trends(State(state): State<Arc<AppState>>) -> Response {
+    match store::monthly_trends(&state.pool, &state.workspace).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => internal_error("error computing monthly trends", e),
+    }
+}
+
+/// `?bucket=week`/`?bucket=month` (§1.2): absent or unrecognized falls
+/// back to `Month`, the same "degrade to something reasonable rather
+/// than 400" posture as `parse_pagination`.
+fn parse_bucket(params: &HashMap<String, String>) -> Bucket {
+    params
+        .get("bucket")
+        .and_then(|s| Bucket::parse(s))
+        .unwrap_or(Bucket::Month)
+}
+
+/// `GET /api/trends/loc?bucket=week|month` (§1.2 -- per-user LOC
+/// velocity, the matrix generalization of §1.2.1's global PR-count
+/// trend): plain JSON, not token-gated, same posture as
+/// `get_monthly_trends`.
+async fn get_loc_trends(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let bucket = parse_bucket(&params);
+    match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => internal_error("error computing loc trends", e),
+    }
+}
+
+/// `GET /api/trends/loc.xlsx?bucket=week|month` (§1.2's XLSX pivot
+/// export, per the user's "Pivot (buckets as columns)" answer -- see
+/// `xlsx_export::write_loc_trends_xlsx`): the same `loc_trends` data
+/// `get_loc_trends` serves as JSON, shaped into a downloadable workbook
+/// instead. Not token-gated, same posture as every other `/api/trends/*`
+/// route.
+async fn get_loc_trends_xlsx(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let bucket = parse_bucket(&params);
+    let rows = match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+        Ok(rows) => rows,
+        Err(e) => return internal_error("error computing loc trends", e),
+    };
+    let bytes = match write_loc_trends_xlsx(&rows) {
+        Ok(bytes) => bytes,
+        Err(e) => return internal_error("error building loc trends xlsx", e),
+    };
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        HeaderValue::from_static(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+    );
+    let filename = format!("loc-trends-{}.xlsx", bucket.as_str());
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
+    );
+    (headers, bytes).into_response()
+}
+
+/// `GET /trends?bucket=week|month` (phase 9 + §1.2): a board panel over
+/// the same data `get_monthly_trends`/`get_loc_trends` serve as JSON,
+/// rendered the same hand-rolled-HTML way as the board/history pages
+/// (see `render_trends_html`). The monthly opened/merged PR chart is
+/// always monthly (§1.2.1 is deliberately month-only, see
+/// `monthly_trends`'s doc comment); `?bucket=` only affects the LOC
+/// velocity pivot table below it.
+async fn trends_html(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let bucket = parse_bucket(&params);
+    let monthly = match store::monthly_trends(&state.pool, &state.workspace).await {
+        Ok(rows) => rows,
+        Err(e) => return internal_error("error computing monthly trends", e),
+    };
+    let loc = match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+        Ok(rows) => rows,
+        Err(e) => return internal_error("error computing loc trends", e),
+    };
+    Html(render_trends_html(
+        &state.workspace,
+        &monthly,
+        &loc,
+        bucket,
+    ))
+    .into_response()
+}
+
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -526,7 +632,8 @@ fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
         "<h1>Dashboard -- {}</h1>\n",
         html_escape(workspace)
     ));
-    out.push_str("<p><a href=\"/history\">View merged/closed history &rarr;</a></p>\n");
+    out.push_str("<p><a href=\"/history\">View merged/closed history &rarr;</a> | \
+         <a href=\"/trends\">View monthly trends &rarr;</a></p>\n");
     out.push_str(
         "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
          <span id=\"refresh-status\"></span></p>\n",
@@ -574,6 +681,179 @@ fn render_history_html(
     out.push_str(&render_table(workspace, rows));
     out.push_str(EDIT_SCRIPT);
     out.push_str("</body>\n</html>\n");
+    out
+}
+
+/// `GET /trends` (phase 9, `DASHBOARD_DESIGN.md` §10, + §1.2): a CSS bar
+/// chart of `GET /api/trends/monthly`'s opened/merged-by-month series,
+/// plus a pivot table (buckets as columns, per the user's answer for
+/// this feature -- see `ROADMAP.md` §1.2) of `GET /api/trends/loc`'s
+/// per-user LOC velocity, hand-rolled like every other dashboard page --
+/// no chart library or client-side JS dependency, unlike the CLI's
+/// inline-SVG `emit::charts_svg` (the dashboard has never reused CLI
+/// rendering code -- see `store.rs`'s module doc comment on why `prs`'s
+/// row shape mirrors `stats::PrDetail`/`Row` without actually depending
+/// on either crate module). A trailing data table under the PR chart
+/// repeats the same numbers the bars encode, so the page stays readable/
+/// copyable with CSS disabled.
+fn render_trends_html(
+    workspace: &str,
+    monthly: &[MonthlyTrendRow],
+    loc: &[LocTrendRow],
+    bucket: Bucket,
+) -> String {
+    let mut out = html_head("Monthly Trends");
+    out.push_str(&format!(
+        "<h1>Monthly Trends -- {}</h1>\n",
+        html_escape(workspace)
+    ));
+    out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
+
+    out.push_str(
+        "<style>\n\
+         \x20 .trend-chart { display: flex; align-items: flex-end; gap: 12px; \
+         height: 220px; border-bottom: 1px solid #ccc; padding: 8px; overflow-x: auto; }\n\
+         \x20 .trend-month { display: flex; flex-direction: column; align-items: center; }\n\
+         \x20 .trend-bars { display: flex; align-items: flex-end; gap: 2px; height: 180px; }\n\
+         \x20 .trend-bars .bar { width: 14px; min-height: 1px; }\n\
+         \x20 .trend-bars .opened { background: #4e79a7; }\n\
+         \x20 .trend-bars .merged { background: #59a14f; }\n\
+         \x20 .trend-label { margin-top: 4px; font-size: 11px; white-space: nowrap; }\n\
+         \x20 .trend-legend span { display: inline-block; width: 12px; height: 12px; \
+         margin-right: 4px; vertical-align: middle; }\n\
+         </style>\n",
+    );
+
+    out.push_str("<h2>Opened vs. merged PRs by month</h2>\n");
+    if monthly.is_empty() {
+        out.push_str("<p>No dated PR data yet -- run a scan, then reload this page.</p>\n");
+    } else {
+        out.push_str(
+            "<p class=\"trend-legend\"><span style=\"background:#4e79a7\"></span>Opened PRs \
+             &nbsp;&nbsp; <span style=\"background:#59a14f\"></span>Merged PRs</p>\n",
+        );
+
+        // Bar heights are relative to the largest single count across both
+        // series so opened/merged bars stay comparable to each other;
+        // `max(1)` guards the all-zero case (every bucket zero-filled,
+        // nothing scanned yet for the months in range) from dividing by
+        // zero.
+        let max = monthly
+            .iter()
+            .map(|r| r.opened_prs.max(r.merged_prs))
+            .max()
+            .unwrap_or(0)
+            .max(1) as f64;
+
+        out.push_str("<div class=\"trend-chart\">\n");
+        for r in monthly {
+            let opened_h = ((r.opened_prs as f64 / max) * 180.0).round() as i64;
+            let merged_h = ((r.merged_prs as f64 / max) * 180.0).round() as i64;
+            out.push_str(&format!(
+                "<div class=\"trend-month\"><div class=\"trend-bars\">\
+                 <div class=\"bar opened\" style=\"height: {opened_h}px\" \
+                 title=\"Opened: {o}\"></div>\
+                 <div class=\"bar merged\" style=\"height: {merged_h}px\" \
+                 title=\"Merged: {m}\"></div>\
+                 </div><div class=\"trend-label\">{month}</div></div>\n",
+                o = r.opened_prs,
+                m = r.merged_prs,
+                month = html_escape(&r.month),
+            ));
+        }
+        out.push_str("</div>\n");
+
+        out.push_str(
+            "<table>\n<thead><tr><th>Month</th><th>Opened PRs</th>\
+             <th>Merged PRs</th></tr></thead>\n<tbody>\n",
+        );
+        for r in monthly {
+            out.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                html_escape(&r.month),
+                r.opened_prs,
+                r.merged_prs
+            ));
+        }
+        out.push_str("</tbody>\n</table>\n");
+    }
+
+    out.push_str(&render_loc_trends_section(loc, bucket));
+
+    out.push_str("</body>\n</html>\n");
+    out
+}
+
+/// §1.2's panel on `/trends`: a pivot table (buckets as columns, one row
+/// per user -- `loc_trends` already returns rows pre-sorted bucket-major
+/// then user-major, so this only needs to dedup that ordering into axis
+/// labels, not re-sort anything) plus a `?bucket=week`/`?bucket=month`
+/// toggle. Only merged PRs count (see `loc_trends`'s doc comment), so
+/// this reads as "LOC delivered per user per bucket", not raw activity.
+fn render_loc_trends_section(loc: &[LocTrendRow], bucket: Bucket) -> String {
+    let mut out = String::new();
+    out.push_str("<h2>LOC velocity by user</h2>\n");
+    out.push_str("<p>Granularity: ");
+    for candidate in [Bucket::Month, Bucket::Week] {
+        if candidate == bucket {
+            out.push_str(&format!("<strong>{}</strong> ", candidate.as_str()));
+        } else {
+            out.push_str(&format!(
+                "<a href=\"/trends?bucket={0}\">{0}</a> ",
+                candidate.as_str()
+            ));
+        }
+    }
+    out.push_str("</p>\n");
+    out.push_str(&format!(
+        "<p><a href=\"/api/trends/loc.xlsx?bucket={}\">Download as XLSX</a></p>\n",
+        bucket.as_str()
+    ));
+
+    if loc.is_empty() {
+        out.push_str("<p>No merged, dated PR data yet -- run a scan, then reload this page.</p>\n");
+        return out;
+    }
+
+    // `loc` is bucket-major (every bucket's full run of users, in the
+    // same user order, before the next bucket starts) -- see
+    // `store::loc_trends`'s construction loop -- so a consecutive-dedup
+    // recovers the chronological bucket axis, and the first bucket's
+    // slice recovers the user axis, without re-sorting either.
+    let mut buckets: Vec<&str> = Vec::new();
+    for r in loc {
+        if buckets.last() != Some(&r.bucket.as_str()) {
+            buckets.push(&r.bucket);
+        }
+    }
+    let users: Vec<&str> = loc
+        .iter()
+        .take_while(|r| r.bucket == loc[0].bucket)
+        .map(|r| r.user_name.as_str())
+        .collect();
+
+    let cells: std::collections::HashMap<(&str, &str), &LocTrendRow> = loc
+        .iter()
+        .map(|r| ((r.bucket.as_str(), r.user_name.as_str()), r))
+        .collect();
+
+    out.push_str("<table>\n<thead><tr><th>User</th>");
+    for b in &buckets {
+        out.push_str(&format!("<th>{}</th>", html_escape(b)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for user in &users {
+        out.push_str(&format!("<tr><td>{}</td>", html_escape(user)));
+        for b in &buckets {
+            let (added, removed) = cells
+                .get(&(*b, *user))
+                .map(|r| (r.lines_added, r.lines_removed))
+                .unwrap_or((0, 0));
+            out.push_str(&format!("<td>+{added} / -{removed}</td>"));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n");
     out
 }
 
@@ -649,6 +929,7 @@ mod tests {
                     pr_id: 1,
                     user_name: "Alice".to_string(),
                     title: "Add widget".to_string(),
+                    created_on: "2026-01-01T00:00:00Z".to_string(),
                     pr_state: "open".to_string(),
                     updated_on: "2026-01-01T00:00:00Z".to_string(),
                     pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
@@ -661,6 +942,7 @@ mod tests {
                     pr_id: 2,
                     user_name: "Bob".to_string(),
                     title: "Fix bug".to_string(),
+                    created_on: "2026-01-03T00:00:00Z".to_string(),
                     pr_state: "merged".to_string(),
                     updated_on: "2026-01-03T00:00:00Z".to_string(),
                     pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
@@ -833,6 +1115,7 @@ mod tests {
                 pr_id: 1,
                 user_name: "Alice".to_string(),
                 title: "<script>alert(1)</script>".to_string(),
+                created_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_state: "open".to_string(),
                 updated_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
@@ -869,6 +1152,7 @@ mod tests {
                 pr_id: 1,
                 user_name: "Alice".to_string(),
                 title: "Open PR".to_string(),
+                created_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_state: "open".to_string(),
                 updated_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
@@ -881,6 +1165,7 @@ mod tests {
                 pr_id: 2,
                 user_name: "Bob".to_string(),
                 title: "Merged PR".to_string(),
+                created_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_state: "merged".to_string(),
                 updated_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
@@ -893,6 +1178,7 @@ mod tests {
                 pr_id: 3,
                 user_name: "Carol".to_string(),
                 title: "Closed PR".to_string(),
+                created_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_state: "closed".to_string(),
                 updated_on: "2026-01-01T00:00:00Z".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
@@ -1244,5 +1530,134 @@ mod tests {
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].pr_id, 1);
         assert_eq!(written[0].lines_added, 20);
+    }
+
+    #[tokio::test]
+    async fn api_trends_monthly_returns_zero_filled_json() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/trends/monthly")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let parsed: Vec<MonthlyTrendRow> = serde_json::from_slice(&body).unwrap();
+        // seeded_app's two PRs are both created_on 2026-01 (see
+        // seeded_app's PrRecord literals) -- one month, no zero-filling
+        // needed to exercise, just confirming the route's shape.
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].month, "2026-01");
+        assert_eq!(parsed[0].opened_prs, 2);
+    }
+
+    #[tokio::test]
+    async fn trends_html_renders_the_chart_and_escapes_the_workspace() {
+        let app = seeded_app().await;
+        let html = get_html(app, "/trends").await;
+        assert!(html.contains("Monthly Trends"));
+        assert!(html.contains("2026-01"));
+        assert!(html.contains("href=\"/\""));
+    }
+
+    #[tokio::test]
+    async fn trends_html_handles_an_empty_store() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+        let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+        let html = get_html(build_router(state), "/trends").await;
+        assert!(html.contains("No dated PR data yet"));
+    }
+
+    /// §1.2: `/api/trends/loc` defaults to monthly buckets with no
+    /// `?bucket=` param, same "degrade, don't 400" posture as
+    /// `parse_pagination`.
+    #[tokio::test]
+    async fn api_trends_loc_defaults_to_monthly_buckets() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/trends/loc")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let parsed: Vec<LocTrendRow> = serde_json::from_slice(&body).unwrap();
+        assert!(parsed.iter().all(|r| r.bucket == "2026-01"));
+    }
+
+    #[tokio::test]
+    async fn api_trends_loc_honors_week_bucket_param() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/trends/loc?bucket=week")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let parsed: Vec<LocTrendRow> = serde_json::from_slice(&body).unwrap();
+        assert!(parsed.iter().all(|r| r.bucket.contains("-W")));
+    }
+
+    #[tokio::test]
+    async fn trends_html_renders_the_loc_pivot_table_and_bucket_toggle() {
+        let app = seeded_app().await;
+        let html = get_html(app, "/trends?bucket=week").await;
+        assert!(html.contains("LOC velocity by user"));
+        assert!(html.contains("href=\"/trends?bucket=month\""));
+        assert!(html.contains("<strong>week</strong>"));
+    }
+
+    #[tokio::test]
+    async fn trends_html_links_to_the_xlsx_export_for_the_active_bucket() {
+        let app = seeded_app().await;
+        let html = get_html(app, "/trends?bucket=week").await;
+        assert!(html.contains("href=\"/api/trends/loc.xlsx?bucket=week\""));
+    }
+
+    #[tokio::test]
+    async fn api_trends_loc_xlsx_returns_a_downloadable_workbook() {
+        let app = seeded_app().await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/trends/loc.xlsx?bucket=month")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        assert!(
+            response
+                .headers()
+                .get(axum::http::header::CONTENT_DISPOSITION)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("loc-trends-month.xlsx")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[0..2], b"PK");
     }
 }

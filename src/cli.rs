@@ -168,6 +168,16 @@ pub struct Args {
     #[arg(long)]
     pub line_stats: bool,
 
+    /// add the "High-Churn Files" section (see
+    /// `churn_stats::build_churn_file_rows`): one ranked row per changed
+    /// file across every matched PR, with churn % = (lines added +
+    /// removed) / pre-PR file size. Requires one extra API call per
+    /// non-zero-churn file (fetching that file's pre-PR raw content) on
+    /// top of the default diffstat fetch, so -- like --line-stats -- this
+    /// is opt-in rather than on by default
+    #[arg(long)]
+    pub file_churn: bool,
+
     /// add charts (lines added/removed, PR split, contribution share,
     /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
     /// or an .html outfile's report; off by default since charts increase
@@ -188,6 +198,14 @@ pub struct Args {
     /// opt-out
     #[arg(long)]
     pub no_open_prs: bool,
+
+    /// time-bucket granularity ("week" or "month") for the "LOC Velocity
+    /// by User" pivot (see `loc_velocity_stats::build_loc_velocity_rows`)
+    /// -- CLI parity with the dashboard's own `?bucket=week|month` toggle
+    /// (§1.2). Has no effect on any other section/sheet; defaults to
+    /// "month"
+    #[arg(long, value_enum, default_value = "month")]
+    pub bucket: crate::loc_velocity_stats::Bucket,
 
     /// suppress progress/status output on stderr (fatal errors and
     /// warnings are still shown); the report itself (stdout, or --outfile)
@@ -392,6 +410,18 @@ mod tests {
             args.dest_branch,
             vec!["main".to_string(), "release/*".to_string()]
         );
+    }
+
+    #[test]
+    fn bucket_defaults_to_month() {
+        let args = Args::parse_from(["bb_loc_report"]);
+        assert_eq!(args.bucket, crate::loc_velocity_stats::Bucket::Month);
+    }
+
+    #[test]
+    fn parses_bucket_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--bucket", "week"]);
+        assert_eq!(args.bucket, crate::loc_velocity_stats::Bucket::Week);
     }
 
     #[test]

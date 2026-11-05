@@ -67,6 +67,13 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         month: None,
         monthly_opened_prs: None,
         monthly_merged_prs: None,
+        bucket: None,
+        bucket_lines_added: None,
+        bucket_lines_removed: None,
+        bucket_prs_opened: None,
+        bucket_prs_merged: None,
+        pre_pr_lines: None,
+        churn_pct: None,
     }
 }
 
@@ -327,6 +334,97 @@ pub(super) fn sample_monthly_trend_rows() -> Vec<Row> {
             monthly_opened_prs: Some(0),
             monthly_merged_prs: Some(1),
             ..base_row(RowType::MonthlyTrend, "")
+        },
+    ]
+}
+
+/// A small set of "LOC Velocity by User" rows (two buckets, two users,
+/// bucket-major then user-major, zero-filled -- one user has zero PR/LOC
+/// activity in the second bucket to exercise zero-fill), appended to a
+/// base `rows` vec by callers that want to exercise the separate "LOC
+/// Velocity by User" section without otherwise altering `sample_rows()`.
+pub(super) fn sample_loc_velocity_rows() -> Vec<Row> {
+    vec![
+        Row {
+            bucket: Some("2026-08".to_string()),
+            bucket_prs_opened: Some(3),
+            bucket_prs_merged: Some(2),
+            bucket_lines_added: Some(120),
+            bucket_lines_removed: Some(10),
+            ..base_row(RowType::LocVelocity, "Krishna Addepalli")
+        },
+        Row {
+            bucket: Some("2026-08".to_string()),
+            bucket_prs_opened: Some(1),
+            bucket_prs_merged: Some(1),
+            bucket_lines_added: Some(40),
+            bucket_lines_removed: Some(5),
+            ..base_row(RowType::LocVelocity, "Bhargav Nammi")
+        },
+        Row {
+            bucket: Some("2026-09".to_string()),
+            bucket_prs_opened: Some(0),
+            bucket_prs_merged: Some(0),
+            bucket_lines_added: Some(0),
+            bucket_lines_removed: Some(0),
+            ..base_row(RowType::LocVelocity, "Krishna Addepalli")
+        },
+        Row {
+            bucket: Some("2026-09".to_string()),
+            bucket_prs_opened: Some(2),
+            bucket_prs_merged: Some(2),
+            bucket_lines_added: Some(75),
+            bucket_lines_removed: Some(8),
+            ..base_row(RowType::LocVelocity, "Bhargav Nammi")
+        },
+    ]
+}
+
+/// A small set of "High-Churn Files" rows (one high-churn file, one
+/// low-churn file, and one binary/untrackable file with `churn_pct =
+/// Some(0.0)`), appended to a base `rows` vec by callers that want to
+/// exercise the separate "High-Churn Files" section without otherwise
+/// altering `sample_rows()`.
+pub(super) fn sample_churn_file_rows() -> Vec<Row> {
+    vec![
+        Row {
+            pr_id: Some(101),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/101".to_string()),
+            file_path: Some("src/hotspot.py".to_string()),
+            file_status: Some("modified".to_string()),
+            lines_added: 80,
+            lines_removed: 20,
+            lines_net: 60,
+            lines_total_change: 100,
+            pre_pr_lines: Some(100),
+            churn_pct: Some(100.0),
+            ..base_row(RowType::ChurnFile, "Krishna Addepalli")
+        },
+        Row {
+            pr_id: Some(101),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/101".to_string()),
+            file_path: Some("src/existing.py".to_string()),
+            file_status: Some("modified".to_string()),
+            lines_added: 10,
+            lines_removed: 4,
+            lines_net: 6,
+            lines_total_change: 14,
+            pre_pr_lines: Some(700),
+            churn_pct: Some(2.0),
+            ..base_row(RowType::ChurnFile, "Krishna Addepalli")
+        },
+        Row {
+            pr_id: Some(102),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/102".to_string()),
+            file_path: Some("assets/logo.png".to_string()),
+            file_status: Some("modified".to_string()),
+            lines_added: 0,
+            lines_removed: 0,
+            lines_net: 0,
+            lines_total_change: 0,
+            pre_pr_lines: Some(0),
+            churn_pct: Some(0.0),
+            ..base_row(RowType::ChurnFile, "Bhargav Nammi")
         },
     ]
 }

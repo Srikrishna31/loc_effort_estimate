@@ -133,6 +133,7 @@ mod tests {
             merged_on: merged_on.to_string(),
             created_on: created_on.to_string(),
             state,
+            dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             added: 0,
             removed: 0,

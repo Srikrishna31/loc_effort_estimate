@@ -14,6 +14,26 @@ pub struct DiffstatFile {
     pub status: String,
     pub lines_added: i64,
     pub lines_removed: i64,
+    /// The file's path in the PR's *base* (pre-PR/destination) commit,
+    /// when it differs from `path` (i.e. a rename) -- `None` for an
+    /// unrenamed file. `#[serde(default)]` so cache entries written
+    /// before this field existed still deserialize (cache miss-free
+    /// upgrade, same convention as `CacheEntry::Legacy`). Used by
+    /// `churn_stats`'s pre-PR raw-content fetch to look the file up
+    /// under the name it actually had *before* the PR, since fetching a
+    /// renamed file's pre-PR size by its new path would always 404.
+    #[serde(default)]
+    pub old_path: Option<String>,
+    /// This file's line count in the PR's pre-PR (`destination.commit`)
+    /// version, for the High-Churn Files denominator (`churn_stats`).
+    /// `None` until `fetch::fetch_churn_file_content` (only run when
+    /// `--file-churn` is set) fills it in; `Some(0)` for a brand-new file
+    /// (no pre-PR version -- a 404) or a binary/untrackable file, both of
+    /// which get churn % 0 regardless of `lines_added`/`lines_removed`
+    /// (see `Row::churn_pct`). `#[serde(default)]` so cache entries
+    /// written before this field existed still deserialize.
+    #[serde(default)]
+    pub pre_pr_lines: Option<i64>,
 }
 
 fn extract_diffstat_file(entry: &Value) -> DiffstatFile {
@@ -34,11 +54,14 @@ fn extract_diffstat_file(entry: &Value) -> DiffstatFile {
         .get("lines_removed")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
+    let old_path = old_path.filter(|p| *p != path).map(str::to_string);
     DiffstatFile {
         path,
         status,
         lines_added,
         lines_removed,
+        old_path,
+        pre_pr_lines: None,
     }
 }
 
@@ -108,6 +131,40 @@ impl BitbucketClient {
             self.base_url
         );
         self.get_text(&url, &[])
+    }
+
+    /// Fetch one file's full raw content at `commit` (`GET
+    /// /repositories/{ws}/{repo}/src/{commit}/{path}`), for High-Churn
+    /// Files' pre-PR line-count denominator (`churn_stats`). Returns
+    /// `Ok(None)` on a 404 (file didn't exist at `commit` -- e.g. a
+    /// brand-new file with no pre-PR content) rather than erroring, since
+    /// that's an expected, meaningful outcome here, not a fetch failure;
+    /// any other error (auth, network, 5xx) still propagates via `Err`.
+    pub fn fetch_file_content_at(
+        &self,
+        workspace: &str,
+        repo: &str,
+        commit: &str,
+        path: &str,
+    ) -> Result<Option<String>> {
+        if commit.is_empty() {
+            return Ok(None);
+        }
+        let url = format!(
+            "{}/repositories/{workspace}/{repo}/src/{commit}/{path}",
+            self.base_url
+        );
+        match self.get_text(&url, &[]) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) => {
+                if let Some(http_err) = e.downcast_ref::<HttpError>()
+                    && http_err.status.as_u16() == 404
+                {
+                    return Ok(None);
+                }
+                Err(e)
+            }
+        }
     }
 }
 
@@ -194,5 +251,56 @@ mod tests {
 
         mock.assert();
         assert!(text.contains("+print(1)"));
+    }
+
+    #[test]
+    fn fetch_file_content_at_returns_text_on_200() {
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/src/foo.py")
+            .with_status(200)
+            .with_header("content-type", "text/plain")
+            .with_body("line1\nline2\nline3\n")
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let text = client
+            .fetch_file_content_at("ws", "repo", "abc123", "src/foo.py")
+            .unwrap();
+
+        mock.assert();
+        assert_eq!(text, Some("line1\nline2\nline3\n".to_string()));
+    }
+
+    #[test]
+    fn fetch_file_content_at_returns_none_on_404() {
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/src/new_file.py")
+            .with_status(404)
+            .with_body(r#"{"error": {"message": "not found"}}"#)
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let text = client
+            .fetch_file_content_at("ws", "repo", "abc123", "src/new_file.py")
+            .unwrap();
+
+        mock.assert();
+        assert_eq!(text, None);
+    }
+
+    #[test]
+    fn fetch_file_content_at_returns_none_without_a_request_when_commit_is_empty() {
+        // An empty `dest_commit_hash` means the PR list response never
+        // carried a destination commit (shouldn't normally happen, but
+        // must not crash) -- skip the request entirely rather than firing
+        // a malformed URL at Bitbucket.
+        let server = Server::new();
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let text = client
+            .fetch_file_content_at("ws", "repo", "", "src/foo.py")
+            .unwrap();
+        assert_eq!(text, None);
     }
 }

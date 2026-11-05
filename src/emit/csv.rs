@@ -1,7 +1,7 @@
 //! The `.csv` outfile renderer: one row per `Row`, every field as its own
 //! column (the only format that exposes delivered/closed columns
 //! alongside the headline figures in a single flat table).
-use super::shared::{opt_i64, opt_u64};
+use super::shared::{opt_f64, opt_i64, opt_u64};
 use crate::rows::{Row, RowType};
 use anyhow::Result;
 
@@ -65,12 +65,22 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
         "month",
         "monthly_opened_prs",
         "monthly_merged_prs",
+        "bucket",
+        "bucket_lines_added",
+        "bucket_lines_removed",
+        "bucket_prs_opened",
+        "bucket_prs_merged",
+        "pre_pr_lines",
+        "churn_pct",
     ])?;
     for r in rows {
         // Monthly Trends is chart-only now (see the HTML/XLSX renderers'
         // equivalent sections); CSV has no chart primitive either, so
         // these rows are dropped entirely rather than appearing as
-        // otherwise-unreachable flat data.
+        // otherwise-unreachable flat data. LocVelocity rows, unlike
+        // MonthlyTrend, are a pivot *table* on the dashboard side (no
+        // chart), so CSV parity means keeping them -- see `bucket`/
+        // `bucket_lines_added`/`bucket_lines_removed` below.
         if matches!(r.row_type, RowType::MonthlyTrend) {
             continue;
         }
@@ -87,6 +97,8 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             RowType::OpenTotal => "open_total",
             RowType::OpenGrandTotal => "open_grand_total",
             RowType::MonthlyTrend => "monthly_trend",
+            RowType::LocVelocity => "loc_velocity",
+            RowType::ChurnFile => "churn_file",
         };
         wtr.write_record([
             row_type.to_string(),
@@ -146,6 +158,13 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             r.month.clone().unwrap_or_default(),
             opt_u64(r.monthly_opened_prs),
             opt_u64(r.monthly_merged_prs),
+            r.bucket.clone().unwrap_or_default(),
+            opt_i64(r.bucket_lines_added),
+            opt_i64(r.bucket_lines_removed),
+            opt_i64(r.bucket_prs_opened),
+            opt_i64(r.bucket_prs_merged),
+            opt_i64(r.pre_pr_lines),
+            opt_f64(r.churn_pct),
         ])?;
     }
     let bytes = wtr.into_inner()?;
@@ -164,7 +183,7 @@ mod tests {
         let mut lines = text.lines();
         assert_eq!(
             lines.next().unwrap(),
-            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,lines_added_test,lines_removed_test,lines_added_production,lines_removed_production,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change,module,module_prs,module_file_count,module_delivered_prs,module_delivered_file_count,module_delivered_lines_added,module_delivered_lines_removed,module_delivered_lines_net,module_delivered_lines_total_change,module_closed_prs,module_closed_file_count,module_closed_lines_added,module_closed_lines_removed,module_closed_lines_net,module_closed_lines_total_change,month,monthly_opened_prs,monthly_merged_prs"
+            "row_type,user,repo,pr_id,title,merged_on,pr_state,pr_url,file_path,file_status,prs,lines_added,lines_removed,lines_net,lines_total_change,lines_added_new,lines_removed_new,lines_added_modified,lines_removed_modified,lines_added_test,lines_removed_test,lines_added_production,lines_removed_production,comment_lines_added,comment_lines_removed,source_lines_added,source_lines_removed,blank_lines_added,blank_lines_removed,delivered_prs,delivered_lines_added,delivered_lines_removed,delivered_lines_net,delivered_lines_total_change,closed_prs,closed_lines_added,closed_lines_removed,closed_lines_net,closed_lines_total_change,module,module_prs,module_file_count,module_delivered_prs,module_delivered_file_count,module_delivered_lines_added,module_delivered_lines_removed,module_delivered_lines_net,module_delivered_lines_total_change,module_closed_prs,module_closed_file_count,module_closed_lines_added,module_closed_lines_removed,module_closed_lines_net,module_closed_lines_total_change,month,monthly_opened_prs,monthly_merged_prs,bucket,bucket_lines_added,bucket_lines_removed,bucket_prs_opened,bucket_prs_merged,pre_pr_lines,churn_pct"
         );
         assert_eq!(lines.clone().count(), 7);
         assert!(lines.clone().any(|l| l.starts_with("file,")));
@@ -188,6 +207,52 @@ mod tests {
         let text = render_csv(&rows).unwrap();
         assert!(!text.lines().any(|l| l.starts_with("monthly_trend,")));
         assert!(!text.contains("2026-08"));
+    }
+
+    #[test]
+    fn csv_emits_loc_velocity_rows_unlike_monthly_trend() {
+        // Unlike `MonthlyTrend` (chart-only, dropped from CSV entirely),
+        // `LocVelocity` rows carry real tabular data CSV can represent
+        // directly, so they ARE emitted as flat records.
+        use super::super::test_fixtures::sample_loc_velocity_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_loc_velocity_rows());
+
+        let text = render_csv(&rows).unwrap();
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with("loc_velocity,") && l.contains("2026-08"))
+        );
+        let krishna_aug = text
+            .lines()
+            .find(|l| l.starts_with("loc_velocity,") && l.contains("Krishna Addepalli"))
+            .unwrap();
+        assert!(krishna_aug.ends_with(",2026-08,120,10,3,2,,"));
+    }
+
+    #[test]
+    fn csv_emits_churn_file_rows() {
+        use super::super::test_fixtures::sample_churn_file_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_churn_file_rows());
+
+        let text = render_csv(&rows).unwrap();
+        let hotspot = text
+            .lines()
+            .find(|l| l.starts_with("churn_file,") && l.contains("hotspot.py"))
+            .unwrap();
+        assert!(hotspot.ends_with(",100,100.00"));
+        let existing = text
+            .lines()
+            .find(|l| l.starts_with("churn_file,") && l.contains("existing.py"))
+            .unwrap();
+        assert!(existing.ends_with(",700,2.00"));
+        let binary = text
+            .lines()
+            .find(|l| l.starts_with("churn_file,") && l.contains("logo.png"))
+            .unwrap();
+        // Binary/untrackable file: churn_pct is 0.00, not blank.
+        assert!(binary.ends_with(",0,0.00"));
     }
 
     #[test]
@@ -217,7 +282,7 @@ mod tests {
         let text = render_csv(&rows).unwrap();
         assert!(
             text.lines().any(|l| l.starts_with("module,")
-                && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8,,,"))
+                && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8,,,,,,,,,,"))
         );
     }
 }

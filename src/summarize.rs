@@ -84,6 +84,8 @@ mod tests {
             status: status.to_string(),
             lines_added: added,
             lines_removed: removed,
+            old_path: None,
+            pre_pr_lines: None,
         }
     }
 

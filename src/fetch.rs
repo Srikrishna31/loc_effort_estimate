@@ -12,7 +12,7 @@ use crate::progress::{progress, progress_done, verbose};
 use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats};
 use crate::summarize::summarize_diffstat;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::Instant;
 use threadpool::ThreadPool;
@@ -177,5 +177,134 @@ pub(crate) fn fetch_line_stats(
         progress(&format!("  [{repo}] diffs fetched: {done_count}/{total}"));
     }
     progress_done();
+    Ok(())
+}
+
+/// Optional third pass (`--file-churn`): for every changed file across
+/// this repo's already-fetched merged+closed PRs with real content churn
+/// (`lines_added + lines_removed > 0`) and no `pre_pr_lines` yet, fetch
+/// that file's pre-PR raw content (`BitbucketClient::
+/// fetch_file_content_at`, keyed by the PR's `dest_commit_hash`, looked
+/// up under `old_path` when the file was renamed) and record its line
+/// count directly onto the matching `DiffstatFile::pre_pr_lines` entry
+/// inside `pr_details` -- `churn_stats::build_churn_file_rows` reads it
+/// from there. A file with zero churn (binary, or a rename with no
+/// content change) never needs a fetch at all: `churn_stats` gives it
+/// `churn_pct = Some(0.0)` regardless of pre-PR size, so skipping the
+/// request here is both an optimization and the source of that
+/// zero-for-untrackable rule.
+///
+/// Because `DiffstatFile::pre_pr_lines` is itself part of the cached
+/// per-file diffstat entries (`cache::cached_files`/`store_cache_files`),
+/// a file whose pre-PR size was already fetched on a previous run is
+/// never re-fetched: `fetch_diffstats`' cache hit already carries forward
+/// whatever `pre_pr_lines` was last stored, and this pass only builds a
+/// job for an entry still showing `None`.
+///
+/// Shares `pool` with `fetch_diffstats`/`fetch_line_stats` (see
+/// `MAX_WORKERS`). Open PRs never run this pass (see
+/// `scan::scan_open_repo`), since the High-Churn Files section only
+/// covers merged+closed work.
+pub(crate) fn fetch_churn_file_content(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo: &str,
+    cache: &mut Cache,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    pool: &ThreadPool,
+) -> Result<()> {
+    struct Job {
+        uuid: String,
+        pr_id: u64,
+        file_idx: usize,
+        dest_commit_hash: String,
+        fetch_path: String,
+    }
+
+    let mut jobs = Vec::new();
+    for (uuid, per_repo) in pr_details.iter() {
+        let Some(prs) = per_repo.get(repo) else {
+            continue;
+        };
+        for pr in prs {
+            for (idx, file) in pr.files.iter().enumerate() {
+                if file.pre_pr_lines.is_some() {
+                    continue;
+                }
+                if file.lines_added + file.lines_removed == 0 {
+                    continue;
+                }
+                let fetch_path = file.old_path.clone().unwrap_or_else(|| file.path.clone());
+                jobs.push(Job {
+                    uuid: uuid.clone(),
+                    pr_id: pr.id,
+                    file_idx: idx,
+                    dest_commit_hash: pr.dest_commit_hash.clone(),
+                    fetch_path,
+                });
+            }
+        }
+    }
+
+    if jobs.is_empty() {
+        return Ok(());
+    }
+    let (tx, rx) = mpsc::channel();
+    let total = jobs.len();
+
+    for job in jobs {
+        let client = client.clone();
+        let workspace = workspace.to_string();
+        let repo_s = repo.to_string();
+        let tx = tx.clone();
+        pool.execute(move || {
+            let fetch_start = Instant::now();
+            let result = client.fetch_file_content_at(
+                &workspace,
+                &repo_s,
+                &job.dest_commit_hash,
+                &job.fetch_path,
+            );
+            let elapsed = fetch_start.elapsed().as_secs_f64();
+            let _ = tx.send((job, result, elapsed));
+        });
+    }
+    drop(tx);
+
+    let mut touched: HashSet<(String, u64)> = HashSet::new();
+    let mut done_count = 0usize;
+    for (job, result, elapsed) in rx {
+        let content = result?;
+        // A brand-new file (added in this PR) has no pre-PR version at
+        // all -- Bitbucket 404s, `fetch_file_content_at` returns `None`,
+        // and we record a pre-PR size of 0 lines; `churn_stats` turns
+        // that into a flat 100% churn rather than a divide-by-zero.
+        let line_count = content.map(|t| t.lines().count() as i64).unwrap_or(0);
+        if let Some(prs) = pr_details.get_mut(&job.uuid).and_then(|m| m.get_mut(repo))
+            && let Some(pr) = prs.iter_mut().find(|p| p.id == job.pr_id)
+            && let Some(file) = pr.files.get_mut(job.file_idx)
+        {
+            file.pre_pr_lines = Some(line_count);
+            touched.insert((job.uuid.clone(), job.pr_id));
+        }
+        done_count += 1;
+        verbose(&format!(
+            "  [{repo}] PR {} file content fetched in {elapsed:.2}s",
+            job.pr_id
+        ));
+        progress(&format!(
+            "  [{repo}] file contents fetched: {done_count}/{total}"
+        ));
+    }
+    progress_done();
+
+    for (uuid, pr_id) in touched {
+        if let Some(prs) = pr_details.get(&uuid).and_then(|m| m.get(repo))
+            && let Some(pr) = prs.iter().find(|p| p.id == pr_id)
+        {
+            let cache_key = format!("{workspace}/{repo}/{pr_id}");
+            cache::store_cache_files(cache, cache_key, pr.files.clone());
+        }
+    }
     Ok(())
 }

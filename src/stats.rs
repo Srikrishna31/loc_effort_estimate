@@ -15,6 +15,10 @@ pub(crate) struct PrDetail {
     /// See `MatchedPr::created_on` -- carried through unchanged.
     pub(crate) created_on: String,
     pub(crate) state: PrState,
+    /// See `MatchedPr::dest_commit_hash` -- carried through unchanged;
+    /// the pre-PR ref `churn_stats`/raw-content fetch resolves each
+    /// changed file's "before" size against.
+    pub(crate) dest_commit_hash: String,
     pub(crate) url: String,
     pub(crate) added: i64,
     pub(crate) removed: i64,
@@ -126,6 +130,7 @@ pub(crate) fn apply_diffstat(
             merged_on: mp.merged_on.clone(),
             created_on: mp.created_on.clone(),
             state: mp.state,
+            dest_commit_hash: mp.dest_commit_hash.clone(),
             url: pr_url(workspace, repo, mp.pr_id),
             added: summary.added,
             removed: summary.removed,

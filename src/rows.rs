@@ -50,6 +50,28 @@ pub enum RowType {
     /// row type, from the already-computed merged+closed `PrDetail`s.
     #[serde(rename = "monthly_trend")]
     MonthlyTrend,
+    /// One (bucket, user) cell of the "LOC Velocity by User" pivot (see
+    /// `loc_velocity_stats::build_loc_velocity_rows`): CLI `--bucket`
+    /// parity with the dashboard's §1.2 `store::loc_trends`/
+    /// `render_loc_trends_section`. Unlike `Module`/`MonthlyTrend`, this
+    /// carries a real `user` (the pivot is per-user); rows are built
+    /// bucket-major then user-major, zero-filled so every tracked user
+    /// appears in every bucket even with zero merged LOC that period --
+    /// see `Row::bucket`.
+    #[serde(rename = "loc_velocity")]
+    LocVelocity,
+    /// One ranked entry in the "High-Churn Files" section (see
+    /// `churn_stats::build_churn_file_rows`): one file changed in one
+    /// matched PR, with `churn_pct` = `(lines_added + lines_removed) /
+    /// pre_pr_lines * 100` -- the fraction of the file's pre-PR size that
+    /// was touched. Binary files and renames with no content change get
+    /// `churn_pct = Some(0.0)` (never `None`/skipped), per explicit user
+    /// instruction: there are no trackable changes, not a missing value.
+    /// `lines_added`/`lines_removed`/`lines_total_change`/`file_path`/
+    /// `file_status`/`pr_id`/`pr_url` are reused exactly as `File` rows
+    /// use them; only `pre_pr_lines`/`churn_pct` below are new.
+    #[serde(rename = "churn_file")]
+    ChurnFile,
 }
 
 /// A single output row: one matched PR, optionally one changed file within
@@ -203,4 +225,39 @@ pub struct Row {
     /// Count of PRs merged in this month (`merged_on`, state == merged),
     /// across every tracked user/repo. Set only on `MonthlyTrend` rows.
     pub monthly_merged_prs: Option<u64>,
+    /// Set only on `LocVelocity` rows: the time-bucket key this row
+    /// summarizes -- "YYYY-MM" (month granularity) or ISO 8601 "YYYY-Www"
+    /// (week granularity), matching `dashboard::store::Bucket`'s string
+    /// shape exactly (`--bucket` CLI parity with the dashboard). `None`
+    /// on every other row type.
+    pub bucket: Option<String>,
+    /// This (bucket, user) pair's merged-only lines added/removed --
+    /// `loc_velocity_stats` only counts merged PRs (declined work never
+    /// shipped), same "only merged PRs count" rule
+    /// `dashboard::store::loc_trends` already documents. Set only on
+    /// `LocVelocity` rows.
+    pub bucket_lines_added: Option<i64>,
+    pub bucket_lines_removed: Option<i64>,
+    /// This (bucket, user) pair's PR counts: `bucket_prs_opened` counts
+    /// every PR this user raised in this bucket (by `created_on`,
+    /// including PRs still open today -- same "opened" rule
+    /// `monthly_stats` uses), `bucket_prs_merged` counts only the ones
+    /// this user got merged in this bucket (by `merged_on`). Set only on
+    /// `LocVelocity` rows.
+    pub bucket_prs_opened: Option<i64>,
+    pub bucket_prs_merged: Option<i64>,
+    /// Set only on `ChurnFile` rows: the file's total line count just
+    /// before this PR (fetched from `GET /repositories/{ws}/{repo}/src/
+    /// {dest_commit_hash}/{path}`, the PR's pre-merge destination commit).
+    /// `None` when the pre-PR fetch itself failed/was skipped (e.g. the
+    /// raw-content request errored for a reason other than 404); a
+    /// deliberately untrackable file (binary, or a pure rename with no
+    /// content change) still gets `Some(0)` here paired with
+    /// `churn_pct = Some(0.0)`, not `None` -- see `RowType::ChurnFile`.
+    pub pre_pr_lines: Option<i64>,
+    /// Set only on `ChurnFile` rows: `(lines_added + lines_removed) /
+    /// pre_pr_lines * 100`, or `Some(0.0)` for binary/untrackable-rename
+    /// files (never `None`/skipped there -- explicit user instruction).
+    /// `None` only when `pre_pr_lines` itself is `None` (fetch failure).
+    pub churn_pct: Option<f64>,
 }

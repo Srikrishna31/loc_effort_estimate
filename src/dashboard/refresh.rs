@@ -92,6 +92,10 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &mut results,
         &mut pr_details,
         false,
+        // High-Churn Files (`--file-churn`) is a CLI-report-only feature
+        // for now -- the dashboard refresh path never fetches/persists
+        // pre-PR file content.
+        false,
         &pool,
         1,
         |_cache| Ok(()),

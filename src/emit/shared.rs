@@ -160,7 +160,12 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
         RowType::Total | RowType::OpenTotal => Some("total"),
         RowType::GrandTotal | RowType::OpenGrandTotal => Some("grand-total"),
         RowType::File | RowType::OpenFile => Some("file-row"),
-        RowType::Pr | RowType::OpenPr | RowType::Module | RowType::MonthlyTrend => None,
+        RowType::Pr
+        | RowType::OpenPr
+        | RowType::Module
+        | RowType::MonthlyTrend
+        | RowType::LocVelocity
+        | RowType::ChurnFile => None,
     }
 }
 
@@ -548,6 +553,13 @@ pub(super) fn opt_i64(v: Option<i64>) -> String {
 
 pub(super) fn opt_u64(v: Option<u64>) -> String {
     v.map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// Renders a churn percentage to 2 decimal places (e.g. "42.86"), or blank
+/// for `None` (a pre-PR fetch failure -- see `Row::pre_pr_lines`),
+/// matching `opt_i64`/`opt_u64`'s blank-for-`None` convention.
+pub(super) fn opt_f64(v: Option<f64>) -> String {
+    v.map(|v| format!("{v:.2}")).unwrap_or_default()
 }
 
 /// Renders a Module Summary numeric cell: the value if present, or the

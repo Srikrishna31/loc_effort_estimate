@@ -129,6 +129,8 @@ mod tests {
             status: "modified".to_string(),
             lines_added: 5,
             lines_removed: 1,
+            old_path: None,
+            pre_pr_lines: None,
         }
     }
 

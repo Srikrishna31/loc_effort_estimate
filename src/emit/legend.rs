@@ -271,6 +271,77 @@ pub(super) fn open_prs_legend() -> Vec<String> {
     legend_lines("Legend (Open/WIP PRs):", &open_prs_legend_columns())
 }
 
+/// (column label, description) pairs for the optional "LOC Velocity"
+/// pivot sheet/section (see `loc_velocity_stats::build_loc_velocity_rows`,
+/// CLI `--bucket` feature): one row per user, four columns (PRs Opened /
+/// PRs Merged / Added / Removed) per time bucket. Rendered in both the
+/// XLSX renderer (see `emit::xlsx::mod`'s "LOC Velocity" sheet) and the
+/// plain-table renderer's own "LOC Velocity by User" section --
+/// Markdown/HTML still have no section of their own for it, mirroring
+/// the "Monthly Trends has no table" rule there.
+pub(super) fn loc_velocity_legend() -> Vec<String> {
+    legend_lines("Legend (LOC Velocity by User):", &loc_velocity_legend_columns())
+}
+
+pub(super) fn loc_velocity_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "User",
+            "every tracked user appears once per bucket (zero-filled), same as the dashboard's own pivot.",
+        ),
+        (
+            "<bucket> PRs Opened",
+            "how many PRs this user raised in that bucket, by created_on -- includes PRs still open today, same \"opened\" rule as Monthly Trends.",
+        ),
+        (
+            "<bucket> PRs Merged",
+            "how many of this user's PRs were merged in that bucket, by merged_on. Declined (closed) PRs never count here.",
+        ),
+        (
+            "<bucket> Added / <bucket> Removed",
+            "one pair of columns per time bucket (\"YYYY-MM\" for --bucket month, ISO 8601 \"YYYY-Www\" for --bucket week): this user's merged-only lines added/removed in that bucket. Declined (closed) PRs never count -- only code that actually shipped.",
+        ),
+    ]
+}
+
+/// Same as `report_legend`, but for the optional "High-Churn Files"
+/// section (`--file-churn`, see `churn_stats::build_churn_file_rows`).
+pub(super) fn churn_legend() -> Vec<String> {
+    legend_lines("Legend (High-Churn Files):", &churn_legend_columns())
+}
+
+/// (column label, description) pairs for the optional "High-Churn Files"
+/// section/sheet (only rendered when `--file-churn` was passed): one
+/// ranked row per changed file across every matched merged+closed PR,
+/// sorted descending by churn percentage, with no threshold/top-N cap --
+/// every changed file is included; renderers wrap this in a collapsed-by-
+/// default control (HTML `<details>`, Markdown's GFM `<details>`
+/// passthrough) so it doesn't overwhelm the rest of the report.
+pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "File",
+            "the changed file's path. Markdown/HTML/XLSX make this cell itself a hyperlink straight through to the PR that touched it (same \"cell is the PR link\" convention as the Report table's \"Title / File\" column).",
+        ),
+        (
+            "Churn %",
+            "(Lines Added + Lines Removed) / Pre-PR Lines x 100 -- the share of the file's pre-PR size touched by this PR. A binary file or a rename with no content change always shows 0%, never blank/N/A, since there's no trackable change to measure. A brand-new file (no pre-PR version) shows 100% rather than a divide-by-zero.",
+        ),
+        (
+            "Pre-PR Lines",
+            "the file's line count immediately before this PR (fetched from the PR's destination/base commit) -- 0 for a brand-new file or an untrackable/binary file.",
+        ),
+        (
+            "Lines Added / Lines Removed / Total Change",
+            "this PR's diffstat for this file -- same figures as the Report table's File rows.",
+        ),
+        (
+            "PR # / PR State / User / Repo",
+            "which PR touched this file, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- the same file can appear more than once if more than one PR touched it.",
+        ),
+    ]
+}
+
 fn legend_lines(header: &str, columns: &[(&'static str, &'static str)]) -> Vec<String> {
     let mut lines = vec![header.to_string()];
     for (label, desc) in columns {

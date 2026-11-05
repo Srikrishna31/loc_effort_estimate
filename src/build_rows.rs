@@ -175,6 +175,7 @@ mod tests {
             merged_on: "2026-01-01T00:00:00Z".to_string(),
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state: PrState::Merged,
+            dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             added,
             removed,

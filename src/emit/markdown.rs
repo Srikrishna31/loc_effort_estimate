@@ -4,8 +4,8 @@
 //! right after it. No chart support (Markdown has no inline-image-free
 //! way to draw one).
 use super::legend::{
-    delivered_legend_columns, module_legend_columns, open_prs_legend_columns,
-    report_legend_columns,
+    churn_legend_columns, delivered_legend_columns, module_legend_columns,
+    open_prs_legend_columns, report_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -15,13 +15,16 @@ use super::shared::{
 use crate::rows::{Row, RowType};
 
 /// True for any row belonging to the Report table proper, i.e. not a
-/// `Module`/`MonthlyTrend` row (own section) nor an `Open*` row (own
-/// "Open/WIP PRs" section below it).
+/// `Module`/`MonthlyTrend`/`LocVelocity`/`ChurnFile` row (own section,
+/// where one exists -- see `is_report_row`'s mirror in `html.rs`) nor an
+/// `Open*` row (own "Open/WIP PRs" section below it).
 fn is_report_row(r: &Row) -> bool {
     !matches!(
         r.row_type,
         RowType::Module
             | RowType::MonthlyTrend
+            | RowType::LocVelocity
+            | RowType::ChurnFile
             | RowType::OpenPr
             | RowType::OpenFile
             | RowType::OpenSubtotal
@@ -62,6 +65,73 @@ fn md_legend_section(columns: &[(&'static str, &'static str)]) -> String {
     for (label, desc) in columns {
         out.push_str(&format!("| {} | {} |\n", md_escape(label), md_escape(desc)));
     }
+    out
+}
+
+/// Renders the optional "High-Churn Files" section (`--file-churn`, see
+/// `churn_stats::build_churn_file_rows`): one ranked row per changed file
+/// across every matched merged+closed PR, sorted descending by churn
+/// percentage, with no threshold/top-N cap. Wrapped in GFM's raw-HTML
+/// `<details>` passthrough, collapsed by default (no `open` attribute) --
+/// per the user's explicit ask for "collapsible controls so the user
+/// won't be overwhelmed". GFM requires a blank line after `<summary>` for
+/// the Markdown table inside to still render as a table rather than raw
+/// text.
+fn render_churn_markdown(rows: &[Row]) -> String {
+    let churn_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .collect();
+    if churn_rows.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "\n<details>\n<summary>High-Churn Files ({} files)</summary>\n\n",
+        churn_rows.len()
+    ));
+    out.push_str(&md_table_header(&[
+        "File",
+        "Churn %",
+        "Pre-PR Lines",
+        "Lines Added",
+        "Lines Removed",
+        "Total Change",
+        "PR #",
+        "PR State",
+        "User",
+        "Repo",
+    ]));
+    for r in &churn_rows {
+        let churn_pct = r
+            .churn_pct
+            .map(|p| format!("{p:.2}%"))
+            .unwrap_or_else(|| "N/A".to_string());
+        let pre_pr_lines = r
+            .pre_pr_lines
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "N/A".to_string());
+        let file_cell = match r.pr_url.as_deref() {
+            Some(url) => format!(
+                "[{}]({url})",
+                md_escape(r.file_path.as_deref().unwrap_or(""))
+            ),
+            None => md_escape(r.file_path.as_deref().unwrap_or("")),
+        };
+        out.push_str(&format!(
+            "| {file_cell} | {churn_pct} | {pre_pr_lines} | {} | {} | {} | {} | {} | {} | {} |\n",
+            r.lines_added,
+            r.lines_removed,
+            r.lines_total_change,
+            r.pr_id.unwrap_or(0),
+            md_escape(r.pr_state.as_deref().unwrap_or("")),
+            md_escape(&r.user),
+            md_escape(&r.repo),
+        ));
+    }
+    out.push_str(&md_legend_section(&churn_legend_columns()));
+    out.push_str("\n</details>\n");
     out
 }
 
@@ -137,6 +207,13 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         }
         out.push_str(&md_legend_section(&module_legend_columns()));
     }
+
+    // LOC Velocity has no Markdown section of its own (see
+    // `legend::loc_velocity_legend_columns`'s doc comment) -- unlike
+    // High-Churn Files below, it's chart/pivot-shaped rather than a flat
+    // ranked list, so there's no natural one-row-per-entry Markdown table
+    // for it yet.
+    out.push_str(&render_churn_markdown(rows));
 
     // Monthly Trends is chart-only now (see the HTML/XLSX renderers'
     // equivalent sections); Markdown has no chart primitive, so the
@@ -400,5 +477,40 @@ mod tests {
         // contain Report-only "Delivered"-style wording.
         let open_legend_idx = text.rfind("### Legend").unwrap();
         assert!(open_legend_idx > open_idx);
+    }
+
+    #[test]
+    fn markdown_omits_churn_section_when_absent() {
+        let text = render_markdown(&sample_rows());
+        assert!(!text.contains("<details>"));
+        assert!(!text.contains("High-Churn Files"));
+    }
+
+    #[test]
+    fn markdown_renders_churn_section_collapsed_with_zero_for_binary_file() {
+        use super::super::test_fixtures::sample_churn_file_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_churn_file_rows());
+
+        let text = render_markdown(&rows);
+        assert!(text.contains("<details>"));
+        assert!(text.contains("<summary>High-Churn Files (3 files)</summary>"));
+        // Collapsed by default -- no `open` attribute on `<details>`.
+        assert!(!text.contains("<details open>"));
+        assert!(text.contains("</details>"));
+        assert!(text.contains("src/hotspot.py"));
+        assert!(text.contains("100.00%"));
+        assert!(text.contains("src/existing.py"));
+        assert!(text.contains("2.00%"));
+        // Binary/untrackable file: churn is 0.00%, never N/A.
+        assert!(text.contains("assets/logo.png"));
+        assert!(text.contains("0.00%"));
+
+        // Must come before the Report section, must not leak into it.
+        let churn_idx = text.find("<details>").unwrap();
+        let report_idx = text.find("## Report").unwrap();
+        assert!(churn_idx < report_idx);
+        let report_section = &text[report_idx..];
+        assert!(!report_section.contains("hotspot.py"));
     }
 }

@@ -6,7 +6,8 @@
 //! chart (Monthly Trends has no table/section of its own in HTML).
 use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
-    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -23,6 +24,8 @@ fn is_report_row(r: &Row) -> bool {
         r.row_type,
         RowType::Module
             | RowType::MonthlyTrend
+            | RowType::LocVelocity
+            | RowType::ChurnFile
             | RowType::OpenPr
             | RowType::OpenFile
             | RowType::OpenSubtotal
@@ -122,7 +125,12 @@ fn render_charts_html(rows: &[Row]) -> String {
     let month_rows: Vec<&(String, u64, u64)> =
         trend_rows.iter().filter(|(m, _, _)| m != "TOTAL").collect();
 
-    if user_rows.is_empty() && month_rows.is_empty() {
+    // Same "needs at least two buckets for a meaningful trend" gate as
+    // the XLSX LOC Velocity charts (see `write_loc_velocity_charts`).
+    let (velocity_buckets, velocity_users, velocity_cells) = loc_velocity_pivot(rows);
+    let draw_velocity_charts = velocity_buckets.len() >= 2 && !velocity_users.is_empty();
+
+    if user_rows.is_empty() && month_rows.is_empty() && !draw_velocity_charts {
         return String::new();
     }
 
@@ -265,7 +273,203 @@ fn render_charts_html(rows: &[Row]) -> String {
         ));
     }
 
+    if draw_velocity_charts {
+        let categories: Vec<String> = velocity_buckets.iter().map(|b| b.to_string()).collect();
+        let cell = |bucket: &str, user: &str| velocity_cells.get(&(bucket, user)).copied();
+
+        let mut pr_series: Vec<(String, Vec<f64>)> = Vec::new();
+        let mut loc_series: Vec<(String, Vec<f64>)> = Vec::new();
+        for user in &velocity_users {
+            let opened: Vec<f64> = velocity_buckets
+                .iter()
+                .map(|b| cell(b, user).and_then(|r| r.bucket_prs_opened).unwrap_or(0) as f64)
+                .collect();
+            let merged: Vec<f64> = velocity_buckets
+                .iter()
+                .map(|b| cell(b, user).and_then(|r| r.bucket_prs_merged).unwrap_or(0) as f64)
+                .collect();
+            let added: Vec<f64> = velocity_buckets
+                .iter()
+                .map(|b| cell(b, user).and_then(|r| r.bucket_lines_added).unwrap_or(0) as f64)
+                .collect();
+            let removed: Vec<f64> = velocity_buckets
+                .iter()
+                .map(|b| cell(b, user).and_then(|r| r.bucket_lines_removed).unwrap_or(0) as f64)
+                .collect();
+            pr_series.push((format!("{user} - Opened"), opened));
+            pr_series.push((format!("{user} - Merged"), merged));
+            loc_series.push((format!("{user} - Added"), added));
+            loc_series.push((format!("{user} - Removed"), removed));
+        }
+
+        let pr_series_ref: Vec<(&str, Vec<f64>)> =
+            pr_series.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+        out.push_str(&svg_bar_chart(
+            "PRs Opened & Merged by User per Bucket",
+            &categories,
+            &pr_series_ref,
+            false,
+            "PR Count",
+            0,
+        ));
+
+        let loc_series_ref: Vec<(&str, Vec<f64>)> =
+            loc_series.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+        out.push_str(&svg_bar_chart(
+            "Lines Added vs Removed by User per Bucket",
+            &categories,
+            &loc_series_ref,
+            false,
+            "Lines of Code",
+            0,
+        ));
+    }
+
     out.push_str("</div>\n");
+    out
+}
+
+/// Recovers the bucket/user pivot axes from `LocVelocity` rows -- same
+/// technique as `table.rs`'s `push_loc_velocity_section` and
+/// `xlsx/mod.rs`'s `write_loc_velocity_sheet`: rows are bucket-major then
+/// user-major (see `loc_velocity_stats::build_loc_velocity_rows`), so a
+/// consecutive dedup recovers the chronological bucket axis and the
+/// first bucket's slice recovers the user axis, without re-sorting
+/// either.
+fn loc_velocity_pivot(rows: &[Row]) -> (Vec<&str>, Vec<&str>, std::collections::HashMap<(&str, &str), &Row>) {
+    let velocity_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .collect();
+
+    let mut buckets: Vec<&str> = Vec::new();
+    for r in &velocity_rows {
+        if buckets.last().copied() != r.bucket.as_deref() {
+            if let Some(b) = r.bucket.as_deref() {
+                buckets.push(b);
+            }
+        }
+    }
+    let users: Vec<&str> = match velocity_rows.first() {
+        Some(first) => velocity_rows
+            .iter()
+            .take_while(|r| r.bucket == first.bucket)
+            .map(|r| r.user.as_str())
+            .collect(),
+        None => Vec::new(),
+    };
+    let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
+        .iter()
+        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .collect();
+
+    (buckets, users, cells)
+}
+
+/// Renders the optional "LOC Velocity by User" section as its own
+/// `<h2>`/table/legend, mirroring the XLSX workbook's dedicated "LOC
+/// Velocity" sheet (same pivot shape: one row per user, a "PRs Opened /
+/// PRs Merged / Added / Removed" column group per bucket) -- only added
+/// when at least one `LocVelocity` row is present (i.e. `--bucket` was
+/// used). Placed right after Module Summary and ahead of Report, same
+/// sheet-order precedent as XLSX (`write_loc_velocity_sheet` is written
+/// right after `write_module_summary_sheet` and before the "LOC Report"
+/// sheet).
+fn render_loc_velocity_html(rows: &[Row]) -> String {
+    let (buckets, users, cells) = loc_velocity_pivot(rows);
+    if buckets.is_empty() || users.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str("<h2>LOC Velocity by User</h2>\n<table>\n<thead><tr><th>User</th>");
+    for b in &buckets {
+        out.push_str(&format!(
+            "<th>{b} PRs Opened</th><th>{b} PRs Merged</th><th>{b} Added</th><th>{b} Removed</th>",
+            b = html_escape(b)
+        ));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for user in &users {
+        out.push_str(&format!("<tr><td>{}</td>", html_escape(user)));
+        for b in &buckets {
+            let (opened, merged, added, removed) = cells
+                .get(&(*b, *user))
+                .map(|r| {
+                    (
+                        r.bucket_prs_opened.unwrap_or(0),
+                        r.bucket_prs_merged.unwrap_or(0),
+                        r.bucket_lines_added.unwrap_or(0),
+                        r.bucket_lines_removed.unwrap_or(0),
+                    )
+                })
+                .unwrap_or((0, 0, 0, 0));
+            out.push_str(&format!(
+                "<td>{opened}</td><td>{merged}</td><td>{added}</td><td>{removed}</td>"
+            ));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n");
+    out.push_str(&html_legend_section(&loc_velocity_legend_columns()));
+    out
+}
+
+/// Renders the optional "High-Churn Files" section (`--file-churn`, see
+/// `churn_stats::build_churn_file_rows`): one ranked row per changed file
+/// across every matched merged+closed PR, sorted descending by churn
+/// percentage, with no threshold/top-N cap. Wrapped in a `<details>`
+/// element that's collapsed by default (no `open` attribute) -- per the
+/// user's explicit ask for "collapsible controls so the user won't be
+/// overwhelmed" -- so the file list stays out of the way until expanded.
+fn render_churn_html(rows: &[Row]) -> String {
+    let churn_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .collect();
+    if churn_rows.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "<details>\n<summary><h2 style=\"display:inline\">High-Churn Files ({} files)</h2></summary>\n",
+        churn_rows.len()
+    ));
+    out.push_str(
+        "<table>\n<thead><tr><th>File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
+    );
+    for r in &churn_rows {
+        let churn_pct = r
+            .churn_pct
+            .map(|p| format!("{p:.2}%"))
+            .unwrap_or_else(|| "N/A".to_string());
+        let pre_pr_lines = r
+            .pre_pr_lines
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "N/A".to_string());
+        let file_cell = match r.pr_url.as_deref() {
+            Some(url) => format!(
+                "<a class=\"pr-link\" href=\"{}\">{}</a>",
+                html_escape(url),
+                html_escape(r.file_path.as_deref().unwrap_or(""))
+            ),
+            None => html_escape(r.file_path.as_deref().unwrap_or("")),
+        };
+        out.push_str(&format!(
+            "<tr><td>{file_cell}</td><td>{churn_pct}</td><td>{pre_pr_lines}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            r.lines_added,
+            r.lines_removed,
+            r.lines_total_change,
+            r.pr_id.unwrap_or(0),
+            html_escape(r.pr_state.as_deref().unwrap_or("")),
+            html_escape(&r.user),
+            html_escape(&r.repo),
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+    out.push_str(&html_legend_section(&churn_legend_columns()));
+    out.push_str("</details>\n");
     out
 }
 
@@ -350,6 +554,9 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str("</tbody>\n</table>\n");
         out.push_str(&html_legend_section(&module_legend_columns()));
     }
+
+    out.push_str(&render_loc_velocity_html(rows));
+    out.push_str(&render_churn_html(rows));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
     // its chart is folded into the one "Charts" gallery above (see
@@ -705,5 +912,103 @@ mod tests {
 
         let open_legend_idx = text.rfind("<h3>Legend</h3>").unwrap();
         assert!(open_legend_idx > open_idx);
+    }
+
+    #[test]
+    fn html_omits_loc_velocity_section_when_absent() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("LOC Velocity by User"));
+    }
+
+    #[test]
+    fn html_renders_loc_velocity_section_with_headers_and_spacing_before_report() {
+        use super::super::test_fixtures::sample_loc_velocity_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_loc_velocity_rows());
+
+        let text = render_html(&rows, false);
+        assert!(text.contains("<h2>LOC Velocity by User</h2>"));
+        assert!(text.contains(
+            "<th>User</th><th>2026-08 PRs Opened</th><th>2026-08 PRs Merged</th><th>2026-08 Added</th><th>2026-08 Removed</th><th>2026-09 PRs Opened</th><th>2026-09 PRs Merged</th><th>2026-09 Added</th><th>2026-09 Removed</th>"
+        ));
+        assert!(text.contains(
+            "<tr><td>Krishna Addepalli</td><td>3</td><td>2</td><td>120</td><td>10</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>"
+        ));
+        assert!(text.contains(
+            "<tr><td>Bhargav Nammi</td><td>1</td><td>1</td><td>40</td><td>5</td><td>2</td><td>2</td><td>75</td><td>8</td></tr>"
+        ));
+
+        // Own section ahead of Report, with its own legend in between --
+        // never leaking its rows into the Report table.
+        let velocity_idx = text.find("<h2>LOC Velocity by User</h2>").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        assert!(velocity_idx < report_idx);
+        let velocity_section = &text[velocity_idx..report_idx];
+        assert!(velocity_section.contains("<h3>Legend</h3>"));
+        let report_section = &text[report_idx..];
+        assert!(!report_section.contains("2026-08 PRs Opened"));
+    }
+
+    #[test]
+    fn html_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
+        use super::super::test_fixtures::sample_loc_velocity_rows;
+        let mut rows = sample_rows();
+        rows.extend(
+            sample_loc_velocity_rows()
+                .into_iter()
+                .filter(|r| r.bucket.as_deref() == Some("2026-08")),
+        );
+
+        let text = render_html(&rows, true);
+        assert!(!text.contains("PRs Opened &amp; Merged by User per Bucket"));
+        assert!(!text.contains("Lines Added vs Removed by User per Bucket"));
+    }
+
+    #[test]
+    fn html_renders_loc_velocity_charts_per_user_when_enabled() {
+        use super::super::test_fixtures::sample_loc_velocity_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_loc_velocity_rows());
+
+        let text = render_html(&rows, true);
+        assert!(text.contains("PRs Opened &amp; Merged by User per Bucket"));
+        assert!(text.contains("Lines Added vs Removed by User per Bucket"));
+        assert!(text.contains("Krishna Addepalli - Opened"));
+        assert!(text.contains("Krishna Addepalli - Merged"));
+        assert!(text.contains("Bhargav Nammi - Added"));
+        assert!(text.contains("Bhargav Nammi - Removed"));
+    }
+
+    #[test]
+    fn html_omits_churn_section_when_absent() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("High-Churn Files"));
+    }
+
+    #[test]
+    fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
+        use super::super::test_fixtures::sample_churn_file_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_churn_file_rows());
+
+        let text = render_html(&rows, false);
+        // Collapsed by default -- no `open` attribute on `<details>`.
+        assert!(text.contains("<details>\n<summary>"));
+        assert!(!text.contains("<details open>"));
+        assert!(text.contains("High-Churn Files (3 files)"));
+        assert!(text.contains("src/hotspot.py"));
+        assert!(text.contains("100.00%"));
+        assert!(text.contains("src/existing.py"));
+        assert!(text.contains("2.00%"));
+        // Binary/untrackable file: churn is 0.00%, never N/A.
+        assert!(text.contains("assets/logo.png"));
+        assert!(text.contains("0.00%"));
+
+        // Must come before the Report section, must not leak into it.
+        let churn_idx = text.find("High-Churn Files").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        assert!(churn_idx < report_idx);
+        let report_section = &text[report_idx..];
+        assert!(!report_section.contains("hotspot.py"));
     }
 }

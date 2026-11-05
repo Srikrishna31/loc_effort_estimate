@@ -6,7 +6,7 @@ use crate::bitbucket::{BitbucketClient, PAGELEN};
 use crate::cache::Cache;
 use crate::comments::CommentStyleTable;
 use crate::dateutil::{parse_bb_ts, within_window};
-use crate::fetch::{fetch_diffstats, fetch_line_stats};
+use crate::fetch::{fetch_churn_file_content, fetch_diffstats, fetch_line_stats};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::{MatchedPr, PrState};
 use crate::progress::{format_duration, progress, progress_done, status};
@@ -51,6 +51,7 @@ pub(crate) fn scan_all_repos(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    file_churn: bool,
     pool: &ThreadPool,
     repo_concurrency: usize,
     flush_cache: impl FnMut(&Cache) -> Result<()>,
@@ -73,6 +74,7 @@ pub(crate) fn scan_all_repos(
         results,
         pr_details,
         line_stats,
+        file_churn,
         pool,
         repo_concurrency,
         flush_cache,
@@ -97,6 +99,7 @@ pub(crate) fn scan_repo(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    file_churn: bool,
     pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
@@ -148,6 +151,10 @@ pub(crate) fn scan_repo(
         )?;
     }
 
+    if file_churn {
+        fetch_churn_file_content(client, workspace, repo, cache, pr_details, pool)?;
+    }
+
     status(&format!(
         "  [{repo}] done in {}",
         format_duration(repo_start.elapsed().as_secs_f64())
@@ -174,6 +181,7 @@ type ScanRepoFn = fn(
     &mut Cache,
     &mut HashMap<String, HashMap<String, RepoStats>>,
     &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    bool,
     bool,
     &ThreadPool,
 ) -> Result<()>;
@@ -246,6 +254,7 @@ fn run_repo_scans(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    file_churn: bool,
     pool: &ThreadPool,
     repo_concurrency: usize,
     mut flush_cache: impl FnMut(&Cache) -> Result<()>,
@@ -272,6 +281,7 @@ fn run_repo_scans(
                 results,
                 pr_details,
                 line_stats,
+                file_churn,
                 pool,
             );
             flush_cache(cache)?;
@@ -314,6 +324,7 @@ fn run_repo_scans(
                             &mut local_results,
                             &mut local_pr_details,
                             line_stats,
+                            file_churn,
                             pool,
                         );
                         RepoScanOutcome {
@@ -537,6 +548,13 @@ fn match_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let dest_commit_hash = pr
+                .get("destination")
+                .and_then(|d| d.get("commit"))
+                .and_then(|c| c.get("hash"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
@@ -544,6 +562,7 @@ fn match_prs_in_repo(
                 merged_on: merge_ts.unwrap_or_default(),
                 created_on,
                 state,
+                dest_commit_hash,
             });
             true
         },
@@ -601,12 +620,21 @@ pub(crate) fn scan_all_open_repos(
         results,
         pr_details,
         line_stats,
+        // High-Churn Files is a merged+closed-PR-only feature (see
+        // `fetch::fetch_churn_file_content`'s doc comment); the separate
+        // Open/WIP PRs scan never runs that pass, so this is always
+        // `false` here regardless of `--file-churn`.
+        false,
         pool,
         repo_concurrency,
         flush_cache,
     )
 }
 
+/// Same shape as `scan_repo`, but for the Open/WIP PRs pass -- never runs
+/// the High-Churn Files fetch (see `scan_all_open_repos`'s call above),
+/// so the trailing `bool` (required to match `ScanRepoFn`'s signature) is
+/// always `false` and intentionally unused here.
 #[allow(clippy::too_many_arguments)]
 fn scan_open_repo(
     client: &BitbucketClient,
@@ -625,6 +653,7 @@ fn scan_open_repo(
     results: &mut HashMap<String, HashMap<String, RepoStats>>,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
+    _file_churn: bool,
     pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
@@ -821,6 +850,13 @@ fn match_open_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let dest_commit_hash = pr
+                .get("destination")
+                .and_then(|d| d.get("commit"))
+                .and_then(|c| c.get("hash"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
@@ -828,6 +864,7 @@ fn match_open_prs_in_repo(
                 merged_on: updated_ts.unwrap_or_default(),
                 created_on,
                 state: PrState::Open,
+                dest_commit_hash,
             });
             true
         },
@@ -1020,6 +1057,7 @@ mod tests {
             &mut results,
             &mut pr_details,
             false,
+            false,
             &ThreadPool::new(1),
             1,
             |c| {
@@ -1127,6 +1165,7 @@ mod tests {
             &mut cache,
             &mut results,
             &mut pr_details,
+            false,
             false,
             &ThreadPool::new(4),
             2,

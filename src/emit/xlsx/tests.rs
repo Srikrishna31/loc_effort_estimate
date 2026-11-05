@@ -799,3 +799,231 @@ fn xlsx_delivered_sheet_writes_sorted_cumulative_helper_columns() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn xlsx_omits_loc_velocity_sheet_when_no_bucket_rows() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_loc_velocity_sheet.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(!workbook.sheet_names().contains(&"LOC Velocity".to_string()));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_velocity_sheet_is_a_pivot_with_buckets_as_columns() {
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+    use calamine::{Data, DataType, Reader};
+
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_sheet.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert!(workbook.sheet_names().contains(&"LOC Velocity".to_string()));
+
+    let headers = header_row(&mut workbook, "LOC Velocity");
+    assert_eq!(
+        headers,
+        vec![
+            "User",
+            "2026-08 PRs Opened",
+            "2026-08 PRs Merged",
+            "2026-08 Added",
+            "2026-08 Removed",
+            "2026-09 PRs Opened",
+            "2026-09 PRs Merged",
+            "2026-09 Added",
+            "2026-09 Removed",
+        ]
+    );
+
+    let data_rows: Vec<Vec<Data>> = data_rows_trimmed(&mut workbook, "LOC Velocity", 9)
+        .into_iter()
+        .filter(|r| !r[0].to_string().is_empty())
+        .collect();
+    assert_eq!(data_rows.len(), 2);
+    assert_eq!(data_rows[0][0].to_string(), "Krishna Addepalli");
+    assert_eq!(data_rows[0][1].as_i64(), Some(3));
+    assert_eq!(data_rows[0][2].as_i64(), Some(2));
+    assert_eq!(data_rows[0][3].as_i64(), Some(120));
+    assert_eq!(data_rows[0][4].as_i64(), Some(10));
+    // Zero-filled: no activity in the second bucket.
+    assert_eq!(data_rows[0][5].as_i64(), Some(0));
+    assert_eq!(data_rows[0][6].as_i64(), Some(0));
+    assert_eq!(data_rows[0][7].as_i64(), Some(0));
+    assert_eq!(data_rows[0][8].as_i64(), Some(0));
+    assert_eq!(data_rows[1][0].to_string(), "Bhargav Nammi");
+    assert_eq!(data_rows[1][5].as_i64(), Some(2));
+    assert_eq!(data_rows[1][6].as_i64(), Some(2));
+    assert_eq!(data_rows[1][7].as_i64(), Some(75));
+    assert_eq!(data_rows[1][8].as_i64(), Some(8));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_velocity_sheet_has_its_own_legend() {
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_legend.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "LOC Velocity");
+    assert!(labels.iter().any(|l| l == "User"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_loc_velocity_sheet_has_charts_when_enabled_with_two_or_more_buckets() {
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_charts.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let chart_xml = all_chart_xml(&path);
+
+    assert!(chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
+    assert!(chart_xml.contains("Krishna Addepalli Opened"));
+    assert!(chart_xml.contains("Krishna Addepalli Merged"));
+    assert!(chart_xml.contains("Bhargav Nammi Opened"));
+    assert!(chart_xml.contains("Bhargav Nammi Merged"));
+    assert!(chart_xml.contains("Lines Added vs Removed by User per Bucket"));
+    assert!(chart_xml.contains("Krishna Addepalli Added"));
+    assert!(chart_xml.contains("Krishna Addepalli Removed"));
+    assert!(chart_xml.contains("Bhargav Nammi Added"));
+    assert!(chart_xml.contains("Bhargav Nammi Removed"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_omits_loc_velocity_charts_when_charts_disabled() {
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_no_charts.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let chart_xml = all_chart_xml(&path);
+    assert!(!chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
+    assert!(!chart_xml.contains("Lines Added vs Removed by User per Bucket"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
+    use super::super::test_fixtures::base_row;
+    use crate::rows::{Row, RowType};
+
+    // A single bucket has no trend to show -- same reasoning as Monthly
+    // Trends requiring at least two months before drawing its own chart.
+    let mut rows = sample_rows();
+    rows.push(Row {
+        bucket: Some("2026-08".to_string()),
+        bucket_prs_opened: Some(3),
+        bucket_prs_merged: Some(2),
+        bucket_lines_added: Some(120),
+        bucket_lines_removed: Some(10),
+        ..base_row(RowType::LocVelocity, "Krishna Addepalli")
+    });
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_one_bucket.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+    let chart_xml = all_chart_xml(&path);
+    assert!(!chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
+    assert!(!chart_xml.contains("Lines Added vs Removed by User per Bucket"));
+
+    // The pivot table and its legend must still render untouched.
+    let mut workbook = open_xlsx(&path);
+    let headers = header_row(&mut workbook, "LOC Velocity");
+    assert_eq!(
+        headers,
+        vec!["User", "2026-08 PRs Opened", "2026-08 PRs Merged", "2026-08 Added", "2026-08 Removed"]
+    );
+    let labels = legend_block_labels(&mut workbook, "LOC Velocity");
+    assert!(labels.iter().any(|l| l == "User"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_omits_churn_file_sheet_when_no_churn_rows() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_churn_sheet.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(!workbook
+        .sheet_names()
+        .contains(&"High-Churn Files".to_string()));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_churn_file_sheet_is_a_flat_ranked_list_with_zero_for_binary_file() {
+    use super::super::test_fixtures::sample_churn_file_rows;
+    use calamine::{DataType, Reader};
+
+    let mut rows = sample_rows();
+    rows.extend(sample_churn_file_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_churn_sheet.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert!(workbook
+        .sheet_names()
+        .contains(&"High-Churn Files".to_string()));
+
+    let headers = header_row(&mut workbook, "High-Churn Files");
+    assert_eq!(
+        headers,
+        vec![
+            "File",
+            "Churn %",
+            "Pre-PR Lines",
+            "Lines Added",
+            "Lines Removed",
+            "Total Change",
+            "PR #",
+            "PR State",
+            "User",
+            "Repo",
+        ]
+    );
+
+    let data_rows: Vec<Vec<calamine::Data>> =
+        data_rows_trimmed(&mut workbook, "High-Churn Files", 10)
+            .into_iter()
+            .filter(|r| !r[0].to_string().is_empty())
+            .collect();
+    assert_eq!(data_rows.len(), 3);
+    assert_eq!(data_rows[0][0].to_string(), "src/hotspot.py");
+    assert_eq!(data_rows[0][1].as_f64(), Some(100.0));
+    assert_eq!(data_rows[0][2].as_i64(), Some(100));
+    assert_eq!(data_rows[1][0].to_string(), "src/existing.py");
+    assert_eq!(data_rows[1][1].as_f64(), Some(2.0));
+    // Binary/untrackable file: churn is 0.0, never blank/N/A.
+    assert_eq!(data_rows[2][0].to_string(), "assets/logo.png");
+    assert_eq!(data_rows[2][1].as_f64(), Some(0.0));
+    assert_eq!(data_rows[2][2].as_i64(), Some(0));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_churn_file_sheet_has_its_own_legend() {
+    use super::super::test_fixtures::sample_churn_file_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_churn_file_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_churn_legend.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "High-Churn Files");
+    assert!(labels.iter().any(|l| l == "Churn %"));
+    let _ = std::fs::remove_file(&path);
+}

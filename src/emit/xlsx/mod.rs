@@ -13,7 +13,8 @@
 mod tests;
 
 use super::legend::{
-    delivered_legend_columns, module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, main_table_headers,
@@ -24,7 +25,11 @@ use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
     write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
 };
-use super::xlsx_charts::{write_delivered_charts, write_monthly_trends_chart};
+use super::xlsx_charts::{
+    write_delivered_charts, write_loc_velocity_charts, write_monthly_trends_chart,
+    CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW, LOC_VELOCITY_LAST_CHART_ROW,
+    MONTHLY_TRENDS_CHART_ROW,
+};
 use crate::rows::{Row, RowType};
 use anyhow::Result;
 use rust_xlsxwriter::{Color, Format, Url, Workbook};
@@ -66,6 +71,10 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         &module_no_activity_fmt,
     )?;
 
+    write_loc_velocity_sheet(&mut workbook, rows, &header_fmt, charts)?;
+
+    write_churn_file_sheet(&mut workbook, rows, &header_fmt, &link_fmt)?;
+
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
 
@@ -90,7 +99,8 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     // `Module` rows have no user/repo/PR data -- they belong on their own
     // "Module Summary" sheet below, not this one. `Open*` rows belong on
     // the separate "Open-WIP PRs" sheet below that. `MonthlyTrend` rows
-    // belong on their own "Monthly Trends" sheet, written just after
+    // are chart-only, folded into the Delivered sheet. `LocVelocity` rows
+    // belong on their own "LOC Velocity" pivot sheet, written just after
     // "Module Summary" below.
     let mut next_sheet_row = 1u32;
     for (idx, r) in rows.iter().enumerate() {
@@ -103,6 +113,8 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
                 | RowType::OpenTotal
                 | RowType::OpenGrandTotal
                 | RowType::MonthlyTrend
+                | RowType::LocVelocity
+                | RowType::ChurnFile
         ) {
             continue;
         }
@@ -131,8 +143,12 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
             | RowType::OpenSubtotal
             | RowType::OpenTotal
             | RowType::OpenGrandTotal
-            | RowType::MonthlyTrend => {
-                unreachable!("Open*/MonthlyTrend rows are filtered out of this sheet above")
+            | RowType::MonthlyTrend
+            | RowType::LocVelocity
+            | RowType::ChurnFile => {
+                unreachable!(
+                    "Open*/MonthlyTrend/LocVelocity/ChurnFile rows are filtered out of this sheet above"
+                )
             }
         };
 
@@ -452,6 +468,281 @@ fn write_module_summary_sheet(
     Ok(())
 }
 
+/// The optional "LOC Velocity" sheet (only added when at least one
+/// `LocVelocity` row is present, i.e. `--bucket` scanned at least one
+/// merged PR): CLI parity with the dashboard's §1.2 pivot export (see
+/// `dashboard::xlsx_export::write_loc_trends_xlsx`) -- same "pivot
+/// (buckets as columns)" shape, one row per user and four numeric columns
+/// (PRs Opened/PRs Merged/Added/Removed) per bucket, but a fresh
+/// implementation over `Row` rather than a reuse of that dashboard-only
+/// function (which takes `LocTrendRow`, a type the CLI never builds) --
+/// same "dashboard never reuses CLI rendering code, and vice versa"
+/// convention already established by `xlsx_export.rs`'s own header
+/// comment. With `--charts` and at least two buckets, also adds a
+/// per-bucket (summed across every user) "PRs Opened vs Merged" and
+/// "Lines Added vs Removed" chart pair below a hidden aggregate grid --
+/// see `write_loc_velocity_charts`.
+fn write_loc_velocity_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    charts: bool,
+) -> Result<()> {
+    let velocity_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .collect();
+    if velocity_rows.is_empty() {
+        return Ok(());
+    }
+
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("LOC Velocity")?;
+
+    // `velocity_rows` is bucket-major (see
+    // `loc_velocity_stats::build_loc_velocity_rows`) -- a consecutive
+    // dedup recovers the chronological bucket axis, and the first
+    // bucket's slice recovers the user axis, without re-sorting either
+    // (same technique `dashboard::xlsx_export` uses).
+    let mut buckets: Vec<&str> = Vec::new();
+    for r in &velocity_rows {
+        if buckets.last().copied() != r.bucket.as_deref() {
+            if let Some(b) = r.bucket.as_deref() {
+                buckets.push(b);
+            }
+        }
+    }
+    let users: Vec<&str> = match velocity_rows.first() {
+        Some(first) => velocity_rows
+            .iter()
+            .take_while(|r| r.bucket == first.bucket)
+            .map(|r| r.user.as_str())
+            .collect(),
+        None => Vec::new(),
+    };
+
+    sheet.write_with_format(0, 0, "User", header_fmt)?;
+    for (i, b) in buckets.iter().enumerate() {
+        let col = 1 + (i as u16) * 4;
+        sheet.write_with_format(0, col, format!("{b} PRs Opened"), header_fmt)?;
+        sheet.write_with_format(0, col + 1, format!("{b} PRs Merged"), header_fmt)?;
+        sheet.write_with_format(0, col + 2, format!("{b} Added"), header_fmt)?;
+        sheet.write_with_format(0, col + 3, format!("{b} Removed"), header_fmt)?;
+    }
+
+    let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
+        .iter()
+        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .collect();
+
+    for (row_idx, user) in users.iter().enumerate() {
+        let row = 1 + row_idx as u32;
+        write_cell_str(sheet, row, 0, user, None)?;
+        for (i, b) in buckets.iter().enumerate() {
+            let col = 1 + (i as u16) * 4;
+            let (opened, merged, added, removed) = cells
+                .get(&(*b, *user))
+                .map(|r| {
+                    (
+                        r.bucket_prs_opened.unwrap_or(0),
+                        r.bucket_prs_merged.unwrap_or(0),
+                        r.bucket_lines_added.unwrap_or(0),
+                        r.bucket_lines_removed.unwrap_or(0),
+                    )
+                })
+                .unwrap_or((0, 0, 0, 0));
+            write_cell_i64(sheet, row, col, opened, None)?;
+            write_cell_i64(sheet, row, col + 1, merged, None)?;
+            write_cell_i64(sheet, row, col + 2, added, None)?;
+            write_cell_i64(sheet, row, col + 3, removed, None)?;
+        }
+    }
+
+    sheet.set_column_width(0, 20.0)?;
+    for i in 0..buckets.len() {
+        let col = 1 + (i as u16) * 4;
+        sheet.set_column_width(col, 14.0)?;
+        sheet.set_column_width(col + 1, 14.0)?;
+        sheet.set_column_width(col + 2, 14.0)?;
+        sheet.set_column_width(col + 3, 14.0)?;
+    }
+
+    // A bucket-major (rather than the pivot table's user-major) grid
+    // feeding the two charts below: a native XLSX chart series needs a
+    // single contiguous range per series, which the pivot table above
+    // can't offer directly for "one series per user across buckets" (a
+    // given user's values there sit at a fixed *row* but a stride-4
+    // *column* per bucket, not a contiguous range). This grid inverts
+    // that: one row per bucket, and for every user, one column pair per
+    // chart (PRs Opened/Merged, then separately Lines Added/Removed).
+    // Needs at least two buckets for a meaningful trend -- same
+    // reasoning as the Monthly Trends chart requiring at least two
+    // months.
+    let agg_col = 1 + (buckets.len() as u16) * 4;
+    let charts_drawn = charts && buckets.len() >= 2;
+    if charts_drawn {
+        let n = users.len() as u16;
+        let pr_block_start = agg_col + 1;
+        let lines_block_start = pr_block_start + 2 * n;
+
+        sheet.write_with_format(0, agg_col, "Bucket", header_fmt)?;
+        for (i, user) in users.iter().enumerate() {
+            let i = i as u16;
+            sheet.write_with_format(0, pr_block_start + 2 * i, format!("{user} PRs Opened"), header_fmt)?;
+            sheet.write_with_format(0, pr_block_start + 2 * i + 1, format!("{user} PRs Merged"), header_fmt)?;
+            sheet.write_with_format(0, lines_block_start + 2 * i, format!("{user} Lines Added"), header_fmt)?;
+            sheet.write_with_format(0, lines_block_start + 2 * i + 1, format!("{user} Lines Removed"), header_fmt)?;
+        }
+
+        for (row_idx, b) in buckets.iter().enumerate() {
+            let row = 1 + row_idx as u32;
+            write_cell_str(sheet, row, agg_col, b, None)?;
+            for (i, user) in users.iter().enumerate() {
+                let i = i as u16;
+                let (opened, merged, added, removed) = cells
+                    .get(&(*b, *user))
+                    .map(|r| {
+                        (
+                            r.bucket_prs_opened.unwrap_or(0),
+                            r.bucket_prs_merged.unwrap_or(0),
+                            r.bucket_lines_added.unwrap_or(0),
+                            r.bucket_lines_removed.unwrap_or(0),
+                        )
+                    })
+                    .unwrap_or((0, 0, 0, 0));
+                write_cell_i64(sheet, row, pr_block_start + 2 * i, opened, None)?;
+                write_cell_i64(sheet, row, pr_block_start + 2 * i + 1, merged, None)?;
+                write_cell_i64(sheet, row, lines_block_start + 2 * i, added, None)?;
+                write_cell_i64(sheet, row, lines_block_start + 2 * i + 1, removed, None)?;
+            }
+        }
+
+        let last_hidden_col = lines_block_start + 2 * n - 1;
+        for c in agg_col..=last_hidden_col {
+            sheet.set_column_hidden(c)?;
+        }
+
+        let user_columns: Vec<(String, u16, u16, u16, u16)> = users
+            .iter()
+            .enumerate()
+            .map(|(i, user)| {
+                let i = i as u16;
+                (
+                    (*user).to_string(),
+                    pr_block_start + 2 * i,
+                    pr_block_start + 2 * i + 1,
+                    lines_block_start + 2 * i,
+                    lines_block_start + 2 * i + 1,
+                )
+            })
+            .collect();
+
+        let chart_col = last_hidden_col + 2;
+        let last_bucket_row = buckets.len() as u32;
+        write_loc_velocity_charts(sheet, agg_col, last_bucket_row, chart_col, &user_columns)?;
+    }
+
+    // Same "legend below the chart stack, at column 0" fix as the
+    // Delivered sheet's own charts (see its header comment): the hidden
+    // aggregate columns above are treated as zero-width when
+    // `rust_xlsxwriter` positions a floating object, so a legend placed
+    // to the side of them (this sheet's own placement when no charts are
+    // drawn) can collide with a chart's actual pixel-width box. Below
+    // everything sidesteps that column math entirely.
+    if charts_drawn {
+        let legend_row = (users.len() as u32 + 1 + 2).max(LOC_VELOCITY_LAST_CHART_ROW + CHART_ROW_HEIGHT + 2);
+        write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &loc_velocity_legend_columns())?;
+    } else {
+        let legend_col = 1 + (buckets.len() as u16) * 4 + 1;
+        write_xlsx_legend_block(
+            sheet,
+            users.len() as u32 + 1 + 2,
+            legend_col,
+            header_fmt,
+            &loc_velocity_legend_columns(),
+        )?;
+    }
+    Ok(())
+}
+
+/// The optional "High-Churn Files" sheet (only added when at least one
+/// `ChurnFile` row is present, i.e. `--file-churn` was used): a flat,
+/// already-sorted-descending-by-churn-percentage list, one row per
+/// changed file across every matched merged+closed PR -- no
+/// threshold/top-N cap, mirroring the plain-text/Markdown/HTML renderers
+/// of the same section (see `table::push_churn_section`,
+/// `markdown::render_churn_markdown`, `html::render_churn_html`). Unlike
+/// "LOC Velocity" above, this is a flat ranked list rather than a pivot,
+/// so it follows "Module Summary"'s simpler one-row-per-entry shape
+/// instead.
+fn write_churn_file_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    link_fmt: &Format,
+) -> Result<()> {
+    let churn_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .collect();
+    if churn_rows.is_empty() {
+        return Ok(());
+    }
+
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("High-Churn Files")?;
+
+    let headers = [
+        "File",
+        "Churn %",
+        "Pre-PR Lines",
+        "Lines Added",
+        "Lines Removed",
+        "Total Change",
+        "PR #",
+        "PR State",
+        "User",
+        "Repo",
+    ];
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    for (idx, r) in churn_rows.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        // "File" (column 0) is itself the clickable hyperlink straight
+        // through to the PR that touched it, same "cell is the link"
+        // convention as the "LOC Report" sheet's "Title / File" column.
+        match r.pr_url.as_deref() {
+            Some(url) => {
+                let link = Url::new(url).set_text(r.file_path.as_deref().unwrap_or(""));
+                sheet.write_url_with_format(row, 0, link, link_fmt)?;
+            }
+            None => {
+                write_cell_opt_str(sheet, row, 0, r.file_path.as_deref(), None)?;
+            }
+        }
+        write_cell_opt_f64(sheet, row, 1, r.churn_pct, None)?;
+        write_cell_opt_i64(sheet, row, 2, r.pre_pr_lines, None)?;
+        write_cell_i64(sheet, row, 3, r.lines_added, None)?;
+        write_cell_i64(sheet, row, 4, r.lines_removed, None)?;
+        write_cell_i64(sheet, row, 5, r.lines_total_change, None)?;
+        write_cell_opt_u64(sheet, row, 6, r.pr_id, None)?;
+        write_cell_opt_str(sheet, row, 7, r.pr_state.as_deref(), None)?;
+        write_cell_str(sheet, row, 8, &r.user, None)?;
+        write_cell_str(sheet, row, 9, &r.repo, None)?;
+    }
+
+    let widths: [f64; 10] = [50.0, 10.0, 13.0, 13.0, 14.0, 14.0, 8.0, 10.0, 18.0, 18.0];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
+
+    let legend_row = churn_rows.len() as u32 + 1 + 2;
+    write_xlsx_legend_block(sheet, legend_row, 12, header_fmt, &churn_legend_columns())?;
+    Ok(())
+}
+
 /// A one-row-per-user table of delivered (merged-only) totals, pulled from
 /// each user's existing `Total` row (which already carries `delivered_*`,
 /// `closed_prs`, and the merged-only new/modified split). Lets a reader see
@@ -640,6 +931,7 @@ fn write_delivered_sheet(
     // x-axis -- same reasoning as the per-user charts excluding GRAND
     // TOTAL -- and needs at least one real month row for a meaningful
     // chart.
+    let mut monthly_chart_drawn = false;
     if charts {
         let trend_rows = monthly_trend_rows(rows);
         if !trend_rows.is_empty() {
@@ -664,25 +956,38 @@ fn write_delivered_sheet(
                 sheet.set_column_hidden(21)?;
 
                 write_monthly_trends_chart(sheet, last_month_row)?;
+                monthly_chart_drawn = true;
             }
         }
     }
 
-    if charts && last_user_row >= 1 {
+    let per_user_charts_drawn = charts && last_user_row >= 1;
+    if per_user_charts_drawn {
         write_delivered_charts(sheet, last_user_row)?;
     }
 
-    // This sheet's own Legend block, a couple of blank rows below the
-    // GRAND TOTAL row and well to the right of both the data columns
-    // (0-12) and the native charts (which float over columns K-R, i.e.
-    // 10-17, when `charts` is set) so it never visually collides with
-    // either.
-    write_xlsx_legend_block(
-        sheet,
-        next_row + 2,
-        24,
-        header_fmt,
-        &delivered_legend_columns(),
-    )?;
+    // This sheet's own Legend block. Putting it a couple of columns to
+    // the right of the table (as every other sheet's legend does) doesn't
+    // work here: a hidden column is treated as zero-width when
+    // `rust_xlsxwriter` positions a floating object
+    // (`Worksheet::column_pixel_width`), and columns 10-21 above are ALL
+    // hidden helper columns, so each chart's fixed-pixel box sails straight
+    // through them before any real column width accumulates -- landing
+    // many columns further right than its nominal "floats over K-R"
+    // position, which used to collide with a legend placed at column 24.
+    // Placing the legend below the entire chart stack instead sidesteps
+    // that column math completely: a row past every chart's bottom edge is
+    // clear regardless of how far right any chart's box actually extends.
+    let legend_row = if per_user_charts_drawn || monthly_chart_drawn {
+        let last_chart_row = if monthly_chart_drawn {
+            MONTHLY_TRENDS_CHART_ROW
+        } else {
+            LAST_PER_USER_CHART_ROW
+        };
+        (next_row + 2).max(last_chart_row + CHART_ROW_HEIGHT + 2)
+    } else {
+        next_row + 2
+    };
+    write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &delivered_legend_columns())?;
     Ok(())
 }

@@ -138,6 +138,7 @@ mod tests {
             merged_on: "2026-01-01T00:00:00Z".to_string(),
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state: PrState::Open,
+            dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             added,
             removed,
@@ -226,6 +227,8 @@ mod tests {
             status: "added".to_string(),
             lines_added: 5,
             lines_removed: 0,
+            old_path: None,
+            pre_pr_lines: None,
         }];
         let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
         pr_details

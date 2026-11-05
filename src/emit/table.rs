@@ -1,7 +1,10 @@
 //! The plain-text table renderer (the default, or `.txt`/`.text` outfile):
 //! one indented block per user/repo/PR, ending with a grand total and the
 //! legend.
-use super::legend::{delivered_legend, module_legend, open_prs_legend, report_legend};
+use super::legend::{
+    churn_legend, delivered_legend, loc_velocity_legend, module_legend, open_prs_legend,
+    report_legend,
+};
 use crate::rows::{Row, RowType};
 
 fn push_line_stats(lines: &mut Vec<String>, indent: &str, r: &Row) {
@@ -251,6 +254,124 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
 // never renders that section (its rows are simply skipped below, same
 // as Module rows interleaved among the per-user blocks).
 
+/// Renders the optional "LOC Velocity by User" pivot section (one row
+/// per user, one "PRs Opened / PRs Merged / Added / Removed" group per
+/// time bucket), only added when at least one `LocVelocity` row is
+/// present (i.e. `--bucket` was used). Mirrors `write_loc_velocity_sheet`
+/// (XLSX)'s bucket/user recovery: `LocVelocity` rows are bucket-major
+/// then user-major (see `loc_velocity_stats::build_loc_velocity_rows`),
+/// so a consecutive dedup recovers the chronological bucket axis and the
+/// first bucket's slice recovers the user axis, without re-sorting
+/// either.
+fn push_loc_velocity_section(lines: &mut Vec<String>, rows: &[Row]) {
+    let velocity_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .collect();
+    if velocity_rows.is_empty() {
+        return;
+    }
+
+    let mut buckets: Vec<&str> = Vec::new();
+    for r in &velocity_rows {
+        if buckets.last().copied() != r.bucket.as_deref() {
+            if let Some(b) = r.bucket.as_deref() {
+                buckets.push(b);
+            }
+        }
+    }
+    let users: Vec<&str> = match velocity_rows.first() {
+        Some(first) => velocity_rows
+            .iter()
+            .take_while(|r| r.bucket == first.bucket)
+            .map(|r| r.user.as_str())
+            .collect(),
+        None => Vec::new(),
+    };
+
+    let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
+        .iter()
+        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .collect();
+
+    lines.push(String::new());
+    lines.push("LOC VELOCITY BY USER".to_string());
+    lines.push("=".repeat("LOC VELOCITY BY USER".len()));
+
+    for user in &users {
+        lines.push(String::new());
+        lines.push((*user).to_string());
+        lines.push("-".repeat(user.len()));
+        for b in &buckets {
+            let (opened, merged, added, removed) = cells
+                .get(&(*b, *user))
+                .map(|r| {
+                    (
+                        r.bucket_prs_opened.unwrap_or(0),
+                        r.bucket_prs_merged.unwrap_or(0),
+                        r.bucket_lines_added.unwrap_or(0),
+                        r.bucket_lines_removed.unwrap_or(0),
+                    )
+                })
+                .unwrap_or((0, 0, 0, 0));
+            lines.push(format!(
+                "    {:<10} PRs opened: {:<4} PRs merged: {:<4} lines +{}-{}",
+                b, opened, merged, added, removed
+            ));
+        }
+    }
+
+    lines.push(String::new());
+    lines.extend(loc_velocity_legend());
+}
+
+/// Renders the optional "High-Churn Files" ranked-list section (one line
+/// per changed file across every matched merged+closed PR), only added
+/// when at least one `ChurnFile` row is present (i.e. `--file-churn` was
+/// used). Rows arrive already sorted descending by churn percentage (see
+/// `churn_stats::build_churn_file_rows`), so this just renders them in
+/// order with no re-sort/threshold/top-N cap of its own.
+fn push_churn_section(lines: &mut Vec<String>, rows: &[Row]) {
+    let churn_rows: Vec<&Row> = rows
+        .iter()
+        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .collect();
+    if churn_rows.is_empty() {
+        return;
+    }
+
+    lines.push(String::new());
+    lines.push("HIGH-CHURN FILES".to_string());
+    lines.push("=".repeat("HIGH-CHURN FILES".len()));
+
+    for (rank, r) in churn_rows.iter().enumerate() {
+        let churn_pct = r
+            .churn_pct
+            .map(|p| format!("{p:.2}%"))
+            .unwrap_or_else(|| "N/A".to_string());
+        let pre_pr_lines = r
+            .pre_pr_lines
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "N/A".to_string());
+        lines.push(format!(
+            "  {:>4}. {:<60} churn {:>7}  (pre-PR {} lines, +{}/-{})  PR #{:<8} [{}]  {}  {}",
+            rank + 1,
+            r.file_path.as_deref().unwrap_or(""),
+            churn_pct,
+            pre_pr_lines,
+            r.lines_added,
+            r.lines_removed,
+            r.pr_id.unwrap_or(0),
+            r.pr_state.as_deref().unwrap_or(""),
+            r.user,
+            r.repo,
+        ));
+    }
+
+    lines.push(String::new());
+    lines.extend(churn_legend());
+}
+
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
     lines.push(format!(
         "  TOTAL across repos: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
@@ -447,18 +568,27 @@ pub(super) fn render_table(rows: &[Row]) -> String {
             r.row_type,
             RowType::Module
                 | RowType::MonthlyTrend
+                | RowType::LocVelocity
+                | RowType::ChurnFile
                 | RowType::OpenPr
                 | RowType::OpenFile
                 | RowType::OpenSubtotal
                 | RowType::OpenTotal
                 | RowType::OpenGrandTotal
         ) {
-            // Module/MonthlyTrend rows carry no user/repo and are
-            // rendered as their own sections after the grand total/
-            // legend instead of being interleaved into the per-user
-            // blocks above; Open* rows belong to the separate "Open/WIP
-            // PRs" section, rendered by `push_open_prs_section` after
-            // that.
+            // Module/MonthlyTrend/LocVelocity/ChurnFile rows carry no
+            // per-user-block placement (LocVelocity/ChurnFile's "user" is
+            // a pivot/ranking axis, not a Report-table grouping key).
+            // Module gets its own "MODULE SUMMARY" section
+            // (`push_module_summary`), LocVelocity its own "LOC VELOCITY
+            // BY USER" section (`push_loc_velocity_section`), and
+            // ChurnFile its own "HIGH-CHURN FILES" section
+            // (`push_churn_section`), all rendered after this main loop;
+            // MonthlyTrend still has no section of its own anywhere
+            // (mirroring its "no chart support" precedent -- see
+            // `markdown.rs`). Open* rows belong to the separate
+            // "Open/WIP PRs" section, rendered by `push_open_prs_section`
+            // after that.
             continue;
         }
         if matches!(r.row_type, RowType::GrandTotal) {
@@ -490,7 +620,11 @@ pub(super) fn render_table(rows: &[Row]) -> String {
                 push_total_row(&mut lines, r);
                 last_repo = None;
             }
-            RowType::GrandTotal | RowType::Module | RowType::MonthlyTrend => {
+            RowType::GrandTotal
+            | RowType::Module
+            | RowType::MonthlyTrend
+            | RowType::LocVelocity
+            | RowType::ChurnFile => {
                 unreachable!("handled above via `continue`")
             }
             RowType::OpenPr
@@ -505,6 +639,8 @@ pub(super) fn render_table(rows: &[Row]) -> String {
     }
 
     push_module_summary(&mut lines, rows);
+    push_loc_velocity_section(&mut lines, rows);
+    push_churn_section(&mut lines, rows);
     push_open_prs_section(&mut lines, rows);
 
     // Python's version starts rows with "\n{user}" (one leading blank line
@@ -707,5 +843,71 @@ mod tests {
 
         let open_legend_idx = text.find("Legend (Open/WIP PRs):").unwrap();
         assert!(open_legend_idx > open_idx);
+    }
+
+    #[test]
+    fn table_omits_loc_velocity_section_when_absent() {
+        let text = render_table(&sample_rows());
+        assert!(!text.contains("LOC VELOCITY BY USER"));
+    }
+
+    #[test]
+    fn table_renders_loc_velocity_section_with_pr_counts_and_loc() {
+        use super::super::test_fixtures::sample_loc_velocity_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_loc_velocity_rows());
+
+        let text = render_table(&rows);
+        assert!(text.contains("LOC VELOCITY BY USER"));
+        assert!(text.contains("Legend (LOC Velocity by User):"));
+        assert!(text.contains(
+            "2026-08    PRs opened: 3    PRs merged: 2    lines +120-10"
+        ));
+        assert!(text.contains(
+            "2026-09    PRs opened: 0    PRs merged: 0    lines +0-0"
+        ));
+        assert!(text.contains(
+            "2026-09    PRs opened: 2    PRs merged: 2    lines +75-8"
+        ));
+
+        // Must not leak into the main Report section.
+        let report_legend_idx = text.find("Legend:").unwrap();
+        let velocity_idx = text.find("LOC VELOCITY BY USER").unwrap();
+        assert!(velocity_idx > report_legend_idx);
+
+        let velocity_legend_idx = text.find("Legend (LOC Velocity by User):").unwrap();
+        assert!(velocity_legend_idx > velocity_idx);
+    }
+
+    #[test]
+    fn table_omits_churn_section_when_absent() {
+        let text = render_table(&sample_rows());
+        assert!(!text.contains("HIGH-CHURN FILES"));
+    }
+
+    #[test]
+    fn table_renders_churn_section_with_zero_for_binary_file() {
+        use super::super::test_fixtures::sample_churn_file_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_churn_file_rows());
+
+        let text = render_table(&rows);
+        assert!(text.contains("HIGH-CHURN FILES"));
+        assert!(text.contains("Legend (High-Churn Files):"));
+        assert!(text.contains("src/hotspot.py"));
+        assert!(text.contains("100.00%"));
+        assert!(text.contains("src/existing.py"));
+        assert!(text.contains("2.00%"));
+        // Binary/untrackable file: churn is 0.00%, never N/A.
+        assert!(text.contains("assets/logo.png"));
+        assert!(text.contains("0.00%"));
+
+        // Must not leak into the main Report section.
+        let report_legend_idx = text.find("Legend:").unwrap();
+        let churn_idx = text.find("HIGH-CHURN FILES").unwrap();
+        assert!(churn_idx > report_legend_idx);
+
+        let churn_legend_idx = text.find("Legend (High-Churn Files):").unwrap();
+        assert!(churn_legend_idx > churn_idx);
     }
 }

@@ -1,6 +1,7 @@
 mod bitbucket;
 mod build_rows;
 mod cache;
+mod churn_stats;
 mod cli;
 mod comments;
 mod config;
@@ -11,6 +12,7 @@ mod emit;
 mod fetch;
 mod filters;
 mod list_members;
+mod loc_velocity_stats;
 mod module_stats;
 mod monthly_stats;
 mod open_rows;
@@ -141,6 +143,7 @@ fn run() -> Result<()> {
         &mut results,
         &mut pr_details,
         args.line_stats,
+        args.file_churn,
         &pool,
         args.repo_concurrency,
         |cache| cache::save_cache(args.cache.as_deref(), cache),
@@ -218,6 +221,20 @@ fn run() -> Result<()> {
         since,
         until,
     ));
+
+    rows.extend(loc_velocity_stats::build_loc_velocity_rows(
+        &pr_details,
+        trend_open_pr_details.as_ref(),
+        &uuid_to_name,
+        args.bucket,
+    ));
+
+    if args.file_churn {
+        rows.extend(churn_stats::build_churn_file_rows(
+            &pr_details,
+            &uuid_to_name,
+        ));
+    }
 
     #[cfg(feature = "dashboard")]
     if let Some(db) = args.dashboard_db.as_deref() {

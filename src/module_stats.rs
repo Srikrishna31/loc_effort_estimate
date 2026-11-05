@@ -143,6 +143,8 @@ mod tests {
             status: "modified".to_string(),
             lines_added: added,
             lines_removed: removed,
+            old_path: None,
+            pre_pr_lines: None,
         }
     }
 
@@ -153,6 +155,7 @@ mod tests {
             merged_on: "2026-01-01T00:00:00Z".to_string(),
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state,
+            dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             added: files.iter().map(|f| f.lines_added).sum(),
             removed: files.iter().map(|f| f.lines_removed).sum(),

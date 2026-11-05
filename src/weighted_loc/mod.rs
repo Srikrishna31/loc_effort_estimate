@@ -1,0 +1,23 @@
+//! Lexical/heuristic "Weighted Change Score" model (opt-in via
+//! `--weighted-loc`): scores a PR diff's novelty (trivial edit / rewrite /
+//! moved-or-refactored / new) and lexical control-flow shape, instead of
+//! raw added/removed line counts. See `WEIGHTED_LOC_PLAN_UPDATED.md` (the
+//! binding design) and `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` (the phased
+//! build-out this module follows) at the repo root.
+//!
+//! This is deliberately lexical/heuristic scoring, not semantic/AST
+//! analysis, and the resulting points are not calibrated effort-hours --
+//! see the legend text any `--weighted-loc` report run emits.
+//!
+//! Module layout grows phase by phase per the implementation plan; only
+//! `version` exists so far (Phase 0).
+//!
+//! Token-diff dependency: `similar` (resolved 2.7.0 as of this writing,
+//! Apache-2.0, zero further transitive dependencies per `cargo tree -p
+//! similar` -- consistent with this crate's `unsafe_code = "forbid"`
+//! posture, though that lint only covers this crate's own code, not
+//! `similar`'s internals).
+mod version;
+
+#[allow(unused_imports)] // re-exported for use once later phases consume them
+pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};

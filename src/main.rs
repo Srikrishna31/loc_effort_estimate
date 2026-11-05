@@ -24,6 +24,7 @@ mod rows;
 mod scan;
 mod stats;
 mod summarize;
+mod weighted_loc;
 
 use anyhow::Result;
 use bitbucket::BitbucketClient;

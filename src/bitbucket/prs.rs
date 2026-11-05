@@ -123,8 +123,19 @@ impl BitbucketClient {
     }
 
     /// Fetch a PR's full unified diff as plain text (for --line-stats
-    /// comment/source/blank classification). One extra API call per PR
+    /// comment/source/blank classification, and for --weighted-loc's
+    /// scoring input -- see `weighted_loc`). One extra API call per PR
     /// beyond the diffstat fetch, so this is only done when requested.
+    ///
+    /// Comparison semantics (confirmed against Bitbucket **Cloud**, the
+    /// only edition this client talks to -- see `API_ROOT` in
+    /// `bitbucket/mod.rs`): no `topic` query param is sent here, so this
+    /// is Cloud's default **direct two-dot diff** (source commit vs the
+    /// destination branch's tip at diff-fetch time), *not* a three-dot
+    /// merge-base comparison. `topic=true` would request the latter.
+    /// `weighted_loc::DiffAnalysisInput`'s `comparison_mode` must record
+    /// `DirectDiff` for any diff fetched by this function unless/until
+    /// this call is changed to pass `topic=true`.
     pub fn fetch_pr_diff(&self, workspace: &str, repo: &str, pr_id: u64) -> Result<String> {
         let url = format!(
             "{}/repositories/{workspace}/{repo}/pullrequests/{pr_id}/diff",

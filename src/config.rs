@@ -1,4 +1,5 @@
 use crate::comments::CommentStyleOverride;
+use crate::weighted_loc::{EffortWeights, EffortWeightsOverride};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -47,6 +48,13 @@ pub struct Config {
     /// `module_stats::build_module_rows`.
     #[serde(default)]
     pub modules: Option<Vec<ModuleRule>>,
+    /// Partial override of the `--weighted-loc` scoring model's tunable
+    /// weights/thresholds, merged onto `EffortWeights::default()`. Omitted
+    /// entirely (the default), the built-in weights from
+    /// `WEIGHTED_LOC_PLAN_UPDATED.md` apply unchanged. See
+    /// `weighted_loc::EffortWeightsOverride`.
+    #[serde(default)]
+    pub effort_weights: Option<EffortWeightsOverride>,
 }
 
 /// One named module definition from config's `modules:` list -- see
@@ -65,6 +73,15 @@ pub fn load_config(path: &str) -> Result<Config> {
     for (key, over) in &config.comment_styles {
         if let Err(e) = over.validate() {
             bail!("config `comment_styles.{key}`: {e}");
+        }
+    }
+    if let Some(ref over) = config.effort_weights {
+        if let Err(e) = over.validate() {
+            bail!("config `effort_weights`: {e}");
+        }
+        let merged = over.clone().apply_to(EffortWeights::default());
+        if let Err(e) = merged.validate() {
+            bail!("config `effort_weights`: {e}");
         }
     }
     Ok(config)
@@ -260,6 +277,72 @@ mod tests {
         let path = write_temp(
             "bb_loc_report_test_config_bad.yaml",
             "workspace: [this is not\n  a valid: mapping",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("parsing config file"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn effort_weights_defaults_to_none_when_absent() {
+        let path = write_temp(
+            "bb_loc_report_test_config_no_effort_weights.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        assert!(config.effort_weights.is_none());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_effort_weights_partial_override_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_effort_weights.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  bucket_low: 0.25\n  tokens_per_unit: 8.0\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        let over = config.effort_weights.unwrap();
+        assert_eq!(over.bucket_low, Some(0.25));
+        assert_eq!(over.tokens_per_unit, Some(8.0));
+        assert_eq!(over.bucket_high, None);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn effort_weights_out_of_range_field_is_rejected_with_field_name() {
+        let path = write_temp(
+            "bb_loc_report_test_config_effort_weights_invalid.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  bucket_low: 1.5\n",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("effort_weights"));
+        assert!(msg.contains("bucket_low"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn effort_weights_unordered_thresholds_after_merge_is_rejected() {
+        let path = write_temp(
+            "bb_loc_report_test_config_effort_weights_unordered.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  threshold_medium_low: 0.1\n",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("effort_weights"));
+        assert!(msg.contains("threshold_low"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn effort_weights_unknown_field_is_rejected() {
+        let path = write_temp(
+            "bb_loc_report_test_config_effort_weights_unknown.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  not_a_real_field: 1.0\n",
         );
         let err = load_config(path.to_str().unwrap()).unwrap_err();
         assert!(err.to_string().contains("parsing config file"));

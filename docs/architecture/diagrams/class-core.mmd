@@ -12,6 +12,7 @@ classDiagram
     +dest_branch_patterns: Option~Vec~String~~
     +comment_styles: HashMap~String,CommentStyleOverride~
     +modules: Option~Vec~ModuleRule~~
+    +effort_weights: Option~EffortWeightsOverride~
   }
   class ModuleRule {
     +name: String

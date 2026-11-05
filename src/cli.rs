@@ -178,6 +178,14 @@ pub struct Args {
     #[arg(long)]
     pub file_churn: bool,
 
+    /// opt-in: fetch each matched PR's diff and compute a lexical/
+    /// heuristic "Weighted Change Score" (see WEIGHTED_LOC_PLAN_UPDATED.md)
+    /// instead of raw added/removed line counts -- NOT a calibrated
+    /// effort-hours estimate. Requires one extra API call per PR (like
+    /// --line-stats/--file-churn)
+    #[arg(long)]
+    pub weighted_loc: bool,
+
     /// add charts (lines added/removed, PR split, contribution share,
     /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
     /// or an .html outfile's report; off by default since charts increase
@@ -302,6 +310,8 @@ mod tests {
         assert!(args.dest_branch.is_empty());
         assert!(!args.file_details);
         assert!(!args.line_stats);
+        assert!(!args.file_churn);
+        assert!(!args.weighted_loc);
         assert!(!args.charts);
         assert!(!args.no_module_summary);
         assert!(!args.no_open_prs);
@@ -362,6 +372,18 @@ mod tests {
         );
         assert!(args.file_details);
         assert!(args.line_stats);
+    }
+
+    #[test]
+    fn parses_weighted_loc_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--weighted-loc"]);
+        assert!(args.weighted_loc);
+    }
+
+    #[test]
+    fn weighted_loc_defaults_to_false_when_absent() {
+        let args = Args::parse_from(["bb_loc_report"]);
+        assert!(!args.weighted_loc);
     }
 
     #[test]

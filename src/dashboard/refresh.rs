@@ -242,6 +242,7 @@ mod tests {
             dest_branch_patterns: None,
             comment_styles: StdHashMap::new(),
             modules: None,
+            effort_weights: None,
         }
     }
 

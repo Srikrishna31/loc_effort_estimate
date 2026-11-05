@@ -9,15 +9,25 @@
 //! analysis, and the resulting points are not calibrated effort-hours --
 //! see the legend text any `--weighted-loc` report run emits.
 //!
-//! Module layout grows phase by phase per the implementation plan; only
-//! `version` exists so far (Phase 0).
+//! Module layout grows phase by phase per the implementation plan;
+//! `version` (Phase 0) and `types` (Phase 1, core types/config surface,
+//! no scoring behavior yet) exist so far.
 //!
 //! Token-diff dependency: `similar` (resolved 2.7.0 as of this writing,
 //! Apache-2.0, zero further transitive dependencies per `cargo tree -p
 //! similar` -- consistent with this crate's `unsafe_code = "forbid"`
 //! posture, though that lint only covers this crate's own code, not
 //! `similar`'s internals).
+mod types;
 mod version;
 
 #[allow(unused_imports)] // re-exported for use once later phases consume them
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
+
+pub use types::{EffortWeights, EffortWeightsOverride};
+#[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)
+pub(crate) use types::{
+    ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
+    ComparisonMode, DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence,
+    MovePairing, RawCounts, WeightedLocError, WeightedLocSummary,
+};

@@ -18,11 +18,15 @@
 //! similar` -- consistent with this crate's `unsafe_code = "forbid"`
 //! posture, though that lint only covers this crate's own code, not
 //! `similar`'s internals).
+mod tokenize;
 mod types;
 mod version;
 
 #[allow(unused_imports)] // re-exported for use once later phases consume them
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 3 (diff_blocks tokenizes replace blocks)
+pub(crate) use tokenize::{lang_for_path, tokenize, Lang, Token, TokenKind};
 
 pub use types::{EffortWeights, EffortWeightsOverride};
 #[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)

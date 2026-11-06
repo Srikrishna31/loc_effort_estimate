@@ -21,6 +21,7 @@
 //! posture, though that lint only covers this crate's own code, not
 //! `similar`'s internals).
 mod classify;
+mod complexity;
 mod diff_blocks;
 mod edit_score;
 mod move_detect;
@@ -49,6 +50,12 @@ pub(crate) use edit_score::{bucket_for_edit_fraction, score_block, ChangeUnit, S
 #[allow(unused_imports)] // re-exported for use starting Phase 6+ (complexity/assembly consume move outcomes)
 pub(crate) use move_detect::{
     collect_leftover_spans, detect_moves, LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome,
+};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 8 (assembly wires real units through this)
+pub(crate) use complexity::{
+    score_complexity, ComplexityResult, ComplexityShape, ComplexityStyleTable,
+    LanguageComplexityRules, NestingConfidence,
 };
 
 pub use types::{EffortWeights, EffortWeightsOverride};

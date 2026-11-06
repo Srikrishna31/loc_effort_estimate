@@ -239,7 +239,12 @@ fn score_in_place(
 /// `threshold_low < threshold_medium_low < threshold_medium_high`, so the
 /// `else if` chain below is well-ordered for any valid config, not just
 /// the defaults).
-fn bucket_for_edit_fraction(edit_fraction: f64, weights: &EffortWeights) -> Bucket {
+///
+/// `pub(crate)`: Phase 5's move detection (`move_detect.rs`) reuses this
+/// directly to bucket the residual edit left behind by an *adapted*
+/// move match (same edit-fraction formula, same thresholds -- no reason
+/// to duplicate the chain there).
+pub(crate) fn bucket_for_edit_fraction(edit_fraction: f64, weights: &EffortWeights) -> Bucket {
     if edit_fraction <= weights.threshold_low {
         Bucket::Low
     } else if edit_fraction <= weights.threshold_medium_low {

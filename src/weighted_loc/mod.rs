@@ -23,6 +23,7 @@
 mod classify;
 mod diff_blocks;
 mod edit_score;
+mod move_detect;
 mod tokenize;
 mod types;
 mod version;
@@ -43,7 +44,12 @@ pub(crate) use classify::{
 pub(crate) use diff_blocks::{parse_replace_blocks, ParsedDiffBlocks, ReplaceBlock};
 
 #[allow(unused_imports)] // re-exported for use starting Phase 5 (move detection consumes leftovers)
-pub(crate) use edit_score::{score_block, ChangeUnit, ScoredBlock, TokenId};
+pub(crate) use edit_score::{bucket_for_edit_fraction, score_block, ChangeUnit, ScoredBlock, TokenId};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 6+ (complexity/assembly consume move outcomes)
+pub(crate) use move_detect::{
+    collect_leftover_spans, detect_moves, LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome,
+};
 
 pub use types::{EffortWeights, EffortWeightsOverride};
 #[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)

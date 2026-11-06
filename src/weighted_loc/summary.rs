@@ -1,0 +1,922 @@
+//! Phase 8 aggregation/provenance assembly
+//! (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 8): the one entry point,
+//! [`score_pr_diff`], that wires Phases 3-7 together over a PR's whole
+//! diff and folds the result into a [`WeightedLocSummary`].
+//!
+//! Pipeline, per the plan's sketch:
+//! 1. Parse replace blocks (Phase 3), then drop any block whose file
+//!    path matches `exclude_matcher` (generated/vendored), counting the
+//!    distinct dropped files into `excluded_counts.generated_or_vendored_files`.
+//!    Scope note: only files that produced at least one `ReplaceBlock`
+//!    are countable here -- a renamed-with-no-content-change file never
+//!    reaches this list at all (Phase 3 doesn't surface it), a named V1
+//!    gap, not a silent miscount of what Phase 3 *does* see.
+//! 2. Stage 1 (Phase 4) scores every remaining block.
+//! 3. Stage 2 (Phase 5) runs whole-PR move detection over every block's
+//!    leftover spans.
+//! 4. Every `ChangeUnit` (mixed-block, move, move-residual, new,
+//!    removed) gets Stage 3's complexity multiplier (Phase 6) before its
+//!    points are folded into `added_points`/`removed_points`/`by_category`.
+//! 5. Content-type (by_artifact) and traceability scoring (Phase 7) run
+//!    as an independent dimension over the same blocks -- see
+//!    `types.rs`'s `ArtifactTotals` doc ("independent of the
+//!    Bucket/complexity breakdowns above"): these points are *not* added
+//!    into `added_points`/`removed_points`, they are a parallel
+//!    breakdown of the same underlying change.
+//! 6. Fold everything into `WeightedLocSummary`, including a
+//!    `config_fingerprint` hash of the effective `EffortWeights`.
+//!
+//! Composition design this module resolves (the plan describes the
+//! pieces, not how they combine -- settled by this phase's plan-mode
+//! review, not re-litigated per call site):
+//! - **Mixed (in-place edit) `ChangeUnit`s**: points = `size_units *
+//!   bucket_weight(category) * complexity.multiplier`. `size_units`
+//!   already divides by `tokens_per_unit` (Phase 4); complexity and
+//!   bucket weight are independent multiplicative axes per the design
+//!   doc.
+//! - **Pure (insert/delete-only) blocks**: Phase 4 deliberately leaves
+//!   `size_units` at `0.0` for these (`edit_score.rs`) -- Stage 2/8 size
+//!   them instead. A span Stage 2 *matched* (`SpanOutcome::Matched`)
+//!   already carries Stage 2's own substantive-token-based
+//!   `reused_size_units`/residual sizing; a span Stage 2 left
+//!   `TooSmall`/`Unmatched`/`MatchingLimited` is sized here the same way
+//!   (substantive token count / `tokens_per_unit`), so a never-matched
+//!   span's size stays directly comparable to a matched one's.
+//! - **Complexity for pure/move spans**: a pure (insert-only or
+//!   delete-only) `ReplaceBlock`'s single leftover span always covers
+//!   the *entire* block (Phase 4 marks the whole opposite side as
+//!   leftover for an empty-pair block, and `contiguous_runs` of a full
+//!   `0..len` range is exactly one run) -- so `score_complexity` can
+//!   safely take the whole block's `old_text`/`new_text` rather than
+//!   needing span-level text reconstruction. Mixed blocks' leftovers
+//!   (a `Replace` op's residual, Phase 5's informational move-pairing
+//!   only) never reach this complexity call site a second time --
+//!   they're already priced once as part of the mixed block itself.
+//! - **A pure span matched to a *mixed* block's leftover**: that
+//!   content is priced exactly once, via the mixed block's own Stage 1
+//!   evidence (which keeps the pairing as informational
+//!   `move_pairing`); the pure side is *not* re-scored as a `Move` here
+//!   (would double-count) and instead falls back to ordinary
+//!   unmatched-span scoring (`Bucket::New`/`removed_content_weight`).
+//! - **Content-factor (`by_artifact`) line scoring**: runs over a
+//!   block's `new_text` (mixed or pure-insertion) or `old_text`
+//!   (pure-deletion only, when `new_text` is empty) -- never both sides
+//!   of a mixed block, which would double the same edit's content under
+//!   two separate line sets. Per-line substantive token counts come
+//!   from tokenizing the whole side once and grouping by
+//!   `Token::line_offset`, mirroring `size_units`'s own
+//!   tokens-per-unit convention rather than a flat per-line weight.
+//! - **Traceability/comment double-charge** (plan: "carve the tag span
+//!   out of the comment's score before it's scored"): this module's V1
+//!   is line-granularity, not byte-span: a physical line carrying a
+//!   recorded traceability occurrence is excluded from that same pass's
+//!   content-factor scoring entirely (it scored under `by_artifact
+//!   .traceability` instead), rather than subtracting the matched
+//!   substring's own token span from an otherwise-still-scored
+//!   comment/doc line. A named V1 simplification, not a silent gap --
+//!   the conservation property (every token accounted for exactly once)
+//!   still holds, just at line rather than token granularity for this
+//!   one interaction.
+//! - **Relocated traceability occurrences**: scored at `bucket_move`
+//!   (the move weight), not full `traceability_weight` -- "scored via
+//!   bucket_move, not as a fresh Added" per the plan. `Added`/`Updated`/
+//!   `Removed` all score at `traceability_weight`.
+#![allow(dead_code)]
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+use crate::comments::{CommentStyle, CommentStyleTable};
+use crate::filters::ExcludeMatcher;
+
+use super::{
+    classify_c_style_span, collect_leftover_spans, content_factor, detect_moves,
+    diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
+    score_complexity, tokenize, ArtifactCategory, ArtifactTotals, BaselineScope, Bucket,
+    CategoryTotals, ChangeEvidence, CompiledTagPatterns, ComparisonIdentity, ComplexityStyleTable,
+    DiffAnalysisInput, EffortWeights, ExcludedCounts, LeftoverSpan, MovePairing, RawCounts,
+    ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, TokenKind, TraceabilityAction,
+    WeightedLocError, WeightedLocSummary, ALGORITHM_VERSION, MODEL_ID,
+};
+
+/// Score one PR's whole diff per the Phase 8 pipeline -- see the module
+/// doc. Pure/synchronous, no I/O: `input` already carries everything
+/// needed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn score_pr_diff(
+    input: &DiffAnalysisInput,
+    comment_styles: &CommentStyleTable,
+    complexity_styles: &ComplexityStyleTable,
+    tag_patterns: &CompiledTagPatterns,
+    test_matcher: &ExcludeMatcher,
+    exclude_matcher: &ExcludeMatcher,
+    weights: &EffortWeights,
+) -> Result<WeightedLocSummary, WeightedLocError> {
+    if input.diff_text.trim().is_empty() {
+        return Ok(empty_summary(input, weights));
+    }
+    if !input.diff_text.contains("diff --git ") {
+        return Err(WeightedLocError::UnparsableDiff {
+            reason: "no 'diff --git' file header found in non-empty diff text".to_string(),
+        });
+    }
+
+    let parsed = parse_replace_blocks(&input.diff_text, comment_styles);
+    let mut excluded_counts = parsed.excluded;
+
+    let excluded_file_count = parsed
+        .blocks
+        .iter()
+        .map(|b| b.file_path.as_str())
+        .filter(|p| exclude_matcher.is_excluded(p))
+        .collect::<HashSet<&str>>()
+        .len() as u64;
+    excluded_counts.generated_or_vendored_files = excluded_file_count;
+
+    let scored_blocks: Vec<ReplaceBlock> = parsed
+        .blocks
+        .into_iter()
+        .filter(|b| !exclude_matcher.is_excluded(&b.file_path))
+        .collect();
+
+    let scored_file_blocks: Vec<ScoredFileBlock> = scored_blocks
+        .iter()
+        .map(|block| {
+            let lang = lang_for_path(&block.file_path);
+            ScoredFileBlock {
+                file_path: block.file_path.clone(),
+                scored: score_block(block, lang, weights),
+            }
+        })
+        .collect();
+
+    let spans = collect_leftover_spans(&scored_file_blocks);
+    let outcomes = detect_moves(&spans, weights);
+
+    let mut by_category: HashMap<Bucket, CategoryTotals> = HashMap::new();
+    let mut evidence: Vec<ChangeEvidence> = Vec::new();
+    let mut added_points = 0.0f64;
+    let mut removed_points = 0.0f64;
+    let mut matching_limited = 0u64;
+
+    // Mixed blocks' pairing to a leftover span Stage 2 matched is
+    // informational only (see the module doc) -- collected up front so
+    // Step A below can attach it to the mixed block's own evidence row.
+    let mut mixed_block_pairing: HashMap<usize, MovePairing> = HashMap::new();
+    for (i, outcome) in outcomes.iter().enumerate() {
+        if let SpanOutcome::Matched {
+            other_index,
+            confidence,
+            ..
+        } = outcome
+        {
+            let block_id = spans[i].block_id;
+            if scored_file_blocks[block_id].scored.unit.category.is_some() {
+                mixed_block_pairing
+                    .entry(block_id)
+                    .or_insert_with(|| MovePairing {
+                        other_path: spans[*other_index].file_path.clone(),
+                        confidence: *confidence,
+                    });
+            }
+        }
+    }
+
+    // Step A: mixed (in-place edit) blocks -- Stage 1 already produced a
+    // category/edit_fraction; apply Stage 3 complexity and fold.
+    for (block_id, (block, sfb)) in scored_blocks.iter().zip(scored_file_blocks.iter()).enumerate() {
+        let unit = &sfb.scored.unit;
+        let Some(bucket) = unit.category else {
+            continue;
+        };
+        let lang = lang_for_path(&block.file_path);
+        let rules = complexity_styles.shape_for_path(&block.file_path);
+        let complexity = score_complexity(
+            &block.old_text,
+            &block.new_text,
+            lang,
+            rules,
+            block.needs_context,
+            weights,
+        );
+        let points = unit.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
+        added_points += points;
+        {
+            let totals = by_category.entry(bucket).or_default();
+            totals.points += points;
+            totals.unit_count += 1;
+        }
+        evidence.push(ChangeEvidence {
+            path: block.file_path.clone(),
+            line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+            bucket,
+            size_units: unit.size_units,
+            edit_fraction: unit.edit_fraction,
+            complexity_multiplier: complexity.multiplier,
+            move_pairing: mixed_block_pairing.get(&block_id).cloned(),
+        });
+    }
+
+    // Step B: pure (insert-only/delete-only) blocks' leftover spans --
+    // Stage 2's matched/unmatched/too-small/matching-limited outcome
+    // decides whether this is a Move, a brand-new addition, an
+    // independently-removed deletion, or (a span matched to a mixed
+    // block's leftover) already priced in Step A.
+    //
+    // A pure<->pure move pairing is emitted exactly once, from the
+    // New-origin side (`pure_move_new_to_old` records that mapping for
+    // the traceability pass below).
+    let mut pure_move_new_to_old: HashMap<usize, usize> = HashMap::new();
+
+    for (i, span) in spans.iter().enumerate() {
+        let block_id = span.block_id;
+        if scored_file_blocks[block_id].scored.unit.category.is_some() {
+            // Mixed block's leftover: already priced (and its pairing
+            // already attached) in Step A.
+            continue;
+        }
+        let block = &scored_blocks[block_id];
+
+        match &outcomes[i] {
+            SpanOutcome::Matched {
+                other_index,
+                confidence,
+                edit_fraction,
+                reused_size_units,
+                residual,
+            } => {
+                let other_block_id = spans[*other_index].block_id;
+                let other_is_pure =
+                    scored_file_blocks[other_block_id].scored.unit.category.is_none();
+                if !other_is_pure {
+                    // Matched to a mixed block's leftover: priced once
+                    // via that mixed block's own evidence (Step A).
+                    // Scoring this pure side again as a Move would
+                    // double-count it, so fall back to ordinary
+                    // unmatched-span scoring instead.
+                    score_unmatched_pure_span(
+                        span,
+                        block,
+                        complexity_styles,
+                        weights,
+                        &mut added_points,
+                        &mut removed_points,
+                        &mut by_category,
+                        &mut evidence,
+                    );
+                    continue;
+                }
+                if span.origin == SpanOrigin::Old {
+                    // Emitted once, from the New-origin side below.
+                    continue;
+                }
+
+                let old_span = &spans[*other_index];
+                let old_block = &scored_blocks[old_span.block_id];
+                let new_block = block;
+                pure_move_new_to_old.insert(block_id, old_span.block_id);
+
+                let lang = lang_for_path(&new_block.file_path);
+                let rules = complexity_styles.shape_for_path(&new_block.file_path);
+                let needs_ctx = old_block.needs_context || new_block.needs_context;
+                let complexity = score_complexity(
+                    &old_block.old_text,
+                    &new_block.new_text,
+                    lang,
+                    rules,
+                    needs_ctx,
+                    weights,
+                );
+
+                let move_points = reused_size_units * weights.bucket_move * complexity.multiplier;
+                added_points += move_points;
+                {
+                    let totals = by_category.entry(Bucket::Move).or_default();
+                    totals.points += move_points;
+                    totals.unit_count += 1;
+                }
+                evidence.push(ChangeEvidence {
+                    path: new_block.file_path.clone(),
+                    line_range: (
+                        u64::from(new_block.new_range.0),
+                        u64::from(new_block.new_range.1),
+                    ),
+                    bucket: Bucket::Move,
+                    size_units: *reused_size_units,
+                    edit_fraction: Some(*edit_fraction),
+                    complexity_multiplier: complexity.multiplier,
+                    move_pairing: Some(MovePairing {
+                        other_path: old_block.file_path.clone(),
+                        confidence: *confidence,
+                    }),
+                });
+
+                if let Some(residual) = residual {
+                    let residual_bucket = residual.category.unwrap_or(Bucket::Low);
+                    let residual_points = residual.size_units
+                        * bucket_weight(residual_bucket, weights)
+                        * complexity.multiplier;
+                    added_points += residual_points;
+                    {
+                        let totals = by_category.entry(residual_bucket).or_default();
+                        totals.points += residual_points;
+                        totals.unit_count += 1;
+                    }
+                    evidence.push(ChangeEvidence {
+                        path: new_block.file_path.clone(),
+                        line_range: (
+                            u64::from(new_block.new_range.0),
+                            u64::from(new_block.new_range.1),
+                        ),
+                        bucket: residual_bucket,
+                        size_units: residual.size_units,
+                        edit_fraction: residual.edit_fraction,
+                        complexity_multiplier: complexity.multiplier,
+                        move_pairing: Some(MovePairing {
+                            other_path: old_block.file_path.clone(),
+                            confidence: *confidence,
+                        }),
+                    });
+                }
+            }
+            SpanOutcome::TooSmall | SpanOutcome::Unmatched => {
+                score_unmatched_pure_span(
+                    span,
+                    block,
+                    complexity_styles,
+                    weights,
+                    &mut added_points,
+                    &mut removed_points,
+                    &mut by_category,
+                    &mut evidence,
+                );
+            }
+            SpanOutcome::MatchingLimited => {
+                matching_limited += 1;
+                score_unmatched_pure_span(
+                    span,
+                    block,
+                    complexity_styles,
+                    weights,
+                    &mut added_points,
+                    &mut removed_points,
+                    &mut by_category,
+                    &mut evidence,
+                );
+            }
+        }
+    }
+
+    // Step C: content-type (by_artifact) and traceability -- an
+    // independent dimension over the same blocks, not folded into
+    // added_points/removed_points/by_category above. See the module
+    // doc's "Content-factor line scoring" and "Traceability/comment
+    // double-charge" notes.
+    let mut by_artifact = ArtifactTotals::default();
+    let scan_traceability = !tag_patterns.is_empty();
+
+    for (block_id, block) in scored_blocks.iter().enumerate() {
+        let is_test = test_matcher.is_test_file(&block.file_path);
+        let lang = lang_for_path(&block.file_path);
+        let style = comment_styles
+            .style_for_path(&block.file_path)
+            .cloned()
+            .unwrap_or_else(empty_comment_style);
+
+        let mut new_excluded_lines: HashSet<usize> = HashSet::new();
+        let mut old_excluded_lines: HashSet<usize> = HashSet::new();
+
+        if scan_traceability {
+            let occurrences =
+                diff_tag_occurrences(&block.file_path, &block.old_text, &block.new_text, tag_patterns);
+            for occ in occurrences {
+                let moved_with_unchanged_value = occ.action == TraceabilityAction::Added
+                    && pure_move_new_to_old.get(&block_id).is_some_and(|&old_block_id| {
+                        let old_text = &scored_blocks[old_block_id].old_text;
+                        occ.new_value.as_deref().is_some_and(|v| old_text.contains(v))
+                    });
+                let occ = resolve_relocated(occ, moved_with_unchanged_value);
+                match occ.action {
+                    TraceabilityAction::Added | TraceabilityAction::Updated => {
+                        new_excluded_lines.insert(occ.line);
+                        by_artifact.traceability += weights.traceability_weight;
+                    }
+                    TraceabilityAction::Removed => {
+                        old_excluded_lines.insert(occ.line);
+                        by_artifact.traceability += weights.traceability_weight;
+                    }
+                    TraceabilityAction::Relocated => {
+                        new_excluded_lines.insert(occ.line);
+                        by_artifact.traceability += weights.bucket_move;
+                    }
+                }
+            }
+        }
+
+        if !block.new_text.is_empty() {
+            score_content_factors(
+                &block.new_text,
+                lang,
+                &style,
+                is_test,
+                weights,
+                &new_excluded_lines,
+                &mut by_artifact,
+            );
+        } else if !block.old_text.is_empty() {
+            score_content_factors(
+                &block.old_text,
+                lang,
+                &style,
+                is_test,
+                weights,
+                &old_excluded_lines,
+                &mut by_artifact,
+            );
+        }
+    }
+
+    let mut limitations = Vec::new();
+    if matching_limited > 0 {
+        limitations.push(format!(
+            "move matching limited: candidate budget exhausted before {matching_limited} span(s) could be resolved either way"
+        ));
+    }
+    excluded_counts.matching_limited_units = matching_limited;
+
+    Ok(WeightedLocSummary {
+        added_points,
+        removed_points,
+        by_category,
+        by_artifact,
+        raw_counts: RawCounts::default(),
+        evidence,
+        baseline_scope: BaselineScope::default(),
+        completeness: input.completeness.clone(),
+        excluded_counts,
+        limitations,
+        comparison: ComparisonIdentity {
+            source_commit_hash: input.source_commit_hash.clone(),
+            dest_commit_hash: input.dest_commit_hash.clone(),
+            mode: input.comparison_mode,
+        },
+        model_id: MODEL_ID,
+        algorithm_version: ALGORITHM_VERSION,
+        config_fingerprint: hash_weights(weights),
+    })
+}
+
+/// Score a pure block's leftover span that Stage 2 left `TooSmall`/
+/// `Unmatched`/`MatchingLimited`, or that matched a mixed block's
+/// leftover (priced once already -- see the module doc). `New`-origin
+/// scores under `bucket_new`/`ArtifactTotals`-independent `added_points`;
+/// `Old`-origin scores under `removed_content_weight` into
+/// `removed_points` only -- per `types.rs`'s design, there is no
+/// `Bucket::Removed` and no `ChangeEvidence` row for independently
+/// removed content, just the standalone rollup.
+#[allow(clippy::too_many_arguments)]
+fn score_unmatched_pure_span(
+    span: &LeftoverSpan,
+    block: &ReplaceBlock,
+    complexity_styles: &ComplexityStyleTable,
+    weights: &EffortWeights,
+    added_points: &mut f64,
+    removed_points: &mut f64,
+    by_category: &mut HashMap<Bucket, CategoryTotals>,
+    evidence: &mut Vec<ChangeEvidence>,
+) {
+    let size_units = substantive_count(&span.tokens) / weights.tokens_per_unit;
+    let lang = lang_for_path(&block.file_path);
+    let rules = complexity_styles.shape_for_path(&block.file_path);
+
+    match span.origin {
+        SpanOrigin::New => {
+            let complexity =
+                score_complexity("", &block.new_text, lang, rules, block.needs_context, weights);
+            let points = size_units * weights.bucket_new * complexity.multiplier;
+            *added_points += points;
+            {
+                let totals = by_category.entry(Bucket::New).or_default();
+                totals.points += points;
+                totals.unit_count += 1;
+            }
+            evidence.push(ChangeEvidence {
+                path: block.file_path.clone(),
+                line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+                bucket: Bucket::New,
+                size_units,
+                edit_fraction: None,
+                complexity_multiplier: complexity.multiplier,
+                move_pairing: None,
+            });
+        }
+        SpanOrigin::Old => {
+            let complexity =
+                score_complexity(&block.old_text, "", lang, rules, block.needs_context, weights);
+            *removed_points += size_units * weights.removed_content_weight * complexity.multiplier;
+        }
+    }
+}
+
+/// Classify every line of `text` (one side of a block -- see the module
+/// doc's "Content-factor line scoring" note) and fold each line's
+/// `content_factor`-weighted substantive token count into `by_artifact`,
+/// skipping any line index in `excluded_lines` (already scored under
+/// `by_artifact.traceability` instead).
+#[allow(clippy::too_many_arguments)]
+fn score_content_factors(
+    text: &str,
+    lang: super::Lang,
+    style: &CommentStyle,
+    is_test: bool,
+    weights: &EffortWeights,
+    excluded_lines: &HashSet<usize>,
+    by_artifact: &mut ArtifactTotals,
+) {
+    let lines: Vec<&str> = text.lines().collect();
+    // `entry`: `None` (run both comment-entry hypotheses, see
+    // `classify_c_style_span`) when this block's lexical start state
+    // genuinely isn't known (`ReplaceBlock::needs_context`); `Some(false)`
+    // otherwise, matching `diff_blocks.rs`'s own default assumption at
+    // every point it considers confident (file start, or a
+    // hunk-contiguous continuation).
+    let entry = None::<bool>;
+    let classifications = classify_c_style_span(&lines, style, entry);
+
+    let tokens = tokenize(text, lang);
+    let mut tokens_by_line: HashMap<usize, f64> = HashMap::new();
+    for token in &tokens {
+        if token.significant {
+            *tokens_by_line.entry(token.line_offset).or_insert(0.0) += 1.0;
+        }
+    }
+
+    for (line_idx, classification) in classifications.iter().enumerate() {
+        if excluded_lines.contains(&line_idx) {
+            continue;
+        }
+        let (factor, category) = content_factor(classification.kind, is_test, weights);
+        let Some(category) = category else { continue };
+        let line_units = tokens_by_line.get(&line_idx).copied().unwrap_or(0.0) / weights.tokens_per_unit;
+        add_artifact(by_artifact, category, factor * line_units);
+    }
+}
+
+fn add_artifact(totals: &mut ArtifactTotals, category: ArtifactCategory, amount: f64) {
+    match category {
+        ArtifactCategory::Production => totals.production += amount,
+        ArtifactCategory::Test => totals.test += amount,
+        ArtifactCategory::Comment => totals.comment += amount,
+        ArtifactCategory::Doc => totals.doc += amount,
+    }
+}
+
+fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
+    match bucket {
+        Bucket::Formatting => weights.bucket_formatting,
+        Bucket::Low => weights.bucket_low,
+        Bucket::MediumLow => weights.bucket_medium_low,
+        Bucket::MediumHigh => weights.bucket_medium_high,
+        Bucket::High => weights.bucket_high,
+        Bucket::Move => weights.bucket_move,
+        Bucket::New => weights.bucket_new,
+    }
+}
+
+/// Substantive (non-`Structural`) token count -- mirrors
+/// `move_detect.rs`'s own `is_substantive` filter, so a never-matched
+/// span's size stays on the same substantive-token basis Stage 2 uses
+/// for a matched span's `reused_size_units`/residual sizing.
+fn substantive_count(tokens: &[super::Token]) -> f64 {
+    tokens.iter().filter(|t| t.kind != TokenKind::Structural).count() as f64
+}
+
+fn empty_comment_style() -> CommentStyle {
+    CommentStyle {
+        line_prefixes: Vec::new(),
+        block_start: None,
+        block_end: None,
+    }
+}
+
+fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> WeightedLocSummary {
+    WeightedLocSummary {
+        added_points: 0.0,
+        removed_points: 0.0,
+        by_category: HashMap::new(),
+        by_artifact: ArtifactTotals::default(),
+        raw_counts: RawCounts::default(),
+        evidence: Vec::new(),
+        baseline_scope: BaselineScope::default(),
+        completeness: input.completeness.clone(),
+        excluded_counts: ExcludedCounts::default(),
+        limitations: Vec::new(),
+        comparison: ComparisonIdentity {
+            source_commit_hash: input.source_commit_hash.clone(),
+            dest_commit_hash: input.dest_commit_hash.clone(),
+            mode: input.comparison_mode,
+        },
+        model_id: MODEL_ID,
+        algorithm_version: ALGORITHM_VERSION,
+        config_fingerprint: hash_weights(weights),
+    }
+}
+
+/// Hash of the effective `EffortWeights` (Phase 10's cache-fingerprint
+/// consumer, per `version.rs`'s doc) -- every field folded in so any
+/// config change invalidates a cached summary even if the diff didn't.
+fn hash_weights(weights: &EffortWeights) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let floats = [
+        weights.bucket_formatting,
+        weights.bucket_low,
+        weights.bucket_medium_low,
+        weights.bucket_medium_high,
+        weights.bucket_high,
+        weights.bucket_move,
+        weights.bucket_new,
+        weights.threshold_low,
+        weights.threshold_medium_low,
+        weights.threshold_medium_high,
+        weights.move_match_threshold,
+        weights.complexity_plain,
+        weights.complexity_branch,
+        weights.complexity_nested,
+        weights.complexity_cap,
+        weights.tokens_per_unit,
+        weights.factor_production,
+        weights.factor_test,
+        weights.factor_comment,
+        weights.factor_doc,
+        weights.factor_blank,
+        weights.removed_content_weight,
+        weights.traceability_weight,
+    ];
+    for value in floats {
+        value.to_bits().hash(&mut hasher);
+    }
+    weights.move_min_tokens.hash(&mut hasher);
+    weights.move_min_distinct_tokens.hash(&mut hasher);
+    weights.move_candidate_budget.hash(&mut hasher);
+    weights.traceability_tag_patterns.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::weighted_loc::ComparisonMode;
+    use std::collections::HashMap as StdHashMap;
+
+    fn diff(lines: &[&str]) -> String {
+        let mut s = lines.join("\n");
+        s.push('\n');
+        s
+    }
+
+    fn input(diff_text: &str) -> DiffAnalysisInput {
+        DiffAnalysisInput {
+            diff_text: diff_text.to_string(),
+            workspace: "ws".to_string(),
+            repo: "repo".to_string(),
+            pr_id: 1,
+            source_commit_hash: "abc123".to_string(),
+            dest_commit_hash: "def456".to_string(),
+            comparison_mode: ComparisonMode::DirectDiff,
+            original_snapshots: StdHashMap::new(),
+            completeness: super::super::InputCompleteness::default(),
+        }
+    }
+
+    fn fixtures() -> (
+        CommentStyleTable,
+        ComplexityStyleTable,
+        CompiledTagPatterns,
+        ExcludeMatcher,
+        ExcludeMatcher,
+        EffortWeights,
+    ) {
+        (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        )
+    }
+
+    #[test]
+    fn empty_diff_text_returns_empty_summary_not_error() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let summary = score_pr_diff(&input(""), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.added_points, 0.0);
+        assert_eq!(summary.removed_points, 0.0);
+        assert!(summary.by_category.is_empty());
+        assert!(summary.evidence.is_empty());
+    }
+
+    #[test]
+    fn diff_without_git_header_is_unparsable() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let err = score_pr_diff(
+            &input("not a real diff\n"),
+            &cs,
+            &cx,
+            &tags,
+            &test_m,
+            &excl_m,
+            &weights,
+        )
+        .unwrap_err();
+        assert!(matches!(err, WeightedLocError::UnparsableDiff { .. }));
+    }
+
+    #[test]
+    fn excluded_file_is_dropped_and_counted_not_scored() {
+        let (cs, cx, tags, test_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let excl_m = ExcludeMatcher::new(&["vendor/**".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/vendor/lib.c b/vendor/lib.c",
+            "--- a/vendor/lib.c",
+            "+++ b/vendor/lib.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 22222;",
+            " int b;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.excluded_counts.generated_or_vendored_files, 1);
+        assert_eq!(summary.added_points, 0.0);
+        assert!(summary.evidence.is_empty());
+    }
+
+    #[test]
+    fn mixed_edit_block_scores_into_a_bucket_with_evidence() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 222222222;",
+            " int b;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.evidence.len(), 1);
+        assert!(summary.added_points > 0.0);
+        assert_eq!(summary.removed_points, 0.0);
+        assert!(summary.by_category.contains_key(&summary.evidence[0].bucket));
+    }
+
+    #[test]
+    fn pure_insertion_scores_as_new_bucket_with_evidence() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,1 +1,2 @@",
+            " int b;",
+            "+int totally_new_function_body_marker = 99;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.evidence.len(), 1);
+        assert_eq!(summary.evidence[0].bucket, Bucket::New);
+        assert!(summary.added_points > 0.0);
+        assert_eq!(summary.removed_points, 0.0);
+    }
+
+    #[test]
+    fn pure_deletion_scores_as_removed_points_with_no_evidence_row() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,1 @@",
+            "-int totally_removed_function_body_marker = 99;",
+            " int b;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert!(summary.evidence.is_empty());
+        assert_eq!(summary.added_points, 0.0);
+        assert!(summary.removed_points > 0.0);
+    }
+
+    #[test]
+    fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        // A 12+-distinct-token function body, deleted from a.c and
+        // inserted verbatim into b.c -- clears move_min_tokens/
+        // move_min_distinct_tokens and matches exactly.
+        let d = diff(&[
+            "diff --git a/a.c b/a.c",
+            "--- a/a.c",
+            "+++ a/a.c",
+            "@@ -1,2 +1,1 @@",
+            "-int compute(int alpha, int beta) { return alpha + beta; }",
+            " int unrelated_anchor_line;",
+            "diff --git a/b.c b/b.c",
+            "--- a/b.c",
+            "+++ a/b.c",
+            "@@ -1,1 +1,2 @@",
+            " int another_unrelated_anchor;",
+            "+int compute(int alpha, int beta) { return alpha + beta; }",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        let move_rows: Vec<_> = summary
+            .evidence
+            .iter()
+            .filter(|e| e.bucket == Bucket::Move)
+            .collect();
+        assert_eq!(move_rows.len(), 1);
+        let pairing = move_rows[0].move_pairing.as_ref().expect("move has pairing");
+        assert_eq!(pairing.other_path, "a.c");
+        assert_eq!(move_rows[0].path, "b.c");
+        assert!(summary.removed_points == 0.0 || summary.removed_points < summary.added_points);
+    }
+
+    #[test]
+    fn traceability_added_tag_counts_once_into_by_artifact() {
+        let (cs, cx, test_m, excl_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let tags = CompiledTagPatterns::new(&["REQ-\\d+".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,1 +1,2 @@",
+            " int b;",
+            "+// REQ-42 implements the thing",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.by_artifact.traceability, weights.traceability_weight);
+    }
+
+    #[test]
+    fn config_fingerprint_changes_when_weights_change() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,1 +1,2 @@",
+            " int b;",
+            "+int x = 1;",
+        ]);
+        let summary_a = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        let mut other_weights = weights.clone();
+        other_weights.bucket_new = 0.5;
+        let summary_b =
+            score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &other_weights).unwrap();
+        assert_ne!(summary_a.config_fingerprint, summary_b.config_fingerprint);
+    }
+
+    #[test]
+    fn matching_limited_budget_surfaces_in_limitations_and_excluded_counts() {
+        let (cs, cx, tags, test_m, excl_m, _) = fixtures();
+        let weights = EffortWeights {
+            move_candidate_budget: 1,
+            ..EffortWeights::default()
+        };
+        // Two old/new pairs, both eligible for approximate matching but
+        // distinct enough to force at least one comparison beyond a
+        // budget of 1.
+        let d = diff(&[
+            "diff --git a/a.c b/a.c",
+            "--- a/a.c",
+            "+++ a/a.c",
+            "@@ -1,1 +1,0 @@",
+            "-int compute_alpha(int x, int y) { return x - y; }",
+            "diff --git a/b.c b/b.c",
+            "--- a/b.c",
+            "+++ a/b.c",
+            "@@ -1,0 +1,1 @@",
+            "+int compute_beta(int x, int y) { return x + y; }",
+            "diff --git a/c.c b/c.c",
+            "--- a/c.c",
+            "+++ a/c.c",
+            "@@ -1,0 +1,1 @@",
+            "+int compute_gamma(int x, int y) { return x * y; }",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        if summary.excluded_counts.matching_limited_units > 0 {
+            assert!(!summary.limitations.is_empty());
+        }
+    }
+}

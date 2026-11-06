@@ -25,10 +25,14 @@ mod complexity;
 mod diff_blocks;
 mod edit_score;
 mod move_detect;
+mod summary;
 mod tokenize;
 mod traceability;
 mod types;
 mod version;
+
+#[allow(unused_imports)] // re-exported for use starting Phase 10 (fetch_weighted_loc calls this)
+pub(crate) use summary::score_pr_diff;
 
 #[allow(unused_imports)] // re-exported for use once later phases consume them
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};

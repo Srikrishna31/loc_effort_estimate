@@ -3,7 +3,7 @@
 //! classification. Both follow the same shape: serve from cache where
 //! possible, fetch the rest concurrently via a thread pool, apply results
 //! as they arrive.
-use crate::bitbucket::BitbucketClient;
+use crate::bitbucket::{BitbucketClient, DiffstatFile};
 use crate::cache::{self, Cache};
 use crate::comments::{CommentStyleTable, parse_unified_diff_line_stats, summarize_line_stats};
 use crate::filters::ExcludeMatcher;
@@ -307,4 +307,164 @@ pub(crate) fn fetch_churn_file_content(
         }
     }
     Ok(())
+}
+
+/// Phase 9 (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 9): fetch one
+/// PR's non-new changed files' pre-PR (`dest_commit_hash`) raw content,
+/// building the `original_snapshots` map `weighted_loc::DiffAnalysisInput`
+/// carries to resolve `needs_context` blocks and compute baseline
+/// original-line counts (`weighted_loc::summary`'s `fold_baseline_counts`).
+///
+/// Mirrors `fetch_churn_file_content`'s fetch mechanics exactly (same
+/// `fetch_file_content_at` call, same `old_path.unwrap_or(path)` rename
+/// convention), but is scoped to **one already-fetched PR's diffstat
+/// entries** rather than scanning every PR in `pr_details`, and returns
+/// full text directly rather than writing a line count onto
+/// `DiffstatFile::pre_pr_lines` -- Phase 9's scorer needs the actual
+/// content, not just a count.
+///
+/// Per the approved Phase 9 fetch-scope decision, every non-new file is
+/// fetched (not only `needs_context`-flagged ones), so the resulting
+/// baseline original-line counts are as complete as the fetch allows,
+/// not merely "just enough to resolve ambiguity". A brand-new file
+/// (`status == "added"`) is skipped entirely -- its original content is 0
+/// by construction, no fetch needed.
+///
+/// Not wired into `scan.rs`/CLI yet -- that's Phase 10's job, same
+/// "dead code until wired" pattern every prior weighted-loc phase has
+/// used; exercised directly by this module's own tests until then.
+#[allow(dead_code)]
+pub(crate) fn fetch_weighted_loc_snapshots(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo: &str,
+    dest_commit_hash: &str,
+    files: &[DiffstatFile],
+    pool: &ThreadPool,
+) -> Result<HashMap<String, Option<String>>> {
+    let fetch_paths: Vec<String> = files
+        .iter()
+        .filter(|f| f.status != "added")
+        .map(|f| f.old_path.clone().unwrap_or_else(|| f.path.clone()))
+        .collect();
+
+    let mut snapshots = HashMap::new();
+    if fetch_paths.is_empty() {
+        return Ok(snapshots);
+    }
+
+    let (tx, rx) = mpsc::channel();
+    for fetch_path in fetch_paths {
+        let client = client.clone();
+        let workspace = workspace.to_string();
+        let repo_s = repo.to_string();
+        let commit = dest_commit_hash.to_string();
+        let tx = tx.clone();
+        pool.execute(move || {
+            let result = client.fetch_file_content_at(&workspace, &repo_s, &commit, &fetch_path);
+            let _ = tx.send((fetch_path, result));
+        });
+    }
+    drop(tx);
+
+    for (fetch_path, result) in rx {
+        // `Ok(None)` (404) is anomalous here -- the filter above already
+        // excludes brand-new files, so a genuine 404 on a declared
+        // non-new file means the fetch didn't give us anything usable,
+        // not that the file never existed. Recorded as a known-failed
+        // fetch (`Some(None)`), same as any other failure -- never
+        // silently coerced into "never asked" (see
+        // `DiffAnalysisInput::original_snapshots`'s doc comment).
+        let content = result?;
+        snapshots.insert(fetch_path, content);
+    }
+    Ok(snapshots)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::bitbucket::BitbucketClient;
+    use mockito::Server;
+
+    fn file(path: &str, status: &str, old_path: Option<&str>) -> DiffstatFile {
+        DiffstatFile {
+            path: path.to_string(),
+            status: status.to_string(),
+            lines_added: 1,
+            lines_removed: 1,
+            old_path: old_path.map(str::to_string),
+            pre_pr_lines: None,
+        }
+    }
+
+    #[test]
+    fn skips_added_files_and_fetches_the_rest_keyed_by_old_path() {
+        let mut server = Server::new();
+        let modified_mock = server
+            .mock("GET", "/repositories/ws/repo/src/deadbeef/src/a.py")
+            .with_status(200)
+            .with_body("one\ntwo\n")
+            .create();
+        let renamed_mock = server
+            .mock("GET", "/repositories/ws/repo/src/deadbeef/src/old_b.py")
+            .with_status(200)
+            .with_body("three\n")
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let files = vec![
+            file("src/new.py", "added", None),
+            file("src/a.py", "modified", None),
+            file("src/b.py", "renamed", Some("src/old_b.py")),
+        ];
+        let pool = ThreadPool::new(2);
+        let snapshots =
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
+                .unwrap();
+
+        modified_mock.assert();
+        renamed_mock.assert();
+        assert_eq!(snapshots.len(), 2);
+        assert_eq!(snapshots.get("src/a.py"), Some(&Some("one\ntwo\n".to_string())));
+        assert_eq!(
+            snapshots.get("src/old_b.py"),
+            Some(&Some("three\n".to_string()))
+        );
+        assert!(!snapshots.contains_key("src/new.py"));
+    }
+
+    #[test]
+    fn a_404_on_a_declared_non_new_file_is_recorded_as_a_known_failure() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repositories/ws/repo/src/deadbeef/src/gone.py")
+            .with_status(404)
+            .with_body(r#"{"error": {"message": "not found"}}"#)
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let files = vec![file("src/gone.py", "modified", None)];
+        let pool = ThreadPool::new(1);
+        let snapshots =
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
+                .unwrap();
+
+        // Key present but value `None`: "attempted and failed", not "never
+        // asked" -- see `DiffAnalysisInput::original_snapshots`'s doc.
+        assert_eq!(snapshots.get("src/gone.py"), Some(&None));
+    }
+
+    #[test]
+    fn no_non_new_files_short_circuits_without_any_request() {
+        let server = Server::new();
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let files = vec![file("src/new.py", "added", None)];
+        let pool = ThreadPool::new(1);
+        let snapshots =
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
+                .unwrap();
+        assert!(snapshots.is_empty());
+    }
 }

@@ -95,9 +95,9 @@ use super::{
     diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
     score_complexity, tokenize, ArtifactCategory, ArtifactTotals, BaselineScope, Bucket,
     CategoryTotals, ChangeEvidence, CompiledTagPatterns, ComparisonIdentity, ComplexityStyleTable,
-    DiffAnalysisInput, EffortWeights, ExcludedCounts, LeftoverSpan, MovePairing, RawCounts,
-    ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, TokenKind, TraceabilityAction,
-    WeightedLocError, WeightedLocSummary, ALGORITHM_VERSION, MODEL_ID,
+    DiffAnalysisInput, EffortWeights, ExcludedCounts, FileBaseline, LeftoverSpan, MovePairing,
+    RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, TokenKind,
+    TraceabilityAction, WeightedLocError, WeightedLocSummary, ALGORITHM_VERSION, MODEL_ID,
 };
 
 /// Score one PR's whole diff per the Phase 8 pipeline -- see the module
@@ -122,8 +122,9 @@ pub(crate) fn score_pr_diff(
         });
     }
 
-    let parsed = parse_replace_blocks(&input.diff_text, comment_styles);
+    let parsed = parse_replace_blocks(&input.diff_text, comment_styles, &input.original_snapshots);
     let mut excluded_counts = parsed.excluded;
+    let files = parsed.files;
 
     let excluded_file_count = parsed
         .blocks
@@ -445,15 +446,22 @@ pub(crate) fn score_pr_diff(
     }
     excluded_counts.matching_limited_units = matching_limited;
 
+    let (raw_counts, baseline_scope, newly_failed_snapshot_paths) =
+        fold_baseline_counts(&files, &input.original_snapshots, exclude_matcher);
+    let mut completeness = input.completeness.clone();
+    completeness
+        .snapshot_fetch_failed_paths
+        .extend(newly_failed_snapshot_paths);
+
     Ok(WeightedLocSummary {
         added_points,
         removed_points,
         by_category,
         by_artifact,
-        raw_counts: RawCounts::default(),
+        raw_counts,
         evidence,
-        baseline_scope: BaselineScope::default(),
-        completeness: input.completeness.clone(),
+        baseline_scope,
+        completeness,
         excluded_counts,
         limitations,
         comparison: ComparisonIdentity {
@@ -465,6 +473,90 @@ pub(crate) fn score_pr_diff(
         algorithm_version: ALGORITHM_VERSION,
         config_fingerprint: hash_weights(weights),
     })
+}
+
+/// Fold Phase 3's per-file identities (`FileBaseline`) into Phase 9's
+/// baseline-count aggregate, using whatever pre-PR snapshots the caller
+/// supplied in `original_snapshots`. Files matching `exclude_matcher` are
+/// dropped first, mirroring the exact same generated/vendored exclusion
+/// `parsed.blocks` already goes through above -- a baseline count must
+/// never silently include content the rest of the summary excludes from
+/// scoring.
+///
+/// `original_lines`/`final_lines` are partial sums over only the files
+/// with a *known* contribution (new file -> 0 original; deleted file ->
+/// 0 final; snapshot fetched -> its line count), `None` only when zero
+/// files contributed anything known -- never a silently-wrong zero.
+/// `BaselineScope` separately records how many files did/didn't resolve,
+/// so a partial sum is never mistaken for a complete one.
+///
+/// Returns the newly-discovered failed-fetch paths separately (rather
+/// than writing into `completeness` itself) so the caller folds them into
+/// `input.completeness.clone()` instead of this function silently owning
+/// that decision.
+fn fold_baseline_counts(
+    files: &[FileBaseline],
+    snapshots: &HashMap<String, Option<String>>,
+    exclude_matcher: &ExcludeMatcher,
+) -> (RawCounts, BaselineScope, Vec<String>) {
+    let mut original_sum: u64 = 0;
+    let mut known_original = 0u64;
+    let mut unknown_original = 0u64;
+    let mut deleted_count = 0u64;
+    let mut failed_paths = Vec::new();
+
+    for file in files {
+        if exclude_matcher.is_excluded(&file.path) {
+            continue;
+        }
+
+        if file.is_new {
+            // Nothing to fetch -- a brand-new file's original is 0 by
+            // construction, mirroring `churn_stats.rs`'s `Some(0)`-on-404
+            // convention for the same case.
+            known_original += 1;
+        } else {
+            match file.old_path.as_deref().and_then(|p| snapshots.get(p)) {
+                Some(Some(text)) => {
+                    original_sum += text.lines().count() as u64;
+                    known_original += 1;
+                }
+                Some(None) => {
+                    // Fetch was attempted and genuinely failed -- distinct
+                    // from "never asked" below.
+                    unknown_original += 1;
+                    if let Some(old_path) = &file.old_path {
+                        failed_paths.push(old_path.clone());
+                    }
+                }
+                None => {
+                    // No map entry at all: this run never attempted a
+                    // fetch for this path. Unknown, but not a recorded
+                    // failure -- nothing actually went wrong.
+                    unknown_original += 1;
+                }
+            }
+        }
+
+        if file.is_deleted {
+            deleted_count += 1;
+        }
+    }
+
+    let raw_counts = RawCounts {
+        original_lines: (known_original > 0).then_some(original_sum),
+        // Every deleted file's final count is 0 by construction (no
+        // fetch needed); a surviving file's true final count is Phase
+        // 10's job (needs new-side content, which Phase 9 never fetches).
+        final_lines: (deleted_count > 0).then_some(0),
+        added: 0,
+        removed: 0,
+    };
+    let baseline_scope = BaselineScope {
+        files_with_known_original: known_original,
+        files_with_unknown_original: unknown_original,
+    };
+    (raw_counts, baseline_scope, failed_paths)
 }
 
 /// Score a pure block's leftover span that Stage 2 left `TooSmall`/
@@ -918,5 +1010,148 @@ mod tests {
         if summary.excluded_counts.matching_limited_units > 0 {
             assert!(!summary.limitations.is_empty());
         }
+    }
+
+    #[test]
+    fn new_file_contributes_a_known_zero_original_count() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.py b/f.py",
+            "new file mode 100644",
+            "--- /dev/null",
+            "+++ b/f.py",
+            "@@ -0,0 +1,2 @@",
+            "+def foo():",
+            "+    return 1",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.raw_counts.original_lines, Some(0));
+        assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    }
+
+    #[test]
+    fn deleted_file_contributes_a_known_zero_final_count() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.py b/f.py",
+            "deleted file mode 100644",
+            "--- a/f.py",
+            "+++ /dev/null",
+            "@@ -1,2 +0,0 @@",
+            "-def foo():",
+            "-    return 1",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.raw_counts.final_lines, Some(0));
+    }
+
+    #[test]
+    fn modified_file_without_a_snapshot_has_unknown_original() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 2;",
+            " int b;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.raw_counts.original_lines, None);
+        assert_eq!(summary.baseline_scope.files_with_known_original, 0);
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
+        // No fetch was ever attempted for this test input -- "unknown" is
+        // not the same thing as "a recorded failure".
+        assert!(summary.completeness.snapshot_fetch_failed_paths.is_empty());
+    }
+
+    #[test]
+    fn modified_file_with_a_snapshot_sums_into_original_lines() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 2;",
+            " int b;",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots.insert(
+            "f.c".to_string(),
+            Some("line1\nline2\nline3\n".to_string()),
+        );
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.raw_counts.original_lines, Some(3));
+        assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    }
+
+    #[test]
+    fn renamed_file_snapshot_is_looked_up_by_old_path() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/old.c b/new.c",
+            "--- a/old.c",
+            "+++ b/new.c",
+            "@@ -1,1 +1,1 @@",
+            "-int a = 1;",
+            "+int a = 2;",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots
+            .insert("old.c".to_string(), Some("x\ny\n".to_string()));
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.raw_counts.original_lines, Some(2));
+        assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+    }
+
+    #[test]
+    fn a_failed_snapshot_fetch_is_recorded_in_completeness() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 2;",
+            " int b;",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots.insert("f.c".to_string(), None);
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
+        assert_eq!(
+            summary.completeness.snapshot_fetch_failed_paths,
+            vec!["f.c".to_string()]
+        );
+    }
+
+    #[test]
+    fn excluded_file_never_counted_in_baseline_scope() {
+        let (cs, cx, tags, test_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let excl_m = ExcludeMatcher::new(&["vendor/**".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/vendor/lib.c b/vendor/lib.c",
+            "--- a/vendor/lib.c",
+            "+++ b/vendor/lib.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 22222;",
+            " int b;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.baseline_scope.files_with_known_original, 0);
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
     }
 }

@@ -69,7 +69,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "aa5512cb35cdbb5417c3c0b997262fdffbaf1e391385e9025649c699062ff320"
+      "reviewed_hash": "4884b07cfbe1388338449f8c491aaa418a847c2c4f33d04cf4e72152f39bb640"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -89,7 +89,7 @@
         "src/module_stats.rs",
         "src/monthly_stats.rs"
       ],
-      "reviewed_hash": "b1f40450d6c817e8f243aea637ddae2dd213c1eb554464dff116795c62ae589b"
+      "reviewed_hash": "40dae6e014fb4bd6f8b30812b66ecc67c968308678e62c11b43dda521322915b"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -111,7 +111,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "dc4c10ecaedc897f2c939f01367dae8fa4fdc338fcb579a0cb6d669d49847d5d"
+      "reviewed_hash": "a1101ddef74bf954e4f659e763808c68c48a281d2cf30052f52e0ce5c0930cb5"
     }
   ]
 }

@@ -47,7 +47,7 @@ pub(crate) use classify::{
 };
 
 #[allow(unused_imports)] // re-exported for use starting Phase 4 (Stage 1 token diff consumes blocks)
-pub(crate) use diff_blocks::{parse_replace_blocks, ParsedDiffBlocks, ReplaceBlock};
+pub(crate) use diff_blocks::{parse_replace_blocks, FileBaseline, ParsedDiffBlocks, ReplaceBlock};
 
 #[allow(unused_imports)] // re-exported for use starting Phase 5 (move detection consumes leftovers)
 pub(crate) use edit_score::{bucket_for_edit_fraction, score_block, ChangeUnit, ScoredBlock, TokenId};

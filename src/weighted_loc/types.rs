@@ -512,14 +512,18 @@ pub(crate) struct InputCompleteness {
     pub snapshot_fetch_failed_paths: Vec<String>,
 }
 
-/// Counts of content excluded from scoring entirely (generated/vendor
-/// paths) or dropped by a documented min-span/budget rule -- always
-/// counted, never silently vanished.
+/// Counts of content excluded from scoring entirely (generated/vendor/
+/// binary paths) or dropped by a documented min-span/budget rule --
+/// always counted, never silently vanished.
 #[derive(Debug, Clone, Copy, Default)]
-#[allow(dead_code)] // populated alongside Phases 5 and 7
+#[allow(dead_code)] // generated_or_vendored_files/matching_limited_units populated alongside Phases 5/7
 pub(crate) struct ExcludedCounts {
     pub generated_or_vendored_files: u64,
     pub matching_limited_units: u64,
+    /// Files whose diff entry was a `Binary files ... differ` marker
+    /// (Phase 3) -- the whole file is skipped, never silently scored as
+    /// zero-content source.
+    pub binary_files: u64,
 }
 
 /// Frozen comparison identity a `WeightedLocSummary` was computed

@@ -11,8 +11,9 @@
 //!
 //! Module layout grows phase by phase per the implementation plan;
 //! `version` (Phase 0), `types` (Phase 1, core types/config surface, no
-//! scoring behavior yet), and `tokenize`/`classify` (Phase 2, lexical
-//! tokenization and content classification) exist so far.
+//! scoring behavior yet), `tokenize`/`classify` (Phase 2, lexical
+//! tokenization and content classification), and `diff_blocks` (Phase 3,
+//! replace-block diff parsing) exist so far.
 //!
 //! Token-diff dependency: `similar` (resolved 2.7.0 as of this writing,
 //! Apache-2.0, zero further transitive dependencies per `cargo tree -p
@@ -20,6 +21,7 @@
 //! posture, though that lint only covers this crate's own code, not
 //! `similar`'s internals).
 mod classify;
+mod diff_blocks;
 mod tokenize;
 mod types;
 mod version;
@@ -35,6 +37,9 @@ pub(crate) use classify::{
     classify_c_style_span, python_docstring_confidence, ContentKind, DocConfidence,
     LineClassification,
 };
+
+#[allow(unused_imports)] // re-exported for use starting Phase 4 (Stage 1 token diff consumes blocks)
+pub(crate) use diff_blocks::{parse_replace_blocks, ParsedDiffBlocks, ReplaceBlock};
 
 pub use types::{EffortWeights, EffortWeightsOverride};
 #[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)

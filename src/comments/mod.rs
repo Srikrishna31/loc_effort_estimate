@@ -79,8 +79,10 @@ pub(crate) fn classify_line(
 /// Turn a diff "--- a/path" / "+++ b/path" operand into a bare path,
 /// stripping the leading "a/"/"b/" git adds and any trailing tab-separated
 /// timestamp some diff tools append. "/dev/null" (added/deleted files) is
-/// returned unchanged.
-fn strip_diff_path_prefix(raw: &str) -> String {
+/// returned unchanged. `pub(crate)`: reused directly (not reimplemented)
+/// by `weighted_loc::diff_blocks` (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`
+/// Phase 3), which must agree with this module on path conventions.
+pub(crate) fn strip_diff_path_prefix(raw: &str) -> String {
     let s = raw.trim().split('\t').next().unwrap_or("").to_string();
     if s == "/dev/null" {
         return s;

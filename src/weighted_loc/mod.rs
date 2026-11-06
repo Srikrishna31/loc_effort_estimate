@@ -10,14 +10,16 @@
 //! see the legend text any `--weighted-loc` report run emits.
 //!
 //! Module layout grows phase by phase per the implementation plan;
-//! `version` (Phase 0) and `types` (Phase 1, core types/config surface,
-//! no scoring behavior yet) exist so far.
+//! `version` (Phase 0), `types` (Phase 1, core types/config surface, no
+//! scoring behavior yet), and `tokenize`/`classify` (Phase 2, lexical
+//! tokenization and content classification) exist so far.
 //!
 //! Token-diff dependency: `similar` (resolved 2.7.0 as of this writing,
 //! Apache-2.0, zero further transitive dependencies per `cargo tree -p
 //! similar` -- consistent with this crate's `unsafe_code = "forbid"`
 //! posture, though that lint only covers this crate's own code, not
 //! `similar`'s internals).
+mod classify;
 mod tokenize;
 mod types;
 mod version;
@@ -27,6 +29,12 @@ pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
 
 #[allow(unused_imports)] // re-exported for use starting Phase 3 (diff_blocks tokenizes replace blocks)
 pub(crate) use tokenize::{lang_for_path, tokenize, Lang, Token, TokenKind};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 3/4 (diff_blocks + content-factor scoring)
+pub(crate) use classify::{
+    classify_c_style_span, python_docstring_confidence, ContentKind, DocConfidence,
+    LineClassification,
+};
 
 pub use types::{EffortWeights, EffortWeightsOverride};
 #[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)

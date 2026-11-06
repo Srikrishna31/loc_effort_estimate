@@ -69,7 +69,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "034432c4102996da838e1e7b1bc0916f83224ffa42d3c112a9944e90152311f9"
+      "reviewed_hash": "e18003a232e5c41c4c9c8067e44452dfe6bf5d4d8ae64efe1a429ea300b455ea"
     },
     {
       "file": "diagrams/class-core.mmd",

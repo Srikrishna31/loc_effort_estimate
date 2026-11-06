@@ -5,7 +5,7 @@ mod styles;
 
 use crate::filters::ExcludeMatcher;
 use serde::{Deserialize, Serialize};
-use styles::CommentStyle;
+pub(crate) use styles::CommentStyle;
 pub use styles::CommentStyleOverride;
 pub(crate) use styles::CommentStyleTable;
 
@@ -22,8 +22,11 @@ pub struct LineStatsFile {
     pub blank_removed: i64,
 }
 
+/// Promoted to `pub(crate)` so `weighted_loc::classify` can reuse this
+/// state machine as the base for its own richer `ContentKind`
+/// (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineKind {
+pub(crate) enum LineKind {
     Blank,
     Comment,
     Source,
@@ -31,8 +34,14 @@ enum LineKind {
 
 /// Classify one diff line's content (without its leading +/-/space) as
 /// Blank/Comment/Source, and return the updated in-block-comment state for
-/// the next line of this same file-side stream.
-fn classify_line(content: &str, style: Option<&CommentStyle>, in_block: bool) -> (LineKind, bool) {
+/// the next line of this same file-side stream. `pub(crate)`: reused by
+/// `weighted_loc::classify` as the base state machine for its own
+/// richer, documentation-aware classification.
+pub(crate) fn classify_line(
+    content: &str,
+    style: Option<&CommentStyle>,
+    in_block: bool,
+) -> (LineKind, bool) {
     let stripped = content.trim();
     if stripped.is_empty() {
         return (LineKind::Blank, in_block);

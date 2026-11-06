@@ -32,7 +32,7 @@
 //! -- Phase 3's `diff_blocks.rs` and Phase 4 are the first consumers.
 #![allow(dead_code)]
 
-use super::{Lang, Token, TokenKind};
+use super::{EffortWeights, Lang, Token, TokenKind};
 use crate::comments::{classify_line, CommentStyle, LineKind};
 
 /// Confidence level for a detected Python docstring: see
@@ -260,6 +260,77 @@ fn find_inline_comment_start(content: &str, style: &CommentStyle) -> Option<usiz
     None
 }
 
+/// Phase 7's `ArtifactTotals` rollup a `ContentKind` belongs to --
+/// `None` for `ContentKind::Blank`, which still carries a factor
+/// (`factor_blank`, default 0.0) but is not rolled into any of
+/// `ArtifactTotals`'s named totals (there is no "blank" field there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArtifactCategory {
+    Production,
+    Test,
+    Comment,
+    Doc,
+}
+
+/// Phase 7's content-factor lookup
+/// (`WEIGHTED_IMPLEMENTATION_PLAN.md` Phase 7's table): maps one
+/// line/span's `ContentKind` to the `EffortWeights` factor it scores
+/// under, plus the `ArtifactTotals` bucket it rolls into (`None` for
+/// `Blank`).
+///
+/// Two deliberate non-obvious calls, both already decided by the plan:
+/// - `DocString { confidence: Uncertain }` is **not** `factor_doc`: an
+///   unconfirmed triple-quoted string is ordinary string content living
+///   inside `Source` until `python_docstring_confidence` actually
+///   confirms it, so it scores (and rolls up) exactly like `Source`
+///   rather than being given documentation credit this codebase's own
+///   detector couldn't confirm.
+/// - `ContentKind::Uncertain` (entry in-block-comment state could not be
+///   established, see `classify_c_style_span`'s doc comment) also scores
+///   as `Source`. This is not explicitly in the plan's table, but it is
+///   this module's existing precedent carried forward: a line of diff
+///   content must be scored as *something*, and
+///   `comments::styles::CommentStyleTable` already establishes that an
+///   unrecognized/unconfirmed case defaults to being counted as source,
+///   never silently guessed at as the "softer" category (comment/doc).
+///
+/// `is_test_path` is a file-level fact (`ExcludeMatcher::is_test_file`
+/// against the changed file's path), not a per-line one: every
+/// `Source`/unconfirmed-docstring line in a test file scores under
+/// `factor_test`/`ArtifactCategory::Test` instead of
+/// `factor_production`/`ArtifactCategory::Production`. Generated/vendor
+/// exclusion (`ExcludeMatcher::is_excluded`) is independent of this and
+/// must be applied by the caller *before* reaching this function --
+/// excluded files are dropped from scoring entirely, never passed
+/// through here with some factor.
+pub(crate) fn content_factor(
+    kind: ContentKind,
+    is_test_path: bool,
+    weights: &EffortWeights,
+) -> (f64, Option<ArtifactCategory>) {
+    match kind {
+        ContentKind::Blank => (weights.factor_blank, None),
+        ContentKind::Source
+        | ContentKind::Uncertain
+        | ContentKind::DocString {
+            confidence: DocConfidence::Uncertain,
+        } => {
+            if is_test_path {
+                (weights.factor_test, Some(ArtifactCategory::Test))
+            } else {
+                (weights.factor_production, Some(ArtifactCategory::Production))
+            }
+        }
+        ContentKind::Comment { is_doxygen: false } => {
+            (weights.factor_comment, Some(ArtifactCategory::Comment))
+        }
+        ContentKind::Comment { is_doxygen: true }
+        | ContentKind::DocString {
+            confidence: DocConfidence::Confirmed,
+        } => (weights.factor_doc, Some(ArtifactCategory::Doc)),
+    }
+}
+
 /// Determine Python docstring confidence for each triple-quoted-string
 /// `Literal` token in `block`'s tokenization (`super::tokenize(block,
 /// Lang::Python)`): `Confirmed` only when the literal is lexically the
@@ -428,5 +499,96 @@ mod tests {
         let results = python_docstring_confidence(block);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].1, DocConfidence::Uncertain);
+    }
+
+    fn weights() -> EffortWeights {
+        EffortWeights::default()
+    }
+
+    #[test]
+    fn blank_scores_factor_blank_with_no_artifact_category() {
+        let (factor, category) = content_factor(ContentKind::Blank, false, &weights());
+        assert_eq!(factor, weights().factor_blank);
+        assert_eq!(category, None);
+    }
+
+    #[test]
+    fn source_in_production_path_scores_production() {
+        let (factor, category) = content_factor(ContentKind::Source, false, &weights());
+        assert_eq!(factor, weights().factor_production);
+        assert_eq!(category, Some(ArtifactCategory::Production));
+    }
+
+    #[test]
+    fn source_in_test_path_scores_test_not_production() {
+        let (factor, category) = content_factor(ContentKind::Source, true, &weights());
+        assert_eq!(factor, weights().factor_test);
+        assert_eq!(category, Some(ArtifactCategory::Test));
+    }
+
+    #[test]
+    fn plain_comment_scores_factor_comment() {
+        let (factor, category) = content_factor(
+            ContentKind::Comment { is_doxygen: false },
+            false,
+            &weights(),
+        );
+        assert_eq!(factor, weights().factor_comment);
+        assert_eq!(category, Some(ArtifactCategory::Comment));
+    }
+
+    #[test]
+    fn doxygen_comment_scores_factor_doc_not_factor_comment() {
+        let (factor, category) = content_factor(
+            ContentKind::Comment { is_doxygen: true },
+            false,
+            &weights(),
+        );
+        assert_eq!(factor, weights().factor_doc);
+        assert_eq!(category, Some(ArtifactCategory::Doc));
+    }
+
+    #[test]
+    fn confirmed_docstring_scores_factor_doc() {
+        let (factor, category) = content_factor(
+            ContentKind::DocString {
+                confidence: DocConfidence::Confirmed,
+            },
+            false,
+            &weights(),
+        );
+        assert_eq!(factor, weights().factor_doc);
+        assert_eq!(category, Some(ArtifactCategory::Doc));
+    }
+
+    #[test]
+    fn uncertain_docstring_scores_as_ordinary_source_not_factor_doc() {
+        let (factor, category) = content_factor(
+            ContentKind::DocString {
+                confidence: DocConfidence::Uncertain,
+            },
+            false,
+            &weights(),
+        );
+        assert_eq!(factor, weights().factor_production);
+        assert_eq!(category, Some(ArtifactCategory::Production));
+
+        // Also respects the test-path override, same as plain `Source`.
+        let (factor, category) = content_factor(
+            ContentKind::DocString {
+                confidence: DocConfidence::Uncertain,
+            },
+            true,
+            &weights(),
+        );
+        assert_eq!(factor, weights().factor_test);
+        assert_eq!(category, Some(ArtifactCategory::Test));
+    }
+
+    #[test]
+    fn uncertain_entry_state_scores_as_source_never_as_comment() {
+        let (factor, category) = content_factor(ContentKind::Uncertain, false, &weights());
+        assert_eq!(factor, weights().factor_production);
+        assert_eq!(category, Some(ArtifactCategory::Production));
     }
 }

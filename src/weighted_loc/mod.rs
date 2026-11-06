@@ -26,6 +26,7 @@ mod diff_blocks;
 mod edit_score;
 mod move_detect;
 mod tokenize;
+mod traceability;
 mod types;
 mod version;
 
@@ -37,8 +38,8 @@ pub(crate) use tokenize::{lang_for_path, tokenize, Lang, Token, TokenKind};
 
 #[allow(unused_imports)] // re-exported for use starting Phase 3/4 (diff_blocks + content-factor scoring)
 pub(crate) use classify::{
-    classify_c_style_span, python_docstring_confidence, ContentKind, DocConfidence,
-    LineClassification,
+    classify_c_style_span, content_factor, python_docstring_confidence, ArtifactCategory,
+    ContentKind, DocConfidence, LineClassification,
 };
 
 #[allow(unused_imports)] // re-exported for use starting Phase 4 (Stage 1 token diff consumes blocks)
@@ -56,6 +57,12 @@ pub(crate) use move_detect::{
 pub(crate) use complexity::{
     score_complexity, ComplexityResult, ComplexityShape, ComplexityStyleTable,
     LanguageComplexityRules, NestingConfidence,
+};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 8 (assembly wires real occurrences through this)
+pub(crate) use traceability::{
+    diff_tag_occurrences, find_tag_occurrences, resolve_relocated, CompiledTagPatterns, TagMatch,
+    TraceabilityAction, TraceabilityOccurrence,
 };
 
 pub use types::{EffortWeights, EffortWeightsOverride};

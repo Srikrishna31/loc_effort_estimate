@@ -223,6 +223,7 @@ dependencies = [
  "globset",
  "indexmap",
  "mockito",
+ "regex",
  "reqwest",
  "rust_xlsxwriter",
  "serde",

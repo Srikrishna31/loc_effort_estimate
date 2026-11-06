@@ -89,6 +89,17 @@ pub(crate) struct Token {
     /// tokenized block/line, so callers can map a token back to the
     /// diff's line numbers.
     pub line_offset: usize,
+    /// Whether this token should count toward Phase 4's `size_units`
+    /// token count and the formatting-only normalized-stream equality
+    /// check. Always `true` for every non-`Structural` kind (the field
+    /// only varies `Structural`'s two cases): a C preprocessor directive
+    /// line and a Python `INDENT`/`DEDENT` are real content/grouping
+    /// changes (`true` -- see `tokenize/python.rs`'s doc comment: these
+    /// are only ever emitted on a genuine indentation-width change, never
+    /// for a reflow/continuation line), while Python's `NEWLINE` is a
+    /// pure statement-boundary marker with no content of its own
+    /// (`false`).
+    pub significant: bool,
 }
 
 impl Token {
@@ -97,6 +108,19 @@ impl Token {
             text: text.into(),
             kind,
             line_offset,
+            significant: true,
+        }
+    }
+
+    /// Like `new`, but for a `Structural` token that should not count
+    /// toward `size_units` or the formatting-only equality check (so
+    /// far, only Python's `NEWLINE` marker).
+    fn new_insignificant(text: impl Into<String>, kind: TokenKind, line_offset: usize) -> Self {
+        Token {
+            text: text.into(),
+            kind,
+            line_offset,
+            significant: false,
         }
     }
 }

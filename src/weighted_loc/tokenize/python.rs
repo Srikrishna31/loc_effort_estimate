@@ -279,7 +279,7 @@ pub(super) fn tokenize(block: &str) -> Vec<Token> {
             let logical = std::mem::take(&mut pending_logical);
             if !logical.trim().is_empty() {
                 tokenize_logical_line(&logical, start_line, &mut out);
-                out.push(Token::new(
+                out.push(Token::new_insignificant(
                     "NEWLINE".to_string(),
                     TokenKind::Structural,
                     start_line,

@@ -22,6 +22,7 @@
 //! `similar`'s internals).
 mod classify;
 mod diff_blocks;
+mod edit_score;
 mod tokenize;
 mod types;
 mod version;
@@ -40,6 +41,9 @@ pub(crate) use classify::{
 
 #[allow(unused_imports)] // re-exported for use starting Phase 4 (Stage 1 token diff consumes blocks)
 pub(crate) use diff_blocks::{parse_replace_blocks, ParsedDiffBlocks, ReplaceBlock};
+
+#[allow(unused_imports)] // re-exported for use starting Phase 5 (move detection consumes leftovers)
+pub(crate) use edit_score::{score_block, ChangeUnit, ScoredBlock, TokenId};
 
 pub use types::{EffortWeights, EffortWeightsOverride};
 #[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)

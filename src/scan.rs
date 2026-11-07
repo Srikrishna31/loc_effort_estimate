@@ -6,11 +6,12 @@ use crate::bitbucket::{BitbucketClient, PAGELEN};
 use crate::cache::Cache;
 use crate::comments::CommentStyleTable;
 use crate::dateutil::{parse_bb_ts, within_window};
-use crate::fetch::{fetch_churn_file_content, fetch_diffstats, fetch_line_stats};
+use crate::fetch::{fetch_churn_file_content, fetch_diffstats, fetch_line_stats, fetch_weighted_loc};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::{MatchedPr, PrState};
 use crate::progress::{format_duration, progress, progress_done, status};
 use crate::stats::{PrDetail, RepoStats};
+use crate::weighted_loc::WeightedLocConfig;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -52,6 +53,7 @@ pub(crate) fn scan_all_repos(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
     file_churn: bool,
+    weighted_loc: &WeightedLocConfig,
     pool: &ThreadPool,
     repo_concurrency: usize,
     flush_cache: impl FnMut(&Cache) -> Result<()>,
@@ -75,6 +77,7 @@ pub(crate) fn scan_all_repos(
         pr_details,
         line_stats,
         file_churn,
+        weighted_loc,
         pool,
         repo_concurrency,
         flush_cache,
@@ -100,6 +103,7 @@ pub(crate) fn scan_repo(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
     file_churn: bool,
+    weighted_loc: &WeightedLocConfig,
     pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
@@ -155,6 +159,23 @@ pub(crate) fn scan_repo(
         fetch_churn_file_content(client, workspace, repo, cache, pr_details, pool)?;
     }
 
+    if weighted_loc.enabled {
+        fetch_weighted_loc(
+            client,
+            workspace,
+            repo,
+            &matched_prs,
+            matcher,
+            test_matcher,
+            styles,
+            weighted_loc,
+            cache,
+            results,
+            pr_details,
+            pool,
+        )?;
+    }
+
     status(&format!(
         "  [{repo}] done in {}",
         format_duration(repo_start.elapsed().as_secs_f64())
@@ -183,6 +204,7 @@ type ScanRepoFn = fn(
     &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     bool,
     bool,
+    &WeightedLocConfig,
     &ThreadPool,
 ) -> Result<()>;
 
@@ -255,6 +277,7 @@ fn run_repo_scans(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
     file_churn: bool,
+    weighted_loc: &WeightedLocConfig,
     pool: &ThreadPool,
     repo_concurrency: usize,
     mut flush_cache: impl FnMut(&Cache) -> Result<()>,
@@ -282,6 +305,7 @@ fn run_repo_scans(
                 pr_details,
                 line_stats,
                 file_churn,
+                weighted_loc,
                 pool,
             );
             flush_cache(cache)?;
@@ -325,6 +349,7 @@ fn run_repo_scans(
                             &mut local_pr_details,
                             line_stats,
                             file_churn,
+                            weighted_loc,
                             pool,
                         );
                         RepoScanOutcome {
@@ -555,6 +580,13 @@ fn match_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let source_commit_hash = pr
+                .get("source")
+                .and_then(|s| s.get("commit"))
+                .and_then(|c| c.get("hash"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
@@ -563,6 +595,7 @@ fn match_prs_in_repo(
                 created_on,
                 state,
                 dest_commit_hash,
+                source_commit_hash,
             });
             true
         },
@@ -602,6 +635,11 @@ pub(crate) fn scan_all_open_repos(
     repo_concurrency: usize,
     flush_cache: impl FnMut(&Cache) -> Result<()>,
 ) -> Result<()> {
+    // Weighted-loc is a merged+closed-PR-only feature for now, same as
+    // High-Churn Files below (see `WeightedLocConfig::disabled`'s doc
+    // comment): the separate Open/WIP PRs scan never runs
+    // `fetch_weighted_loc` regardless of `--weighted-loc`.
+    let weighted_loc = WeightedLocConfig::disabled();
     run_repo_scans(
         scan_open_repo,
         client,
@@ -625,6 +663,7 @@ pub(crate) fn scan_all_open_repos(
         // Open/WIP PRs scan never runs that pass, so this is always
         // `false` here regardless of `--file-churn`.
         false,
+        &weighted_loc,
         pool,
         repo_concurrency,
         flush_cache,
@@ -632,9 +671,10 @@ pub(crate) fn scan_all_open_repos(
 }
 
 /// Same shape as `scan_repo`, but for the Open/WIP PRs pass -- never runs
-/// the High-Churn Files fetch (see `scan_all_open_repos`'s call above),
-/// so the trailing `bool` (required to match `ScanRepoFn`'s signature) is
-/// always `false` and intentionally unused here.
+/// the High-Churn Files fetch nor the weighted-loc scoring pass (see
+/// `scan_all_open_repos`'s call above), so the trailing `bool` and
+/// `&WeightedLocConfig` (required to match `ScanRepoFn`'s signature) are
+/// always `false`/disabled and intentionally unused here.
 #[allow(clippy::too_many_arguments)]
 fn scan_open_repo(
     client: &BitbucketClient,
@@ -654,6 +694,7 @@ fn scan_open_repo(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     line_stats: bool,
     _file_churn: bool,
+    _weighted_loc: &WeightedLocConfig,
     pool: &ThreadPool,
 ) -> Result<()> {
     let repo_start = Instant::now();
@@ -857,6 +898,13 @@ fn match_open_prs_in_repo(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let source_commit_hash = pr
+                .get("source")
+                .and_then(|s| s.get("commit"))
+                .and_then(|c| c.get("hash"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             matched_prs.push(MatchedPr {
                 author_uuid,
                 pr_id,
@@ -865,6 +913,7 @@ fn match_open_prs_in_repo(
                 created_on,
                 state: PrState::Open,
                 dest_commit_hash,
+                source_commit_hash,
             });
             true
         },
@@ -1058,9 +1107,10 @@ mod tests {
             &mut pr_details,
             false,
             false,
+            &WeightedLocConfig::disabled(),
             &ThreadPool::new(1),
             1,
-            |c| {
+            |c: &Cache| {
                 flush_snapshots.push(c.clone());
                 Ok(())
             },
@@ -1167,6 +1217,7 @@ mod tests {
             &mut pr_details,
             false,
             false,
+            &WeightedLocConfig::disabled(),
             &ThreadPool::new(4),
             2,
             |_c| {

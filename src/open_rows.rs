@@ -152,6 +152,7 @@ mod tests {
             removed_production: removed,
             files: vec![],
             line_stats: None,
+            weighted_loc: None,
         }
     }
 

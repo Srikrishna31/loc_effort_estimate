@@ -7,11 +7,12 @@
 use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
-    module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
+    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
+    main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
     module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
 };
@@ -71,6 +72,18 @@ fn html_legend_section(columns: &[(&'static str, &'static str)]) -> String {
         ));
     }
     out.push_str("</tbody>\n</table>\n");
+    out
+}
+
+/// Appends the `--weighted-loc` disclaimer (caveat, unit, heuristic, and
+/// model/version provenance) directly under the Report table's own
+/// "Legend" section, as plain paragraph lines -- mirrors
+/// `markdown::md_weighted_loc_notice`'s placement rationale.
+fn html_weighted_loc_notice() -> String {
+    let mut out = String::new();
+    for line in weighted_loc_legend() {
+        out.push_str(&format!("<p>{}</p>\n", html_escape(&line)));
+    }
     out
 }
 
@@ -565,8 +578,9 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     // inline per-series legend (drawn by `svg_bar_chart` itself) is
     // already everything a reader needs, since there's no data table
     // left for a Column/Meaning legend to describe.
+    let include_weighted_loc = has_weighted_loc_rows(rows);
     out.push_str("<h2>Report</h2>\n<table>\n<thead><tr>");
-    for h in main_table_headers(include_file_status) {
+    for h in main_table_headers(include_file_status, include_weighted_loc) {
         out.push_str(&format!("<th>{}</th>", html_escape(h)));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
@@ -579,7 +593,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
             .map(|c| format!(" class=\"{c}\""))
             .unwrap_or_default();
         out.push_str(&format!("<tr{class_attr}>"));
-        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
+        let (cells, pr_url) = main_row_values(r, include_file_status, include_weighted_loc, *serial);
         for (i, c) in cells.iter().enumerate() {
             // "Title / File" is cell index 2; when a PR URL exists, make
             // the title itself the clickable link straight through to
@@ -600,11 +614,14 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     }
     out.push_str("</tbody>\n</table>\n");
     out.push_str(&html_legend_section(&report_legend_columns()));
+    if include_weighted_loc {
+        out.push_str(&html_weighted_loc_notice());
+    }
 
     if rows.iter().any(is_open_row) {
         let open_include_file_status = has_open_file_rows(rows);
         out.push_str("<h2>Open/WIP PRs</h2>\n<table>\n<thead><tr>");
-        for h in main_table_headers(open_include_file_status) {
+        for h in main_table_headers(open_include_file_status, false) {
             out.push_str(&format!("<th>{}</th>", html_escape(h)));
         }
         out.push_str("</tr></thead>\n<tbody>\n");
@@ -617,7 +634,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
                 .map(|c| format!(" class=\"{c}\""))
                 .unwrap_or_default();
             out.push_str(&format!("<tr{class_attr}>"));
-            let (cells, pr_url) = main_row_values(r, open_include_file_status, *serial);
+            let (cells, pr_url) = main_row_values(r, open_include_file_status, false, *serial);
             for (i, c) in cells.iter().enumerate() {
                 if i == 2 {
                     if let Some(url) = &pr_url {

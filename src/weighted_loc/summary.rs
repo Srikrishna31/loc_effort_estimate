@@ -718,7 +718,9 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
 /// Hash of the effective `EffortWeights` (Phase 10's cache-fingerprint
 /// consumer, per `version.rs`'s doc) -- every field folded in so any
 /// config change invalidates a cached summary even if the diff didn't.
-fn hash_weights(weights: &EffortWeights) -> u64 {
+/// `pub(crate)` so `WeightedLocConfig::new` (`mod.rs`) can precompute
+/// this once per run instead of per PR.
+pub(crate) fn hash_weights(weights: &EffortWeights) -> u64 {
     let mut hasher = DefaultHasher::new();
     let floats = [
         weights.bucket_formatting,

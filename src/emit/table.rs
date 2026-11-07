@@ -3,7 +3,7 @@
 //! legend.
 use super::legend::{
     churn_legend, delivered_legend, loc_velocity_legend, module_legend, open_prs_legend,
-    report_legend,
+    report_legend, weighted_loc_legend,
 };
 use crate::rows::{Row, RowType};
 
@@ -29,6 +29,20 @@ fn push_test_split(lines: &mut Vec<String>, indent: &str, r: &Row) {
             r.lines_removed_test.unwrap_or(0),
             r.lines_added_production.unwrap_or(0),
             r.lines_removed_production.unwrap_or(0),
+        ));
+    }
+}
+
+/// Renders the optional `--weighted-loc` line: blank (no line at all)
+/// unless this row actually carries a computed score, since the headline
+/// columns above it already show up on every row type this appears on.
+fn push_weighted_loc(lines: &mut Vec<String>, indent: &str, r: &Row) {
+    if let Some(added) = r.weighted_points_added {
+        lines.push(format!(
+            "{indent}weighted change score: +{:.2} -{:.2} ({})",
+            added,
+            r.weighted_points_removed.unwrap_or(0.0),
+            r.weighted_loc_status.as_deref().unwrap_or("")
         ));
     }
 }
@@ -65,10 +79,15 @@ fn push_grand_total(lines: &mut Vec<String>, r: &Row) {
         r.closed_lines_net.unwrap_or(0),
         r.closed_lines_total_change.unwrap_or(0),
     ));
+    push_weighted_loc(lines, "  ", r);
     lines.push(String::new());
     lines.extend(report_legend());
     lines.push(String::new());
     lines.extend(delivered_legend());
+    if r.weighted_points_added.is_some() {
+        lines.push(String::new());
+        lines.extend(weighted_loc_legend());
+    }
 }
 
 fn push_pr_row(lines: &mut Vec<String>, r: &Row) {
@@ -99,6 +118,7 @@ fn push_pr_row(lines: &mut Vec<String>, r: &Row) {
     ));
     push_test_split(lines, "        ", r);
     push_line_stats(lines, "        ", r);
+    push_weighted_loc(lines, "        ", r);
     if let Some(url) = r.pr_url.as_deref() {
         lines.push(format!("        {url}"));
     }
@@ -147,6 +167,7 @@ fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
             r.closed_lines_total_change.unwrap_or(0),
         ));
     }
+    push_weighted_loc(lines, "      ", r);
 }
 
 /// Renders one numeric field for the plain-text Module Summary: the value
@@ -403,6 +424,7 @@ fn push_total_row(lines: &mut Vec<String>, r: &Row) {
         r.closed_lines_net.unwrap_or(0),
         r.closed_lines_total_change.unwrap_or(0),
     ));
+    push_weighted_loc(lines, "    ", r);
 }
 
 fn push_open_pr_row(lines: &mut Vec<String>, r: &Row) {

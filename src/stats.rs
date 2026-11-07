@@ -5,6 +5,7 @@ use crate::bitbucket::DiffstatFile;
 use crate::comments::LineStatsSummary;
 use crate::pr_state::{MatchedPr, PrState, pr_url};
 use crate::summarize::DiffstatSummary;
+use crate::weighted_loc::WeightedLocSummary;
 use std::collections::HashMap;
 
 /// One PR's contribution, aggregated and ready to render.
@@ -35,6 +36,9 @@ pub(crate) struct PrDetail {
     /// `None` otherwise so output doesn't imply a real (possibly zero)
     /// count was computed.
     pub(crate) line_stats: Option<LineStatsSummary>,
+    /// Filled in by `apply_weighted_loc` when --weighted-loc is set; stays
+    /// `None` otherwise, same convention as `line_stats` above.
+    pub(crate) weighted_loc: Option<WeightedLocSummary>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -56,6 +60,12 @@ pub(crate) struct Stats {
     pub(crate) source_removed: i64,
     pub(crate) blank_added: i64,
     pub(crate) blank_removed: i64,
+    /// Rolled-up `WeightedLocSummary::added_points`/`removed_points`
+    /// (--weighted-loc). Named "points", not "lines", so a reader never
+    /// mistakes this for a line count -- see the "not calibrated
+    /// effort-hours" caveat in `weighted_loc/mod.rs`'s module doc.
+    pub(crate) weighted_points_added: f64,
+    pub(crate) weighted_points_removed: f64,
 }
 
 impl Stats {
@@ -144,6 +154,7 @@ pub(crate) fn apply_diffstat(
             removed_production: summary.removed_production,
             files: summary.files,
             line_stats: None,
+            weighted_loc: None,
         });
 }
 
@@ -182,6 +193,36 @@ pub(crate) fn apply_line_stats(
     }
 }
 
+/// Attach a PR's `--weighted-loc` scoring summary to both the running
+/// per-user/repo totals and the matching `PrDetail` entry, mirroring
+/// `apply_line_stats` exactly (same linear-scan lookup rationale).
+pub(crate) fn apply_weighted_loc(
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    author_uuid: &str,
+    repo: &str,
+    pr_id: u64,
+    state: PrState,
+    summary: WeightedLocSummary,
+) {
+    let repo_stats = results
+        .entry(author_uuid.to_string())
+        .or_default()
+        .entry(repo.to_string())
+        .or_default();
+    let stats = stats_bucket_for(repo_stats, state);
+    stats.weighted_points_added += summary.added_points;
+    stats.weighted_points_removed += summary.removed_points;
+
+    if let Some(pr) = pr_details
+        .get_mut(author_uuid)
+        .and_then(|m| m.get_mut(repo))
+        .and_then(|v| v.iter_mut().find(|p| p.id == pr_id))
+    {
+        pr.weighted_loc = Some(summary);
+    }
+}
+
 /// Fold `stats` into a running accumulator, field by field.
 pub(crate) fn accumulate(mut acc: Stats, stats: &Stats) -> Stats {
     acc.prs += stats.prs;
@@ -201,5 +242,7 @@ pub(crate) fn accumulate(mut acc: Stats, stats: &Stats) -> Stats {
     acc.source_removed += stats.source_removed;
     acc.blank_added += stats.blank_added;
     acc.blank_removed += stats.blank_removed;
+    acc.weighted_points_added += stats.weighted_points_added;
+    acc.weighted_points_removed += stats.weighted_points_removed;
     acc
 }

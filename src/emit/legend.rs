@@ -81,6 +81,10 @@ pub(super) fn report_legend_columns() -> Vec<(&'static str, &'static str)> {
             "the closed-only subset of the headline PRs/Lines columns: PRs raised but declined. Only populated on subtotal/total/grand_total rows. CSV/JSON/table only -- Markdown/HTML/XLSX surface the closed PR count on the Delivered (Merged) Summary table/sheet instead (see its own legend). Delivered + Closed always sums back to the headline.",
         ),
         (
+            "Weighted Change Score Added / Removed / Status",
+            "optional (--weighted-loc): a heuristic, lexical weighting of this PR's added/removed lines -- see the dedicated \"Legend (Weighted Change Score)\" block below for the full caveat, unit, and provenance. Merged PR/subtotal/total/grand_total rows only; Markdown/HTML/XLSX/CSV omit these columns entirely when the report has no weighted-loc rows (--weighted-loc wasn't used), and the separate Open/WIP PRs table never scores weighted-loc at all.",
+        ),
+        (
             "Repo",
             "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the main report table (CSV/JSON/table keep it right after User).",
         ),
@@ -342,10 +346,77 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+/// Explains the optional "Weighted Change Score" columns (`--weighted-loc`,
+/// see `weighted_loc::summary::score_pr`). Gated on `has_weighted_loc_rows`
+/// (at least one row carries a computed score) -- unlike the other legend
+/// sections above, these columns live on the existing Report table rather
+/// than a section of their own, so renderers append this immediately
+/// after `report_legend`/`report_legend_columns`'s own legend, not in
+/// place of it. Carries the required caveat verbatim from
+/// `WEIGHTED_LOC_PLAN_UPDATED.md` (the "Agreed V1 exclusion:
+/// understanding/design" assessment caveat) plus the unit, lexical/
+/// heuristic, and experimental-coefficients disclaimers, and the model/
+/// algorithm-version provenance so a reader can tell which scoring run
+/// produced a given number.
+pub(super) fn weighted_loc_legend() -> Vec<String> {
+    vec![
+        "Legend (Weighted Change Score):".to_string(),
+        "  Weighted Change Score Added / Removed: a heuristic, lexical (not semantic) weighting of the PR's added/removed lines by file type, change shape, and other surface signals visible in the diff -- a relative effort PROXY, not a measurement of actual effort. The unit is points, not person-hours/days/story points; there is no supported conversion from points to hours/days.".to_string(),
+        "  Weighted Change Score Status: \"ok\" (scored normally), \"partial\" (the diff was truncated, a fetch degraded, or a snapshot file failed to fetch -- the score likely understates the change), or \"unavailable\" (no usable diff/summary was found for this PR; Added/Removed render as \"N/A\", never 0, since 0 would misreport \"no effort\" as a fact rather than \"not measured\").".to_string(),
+        "  Required assessment caveat: This assessment excludes effort spent understanding existing behavior, investigating problems, analyzing impact, and designing the solution. Weighted change points are not recorded effort. Changes requiring substantial investigation or design may be significantly underestimated by a later conversion of these points to hours.".to_string(),
+        "  Other activities, such as verification execution, review, and external integration, are unknown unless supported by separate evidence or supplied effort. Their absence from a diff must never be interpreted as zero effort.".to_string(),
+        format!(
+            "  Model/version: coefficients are experimental and may change release to release; computed by model \"{}\", algorithm version {} (see weighted_loc::version) -- do not compare scores across releases with different values here.",
+            crate::weighted_loc::MODEL_ID,
+            crate::weighted_loc::ALGORITHM_VERSION,
+        ),
+    ]
+}
+
 fn legend_lines(header: &str, columns: &[(&'static str, &'static str)]) -> Vec<String> {
     let mut lines = vec![header.to_string()];
     for (label, desc) in columns {
         lines.push(format!("  {label}: {desc}"));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weighted_loc_legend_carries_the_required_assessment_caveat_verbatim() {
+        let text = weighted_loc_legend().join("\n");
+        assert!(text.contains(
+            "Weighted change points are not recorded effort. Changes requiring substantial \
+             investigation or design may be significantly underestimated by a later conversion \
+             of these points to hours."
+        ));
+        assert!(text.contains(
+            "Their absence from a diff must never be interpreted as zero effort."
+        ));
+    }
+
+    #[test]
+    fn weighted_loc_legend_states_units_and_heuristic_disclaimers() {
+        let text = weighted_loc_legend().join("\n");
+        assert!(text.contains("points, not person-hours/days"));
+        assert!(text.contains("heuristic, lexical"));
+        assert!(text.contains("experimental"));
+    }
+
+    #[test]
+    fn weighted_loc_legend_reports_model_and_algorithm_version_provenance() {
+        let text = weighted_loc_legend().join("\n");
+        assert!(text.contains(crate::weighted_loc::MODEL_ID));
+        assert!(text.contains(&crate::weighted_loc::ALGORITHM_VERSION.to_string()));
+    }
+
+    #[test]
+    fn report_legend_columns_documents_weighted_change_score() {
+        assert!(report_legend_columns()
+            .iter()
+            .any(|(label, _)| *label == "Weighted Change Score Added / Removed / Status"));
+    }
 }

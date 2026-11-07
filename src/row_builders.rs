@@ -5,8 +5,23 @@ use crate::pr_state::PrState;
 use crate::rows::{Row, RowType};
 use crate::stats::{PrDetail, Stats};
 
-pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
+pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_requested: bool) -> Row {
     let ls = pr.line_stats;
+    let wl = pr.weighted_loc.as_ref();
+    let weighted_loc_status = match (weighted_loc_requested, wl) {
+        (false, _) => None,
+        (true, None) => Some("unavailable".to_string()),
+        (true, Some(s)) => Some(
+            if s.completeness.fetch_failed
+                || s.completeness.diff_truncated
+                || !s.completeness.snapshot_fetch_failed_paths.is_empty()
+            {
+                "partial".to_string()
+            } else {
+                "ok".to_string()
+            },
+        ),
+    };
     Row {
         row_type: RowType::Pr,
         user: name.to_string(),
@@ -74,17 +89,22 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: wl.map(|s| s.added_points),
+        weighted_points_removed: wl.map(|s| s.removed_points),
+        weighted_loc_status,
     }
 }
 
 /// Same as `pr_row`, but for the separate "Open/WIP PRs" table (see
 /// `open_rows::build_open_rows`) -- identical field values, just tagged
 /// `RowType::OpenPr` instead of `RowType::Pr` so every renderer can place
-/// it in that table instead of the main Report one.
+/// it in that table instead of the main Report one. Open/WIP PRs never
+/// score weighted-loc (mirrors `file_churn`'s scope rule), so this always
+/// passes `false` regardless of whether `--weighted-loc` was requested.
 pub(crate) fn open_pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
     Row {
         row_type: RowType::OpenPr,
-        ..pr_row(name, repo, pr)
+        ..pr_row(name, repo, pr, false)
     }
 }
 
@@ -162,6 +182,9 @@ pub(crate) fn file_row(
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 
@@ -278,6 +301,9 @@ pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats:
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 
@@ -296,6 +322,7 @@ pub(crate) fn summary_row(
     merged: &Stats,
     closed: &Stats,
     line_stats: bool,
+    weighted_loc: bool,
 ) -> Row {
     let effort_prs = merged.prs + closed.prs;
     let effort_added = merged.added + closed.added;
@@ -367,6 +394,9 @@ pub(crate) fn summary_row(
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: weighted_loc.then_some(merged.weighted_points_added),
+        weighted_points_removed: weighted_loc.then_some(merged.weighted_points_removed),
+        weighted_loc_status: weighted_loc.then_some("ok".to_string()),
     }
 }
 
@@ -464,6 +494,9 @@ pub(crate) fn module_row(
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 
@@ -543,6 +576,9 @@ pub(crate) fn module_row_no_activity(module: &str) -> Row {
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 
@@ -620,6 +656,9 @@ pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 
@@ -705,5 +744,8 @@ pub(crate) fn loc_velocity_row(
         bucket_prs_merged: Some(prs_merged),
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }

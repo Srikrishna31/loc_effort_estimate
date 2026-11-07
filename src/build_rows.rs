@@ -12,6 +12,7 @@ pub(crate) fn build_rows(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     file_details: bool,
     line_stats: bool,
+    weighted_loc: bool,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
 
@@ -29,7 +30,15 @@ pub(crate) fn build_rows(
         // as a seemingly duplicated total row.
         let show_subtotals = per_repo.len() > 1;
         for (repo, repo_stats) in per_repo {
-            push_pr_and_file_rows(&mut rows, uuid, repo, &name, pr_details, file_details);
+            push_pr_and_file_rows(
+                &mut rows,
+                uuid,
+                repo,
+                &name,
+                pr_details,
+                file_details,
+                weighted_loc,
+            );
             if show_subtotals {
                 rows.push(summary_row(
                     RowType::Subtotal,
@@ -38,6 +47,7 @@ pub(crate) fn build_rows(
                     &repo_stats.merged,
                     &repo_stats.closed,
                     line_stats,
+                    weighted_loc,
                 ));
             }
             total_merged = accumulate(total_merged, &repo_stats.merged);
@@ -51,11 +61,12 @@ pub(crate) fn build_rows(
             &total_merged,
             &total_closed,
             line_stats,
+            weighted_loc,
         ));
     }
 
-    fill_missing_users(&mut rows, uuid_to_name, line_stats);
-    rows.push(compute_grand_total(&rows, line_stats));
+    fill_missing_users(&mut rows, uuid_to_name, line_stats, weighted_loc);
+    rows.push(compute_grand_total(&rows, line_stats, weighted_loc));
     rows
 }
 
@@ -69,6 +80,7 @@ fn push_pr_and_file_rows(
     name: &str,
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     file_details: bool,
+    weighted_loc: bool,
 ) {
     let Some(details) = pr_details.get_mut(uuid).and_then(|m| m.get_mut(repo)) else {
         return;
@@ -80,7 +92,7 @@ fn push_pr_and_file_rows(
             .then_with(|| b.merged_on.cmp(&a.merged_on))
     });
     for pr in details.iter() {
-        rows.push(pr_row(name, repo, pr));
+        rows.push(pr_row(name, repo, pr, weighted_loc));
         if file_details {
             for file in &pr.files {
                 rows.push(file_row(name, repo, pr.id, pr.state, file));
@@ -95,6 +107,7 @@ fn fill_missing_users(
     rows: &mut Vec<Row>,
     uuid_to_name: &HashMap<String, String>,
     line_stats: bool,
+    weighted_loc: bool,
 ) {
     let seen_users: HashSet<String> = rows
         .iter()
@@ -110,6 +123,7 @@ fn fill_missing_users(
                 &Stats::default(),
                 &Stats::default(),
                 line_stats,
+                weighted_loc,
             ));
         }
     }
@@ -119,7 +133,7 @@ fn fill_missing_users(
 /// ends with a single across-all-users figure. Pulled from
 /// `delivered_*`/`closed_*` (not the headline fields, which are already
 /// merged+closed combined) to avoid double-counting closed work.
-fn compute_grand_total(rows: &[Row], line_stats: bool) -> Row {
+fn compute_grand_total(rows: &[Row], line_stats: bool, weighted_loc: bool) -> Row {
     let mut grand_merged = Stats::default();
     let mut grand_closed = Stats::default();
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
@@ -145,6 +159,10 @@ fn compute_grand_total(rows: &[Row], line_stats: bool) -> Row {
         grand_closed.prs += r.closed_prs.unwrap_or(0);
         grand_closed.added += r.closed_lines_added.unwrap_or(0);
         grand_closed.removed += r.closed_lines_removed.unwrap_or(0);
+        if weighted_loc {
+            grand_merged.weighted_points_added += r.weighted_points_added.unwrap_or(0.0);
+            grand_merged.weighted_points_removed += r.weighted_points_removed.unwrap_or(0.0);
+        }
     }
     summary_row(
         RowType::GrandTotal,
@@ -153,6 +171,7 @@ fn compute_grand_total(rows: &[Row], line_stats: bool) -> Row {
         &grand_merged,
         &grand_closed,
         line_stats,
+        weighted_loc,
     )
 }
 
@@ -189,6 +208,7 @@ mod tests {
             removed_production: removed - test_removed,
             files: vec![],
             line_stats: None,
+            weighted_loc: None,
         }
     }
 
@@ -241,7 +261,7 @@ mod tests {
             .or_default()
             .insert("eve".to_string(), vec![pr_detail(2, 50, 5, 20, 2)]);
 
-        let rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false);
+        let rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false, false);
         let grand = rows.last().unwrap();
         assert!(matches!(grand.row_type, RowType::GrandTotal));
         assert_eq!(grand.lines_added_test, Some(50), "30 (Alice) + 20 (Bob)");

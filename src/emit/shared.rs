@@ -21,6 +21,19 @@ pub(super) fn has_open_file_rows(rows: &[Row]) -> bool {
     rows.iter().any(|r| matches!(r.row_type, RowType::OpenFile))
 }
 
+/// True if `rows` contains at least one row with a computed weighted
+/// change score (i.e. `--weighted-loc` was used). The main report table's
+/// "Weighted Change Score" columns are only ever populated on Pr/Subtotal/
+/// Total/GrandTotal rows when that flag was set, so when this is `false`
+/// every row would show an empty/"N/A" cell for them — noise with no
+/// meaning. Renderers use this to decide whether to include the columns
+/// at all, mirroring `has_file_rows`'s "File Status" gating. Open/WIP PRs
+/// never score weighted-loc (see `row_builders::open_pr_row`), so callers
+/// rendering that table pass `false` outright rather than calling this.
+pub(super) fn has_weighted_loc_rows(rows: &[Row]) -> bool {
+    rows.iter().any(|r| r.weighted_points_added.is_some())
+}
+
 /// Per-user serial number for each PR row, aligned index-for-index with
 /// `rows`: restarts at 1 for every new user (by `user` field) and
 /// increments only on `Pr` rows. `None` for every other row type (File/
@@ -60,9 +73,15 @@ pub(super) fn compute_serial_numbers(rows: &[Row]) -> Vec<Option<u64>> {
 /// end. `include_file_status` should be `has_file_rows(rows)` — callers
 /// drop the column entirely when the report has no file rows
 /// (`--file-details` wasn't used), since it would otherwise be blank on
-/// every row. Shared by `write_xlsx`, `render_markdown`, and
-/// `render_html` so the three stay in sync.
-pub(super) fn main_table_headers(include_file_status: bool) -> Vec<&'static str> {
+/// every row. `include_weighted_loc` should be `has_weighted_loc_rows(rows)`
+/// (always `false` for the separate Open/WIP PRs table, which never scores
+/// weighted-loc) — same drop-the-column-entirely rule, for the "Weighted
+/// Change Score" columns (`--weighted-loc`). Shared by `write_xlsx`,
+/// `render_markdown`, and `render_html` so the three stay in sync.
+pub(super) fn main_table_headers(
+    include_file_status: bool,
+    include_weighted_loc: bool,
+) -> Vec<&'static str> {
     let mut headers = vec!["S.No", "User", "Title / File"];
     if include_file_status {
         headers.push("File Status");
@@ -88,8 +107,15 @@ pub(super) fn main_table_headers(include_file_status: bool) -> Vec<&'static str>
         "Source Lines Removed",
         "Blank Lines Added",
         "Blank Lines Removed",
-        "Repo",
     ]);
+    if include_weighted_loc {
+        headers.extend_from_slice(&[
+            "Weighted Change Score Added",
+            "Weighted Change Score Removed",
+            "Weighted Change Score Status",
+        ]);
+    }
+    headers.push("Repo");
     headers
 }
 
@@ -97,13 +123,15 @@ pub(super) fn main_table_headers(include_file_status: bool) -> Vec<&'static str>
 /// strings, matching the table/CSV conventions), plus the raw PR URL (if
 /// any) so each renderer can turn the "Title / File" cell itself (index
 /// 2) into a hyperlink in its own link syntax, instead of a separate
-/// trailing link column. `include_file_status` must match whatever was
-/// passed to `main_table_headers` so cells line up with headers. `serial`
-/// should be the matching entry from `compute_serial_numbers(rows)`
-/// (`None` renders as a blank "S.No" cell, for non-PR rows).
+/// trailing link column. `include_file_status`/`include_weighted_loc`
+/// must match whatever was passed to `main_table_headers` so cells line
+/// up with headers. `serial` should be the matching entry from
+/// `compute_serial_numbers(rows)` (`None` renders as a blank "S.No" cell,
+/// for non-PR rows).
 pub(super) fn main_row_values(
     r: &Row,
     include_file_status: bool,
+    include_weighted_loc: bool,
     serial: Option<u64>,
 ) -> (Vec<String>, Option<String>) {
     let merged = if matches!(r.row_type, RowType::Pr | RowType::OpenPr) {
@@ -146,8 +174,15 @@ pub(super) fn main_row_values(
         opt_i64(r.source_lines_removed),
         opt_i64(r.blank_lines_added),
         opt_i64(r.blank_lines_removed),
-        r.repo.clone(),
     ]);
+    if include_weighted_loc {
+        cells.extend([
+            weighted_score_cell(r.weighted_points_added),
+            weighted_score_cell(r.weighted_points_removed),
+            r.weighted_loc_status.clone().unwrap_or_default(),
+        ]);
+    }
+    cells.push(r.repo.clone());
     (cells, r.pr_url.clone())
 }
 
@@ -562,6 +597,20 @@ pub(super) fn opt_f64(v: Option<f64>) -> String {
     v.map(|v| format!("{v:.2}")).unwrap_or_default()
 }
 
+/// Renders a "Weighted Change Score" cell: the value to 2 decimal places
+/// if present, or the literal text "N/A" for `None` -- unlike
+/// `opt_f64`'s blank-for-`None` convention, `None` here only ever happens
+/// on a row where the column is already known to be included (gated by
+/// `has_weighted_loc_rows`) but this particular PR's score is
+/// `weighted_loc_status == "unavailable"` (no usable diff/summary was
+/// found), so a blank cell would be indistinguishable from "zero effort"
+/// rather than "not computed for this PR" -- same rationale as
+/// `module_cell_i64`'s "N/A" for a no-activity module.
+pub(super) fn weighted_score_cell(v: Option<f64>) -> String {
+    v.map(|v| format!("{v:.2}"))
+        .unwrap_or_else(|| "N/A".to_string())
+}
+
 /// Renders a Module Summary numeric cell: the value if present, or the
 /// literal text "N/A" for a pre-seeded no-activity module row (see
 /// `Row::module_no_activity`/`ModuleSummaryEntry`) -- distinct from
@@ -601,7 +650,7 @@ mod tests {
 
     #[test]
     fn main_table_headers_returns_25_columns() {
-        let headers = main_table_headers(true);
+        let headers = main_table_headers(true, false);
         assert_eq!(headers.len(), 25);
         assert_eq!(headers[0], "S.No");
         assert_eq!(headers[1], "User");
@@ -613,7 +662,7 @@ mod tests {
 
     #[test]
     fn main_table_headers_omits_file_status_when_requested() {
-        let headers = main_table_headers(false);
+        let headers = main_table_headers(false, false);
         assert_eq!(headers.len(), 24);
         assert!(!headers.contains(&"File Status"));
         assert_eq!(headers[2], "Title / File");
@@ -622,9 +671,34 @@ mod tests {
     }
 
     #[test]
+    fn main_table_headers_adds_weighted_loc_columns_when_requested() {
+        let headers = main_table_headers(true, true);
+        assert_eq!(headers.len(), 28);
+        assert_eq!(
+            headers[headers.len() - 4],
+            "Weighted Change Score Added"
+        );
+        assert_eq!(
+            headers[headers.len() - 3],
+            "Weighted Change Score Removed"
+        );
+        assert_eq!(
+            headers[headers.len() - 2],
+            "Weighted Change Score Status"
+        );
+        assert_eq!(headers[headers.len() - 1], "Repo");
+    }
+
+    #[test]
+    fn main_table_headers_omits_weighted_loc_columns_by_default() {
+        let headers = main_table_headers(true, false);
+        assert!(!headers.iter().any(|h| h.contains("Weighted Change Score")));
+    }
+
+    #[test]
     fn main_row_values_pr_row_has_serial_and_trailing_repo() {
         let rows = sample_rows();
-        let (cells, pr_url) = main_row_values(&rows[0], true, Some(1));
+        let (cells, pr_url) = main_row_values(&rows[0], true, false, Some(1));
         assert_eq!(cells[0], "1");
         assert_eq!(cells[1], "Krishna Addepalli");
         assert_eq!(cells[2], "Fix sensor fusion race condition");
@@ -639,18 +713,46 @@ mod tests {
             .iter()
             .find(|r| matches!(r.row_type, RowType::Subtotal))
             .unwrap();
-        let (cells, _) = main_row_values(subtotal, true, None);
+        let (cells, _) = main_row_values(subtotal, true, false, None);
         assert_eq!(cells[0], "");
     }
 
     #[test]
     fn main_row_values_omits_file_status_cell_when_requested() {
         let rows = sample_rows();
-        let (cells, _) = main_row_values(&rows[0], false, Some(1));
+        let (cells, _) = main_row_values(&rows[0], false, false, Some(1));
         assert_eq!(cells.len(), 24);
         assert_eq!(cells[2], "Fix sensor fusion race condition");
         assert_eq!(cells[3], "2026-09-10");
         assert_eq!(cells[cells.len() - 1], "eve");
+    }
+
+    #[test]
+    fn main_row_values_includes_weighted_loc_cells_when_requested() {
+        let rows = sample_rows();
+        let mut pr = rows[0].clone();
+        pr.weighted_points_added = Some(12.5);
+        pr.weighted_points_removed = Some(3.0);
+        pr.weighted_loc_status = Some("ok".to_string());
+        let (cells, _) = main_row_values(&pr, true, true, Some(1));
+        assert_eq!(cells.len(), 28);
+        assert_eq!(cells[cells.len() - 4], "12.50");
+        assert_eq!(cells[cells.len() - 3], "3.00");
+        assert_eq!(cells[cells.len() - 2], "ok");
+        assert_eq!(cells[cells.len() - 1], "eve");
+    }
+
+    #[test]
+    fn main_row_values_renders_na_for_unavailable_weighted_loc_score() {
+        let rows = sample_rows();
+        let mut pr = rows[0].clone();
+        pr.weighted_points_added = None;
+        pr.weighted_points_removed = None;
+        pr.weighted_loc_status = Some("unavailable".to_string());
+        let (cells, _) = main_row_values(&pr, true, true, Some(1));
+        assert_eq!(cells[cells.len() - 4], "N/A");
+        assert_eq!(cells[cells.len() - 3], "N/A");
+        assert_eq!(cells[cells.len() - 2], "unavailable");
     }
 
     #[test]

@@ -11,14 +11,8 @@
 
 /// Stable identifier for this scoring model, distinct from its version
 /// number, so a future unrelated model could coexist without ambiguity.
-///
-/// `#[allow(dead_code)]`: unused until Phase 8 (`WeightedLocSummary`
-/// provenance) and Phase 10 (cache fingerprint) start consuming it --
-/// remove the allow once they do.
-#[allow(dead_code)]
 pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 
 /// Bump on any scoring-semantics change (see module docs). Starts at 1 for
 /// the initial implementation described in `WEIGHTED_LOC_PLAN_UPDATED.md`.
-#[allow(dead_code)]
 pub(crate) const ALGORITHM_VERSION: u32 = 1;

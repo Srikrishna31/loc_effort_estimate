@@ -65,6 +65,15 @@ pub(crate) struct MatchedPr {
     /// Churn Files' denominator. Empty string if Bitbucket ever omits it
     /// (defensive default, same convention as `title`/`created_on` above).
     pub(crate) dest_commit_hash: String,
+    /// The PR's `source.commit.hash` from the list response -- the
+    /// commit the source branch pointed to when the PR was raised, i.e.
+    /// the tip `fetch_pr_diff`'s direct two-dot diff is computed from.
+    /// Comes free with the PR list response (no extra API call); used
+    /// only for `--weighted-loc`'s `ComparisonIdentity` provenance
+    /// (`weighted_loc::DiffAnalysisInput::source_commit_hash`), never for
+    /// fetching anything itself. Empty string if Bitbucket ever omits it
+    /// (defensive default, same convention as `dest_commit_hash` above).
+    pub(crate) source_commit_hash: String,
 }
 
 /// Bitbucket Cloud's web (not API) URL for a pull request, so a reader can

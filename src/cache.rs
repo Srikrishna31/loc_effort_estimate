@@ -1,5 +1,6 @@
 use crate::bitbucket::DiffstatFile;
 use crate::comments::LineStatsFile;
+use crate::weighted_loc::WeightedLocSummary;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,6 +14,15 @@ use std::path::Path;
 /// populated independently (only when --line-stats is used) and is absent
 /// from entries written by a run that didn't request it.
 ///
+/// `weighted_loc` is populated independently too (only when
+/// `--weighted-loc` is used), but unlike `files`/`line_stats` its
+/// presence alone is **not** sufficient for a cache hit: a stored
+/// `WeightedLocCacheEntry`'s `config_fingerprint`/`algorithm_version`
+/// must also match the current run's (see `cached_weighted_loc`), since a
+/// weighted-loc score can go stale from a config edit or an algorithm
+/// version bump, not just from `--exclude`-style filtering (which
+/// `files`/`line_stats` re-derive on every load regardless).
+///
 /// `Legacy` matches the old v1 format (`[added, removed]`) produced by
 /// earlier versions of this tool; entries in that shape are treated as a
 /// cache miss (see `cached_files`) rather than an error, so an old cache
@@ -25,8 +35,25 @@ pub enum CacheEntry {
         files: Vec<DiffstatFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line_stats: Option<Vec<LineStatsFile>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weighted_loc: Option<Box<WeightedLocCacheEntry>>,
     },
     Legacy(i64, i64),
+}
+
+/// `--weighted-loc`'s cached scoring result, alongside the exact
+/// `config_fingerprint`/`algorithm_version` it was computed against --
+/// see `CacheEntry`'s own doc comment for why this pair (not just key
+/// presence) gates a cache hit. Duplicates `summary`'s own
+/// `config_fingerprint`/`algorithm_version` fields deliberately, so
+/// `cached_weighted_loc` can reject a stale entry without needing any
+/// other context about "what the current run's effective config is"
+/// beyond the two values it's already given.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct WeightedLocCacheEntry {
+    pub(crate) summary: WeightedLocSummary,
+    pub(crate) config_fingerprint: u64,
+    pub(crate) algorithm_version: u32,
 }
 
 pub type Cache = HashMap<String, CacheEntry>;
@@ -63,9 +90,13 @@ pub fn cached_files(cache: &Cache, cache_key: &str) -> Option<Vec<DiffstatFile>>
 }
 
 pub fn store_cache_files(cache: &mut Cache, cache_key: String, files: Vec<DiffstatFile>) {
-    let line_stats = match cache.get(&cache_key) {
-        Some(CacheEntry::V2 { line_stats, .. }) => line_stats.clone(),
-        _ => None,
+    let (line_stats, weighted_loc) = match cache.get(&cache_key) {
+        Some(CacheEntry::V2 {
+            line_stats,
+            weighted_loc,
+            ..
+        }) => (line_stats.clone(), weighted_loc.clone()),
+        _ => (None, None),
     };
     cache.insert(
         cache_key,
@@ -73,6 +104,7 @@ pub fn store_cache_files(cache: &mut Cache, cache_key: String, files: Vec<Diffst
             v: 2,
             files,
             line_stats,
+            weighted_loc,
         },
     );
 }
@@ -112,6 +144,63 @@ pub fn store_cache_line_stats(
                     v: 2,
                     files: Vec::new(),
                     line_stats: Some(line_stats),
+                    weighted_loc: None,
+                },
+            );
+        }
+    }
+}
+
+/// Returns the cached `--weighted-loc` summary for `cache_key` if present
+/// *and* still fresh against the current run's `config_fingerprint`/
+/// `ALGORITHM_VERSION` -- a mismatch on either (a config edit, an
+/// algorithm version bump, or a legacy/absent entry) is a cache miss, per
+/// `CacheEntry`'s own doc comment, never a silently-reused stale score.
+pub(crate) fn cached_weighted_loc(
+    cache: &Cache,
+    cache_key: &str,
+    config_fingerprint: u64,
+) -> Option<WeightedLocSummary> {
+    match cache.get(cache_key) {
+        Some(CacheEntry::V2 {
+            v: 2,
+            weighted_loc: Some(entry),
+            ..
+        }) if entry.config_fingerprint == config_fingerprint
+            && entry.algorithm_version == crate::weighted_loc::ALGORITHM_VERSION =>
+        {
+            Some(entry.summary.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Attach a `--weighted-loc` summary to an existing v2 cache entry for
+/// `cache_key`, creating a bare one first if diffstat hasn't been cached
+/// for it yet -- mirrors `store_cache_line_stats`.
+pub(crate) fn store_cache_weighted_loc(
+    cache: &mut Cache,
+    cache_key: String,
+    summary: WeightedLocSummary,
+    config_fingerprint: u64,
+) {
+    let entry = WeightedLocCacheEntry {
+        summary,
+        config_fingerprint,
+        algorithm_version: crate::weighted_loc::ALGORITHM_VERSION,
+    };
+    match cache.get_mut(&cache_key) {
+        Some(CacheEntry::V2 { weighted_loc, .. }) => {
+            *weighted_loc = Some(Box::new(entry));
+        }
+        _ => {
+            cache.insert(
+                cache_key,
+                CacheEntry::V2 {
+                    v: 2,
+                    files: Vec::new(),
+                    line_stats: None,
+                    weighted_loc: Some(Box::new(entry)),
                 },
             );
         }

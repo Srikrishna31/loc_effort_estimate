@@ -52,9 +52,19 @@ classDiagram
     +added_production/removed_production: i64
     +files: Vec~DiffstatFile~
     +line_stats: Option~LineStatsSummary~
+    +weighted_loc: Option~WeightedLocSummary~
   }
   PrDetail --> PrState
   PrDetail "1" o-- "0..*" DiffstatFile : files
+  PrDetail "1" o-- "0..1" WeightedLocSummary : weighted_loc
+
+  class WeightedLocSummary {
+    +added_points: f64
+    +removed_points: f64
+    +completeness: Completeness
+    +by_artifact: HashMap
+  }
+  note for WeightedLocSummary "Optional --weighted-loc: heuristic, lexical effort-proxy score (points, not hours) over the PR's diff -- see weighted_loc/mod.rs. None unless --weighted-loc was requested, or the score failed entirely."
 
   class DiffstatFile {
     +path: String
@@ -73,6 +83,7 @@ classDiagram
     +comment_added/comment_removed: i64
     +source_added/source_removed: i64
     +blank_added/blank_removed: i64
+    +weighted_points_added/weighted_points_removed: f64
     +total_change() i64
   }
 
@@ -109,6 +120,8 @@ classDiagram
     +module_no_activity: bool
     +month: Option~String~
     +monthly_opened_prs/monthly_merged_prs: Option~u64~
+    +weighted_points_added/removed: Option~f64~
+    +weighted_loc_status: Option~String~
   }
 
   class RowType {

@@ -25,6 +25,7 @@ use crate::resolve_users::resolve_users;
 use crate::rows::Row;
 use crate::scan::{scan_all_open_repos, scan_all_repos};
 use crate::stats::{PrDetail, RepoStats};
+use crate::weighted_loc::WeightedLocConfig;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -75,6 +76,11 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
     // design this pool size matches.
     let pool = ThreadPool::new(crate::fetch::MAX_WORKERS);
 
+    // Weighted-loc (`--weighted-loc`) is a CLI-report-only feature for
+    // now, same as High-Churn Files above -- the dashboard refresh path
+    // never scores/persists it.
+    let weighted_loc = WeightedLocConfig::disabled();
+
     scan_all_repos(
         client,
         &config.workspace,
@@ -96,6 +102,7 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         // for now -- the dashboard refresh path never fetches/persists
         // pre-PR file content.
         false,
+        &weighted_loc,
         &pool,
         1,
         |_cache| Ok(()),
@@ -115,7 +122,7 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         }
     }
 
-    let mut rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false);
+    let mut rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false, false);
 
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
     let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();

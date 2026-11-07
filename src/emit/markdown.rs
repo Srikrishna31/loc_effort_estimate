@@ -5,12 +5,13 @@
 //! way to draw one).
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, module_legend_columns,
-    open_prs_legend_columns, report_legend_columns,
+    open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, has_open_file_rows, main_row_values, main_table_headers,
-    module_cell_i64, module_cell_u64, module_summary_headers, module_summary_rows,
+    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
+    main_row_values, main_table_headers, module_cell_i64, module_cell_u64, module_summary_headers,
+    module_summary_rows,
 };
 use crate::rows::{Row, RowType};
 
@@ -64,6 +65,25 @@ fn md_legend_section(columns: &[(&'static str, &'static str)]) -> String {
     out.push_str(&md_table_header(&["Column", "Meaning"]));
     for (label, desc) in columns {
         out.push_str(&format!("| {} | {} |\n", md_escape(label), md_escape(desc)));
+    }
+    out
+}
+
+/// Appends the `--weighted-loc` disclaimer (caveat, unit, heuristic, and
+/// model/version provenance) directly under the Report table's own
+/// "### Legend" section, as plain paragraph lines rather than a second
+/// "### Legend" heading -- the "Weighted Change Score" columns already
+/// have a one-line entry in `report_legend_columns`'s Column/Meaning
+/// table, so this is a continuation of that same section, not a new one.
+fn md_weighted_loc_notice(rows: &[Row]) -> String {
+    if !has_weighted_loc_rows(rows) {
+        return String::new();
+    }
+    let mut out = String::new();
+    out.push('\n');
+    for line in weighted_loc_legend() {
+        out.push_str(&md_escape(&line));
+        out.push_str("  \n");
     }
     out
 }
@@ -220,13 +240,17 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
     // section is dropped here entirely rather than falling back to a
     // plain table.
     out.push_str("\n## Report\n\n");
-    out.push_str(&md_table_header(&main_table_headers(include_file_status)));
+    let include_weighted_loc = has_weighted_loc_rows(rows);
+    out.push_str(&md_table_header(&main_table_headers(
+        include_file_status,
+        include_weighted_loc,
+    )));
     for (r, serial) in rows
         .iter()
         .zip(serials.iter())
         .filter(|(r, _)| is_report_row(r))
     {
-        let (cells, pr_url) = main_row_values(r, include_file_status, *serial);
+        let (cells, pr_url) = main_row_values(r, include_file_status, include_weighted_loc, *serial);
         let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
         // "Title / File" is cell index 2; when a PR URL exists, make the
         // title itself the clickable link straight through to Bitbucket,
@@ -237,6 +261,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         out.push_str(&format!("| {} |\n", cell_strs.join(" | ")));
     }
     out.push_str(&md_legend_section(&report_legend_columns()));
+    out.push_str(&md_weighted_loc_notice(rows));
 
     let open_include_file_status = has_open_file_rows(rows);
     let open_rows: Vec<&Row> = rows
@@ -256,6 +281,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         out.push_str("\n## Open/WIP PRs\n\n");
         out.push_str(&md_table_header(&main_table_headers(
             open_include_file_status,
+            false,
         )));
         for (r, serial) in rows.iter().zip(serials.iter()).filter(|(r, _)| {
             matches!(
@@ -267,7 +293,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
                     | RowType::OpenGrandTotal
             )
         }) {
-            let (cells, pr_url) = main_row_values(r, open_include_file_status, *serial);
+            let (cells, pr_url) = main_row_values(r, open_include_file_status, false, *serial);
             let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
             if let Some(url) = pr_url {
                 cell_strs[2] = format!("[{}]({url})", cell_strs[2]);

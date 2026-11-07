@@ -14,12 +14,12 @@ mod tests;
 
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
-    module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
 };
 use super::shared::{
-    compute_serial_numbers, has_file_rows, has_open_file_rows, main_table_headers,
-    module_summary_headers, module_summary_rows, monthly_trend_headers, monthly_trend_rows,
-    pareto_sort_and_accumulate,
+    compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
+    main_table_headers, module_summary_headers, module_summary_rows, monthly_trend_headers,
+    monthly_trend_rows, pareto_sort_and_accumulate,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -82,9 +82,10 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     // with no file rows it would be blank on every row, so drop the column
     // entirely rather than show empty noise.
     let include_file_status = has_file_rows(rows);
+    let include_weighted_loc = has_weighted_loc_rows(rows);
     let serials = compute_serial_numbers(rows);
 
-    let headers = main_table_headers(include_file_status);
+    let headers = main_table_headers(include_file_status, include_weighted_loc);
     for (col, h) in headers.iter().enumerate() {
         worksheet.write_with_format(0, col as u16, *h, &header_fmt)?;
     }
@@ -92,9 +93,12 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     // Column indices of "S.No" (0), "User" (1), and "Title / File" (2) are
     // fixed; "File Status" (3) is present only when `include_file_status`.
     // Everything from "Merged On" onward is computed off `base`, and
-    // "Repo" trails every other column (see `main_table_headers`).
+    // "Repo" trails every other column (see `main_table_headers`), after
+    // the optional "Weighted Change Score" columns.
     let file_status_col: u16 = 3;
     let base: u16 = if include_file_status { 4 } else { 3 };
+    let weighted_loc_col_count: u16 = if include_weighted_loc { 3 } else { 0 };
+    let repo_col = base + 20 + weighted_loc_col_count;
 
     // `Module` rows have no user/repo/PR data -- they belong on their own
     // "Module Summary" sheet below, not this one. `Open*` rows belong on
@@ -195,7 +199,18 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         write_cell_opt_i64(worksheet, row, base + 17, r.source_lines_removed, fmt)?;
         write_cell_opt_i64(worksheet, row, base + 18, r.blank_lines_added, fmt)?;
         write_cell_opt_i64(worksheet, row, base + 19, r.blank_lines_removed, fmt)?;
-        write_cell_str(worksheet, row, base + 20, &r.repo, fmt)?;
+        if include_weighted_loc {
+            write_cell_opt_f64(worksheet, row, base + 20, r.weighted_points_added, fmt)?;
+            write_cell_opt_f64(worksheet, row, base + 21, r.weighted_points_removed, fmt)?;
+            write_cell_opt_str(
+                worksheet,
+                row,
+                base + 22,
+                r.weighted_loc_status.as_deref(),
+                fmt,
+            )?;
+        }
+        write_cell_str(worksheet, row, repo_col, &r.repo, fmt)?;
     }
 
     let mut widths: Vec<f64> = vec![8.0, 20.0, 50.0];
@@ -206,22 +221,34 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         12.0, 10.0, 12.0, 14.0, 10.0, 12.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 12.0, 12.0,
         12.0, 12.0, 12.0, 12.0, 12.0,
     ]);
+    if include_weighted_loc {
+        widths.extend_from_slice(&[14.0, 14.0, 14.0]);
+    }
+    widths.push(12.0); // Repo
     for (col, w) in widths.iter().enumerate() {
         worksheet.set_column_width(col as u16, *w)?;
     }
 
     // This sheet's own Legend block, offset a couple of blank rows below
-    // the table and well to the right of every real data column (col 27
-    // clears "Repo", the last of up to 25 columns, with room to spare) so
-    // it never shares a column with (and can't have its width clobbered
-    // by) the table itself.
+    // the table and well to the right of every real data column (col 30
+    // clears "Repo" even with "Weighted Change Score" columns present --
+    // up to 28 real columns -- with room to spare) so it never shares a
+    // column with (and can't have its width clobbered by) the table
+    // itself.
     write_xlsx_legend_block(
         worksheet,
         next_sheet_row + 2,
-        27,
+        30,
         &header_fmt,
         &report_legend_columns(),
     )?;
+    if include_weighted_loc {
+        write_xlsx_weighted_loc_notice(
+            worksheet,
+            next_sheet_row + 2 + report_legend_columns().len() as u32 + 3,
+            30,
+        )?;
+    }
 
     write_open_prs_sheet(
         &mut workbook,
@@ -279,7 +306,7 @@ fn write_open_prs_sheet(
     let include_file_status = has_open_file_rows(rows);
     let serials = compute_serial_numbers(rows);
 
-    let headers = main_table_headers(include_file_status);
+    let headers = main_table_headers(include_file_status, false);
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
     }
@@ -404,6 +431,23 @@ fn write_xlsx_legend_block(
     }
     sheet.set_column_width(start_col, 42.0)?;
     sheet.set_column_width(start_col + 1, 110.0)?;
+    Ok(())
+}
+
+/// Appends the `--weighted-loc` disclaimer (caveat, unit, heuristic, and
+/// model/version provenance) a couple of rows below a sheet's own
+/// "Legend" block, as plain single-cell lines rather than a second
+/// Column/Meaning table -- mirrors `markdown::md_weighted_loc_notice`'s
+/// placement rationale. Only the "LOC Report" sheet calls this; the
+/// Open-WIP PRs sheet never carries weighted-loc data.
+fn write_xlsx_weighted_loc_notice(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    start_row: u32,
+    start_col: u16,
+) -> Result<()> {
+    for (idx, line) in weighted_loc_legend().iter().enumerate() {
+        sheet.write(start_row + idx as u32, start_col, line.as_str())?;
+    }
     Ok(())
 }
 

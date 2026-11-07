@@ -9,8 +9,11 @@ use crate::comments::{CommentStyleTable, parse_unified_diff_line_stats, summariz
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::MatchedPr;
 use crate::progress::{progress, progress_done, verbose};
-use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats};
+use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats, apply_weighted_loc};
 use crate::summarize::summarize_diffstat;
+use crate::weighted_loc::{
+    score_pr_diff, ComparisonMode, DiffAnalysisInput, InputCompleteness, WeightedLocConfig,
+};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
@@ -330,10 +333,8 @@ pub(crate) fn fetch_churn_file_content(
 /// (`status == "added"`) is skipped entirely -- its original content is 0
 /// by construction, no fetch needed.
 ///
-/// Not wired into `scan.rs`/CLI yet -- that's Phase 10's job, same
-/// "dead code until wired" pattern every prior weighted-loc phase has
-/// used; exercised directly by this module's own tests until then.
-#[allow(dead_code)]
+/// Called from `fetch_weighted_loc` below, once per PR, after that PR's
+/// diff text is already in hand.
 pub(crate) fn fetch_weighted_loc_snapshots(
     client: &BitbucketClient,
     workspace: &str,
@@ -379,6 +380,165 @@ pub(crate) fn fetch_weighted_loc_snapshots(
         snapshots.insert(fetch_path, content);
     }
     Ok(snapshots)
+}
+
+/// Phase 10: the real `--weighted-loc` orchestrator -- fetches each PR's
+/// full diff (same endpoint as `fetch_line_stats`, its own cache entry),
+/// then that PR's pre-PR file snapshots (`fetch_weighted_loc_snapshots`),
+/// assembles a `DiffAnalysisInput`, and calls the pure `score_pr_diff`
+/// scorer, folding the result into `results`/`pr_details` via
+/// `apply_weighted_loc` -- mirrors `fetch_line_stats`'s cache-then-fetch
+/// shape, with one extra per-PR step (the snapshot fetch) that
+/// `fetch_line_stats` doesn't need.
+///
+/// Diff-text fetches run concurrently across all to-fetch PRs first (one
+/// wave, like `fetch_line_stats`); each PR's snapshot fetch and scoring
+/// then happens in a second, per-PR pass, since `fetch_weighted_loc_snapshots`
+/// itself already parallelizes across that one PR's files on `pool`.
+///
+/// A PR whose diffstat entries aren't in `pr_details` yet (should not
+/// happen in practice -- `fetch_diffstats` always runs first in both
+/// `scan_repo` and `scan_open_repo`) is scored with an empty file list
+/// rather than skipped outright: `score_pr_diff` still produces a valid
+/// summary from `diff_text` alone, just with every file's original line
+/// count unknown (`BaselineScope::files_with_unknown_original`) instead
+/// of silently dropping the PR from weighted-loc output entirely.
+///
+/// A PR whose diff fails to parse or score (`WeightedLocError`) is
+/// logged and left with `PrDetail::weighted_loc == None` -- never a
+/// silent `Some(score: 0)` -- so this one PR's failure never aborts the
+/// whole repo scan.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_weighted_loc(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo: &str,
+    matched_prs: &[MatchedPr],
+    exclude_matcher: &ExcludeMatcher,
+    test_matcher: &ExcludeMatcher,
+    comment_styles: &CommentStyleTable,
+    config: &WeightedLocConfig,
+    cache: &mut Cache,
+    results: &mut HashMap<String, HashMap<String, RepoStats>>,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    pool: &ThreadPool,
+) -> Result<()> {
+    let mut to_fetch: Vec<MatchedPr> = Vec::new();
+    for mp in matched_prs.iter().cloned() {
+        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        if let Some(summary) = cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint) {
+            apply_weighted_loc(
+                results,
+                pr_details,
+                &mp.author_uuid,
+                repo,
+                mp.pr_id,
+                mp.state,
+                summary,
+            );
+        } else {
+            to_fetch.push(mp);
+        }
+    }
+
+    if to_fetch.is_empty() {
+        return Ok(());
+    }
+    let (tx, rx) = mpsc::channel();
+    let total = to_fetch.len();
+
+    for mp in to_fetch {
+        let client = client.clone();
+        let workspace_s = workspace.to_string();
+        let repo_s = repo.to_string();
+        let tx = tx.clone();
+        pool.execute(move || {
+            let fetch_start = Instant::now();
+            let result = client.fetch_pr_diff(&workspace_s, &repo_s, mp.pr_id);
+            let elapsed = fetch_start.elapsed().as_secs_f64();
+            let _ = tx.send((mp, result, elapsed));
+        });
+    }
+    drop(tx);
+
+    let mut done_count = 0usize;
+    for (mp, result, elapsed) in rx {
+        let diff_text = result?;
+        verbose(&format!(
+            "  [{repo}] PR {} weighted-loc diff fetched in {elapsed:.2}s",
+            mp.pr_id
+        ));
+
+        let files = pr_details
+            .get(&mp.author_uuid)
+            .and_then(|m| m.get(repo))
+            .and_then(|v| v.iter().find(|p| p.id == mp.pr_id))
+            .map(|p| p.files.clone())
+            .unwrap_or_default();
+
+        let snapshot_start = Instant::now();
+        let original_snapshots =
+            fetch_weighted_loc_snapshots(client, workspace, repo, &mp.dest_commit_hash, &files, pool)?;
+        verbose(&format!(
+            "  [{repo}] PR {} weighted-loc snapshots fetched in {:.2}s",
+            mp.pr_id,
+            snapshot_start.elapsed().as_secs_f64()
+        ));
+
+        let input = DiffAnalysisInput {
+            diff_text,
+            workspace: workspace.to_string(),
+            repo: repo.to_string(),
+            pr_id: mp.pr_id,
+            source_commit_hash: mp.source_commit_hash.clone(),
+            dest_commit_hash: mp.dest_commit_hash.clone(),
+            comparison_mode: ComparisonMode::DirectDiff,
+            original_snapshots,
+            completeness: InputCompleteness::default(),
+        };
+
+        match score_pr_diff(
+            &input,
+            comment_styles,
+            &config.complexity_styles,
+            &config.tag_patterns,
+            test_matcher,
+            exclude_matcher,
+            &config.weights,
+        ) {
+            Ok(summary) => {
+                let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+                cache::store_cache_weighted_loc(
+                    cache,
+                    cache_key,
+                    summary.clone(),
+                    config.config_fingerprint,
+                );
+                apply_weighted_loc(
+                    results,
+                    pr_details,
+                    &mp.author_uuid,
+                    repo,
+                    mp.pr_id,
+                    mp.state,
+                    summary,
+                );
+            }
+            Err(err) => {
+                verbose(&format!(
+                    "  [{repo}] PR {} weighted-loc scoring skipped: {err}",
+                    mp.pr_id
+                ));
+            }
+        }
+
+        done_count += 1;
+        progress(&format!(
+            "  [{repo}] weighted-loc scored: {done_count}/{total}"
+        ));
+    }
+    progress_done();
+    Ok(())
 }
 
 #[cfg(test)]

@@ -137,6 +137,7 @@ mod tests {
             removed_production: 0,
             files,
             line_stats: None,
+            weighted_loc: None,
         }
     }
 

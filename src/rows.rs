@@ -260,4 +260,21 @@ pub struct Row {
     /// files (never `None`/skipped there -- explicit user instruction).
     /// `None` only when `pre_pr_lines` itself is `None` (fetch failure).
     pub churn_pct: Option<f64>,
+    /// Set only when `--weighted-loc` was requested for this run; the
+    /// compatibility rollup of `WeightedLocSummary::added_points` (a `Pr`
+    /// row) or the merged-only aggregate from `Stats::weighted_points_added`
+    /// (subtotal/total/grand_total rows) -- unit is points, not physical
+    /// lines, see `weighted_loc/mod.rs`'s module doc. `None` when
+    /// `--weighted-loc` wasn't requested, or (on a `Pr` row) when this PR's
+    /// score failed (see `weighted_loc_status` below).
+    pub weighted_points_added: Option<f64>,
+    pub weighted_points_removed: Option<f64>,
+    /// Set alongside `weighted_points_added`/`weighted_points_removed`:
+    /// `"ok"` (scored cleanly), `"partial"` (scored, but
+    /// `WeightedLocSummary::completeness` flagged a truncated/failed fetch
+    /// or a snapshot lookup failure for at least one file), or
+    /// `"unavailable"` (`--weighted-loc` was requested but this PR's score
+    /// could not be computed at all -- e.g. the diff fetch itself failed).
+    /// `None` when `--weighted-loc` wasn't requested for this run at all.
+    pub weighted_loc_status: Option<String>,
 }

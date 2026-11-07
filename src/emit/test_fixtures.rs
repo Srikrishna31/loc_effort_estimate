@@ -74,6 +74,9 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
+        weighted_points_added: None,
+        weighted_points_removed: None,
+        weighted_loc_status: None,
     }
 }
 

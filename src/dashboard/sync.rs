@@ -132,6 +132,7 @@ mod tests {
             removed_production: removed,
             files: vec![],
             line_stats: None,
+            weighted_loc: None,
         }
     }
 
@@ -140,7 +141,7 @@ mod tests {
         let merged = pr_detail(1, PrState::Merged, 20, 5);
         let open = pr_detail(2, PrState::Open, 10, 0);
         let rows = vec![
-            pr_row("Alice", "eve", &merged),
+            pr_row("Alice", "eve", &merged, false),
             open_pr_row("Alice", "eve", &open),
             summary_row(
                 RowType::Total,
@@ -148,6 +149,7 @@ mod tests {
                 "TOTAL",
                 &Stats::default(),
                 &Stats::default(),
+                false,
                 false,
             ),
         ];
@@ -167,7 +169,7 @@ mod tests {
         // A Pr-typed row should always carry a pr_id in practice, but this
         // guards the filter_map's None-skip path explicitly rather than
         // relying on that invariant holding forever.
-        let mut row = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 1, 0));
+        let mut row = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 1, 0), false);
         row.pr_id = None;
         let records = rows_to_pr_records(&[row], "2026-01-02T00:00:00Z");
         assert!(records.is_empty());
@@ -186,13 +188,14 @@ mod tests {
 
         let merged = pr_detail(1, PrState::Merged, 20, 5);
         let rows = vec![
-            pr_row("Alice", "eve", &merged),
+            pr_row("Alice", "eve", &merged, false),
             summary_row(
                 RowType::Total,
                 "Alice",
                 "TOTAL",
                 &Stats::default(),
                 &Stats::default(),
+                false,
                 false,
             ),
         ];
@@ -212,7 +215,7 @@ mod tests {
     #[test]
     fn sync_rows_blocking_round_trips() {
         let (path, url) = temp_db_url("bb_loc_report_test_sync_rows_blocking.sqlite");
-        let rows = vec![pr_row("Bob", "eve", &pr_detail(7, PrState::Closed, 3, 1))];
+        let rows = vec![pr_row("Bob", "eve", &pr_detail(7, PrState::Closed, 3, 1), false)];
 
         let count = sync_rows_blocking(&url, "aevainc", &rows).unwrap();
         assert_eq!(count, 1);

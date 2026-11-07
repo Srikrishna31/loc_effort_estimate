@@ -46,6 +46,7 @@ use stats::{PrDetail, RepoStats};
 use std::collections::HashMap;
 use std::time::Instant;
 use threadpool::ThreadPool;
+use weighted_loc::{EffortWeights, WeightedLocConfig};
 
 fn main() {
     if let Err(e) = run() {
@@ -105,6 +106,13 @@ fn run() -> Result<()> {
     };
     let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
 
+    let effort_weights = match config.effort_weights.clone() {
+        Some(over) => over.apply_to(EffortWeights::default()),
+        None => EffortWeights::default(),
+    };
+    let weighted_loc = WeightedLocConfig::new(args.weighted_loc, effort_weights)
+        .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
+
     let mut cache = cache::load_cache(args.cache.as_deref())?;
 
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(&client, &config)?;
@@ -145,6 +153,7 @@ fn run() -> Result<()> {
         &mut pr_details,
         args.line_stats,
         args.file_churn,
+        &weighted_loc,
         &pool,
         args.repo_concurrency,
         |cache| cache::save_cache(args.cache.as_deref(), cache),
@@ -170,6 +179,7 @@ fn run() -> Result<()> {
         &mut pr_details,
         args.file_details,
         args.line_stats,
+        args.weighted_loc,
     );
 
     if !args.no_module_summary {

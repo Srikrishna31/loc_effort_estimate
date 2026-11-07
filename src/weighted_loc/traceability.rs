@@ -57,7 +57,22 @@ impl CompiledTagPatterns {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self { regexes })
     }
+}
 
+impl Default for CompiledTagPatterns {
+    /// No patterns configured -- `EffortWeights::default()`'s own
+    /// default ("traceability scoring is off"), and
+    /// `WeightedLocConfig::disabled()`'s fallback for scan paths that
+    /// must never run `--weighted-loc` regardless of the CLI flag.
+    /// Infallible, unlike `new`, since there are no patterns to compile.
+    fn default() -> Self {
+        Self {
+            regexes: Vec::new(),
+        }
+    }
+}
+
+impl CompiledTagPatterns {
     pub(crate) fn is_empty(&self) -> bool {
         self.regexes.is_empty()
     }

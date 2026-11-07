@@ -32,7 +32,7 @@ mod types;
 mod version;
 
 #[allow(unused_imports)] // re-exported for use starting Phase 10 (fetch_weighted_loc calls this)
-pub(crate) use summary::score_pr_diff;
+pub(crate) use summary::{hash_weights, score_pr_diff};
 
 #[allow(unused_imports)] // re-exported for use once later phases consume them
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
@@ -76,3 +76,66 @@ pub(crate) use types::{
     ComparisonMode, DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence,
     MovePairing, RawCounts, WeightedLocError, WeightedLocSummary,
 };
+
+/// Bundled scan-time extras `--weighted-loc` needs beyond what `scan.rs`
+/// already threads through every repo scan (`comment_styles`,
+/// `test_matcher`, `exclude_matcher`): built once in `main.rs`/
+/// `dashboard::refresh` so every repo/PR this run scores shares one
+/// compiled `ComplexityStyleTable`/`CompiledTagPatterns` instance and one
+/// pre-computed cache fingerprint, instead of threading
+/// `ComplexityStyleTable`/`CompiledTagPatterns`/`EffortWeights`/a
+/// `weighted_loc: bool` as four separate raw parameters through
+/// `scan::ScanRepoFn` (Phase 10 plan-mode design call, approved over the
+/// 4-raw-param alternative).
+#[derive(Debug)]
+pub(crate) struct WeightedLocConfig {
+    /// `--weighted-loc` itself; always `false` on scan paths that must
+    /// never run `fetch_weighted_loc` regardless of the CLI flag (Open/
+    /// WIP PRs, `dashboard::refresh`) -- see `Self::disabled`.
+    pub(crate) enabled: bool,
+    pub(crate) weights: EffortWeights,
+    pub(crate) complexity_styles: ComplexityStyleTable,
+    pub(crate) tag_patterns: CompiledTagPatterns,
+    /// `hash_weights(&weights)`, precomputed once here rather than
+    /// per PR -- `cache::cached_weighted_loc`'s invalidation check
+    /// against a stored entry's `config_fingerprint`.
+    pub(crate) config_fingerprint: u64,
+}
+
+impl WeightedLocConfig {
+    /// Fallible only because `tag_patterns` compiles user-supplied
+    /// regexes (`EffortWeights::traceability_tag_patterns`) -- a bad
+    /// pattern is reported once here (same place `config::load_config`
+    /// reports other `effort_weights` problems), never discovered lazily
+    /// mid-scan. Called once per run regardless of `enabled`, so a bad
+    /// pattern is still caught even on a run that didn't pass
+    /// `--weighted-loc` this time.
+    pub(crate) fn new(enabled: bool, weights: EffortWeights) -> Result<Self, String> {
+        let tag_patterns = CompiledTagPatterns::new(&weights.traceability_tag_patterns)?;
+        let config_fingerprint = hash_weights(&weights);
+        Ok(Self {
+            enabled,
+            complexity_styles: ComplexityStyleTable::built_in(),
+            tag_patterns,
+            config_fingerprint,
+            weights,
+        })
+    }
+
+    /// A harmless always-off instance for scan paths that must never
+    /// score weighted-loc regardless of CLI flags (Open/WIP PRs,
+    /// `dashboard::refresh` -- see each call site's own doc comment for
+    /// why). `EffortWeights::default()`'s empty `traceability_tag_patterns`
+    /// means this never needs `CompiledTagPatterns::new`'s fallible path.
+    pub(crate) fn disabled() -> Self {
+        let weights = EffortWeights::default();
+        let config_fingerprint = hash_weights(&weights);
+        Self {
+            enabled: false,
+            complexity_styles: ComplexityStyleTable::built_in(),
+            tag_patterns: CompiledTagPatterns::default(),
+            config_fingerprint,
+            weights,
+        }
+    }
+}

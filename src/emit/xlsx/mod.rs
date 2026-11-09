@@ -20,7 +20,8 @@ use super::legend::{
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
     main_table_headers, module_summary_headers, module_summary_rows, monthly_trend_headers,
-    monthly_trend_rows, pareto_sort_and_accumulate, weighted_loc_breakdown_rows,
+    monthly_trend_rows, pareto_sort_and_accumulate, weighted_loc_breakdown_grand_total,
+    weighted_loc_breakdown_rows,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -76,7 +77,13 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
 
     write_churn_file_sheet(&mut workbook, rows, &header_fmt, &link_fmt)?;
 
-    write_weighted_loc_breakdown_sheet(&mut workbook, rows, &header_fmt, &link_fmt)?;
+    write_weighted_loc_breakdown_sheet(
+        &mut workbook,
+        rows,
+        &header_fmt,
+        &link_fmt,
+        &grand_total_fmt,
+    )?;
 
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
@@ -796,7 +803,12 @@ fn write_churn_file_sheet(
 /// per-PR novelty-bucket/artifact-category detail behind the "LOC
 /// Report" sheet's rollup Weighted Change Score Added/Removed columns.
 /// Same flat one-row-per-PR shape as "High-Churn Files" (see
-/// `write_churn_file_sheet`). XLSX/HTML only (see
+/// `write_churn_file_sheet`), but -- matching the "LOC Report" sheet's
+/// own look -- ends in a bold, blue-shaded "GRAND TOTAL" row (same
+/// `grand_total_fmt` used there and on every other totals row). Production
+/// Pts/Test Pts lead the per-category columns (ahead of the novelty-bucket
+/// columns), since those two artifact categories are the ones most readers
+/// care about first. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this sheet/section.
 fn write_weighted_loc_breakdown_sheet(
@@ -804,6 +816,7 @@ fn write_weighted_loc_breakdown_sheet(
     rows: &[Row],
     header_fmt: &Format,
     link_fmt: &Format,
+    grand_total_fmt: &Format,
 ) -> Result<()> {
     let breakdown_rows = weighted_loc_breakdown_rows(rows);
     if breakdown_rows.is_empty() {
@@ -818,6 +831,8 @@ fn write_weighted_loc_breakdown_sheet(
         "PR State",
         "User",
         "Repo",
+        "Production Pts",
+        "Test Pts",
         "Formatting Pts",
         "Low Pts",
         "Medium-Low Pts",
@@ -825,8 +840,6 @@ fn write_weighted_loc_breakdown_sheet(
         "High Pts",
         "Move Pts",
         "New Pts",
-        "Production Pts",
-        "Test Pts",
         "Comment Pts",
         "Doc Pts",
         "Traceability Pts",
@@ -858,15 +871,15 @@ fn write_weighted_loc_breakdown_sheet(
         write_cell_opt_str(sheet, row, 1, r.pr_state.as_deref(), None)?;
         write_cell_str(sheet, row, 2, &r.user, None)?;
         write_cell_str(sheet, row, 3, &r.repo, None)?;
-        write_cell_opt_f64(sheet, row, 4, Some(b.formatting_points), None)?;
-        write_cell_opt_f64(sheet, row, 5, Some(b.low_points), None)?;
-        write_cell_opt_f64(sheet, row, 6, Some(b.medium_low_points), None)?;
-        write_cell_opt_f64(sheet, row, 7, Some(b.medium_high_points), None)?;
-        write_cell_opt_f64(sheet, row, 8, Some(b.high_points), None)?;
-        write_cell_opt_f64(sheet, row, 9, Some(b.move_points), None)?;
-        write_cell_opt_f64(sheet, row, 10, Some(b.new_points), None)?;
-        write_cell_opt_f64(sheet, row, 11, Some(b.production_points), None)?;
-        write_cell_opt_f64(sheet, row, 12, Some(b.test_points), None)?;
+        write_cell_opt_f64(sheet, row, 4, Some(b.production_points), None)?;
+        write_cell_opt_f64(sheet, row, 5, Some(b.test_points), None)?;
+        write_cell_opt_f64(sheet, row, 6, Some(b.formatting_points), None)?;
+        write_cell_opt_f64(sheet, row, 7, Some(b.low_points), None)?;
+        write_cell_opt_f64(sheet, row, 8, Some(b.medium_low_points), None)?;
+        write_cell_opt_f64(sheet, row, 9, Some(b.medium_high_points), None)?;
+        write_cell_opt_f64(sheet, row, 10, Some(b.high_points), None)?;
+        write_cell_opt_f64(sheet, row, 11, Some(b.move_points), None)?;
+        write_cell_opt_f64(sheet, row, 12, Some(b.new_points), None)?;
         write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), None)?;
         write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), None)?;
         write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), None)?;
@@ -874,15 +887,128 @@ fn write_weighted_loc_breakdown_sheet(
         write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), None)?;
     }
 
+    // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
+    // and Module Summary sheets' own synthesized totals row.
+    let grand_total_row = breakdown_rows.len() as u32 + 1;
+    let g = weighted_loc_breakdown_grand_total(rows);
+    write_cell_str(
+        sheet,
+        grand_total_row,
+        0,
+        "GRAND TOTAL",
+        Some(grand_total_fmt),
+    )?;
+    write_cell_str(sheet, grand_total_row, 1, "", Some(grand_total_fmt))?;
+    write_cell_str(sheet, grand_total_row, 2, "", Some(grand_total_fmt))?;
+    write_cell_str(sheet, grand_total_row, 3, "", Some(grand_total_fmt))?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        4,
+        Some(g.production_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        5,
+        Some(g.test_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        6,
+        Some(g.formatting_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        7,
+        Some(g.low_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        8,
+        Some(g.medium_low_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        9,
+        Some(g.medium_high_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        10,
+        Some(g.high_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        11,
+        Some(g.move_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        12,
+        Some(g.new_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        13,
+        Some(g.comment_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        14,
+        Some(g.doc_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        15,
+        Some(g.traceability_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        16,
+        Some(g.added_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        17,
+        Some(g.removed_points),
+        Some(grand_total_fmt),
+    )?;
+
     let widths: [f64; 18] = [
-        8.0, 10.0, 18.0, 18.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 14.0, 10.0, 13.0, 10.0,
+        8.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 13.0, 10.0,
         16.0, 13.0, 15.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
 
-    let legend_row = breakdown_rows.len() as u32 + 1 + 2;
+    let legend_row = grand_total_row + 1 + 2;
     write_xlsx_legend_block(
         sheet,
         legend_row,

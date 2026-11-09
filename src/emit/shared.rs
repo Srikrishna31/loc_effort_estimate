@@ -49,6 +49,40 @@ pub(super) fn weighted_loc_breakdown_rows(rows: &[Row]) -> Vec<&Row> {
         .collect()
 }
 
+/// Column-wise sum of every row `weighted_loc_breakdown_rows` returns --
+/// the "Weighted Change Breakdown" sheet/section's trailing GRAND TOTAL
+/// row, same "every flat per-item table ends in one" convention as the
+/// Delivered/Module Summary tables' own synthesized GRAND TOTAL entries.
+/// Computed once here so the XLSX and HTML renderers can't drift apart.
+/// Returns `WeightedLocBreakdown::default()` (all zeros) when there are no
+/// breakdown rows at all -- callers already skip the whole sheet/section
+/// in that case, so this is never actually rendered empty.
+pub(super) fn weighted_loc_breakdown_grand_total(
+    rows: &[Row],
+) -> crate::rows::WeightedLocBreakdown {
+    let mut total = crate::rows::WeightedLocBreakdown::default();
+    for r in weighted_loc_breakdown_rows(rows) {
+        let Some(b) = r.weighted_loc_breakdown else {
+            continue;
+        };
+        total.added_points += b.added_points;
+        total.removed_points += b.removed_points;
+        total.formatting_points += b.formatting_points;
+        total.low_points += b.low_points;
+        total.medium_low_points += b.medium_low_points;
+        total.medium_high_points += b.medium_high_points;
+        total.high_points += b.high_points;
+        total.move_points += b.move_points;
+        total.new_points += b.new_points;
+        total.production_points += b.production_points;
+        total.test_points += b.test_points;
+        total.comment_points += b.comment_points;
+        total.doc_points += b.doc_points;
+        total.traceability_points += b.traceability_points;
+    }
+    total
+}
+
 /// Per-user serial number for each PR row, aligned index-for-index with
 /// `rows`: restarts at 1 for every new user (by `user` field) and
 /// increments only on `Pr` rows. `None` for every other row type (File/

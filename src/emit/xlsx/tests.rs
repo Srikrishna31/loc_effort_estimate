@@ -1063,6 +1063,8 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             "PR State",
             "User",
             "Repo",
+            "Production Pts",
+            "Test Pts",
             "Formatting Pts",
             "Low Pts",
             "Medium-Low Pts",
@@ -1070,8 +1072,6 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             "High Pts",
             "Move Pts",
             "New Pts",
-            "Production Pts",
-            "Test Pts",
             "Comment Pts",
             "Doc Pts",
             "Traceability Pts",
@@ -1086,11 +1086,21 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             .filter(|r| !r[0].to_string().is_empty())
             .collect();
     // PR 202 scored "unavailable" (no breakdown) -- must not appear here.
-    assert_eq!(data_rows.len(), 1);
+    // One scored PR row plus the trailing GRAND TOTAL row.
+    assert_eq!(data_rows.len(), 2);
     assert_eq!(data_rows[0][0].as_i64(), Some(201));
-    assert_eq!(data_rows[0][4].as_f64(), Some(0.5)); // Formatting Pts
+    assert_eq!(data_rows[0][4].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(data_rows[0][5].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(data_rows[0][6].as_f64(), Some(0.5)); // Formatting Pts
     assert_eq!(data_rows[0][16].as_f64(), Some(12.5)); // Added Points
     assert_eq!(data_rows[0][17].as_f64(), Some(2.5)); // Removed Points
+    // GRAND TOTAL row: a single scored PR, so it mirrors that PR's own
+    // values (same convention the Module Summary GRAND TOTAL test uses).
+    assert_eq!(data_rows[1][0].to_string(), "GRAND TOTAL");
+    assert_eq!(data_rows[1][4].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(data_rows[1][5].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(data_rows[1][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(data_rows[1][17].as_f64(), Some(2.5)); // Removed Points
     let _ = std::fs::remove_file(&path);
 }
 

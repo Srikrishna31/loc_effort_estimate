@@ -16,7 +16,7 @@ use super::shared::{
     main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
     module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
-    weighted_loc_breakdown_rows,
+    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows,
 };
 use crate::rows::{Row, RowType};
 
@@ -494,7 +494,10 @@ fn render_churn_html(rows: &[Row]) -> String {
 /// artifact category -- the detail behind the Report table's rollup
 /// Weighted Change Score Added/Removed columns. Collapsed by default
 /// (`<details>`, no `open` attribute), same "don't overwhelm the reader"
-/// convention as `render_churn_html`. XLSX/HTML only (see
+/// convention as `render_churn_html`. Production Pts/Test Pts lead the
+/// per-category columns (ahead of the novelty-bucket columns), and the
+/// table ends in a `grand-total`-styled row, matching the "LOC Report"
+/// table's own look and its trailing GRAND TOTAL row. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this section.
 fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
@@ -509,7 +512,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table>\n<thead><tr><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Production Pts</th><th>Test Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th></tr></thead>\n<tbody>\n",
+        "<table>\n<thead><tr><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th></tr></thead>\n<tbody>\n",
     );
     for r in &breakdown_rows {
         // `weighted_loc_breakdown_rows` already filtered to `Some(_)` only.
@@ -529,6 +532,8 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
             html_escape(r.pr_state.as_deref().unwrap_or("")),
             html_escape(&r.user),
             html_escape(&r.repo),
+            b.production_points,
+            b.test_points,
             b.formatting_points,
             b.low_points,
             b.medium_low_points,
@@ -536,8 +541,6 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
             b.high_points,
             b.move_points,
             b.new_points,
-            b.production_points,
-            b.test_points,
             b.comment_points,
             b.doc_points,
             b.traceability_points,
@@ -545,6 +548,24 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
             b.removed_points,
         ));
     }
+    let g = weighted_loc_breakdown_grand_total(rows);
+    out.push_str(&format!(
+        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td></td><td></td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
+        g.production_points,
+        g.test_points,
+        g.formatting_points,
+        g.low_points,
+        g.medium_low_points,
+        g.medium_high_points,
+        g.high_points,
+        g.move_points,
+        g.new_points,
+        g.comment_points,
+        g.doc_points,
+        g.traceability_points,
+        g.added_points,
+        g.removed_points,
+    ));
     out.push_str("</tbody>\n</table>\n");
     out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
     out.push_str("</details>\n");
@@ -1122,5 +1143,14 @@ mod tests {
         assert!(breakdown_section.contains(">201<") || breakdown_section.contains(">201</a>"));
         // PR 202 scored "unavailable" (no breakdown) -- must not appear.
         assert!(!breakdown_section.contains(">202<") && !breakdown_section.contains(">202</a>"));
+        // Production Pts/Test Pts lead the per-category columns.
+        assert!(breakdown_section.contains(
+            "<th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th>"
+        ));
+        // Trailing GRAND TOTAL row, styled like the main table's own.
+        assert!(breakdown_section.contains("<tr class=\"grand-total\"><td>GRAND TOTAL</td>"));
+        // A single scored PR, so GRAND TOTAL mirrors that PR's own Added/
+        // Removed Points (same convention as the Module Summary test).
+        assert!(breakdown_section.contains("<td>12.5</td><td>2.5</td></tr>\n</tbody>"));
     }
 }

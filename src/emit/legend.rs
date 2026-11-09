@@ -362,15 +362,19 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
     vec![
         (
             "PR # / PR State / User / Repo",
-            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- same as the Report table's own columns.",
+            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- same as the Report table's own columns, or \"GRAND TOTAL\" (with these four columns blank) on the final row summing every PR shown.",
+        ),
+        (
+            "Production / Test Pts",
+            "points re-summed by the two content-factor artifact categories readers check first -- which part of the codebase the change actually touched. Zero, never blank, when a category had no matching content in this PR.",
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
             "points by Stage 1 novelty bucket (whitespace-only reflow through brand-new code; \"Move\" is a whole-file move/rename with no content change) -- see the Report table's Weighted Change Score legend for what a point represents. Zero, never blank, when a bucket had no matching content in this PR.",
         ),
         (
-            "Production / Test / Comment / Doc / Traceability Pts",
-            "the same points re-summed by content-factor artifact category instead of novelty bucket -- which part of the codebase the change actually touched. Zero, never blank, when a category had no matching content in this PR.",
+            "Comment / Doc / Traceability Pts",
+            "the remaining content-factor artifact categories, same re-summing as Production/Test Pts above. Zero, never blank, when a category had no matching content in this PR.",
         ),
         (
             "Added Points / Removed Points",

@@ -338,6 +338,37 @@ mod tests {
     }
 
     #[test]
+    fn shipped_report_settings_yaml_traceability_patterns_match_expected_tags() {
+        // Guards the real, checked-in config: both the YAML
+        // double-quote escaping of `\d+` round-trips to a literal
+        // single backslash (not a mangled/garbage pattern), and the
+        // resulting regex actually matches the tag family it is meant
+        // to capture, generalized over the numeric ID rather than only
+        // one literal example.
+        let config = load_config("report_settings.yaml").unwrap();
+        let over = config.effort_weights.expect("effort_weights present");
+        let patterns = over
+            .traceability_tag_patterns
+            .expect("traceability_tag_patterns present");
+        assert_eq!(
+            patterns,
+            vec![
+                "MPB_SWUnitVer_\\d+".to_string(),
+                "MPB-SWDES-\\d+".to_string(),
+            ]
+        );
+        for (pattern, examples) in [
+            (&patterns[0], ["MPB_SWUnitVer_12345", "MPB_SWUnitVer_1"]),
+            (&patterns[1], ["MPB-SWDES-12345", "MPB-SWDES-42"]),
+        ] {
+            let re = regex::Regex::new(pattern).unwrap();
+            for example in examples {
+                assert!(re.is_match(example), "{pattern:?} should match {example:?}");
+            }
+        }
+    }
+
+    #[test]
     fn effort_weights_unknown_field_is_rejected() {
         let path = write_temp(
             "bb_loc_report_test_config_effort_weights_unknown.yaml",

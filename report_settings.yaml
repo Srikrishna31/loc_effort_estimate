@@ -66,3 +66,15 @@ modules:
     patterns: ["aeva/**/lidar/**"]
   - name: MBOS Adapter
     patterns: ["aeva/**/mbos/**"]
+
+# Partial override of the --weighted-loc scoring model (merged onto its
+# built-in defaults). traceability_tag_patterns are regexes (not globs)
+# searched for as a substring anywhere in comment/doc text; each match
+# scores Traceability Pts instead of 0 (see CACHE.md/report legend for
+# how this feeds the Weighted Change Breakdown). The trailing numeric ID
+# is generalized to \d+ rather than hardcoded to one example number, so
+# every tag of that family is captured, not just a literal match.
+effort_weights:
+  traceability_tag_patterns:
+    - "MPB_SWUnitVer_\\d+"
+    - "MPB-SWDES-\\d+"

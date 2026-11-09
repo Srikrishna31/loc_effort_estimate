@@ -462,6 +462,24 @@ mod tests {
     }
 
     #[test]
+    fn triple_slash_and_bang_line_comments_are_tagged_doxygen() {
+        // `///` and `//!` are Doxygen's line-comment doc markers (vs.
+        // plain `//`) -- see `DOXYGEN_PREFIXES`.
+        let style = c_style();
+        let triple_slash = ["/// Does a thing.", "/// Returns a value."];
+        let result = classify_c_style_span(&triple_slash, &style, Some(false));
+        assert!(result
+            .iter()
+            .all(|l| l.kind == ContentKind::Comment { is_doxygen: true }));
+
+        let bang_style = ["//! Module-level docs."];
+        let result = classify_c_style_span(&bang_style, &style, Some(false));
+        assert!(result
+            .iter()
+            .all(|l| l.kind == ContentKind::Comment { is_doxygen: true }));
+    }
+
+    #[test]
     fn keyword_inside_comment_is_never_classified_as_source() {
         let style = c_style();
         let lines = ["// if this had been code it would branch"];

@@ -1,6 +1,7 @@
-//! Low-level HTTP GET with retry/backoff on 429 and 5xx, mirroring the
-//! Python client's `_request()`. Every other submodule builds on top of
-//! `get`/`get_text` here instead of touching `reqwest` directly.
+//! Low-level HTTP GET with retry/backoff on 429, 5xx, and client-side
+//! request timeouts, mirroring the Python client's `_request()`. Every
+//! other submodule builds on top of `get`/`get_text` here instead of
+//! touching `reqwest` directly.
 use super::{BitbucketClient, HttpError};
 use anyhow::{Result, anyhow};
 use reqwest::blocking::Response;
@@ -11,11 +12,23 @@ use std::time::Duration;
 const MAX_RETRIES: u32 = 5;
 
 impl BitbucketClient {
-    /// GET with retry/backoff on 429 and 5xx. Returns the raw `Response` so
-    /// callers can read either `.json()` or `.text()` as needed.
-    fn request(&self, url: &str, params: &[(&str, String)]) -> Result<Response> {
+    /// GET with retry/backoff on 429, 5xx, and client-side timeouts.
+    /// Returns the response body as raw bytes (fully read within the retry
+    /// loop) so callers can decode either JSON or text; see `get`/`get_text`.
+    fn request(&self, url: &str, params: &[(&str, String)]) -> Result<Vec<u8>> {
         for attempt in 1..=MAX_RETRIES {
-            let resp: Response = self.client.get(url).query(&params.to_vec()).send()?;
+            let resp: Response = match self.client.get(url).query(&params.to_vec()).send() {
+                Ok(resp) => resp,
+                // A timed-out send() never reaches the status checks below,
+                // so without this arm a single slow request (e.g. a large
+                // diffstat) would fail the whole scan on the spot instead of
+                // being retried like a 429/5xx.
+                Err(e) if e.is_timeout() => {
+                    retry_after_timeout(attempt);
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
             let status = resp.status();
 
             if status.as_u16() == 429 {
@@ -39,21 +52,40 @@ impl BitbucketClient {
                 let message = resp.text().unwrap_or_default();
                 return Err(HttpError { status, message }.into());
             }
-            return Ok(resp);
+            // The deadline set by the client's `.timeout()` covers the whole
+            // request, so a stall can also surface here while reading the
+            // body (e.g. a slow/huge diffstat) rather than from `send()`.
+            match resp.bytes() {
+                Ok(bytes) => return Ok(bytes.to_vec()),
+                Err(e) if e.is_timeout() => {
+                    retry_after_timeout(attempt);
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
         Err(anyhow!("Exceeded retries for GET {url}"))
     }
 
-    /// GET a JSON endpoint with retry/backoff on 429 and 5xx.
+    /// GET a JSON endpoint with retry/backoff on 429, 5xx, and timeouts.
     pub(super) fn get(&self, url: &str, params: &[(&str, String)]) -> Result<Value> {
-        Ok(self.request(url, params)?.json()?)
+        Ok(serde_json::from_slice(&self.request(url, params)?)?)
     }
 
     /// GET a plain-text endpoint (e.g. a raw diff) with the same
     /// retry/backoff as `get`.
     pub(super) fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String> {
-        Ok(self.request(url, params)?.text()?)
+        Ok(String::from_utf8(self.request(url, params)?)?)
     }
+}
+
+/// Shared backoff for a client-side request timeout, mirroring the
+/// 5xx backoff (`2^attempt` seconds) since Bitbucket gave us no
+/// `Retry-After` to honor.
+fn retry_after_timeout(attempt: u32) {
+    let wait = 2u64.pow(attempt);
+    eprintln!("  request timed out, retrying in {wait}s...");
+    thread::sleep(Duration::from_secs(wait));
 }
 
 #[cfg(test)]
@@ -61,6 +93,8 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::super::BitbucketClient;
     use mockito::Server;
+    use std::thread;
+    use std::time::Duration;
 
     #[test]
     fn get_sends_bearer_auth_and_accept_headers() {
@@ -104,6 +138,37 @@ mod tests {
         let user = client.resolve_user("alice").unwrap();
 
         rate_limited.assert();
+        ok.assert();
+        assert_eq!(user.get("uuid").and_then(|v| v.as_str()), Some("{abc}"));
+    }
+
+    #[test]
+    fn get_retries_on_timeout_then_succeeds() {
+        let mut server = Server::new();
+        let slow = server
+            .mock("GET", "/users/alice")
+            .with_chunked_body(|w| {
+                thread::sleep(Duration::from_millis(300));
+                w.write_all(b"too slow to matter")
+            })
+            .expect(1)
+            .create();
+        let ok = server
+            .mock("GET", "/users/alice")
+            .with_status(200)
+            .with_body(r#"{"uuid": "{abc}"}"#)
+            .expect(1)
+            .create();
+
+        let client = BitbucketClient::for_tests_with_timeout(
+            "tok",
+            &server.url(),
+            Duration::from_millis(50),
+        )
+        .unwrap();
+        let user = client.resolve_user("alice").unwrap();
+
+        slow.assert();
         ok.assert();
         assert_eq!(user.get("uuid").and_then(|v| v.as_str()), Some("{abc}"));
     }

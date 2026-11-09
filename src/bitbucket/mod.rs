@@ -44,15 +44,21 @@ pub struct BitbucketClient {
     base_url: String,
 }
 
+/// Default per-request timeout (connect + read). Requests that exceed this
+/// are treated as retryable, the same as a 429/5xx response (see
+/// `retry::request`), since Bitbucket occasionally stalls on large diffstats
+/// rather than returning an error status.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
 impl BitbucketClient {
     pub fn new(token: &str) -> Result<Self> {
-        Self::with_base_url(token, API_ROOT)
+        Self::with_base_url(token, API_ROOT, DEFAULT_TIMEOUT)
     }
 
     /// Construct a client pointed at an arbitrary base URL instead of the
     /// real Bitbucket API, so unit tests can exercise retry/pagination/error
     /// handling against a local mock server.
-    fn with_base_url(token: &str, base_url: &str) -> Result<Self> {
+    fn with_base_url(token: &str, base_url: &str, timeout: Duration) -> Result<Self> {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             reqwest::header::AUTHORIZATION,
@@ -61,7 +67,7 @@ impl BitbucketClient {
         headers.insert(reqwest::header::ACCEPT, "application/json".parse()?);
         let client = Client::builder()
             .default_headers(headers)
-            .timeout(Duration::from_secs(30))
+            .timeout(timeout)
             .build()?;
         Ok(Self {
             client,
@@ -71,7 +77,19 @@ impl BitbucketClient {
 
     #[cfg(test)]
     pub fn for_tests(token: &str, base_url: &str) -> Result<Self> {
-        Self::with_base_url(token, base_url)
+        Self::with_base_url(token, base_url, DEFAULT_TIMEOUT)
+    }
+
+    /// Same as `for_tests` but with a caller-supplied timeout, so tests can
+    /// exercise the client-side-timeout retry path without waiting out the
+    /// real 30s default.
+    #[cfg(test)]
+    pub(crate) fn for_tests_with_timeout(
+        token: &str,
+        base_url: &str,
+        timeout: Duration,
+    ) -> Result<Self> {
+        Self::with_base_url(token, base_url, timeout)
     }
 
     /// This client's configured base URL (`API_ROOT` in production, a

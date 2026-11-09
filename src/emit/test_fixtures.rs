@@ -439,9 +439,11 @@ pub(super) fn sample_churn_file_rows() -> Vec<Row> {
 /// `None`, same as any other `Pr` row when `--weighted-loc` wasn't
 /// requested or this particular PR's score failed) -- the "unavailable"
 /// row must never appear in the breakdown sheet/section, only in the
-/// main Report table with "N/A" cells. Appended to a base `rows` vec by
-/// callers that want to exercise this section without otherwise altering
-/// `sample_rows()`.
+/// main Report table with "N/A" cells. PR 203 is a **closed** (declined)
+/// PR with a scored breakdown, so callers exercising the "Weighted Change
+/// Breakdown" section/sheet's merged/closed split have one entry in each
+/// table. Appended to a base `rows` vec by callers that want to exercise
+/// this section without otherwise altering `sample_rows()`.
 pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
     vec![
         Row {
@@ -488,6 +490,36 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
             weighted_loc_breakdown: None,
             weighted_loc_status: Some("unavailable".to_string()),
             ..base_row(RowType::Pr, "Bhargav Nammi")
+        },
+        Row {
+            pr_id: Some(203),
+            title: Some("Attempt async retry rework (declined)".to_string()),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/203".to_string()),
+            pr_state: Some("closed".to_string()),
+            lines_added: 20,
+            lines_removed: 5,
+            lines_net: 15,
+            lines_total_change: 25,
+            weighted_points_added: Some(6.0),
+            weighted_points_removed: Some(1.0),
+            weighted_loc_breakdown: Some(WeightedLocBreakdown {
+                added_points: 6.0,
+                removed_points: 1.0,
+                formatting_points: 0.2,
+                low_points: 0.5,
+                medium_low_points: 1.0,
+                medium_high_points: 1.5,
+                high_points: 2.0,
+                move_points: 0.5,
+                new_points: 0.3,
+                production_points: 5.0,
+                test_points: 1.0,
+                comment_points: 0.1,
+                doc_points: 0.05,
+                traceability_points: 0.05,
+            }),
+            weighted_loc_status: Some("ok".to_string()),
+            ..base_row(RowType::Pr, "Krishna Addepalli")
         },
     ]
 }

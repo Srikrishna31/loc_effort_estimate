@@ -49,19 +49,40 @@ pub(super) fn weighted_loc_breakdown_rows(rows: &[Row]) -> Vec<&Row> {
         .collect()
 }
 
-/// Column-wise sum of every row `weighted_loc_breakdown_rows` returns --
-/// the "Weighted Change Breakdown" sheet/section's trailing GRAND TOTAL
-/// row, same "every flat per-item table ends in one" convention as the
-/// Delivered/Module Summary tables' own synthesized GRAND TOTAL entries.
-/// Computed once here so the XLSX and HTML renderers can't drift apart.
-/// Returns `WeightedLocBreakdown::default()` (all zeros) when there are no
-/// breakdown rows at all -- callers already skip the whole sheet/section
-/// in that case, so this is never actually rendered empty.
+/// `weighted_loc_breakdown_rows`, further split by `pr_state` -- the
+/// source lists behind the "Weighted Change Breakdown" sheet/section's
+/// two separate tables (merged PRs, then closed PRs), per the user's
+/// request to report delivered and declined effort separately rather
+/// than mixed in one table, mirroring how `delivered_*`/`closed_*`
+/// already split everywhere else in this report. `state` is `"merged"`
+/// or `"closed"` (`Row::pr_state`'s own values); preserves `rows`'
+/// original relative order within the subset.
+pub(super) fn weighted_loc_breakdown_rows_for_state<'a>(
+    rows: &'a [Row],
+    state: &str,
+) -> Vec<&'a Row> {
+    weighted_loc_breakdown_rows(rows)
+        .into_iter()
+        .filter(|r| r.pr_state.as_deref() == Some(state))
+        .collect()
+}
+
+/// Column-wise sum of `rows` -- a trailing GRAND TOTAL row, same "every
+/// flat per-item table ends in one" convention as the Delivered/Module
+/// Summary tables' own synthesized GRAND TOTAL entries. Takes an
+/// already-filtered slice (e.g. `weighted_loc_breakdown_rows_for_state`'s
+/// output) rather than re-deriving it, so the same helper sums either one
+/// state's subset or (by passing `weighted_loc_breakdown_rows(rows)`
+/// itself) every breakdown row at once. Computed once here so the XLSX
+/// and HTML renderers can't drift apart. Returns
+/// `WeightedLocBreakdown::default()` (all zeros) for an empty slice --
+/// callers already skip a table/section with no rows, so this is never
+/// actually rendered empty.
 pub(super) fn weighted_loc_breakdown_grand_total(
-    rows: &[Row],
+    rows: &[&Row],
 ) -> crate::rows::WeightedLocBreakdown {
     let mut total = crate::rows::WeightedLocBreakdown::default();
-    for r in weighted_loc_breakdown_rows(rows) {
+    for r in rows {
         let Some(b) = r.weighted_loc_breakdown else {
             continue;
         };

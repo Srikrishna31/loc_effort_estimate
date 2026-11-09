@@ -1055,11 +1055,23 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
         .sheet_names()
         .contains(&"Weighted Change Breakdown".to_string()));
 
-    let headers = header_row(&mut workbook, "Weighted Change Breakdown");
+    // Two stacked tables now -- "Merged PRs" (row 0 title, row 1 headers,
+    // one scored PR, GRAND TOTAL), then "Closed PRs" (same shape, one
+    // blank separator row above it). PR 202 scored "unavailable" (no
+    // breakdown) -- must not appear in either table.
+    let range = workbook.worksheet_range("Weighted Change Breakdown").unwrap();
+    let sheet_rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
+
+    assert_eq!(sheet_rows[0][0].to_string(), "Merged PRs (1)");
+    let merged_headers: Vec<String> = sheet_rows[1]
+        .iter()
+        .take(18)
+        .map(|c| c.to_string())
+        .collect();
     assert_eq!(
-        headers,
+        merged_headers,
         vec![
-            "PR #",
+            "Title",
             "PR State",
             "User",
             "Repo",
@@ -1079,28 +1091,37 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             "Removed Points",
         ]
     );
-
-    let data_rows: Vec<Vec<calamine::Data>> =
-        data_rows_trimmed(&mut workbook, "Weighted Change Breakdown", 18)
-            .into_iter()
-            .filter(|r| !r[0].to_string().is_empty())
-            .collect();
-    // PR 202 scored "unavailable" (no breakdown) -- must not appear here.
-    // One scored PR row plus the trailing GRAND TOTAL row.
-    assert_eq!(data_rows.len(), 2);
-    assert_eq!(data_rows[0][0].as_i64(), Some(201));
-    assert_eq!(data_rows[0][4].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(data_rows[0][5].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(data_rows[0][6].as_f64(), Some(0.5)); // Formatting Pts
-    assert_eq!(data_rows[0][16].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(data_rows[0][17].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(
+        sheet_rows[2][0].to_string(),
+        "Refactor move-detection scoring"
+    );
+    assert_eq!(sheet_rows[2][4].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[2][5].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[2][6].as_f64(), Some(0.5)); // Formatting Pts
+    assert_eq!(sheet_rows[2][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[2][17].as_f64(), Some(2.5)); // Removed Points
     // GRAND TOTAL row: a single scored PR, so it mirrors that PR's own
     // values (same convention the Module Summary GRAND TOTAL test uses).
-    assert_eq!(data_rows[1][0].to_string(), "GRAND TOTAL");
-    assert_eq!(data_rows[1][4].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(data_rows[1][5].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(data_rows[1][16].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(data_rows[1][17].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[3][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[3][4].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[3][5].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[3][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[3][17].as_f64(), Some(2.5)); // Removed Points
+
+    // Blank separator row, then "Closed PRs" with PR 203's own entry.
+    assert!(sheet_rows[4][0].to_string().is_empty());
+    assert_eq!(sheet_rows[5][0].to_string(), "Closed PRs (1)");
+    assert_eq!(
+        sheet_rows[7][0].to_string(),
+        "Attempt async retry rework (declined)"
+    );
+    assert_eq!(sheet_rows[7][4].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[7][16].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[7][17].as_f64(), Some(1.0)); // Removed Points
+    assert_eq!(sheet_rows[8][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[8][4].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[8][16].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[8][17].as_f64(), Some(1.0)); // Removed Points
     let _ = std::fs::remove_file(&path);
 }
 

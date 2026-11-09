@@ -21,7 +21,7 @@ use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
     main_table_headers, module_summary_headers, module_summary_rows, monthly_trend_headers,
     monthly_trend_rows, pareto_sort_and_accumulate, weighted_loc_breakdown_grand_total,
-    weighted_loc_breakdown_rows,
+    weighted_loc_breakdown_rows_for_state,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -34,7 +34,7 @@ use super::xlsx_charts::{
 };
 use crate::rows::{Row, RowType};
 use anyhow::Result;
-use rust_xlsxwriter::{Color, Format, Url, Workbook};
+use rust_xlsxwriter::{Color, Format, Url, Workbook, Worksheet};
 
 pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
     let mut workbook = Workbook::new();
@@ -802,15 +802,15 @@ fn write_churn_file_sheet(
 /// `--weighted-loc` was used and at least one PR scored ok/partial): the
 /// per-PR novelty-bucket/artifact-category detail behind the "LOC
 /// Report" sheet's rollup Weighted Change Score Added/Removed columns.
-/// Same flat one-row-per-PR shape as "High-Churn Files" (see
-/// `write_churn_file_sheet`), but -- matching the "LOC Report" sheet's
-/// own look -- ends in a bold, blue-shaded "GRAND TOTAL" row (same
-/// `grand_total_fmt` used there and on every other totals row). Production
-/// Pts/Test Pts lead the per-category columns (ahead of the novelty-bucket
-/// columns), since those two artifact categories are the ones most readers
-/// care about first. XLSX/HTML only (see
-/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
-/// CSV/Markdown never get this sheet/section.
+/// Two separate stacked tables -- "Merged PRs" then "Closed PRs" -- each
+/// with its own header row and trailing GRAND TOTAL row scoped to just
+/// that subset, per the user's request to not mix delivered and declined
+/// effort in one table (same split `delivered_*`/`closed_*` already make
+/// everywhere else in this report); a state with zero scored PRs gets no
+/// table at all, same "no rows -> no section" rule the whole sheet
+/// follows. One shared "Legend" block sits below both tables. XLSX/HTML
+/// only (see `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected
+/// scope") -- CSV/Markdown never get this sheet/section.
 fn write_weighted_loc_breakdown_sheet(
     workbook: &mut Workbook,
     rows: &[Row],
@@ -818,16 +818,93 @@ fn write_weighted_loc_breakdown_sheet(
     link_fmt: &Format,
     grand_total_fmt: &Format,
 ) -> Result<()> {
-    let breakdown_rows = weighted_loc_breakdown_rows(rows);
-    if breakdown_rows.is_empty() {
+    let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
+    let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
+    if merged_rows.is_empty() && closed_rows.is_empty() {
         return Ok(());
     }
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Weighted Change Breakdown")?;
 
+    let widths: [f64; 18] = [
+        40.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 13.0, 10.0,
+        16.0, 13.0, 15.0,
+    ];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
+
+    let mut next_row = 0u32;
+    if !merged_rows.is_empty() {
+        next_row = write_weighted_loc_breakdown_table(
+            sheet,
+            next_row,
+            "Merged PRs",
+            &merged_rows,
+            header_fmt,
+            link_fmt,
+            grand_total_fmt,
+        )?;
+    }
+    if !closed_rows.is_empty() {
+        if next_row > 0 {
+            next_row += 1;
+        }
+        next_row = write_weighted_loc_breakdown_table(
+            sheet,
+            next_row,
+            "Closed PRs",
+            &closed_rows,
+            header_fmt,
+            link_fmt,
+            grand_total_fmt,
+        )?;
+    }
+
+    let legend_row = next_row + 2;
+    write_xlsx_legend_block(
+        sheet,
+        legend_row,
+        20,
+        header_fmt,
+        &weighted_loc_breakdown_legend_columns(),
+    )?;
+    Ok(())
+}
+
+/// Writes one state-scoped table of the "Weighted Change Breakdown" sheet
+/// starting at `start_row`: a bold "{label} (N)" section title, the
+/// header row (`"Title"` leading -- the PR's title text as a clickable
+/// hyperlink through to the PR, same `main_row_values`-style "cell text
+/// is the link" convention the main "LOC Report" table's "Title / File"
+/// column uses, replacing this sheet's old bare "PR #" column), one row
+/// per entry in `breakdown_rows`, and a trailing GRAND TOTAL row scoped
+/// to just this subset (`weighted_loc_breakdown_grand_total` summing only
+/// `breakdown_rows`, not the whole sheet). Returns the first unused row
+/// after the GRAND TOTAL row, so the caller can stack the next table (or
+/// the legend) directly below with no overlap.
+#[allow(clippy::too_many_arguments)]
+fn write_weighted_loc_breakdown_table(
+    sheet: &mut Worksheet,
+    start_row: u32,
+    label: &str,
+    breakdown_rows: &[&Row],
+    header_fmt: &Format,
+    link_fmt: &Format,
+    grand_total_fmt: &Format,
+) -> Result<u32> {
+    write_cell_str(
+        sheet,
+        start_row,
+        0,
+        &format!("{label} ({})", breakdown_rows.len()),
+        Some(header_fmt),
+    )?;
+
+    let header_row_idx = start_row + 1;
     let headers = [
-        "PR #",
+        "Title",
         "PR State",
         "User",
         "Repo",
@@ -847,25 +924,26 @@ fn write_weighted_loc_breakdown_sheet(
         "Removed Points",
     ];
     for (col, h) in headers.iter().enumerate() {
-        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+        sheet.write_with_format(header_row_idx, col as u16, *h, header_fmt)?;
     }
 
     for (idx, r) in breakdown_rows.iter().enumerate() {
-        let row = (idx + 1) as u32;
-        // `weighted_loc_breakdown_rows` already filtered to `Some(_)` only.
+        let row = header_row_idx + 1 + idx as u32;
+        // Callers already filtered to `Some(_)` only.
         let Some(b) = r.weighted_loc_breakdown else {
             continue;
         };
-        // "PR #" (column 0) is itself the clickable hyperlink straight
+        let title = r.title.as_deref().unwrap_or("");
+        // "Title" (column 0) is itself the clickable hyperlink straight
         // through to the PR, same "cell is the link" convention as the
         // "High-Churn Files" sheet's "File" column.
         match r.pr_url.as_deref() {
             Some(url) => {
-                let link = Url::new(url).set_text(r.pr_id.unwrap_or(0).to_string());
+                let link = Url::new(url).set_text(title);
                 sheet.write_url_with_format(row, 0, link, link_fmt)?;
             }
             None => {
-                write_cell_opt_u64(sheet, row, 0, r.pr_id, None)?;
+                write_cell_str(sheet, row, 0, title, None)?;
             }
         }
         write_cell_opt_str(sheet, row, 1, r.pr_state.as_deref(), None)?;
@@ -888,9 +966,10 @@ fn write_weighted_loc_breakdown_sheet(
     }
 
     // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
-    // and Module Summary sheets' own synthesized totals row.
-    let grand_total_row = breakdown_rows.len() as u32 + 1;
-    let g = weighted_loc_breakdown_grand_total(rows);
+    // and Module Summary sheets' own synthesized totals row, scoped to
+    // just this state's subset.
+    let grand_total_row = header_row_idx + 1 + breakdown_rows.len() as u32;
+    let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     write_cell_str(
         sheet,
         grand_total_row,
@@ -1000,23 +1079,7 @@ fn write_weighted_loc_breakdown_sheet(
         Some(grand_total_fmt),
     )?;
 
-    let widths: [f64; 18] = [
-        8.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 13.0, 10.0,
-        16.0, 13.0, 15.0,
-    ];
-    for (col, w) in widths.iter().enumerate() {
-        sheet.set_column_width(col as u16, *w)?;
-    }
-
-    let legend_row = grand_total_row + 1 + 2;
-    write_xlsx_legend_block(
-        sheet,
-        legend_row,
-        20,
-        header_fmt,
-        &weighted_loc_breakdown_legend_columns(),
-    )?;
-    Ok(())
+    Ok(grand_total_row + 1)
 }
 
 /// A one-row-per-user table of delivered (merged-only) totals, pulled from

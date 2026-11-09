@@ -16,7 +16,7 @@ use super::shared::{
     main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
     module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
-    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows,
+    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
 
@@ -488,47 +488,46 @@ fn render_churn_html(rows: &[Row]) -> String {
     out
 }
 
-/// Renders the optional "Weighted Change Breakdown" section (`--weighted-
-/// loc`, see `Row::weighted_loc_breakdown`): one row per PR whose score
-/// succeeded/partially succeeded, broken out by novelty bucket and by
-/// artifact category -- the detail behind the Report table's rollup
-/// Weighted Change Score Added/Removed columns. Collapsed by default
-/// (`<details>`, no `open` attribute), same "don't overwhelm the reader"
-/// convention as `render_churn_html`. Production Pts/Test Pts lead the
-/// per-category columns (ahead of the novelty-bucket columns), and the
-/// table ends in a `grand-total`-styled row, matching the "LOC Report"
-/// table's own look and its trailing GRAND TOTAL row. XLSX/HTML only (see
-/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
-/// CSV/Markdown never get this section.
-fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
-    let breakdown_rows = weighted_loc_breakdown_rows(rows);
+/// Renders one state-scoped table ("Merged PRs"/"Closed PRs") of the
+/// "Weighted Change Breakdown" section: a `<h3>{label} (N)</h3>` heading,
+/// then a table with `"Title"` leading (the PR's title text as a
+/// clickable link, same `main_row_values`-style "cell text is the link"
+/// convention the main Report table's "Title / File" column uses,
+/// replacing this section's old bare "PR #" column), one row per entry in
+/// `breakdown_rows`, and a trailing `grand-total`-styled GRAND TOTAL row
+/// scoped to just this subset. Empty string for an empty `breakdown_rows`
+/// (caller skips the state entirely rather than rendering an empty
+/// table).
+fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]) -> String {
     if breakdown_rows.is_empty() {
         return String::new();
     }
 
     let mut out = String::new();
     out.push_str(&format!(
-        "<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown ({} PRs)</h2></summary>\n",
+        "<h3>{} ({})</h3>\n",
+        html_escape(label),
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table>\n<thead><tr><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th></tr></thead>\n<tbody>\n",
+        "<table>\n<thead><tr><th>Title</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th></tr></thead>\n<tbody>\n",
     );
-    for r in &breakdown_rows {
-        // `weighted_loc_breakdown_rows` already filtered to `Some(_)` only.
+    for r in breakdown_rows {
+        // Callers already filtered to `Some(_)` only.
         let Some(b) = r.weighted_loc_breakdown else {
             continue;
         };
-        let pr_cell = match r.pr_url.as_deref() {
+        let title = r.title.as_deref().unwrap_or("");
+        let title_cell = match r.pr_url.as_deref() {
             Some(url) => format!(
                 "<a class=\"pr-link\" href=\"{}\">{}</a>",
                 html_escape(url),
-                r.pr_id.unwrap_or(0)
+                html_escape(title)
             ),
-            None => r.pr_id.unwrap_or(0).to_string(),
+            None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{pr_cell}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
+            "<tr><td>{title_cell}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
             html_escape(r.pr_state.as_deref().unwrap_or("")),
             html_escape(&r.user),
             html_escape(&r.repo),
@@ -548,7 +547,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
             b.removed_points,
         ));
     }
-    let g = weighted_loc_breakdown_grand_total(rows);
+    let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     out.push_str(&format!(
         "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td></td><td></td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
         g.production_points,
@@ -567,6 +566,42 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         g.removed_points,
     ));
     out.push_str("</tbody>\n</table>\n");
+    out
+}
+
+/// Renders the optional "Weighted Change Breakdown" section (`--weighted-
+/// loc`, see `Row::weighted_loc_breakdown`): two separate tables, "Merged
+/// PRs" then "Closed PRs" (see `render_weighted_loc_breakdown_table_html`),
+/// each broken out by novelty bucket and by artifact category -- the
+/// detail behind the Report table's rollup Weighted Change Score Added/
+/// Removed columns. Per the user's request, delivered and declined effort
+/// are never mixed in one table here, mirroring the `delivered_*`/
+/// `closed_*` split used everywhere else in this report; a state with
+/// zero scored PRs gets no table at all. Collapsed by default
+/// (`<details>`, no `open` attribute), same "don't overwhelm the reader"
+/// convention as `render_churn_html`. XLSX/HTML only (see
+/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
+/// CSV/Markdown never get this section.
+fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
+    let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
+    let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
+    if merged_rows.is_empty() && closed_rows.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown ({} PRs)</h2></summary>\n",
+        merged_rows.len() + closed_rows.len()
+    ));
+    out.push_str(&render_weighted_loc_breakdown_table_html(
+        "Merged PRs",
+        &merged_rows,
+    ));
+    out.push_str(&render_weighted_loc_breakdown_table_html(
+        "Closed PRs",
+        &closed_rows,
+    ));
     out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
     out.push_str("</details>\n");
     out
@@ -1130,7 +1165,8 @@ mod tests {
 
         let text = render_html(&rows, false);
         // Collapsed by default -- no `open` attribute on `<details>`.
-        assert!(text.contains("Weighted Change Breakdown (1 PRs)"));
+        // One scored merged PR (201) plus one scored closed PR (203).
+        assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
 
         // Must come before the Report section, must not leak into it.
         let breakdown_idx = text.find("Weighted Change Breakdown").unwrap();
@@ -1138,19 +1174,24 @@ mod tests {
         assert!(breakdown_idx < report_idx);
 
         let breakdown_section = &text[breakdown_idx..report_idx];
-        // Title isn't a breakdown column -- only PR #/state/user/repo + points.
-        assert!(!breakdown_section.contains("Refactor move-detection scoring"));
-        assert!(breakdown_section.contains(">201<") || breakdown_section.contains(">201</a>"));
+        // Two separate tables, one row each, title text leading.
+        assert!(breakdown_section.contains("<h3>Merged PRs (1)</h3>"));
+        assert!(breakdown_section.contains("<h3>Closed PRs (1)</h3>"));
+        assert!(breakdown_section.contains("Refactor move-detection scoring"));
+        assert!(breakdown_section.contains("Attempt async retry rework (declined)"));
         // PR 202 scored "unavailable" (no breakdown) -- must not appear.
-        assert!(!breakdown_section.contains(">202<") && !breakdown_section.contains(">202</a>"));
-        // Production Pts/Test Pts lead the per-category columns.
+        assert!(!breakdown_section.contains("Bump dependency pin"));
+        // Title leads the per-category columns, Production Pts/Test Pts next.
         assert!(breakdown_section.contains(
-            "<th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th>"
+            "<th>Title</th><th>PR State</th><th>User</th><th>Repo</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th>"
         ));
-        // Trailing GRAND TOTAL row, styled like the main table's own.
-        assert!(breakdown_section.contains("<tr class=\"grand-total\"><td>GRAND TOTAL</td>"));
-        // A single scored PR, so GRAND TOTAL mirrors that PR's own Added/
-        // Removed Points (same convention as the Module Summary test).
+        // Both tables end in their own GRAND TOTAL row, styled like the
+        // main table's own, scoped to just that table's one scored PR.
+        assert_eq!(
+            breakdown_section.matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>").count(),
+            2
+        );
         assert!(breakdown_section.contains("<td>12.5</td><td>2.5</td></tr>\n</tbody>"));
+        assert!(breakdown_section.contains("<td>6.0</td><td>1.0</td></tr>\n</tbody>"));
     }
 }

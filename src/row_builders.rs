@@ -2,8 +2,36 @@
 //! within a PR (--file-details), or a subtotal/total/grand_total summary.
 use crate::bitbucket::DiffstatFile;
 use crate::pr_state::PrState;
-use crate::rows::{Row, RowType};
+use crate::rows::{Row, RowType, WeightedLocBreakdown};
 use crate::stats::{PrDetail, Stats};
+use crate::weighted_loc::{Bucket, CategoryTotals, WeightedLocSummary};
+use std::collections::HashMap;
+
+/// This bucket's points from `summary`'s category breakdown, or `0.0`
+/// when the bucket had no matching content in this PR -- see
+/// `WeightedLocBreakdown`'s "zero-filled, never missing" doc.
+fn category_points(by_category: &HashMap<Bucket, CategoryTotals>, bucket: Bucket) -> f64 {
+    by_category.get(&bucket).map_or(0.0, |c| c.points)
+}
+
+fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown {
+    WeightedLocBreakdown {
+        added_points: summary.added_points,
+        removed_points: summary.removed_points,
+        formatting_points: category_points(&summary.by_category, Bucket::Formatting),
+        low_points: category_points(&summary.by_category, Bucket::Low),
+        medium_low_points: category_points(&summary.by_category, Bucket::MediumLow),
+        medium_high_points: category_points(&summary.by_category, Bucket::MediumHigh),
+        high_points: category_points(&summary.by_category, Bucket::High),
+        move_points: category_points(&summary.by_category, Bucket::Move),
+        new_points: category_points(&summary.by_category, Bucket::New),
+        production_points: summary.by_artifact.production,
+        test_points: summary.by_artifact.test,
+        comment_points: summary.by_artifact.comment,
+        doc_points: summary.by_artifact.doc,
+        traceability_points: summary.by_artifact.traceability,
+    }
+}
 
 pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_requested: bool) -> Row {
     let ls = pr.line_stats;
@@ -91,6 +119,7 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_request
         churn_pct: None,
         weighted_points_added: wl.map(|s| s.added_points),
         weighted_points_removed: wl.map(|s| s.removed_points),
+        weighted_loc_breakdown: wl.map(weighted_loc_breakdown),
         weighted_loc_status,
     }
 }
@@ -184,6 +213,7 @@ pub(crate) fn file_row(
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -303,6 +333,7 @@ pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats:
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -396,6 +427,7 @@ pub(crate) fn summary_row(
         churn_pct: None,
         weighted_points_added: weighted_loc.then_some(merged.weighted_points_added),
         weighted_points_removed: weighted_loc.then_some(merged.weighted_points_removed),
+        weighted_loc_breakdown: None,
         weighted_loc_status: weighted_loc.then_some("ok".to_string()),
     }
 }
@@ -496,6 +528,7 @@ pub(crate) fn module_row(
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -578,6 +611,7 @@ pub(crate) fn module_row_no_activity(module: &str) -> Row {
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -658,6 +692,7 @@ pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -746,6 +781,7 @@ pub(crate) fn loc_velocity_row(
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }

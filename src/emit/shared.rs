@@ -34,6 +34,21 @@ pub(super) fn has_weighted_loc_rows(rows: &[Row]) -> bool {
     rows.iter().any(|r| r.weighted_points_added.is_some())
 }
 
+/// Every `Pr` row carrying a computed `weighted_loc_breakdown` (see
+/// `Row::weighted_loc_breakdown`'s doc): the source list for the XLSX
+/// "Weighted Change Breakdown" sheet and the HTML collapsible breakdown
+/// section (Phase 11's "corrected scope" -- XLSX + HTML only, see
+/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`). Empty whenever `--weighted-loc`
+/// wasn't requested, or every covered PR's score came back `"unavailable"`
+/// (no breakdown to show either way), same "no rows -> no section" rule
+/// `churn_rows`'s equivalent filter in `html.rs`/`xlsx/mod.rs` already
+/// follows.
+pub(super) fn weighted_loc_breakdown_rows(rows: &[Row]) -> Vec<&Row> {
+    rows.iter()
+        .filter(|r| matches!(r.row_type, RowType::Pr) && r.weighted_loc_breakdown.is_some())
+        .collect()
+}
+
 /// Per-user serial number for each PR row, aligned index-for-index with
 /// `rows`: restarts at 1 for every new user (by `user` field) and
 /// increments only on `Pr` rows. `None` for every other row type (File/

@@ -65,7 +65,11 @@ sequenceDiagram
   end
 
   Main->>Build: build_rows(uuid_to_name, results, pr_details, file_details, line_stats, weighted_loc)
-  Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal)
+  Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal; Pr rows carry weighted_loc_breakdown when scored)
+  opt --weighted-loc-detail PATH
+    Main->>Main: weighted_loc_detail::write_weighted_loc_detail(path, uuid_to_name, pr_details)
+    Main->>Main: writes full per-PR WeightedLocSummary (evidence, raw breakdowns) as JSON sidecar
+  end
   opt modules configured
     Main->>Build: build_module_rows(pr_details, module_matchers)
     Build-->>Main: Vec<Row> (Module rows, appended)

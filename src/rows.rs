@@ -277,4 +277,53 @@ pub struct Row {
     /// could not be computed at all -- e.g. the diff fetch itself failed).
     /// `None` when `--weighted-loc` wasn't requested for this run at all.
     pub weighted_loc_status: Option<String>,
+    /// Set only on a `Pr` row when `--weighted-loc` was requested and this
+    /// PR's score succeeded or partially succeeded (`weighted_loc_status`
+    /// is `"ok"`/`"partial"`; `None` when `weighted_loc_status` is
+    /// `"unavailable"` or `None`) -- the category/artifact breakdown
+    /// behind `weighted_points_added`/`weighted_points_removed`'s rollup
+    /// figures. Unlike every other field on `Row`, this is consumed by
+    /// only two renderers: the XLSX "Weighted Change Breakdown" sheet and
+    /// the HTML collapsible breakdown section (see
+    /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11's "corrected
+    /// scope" note) -- table/CSV/Markdown never read it, since each of
+    /// those builds its own fixed cell list rather than dumping every
+    /// `Row` field. `None` on every other row type, and on `Pr` rows when
+    /// `--weighted-loc` wasn't requested.
+    pub weighted_loc_breakdown: Option<WeightedLocBreakdown>,
+}
+
+/// Per-PR category/artifact breakdown behind a `Pr` row's
+/// `weighted_points_added`/`weighted_points_removed` rollup (see
+/// `Row::weighted_loc_breakdown`) -- a flattened, publicly-serializable
+/// mirror of `weighted_loc::WeightedLocSummary`'s `by_category`/
+/// `by_artifact` maps (those types are crate-private; this one isn't,
+/// since `Row` itself is serialized straight to JSON). `added_points`/
+/// `removed_points` duplicate the same two rollup figures already on
+/// `Row` itself, so this sheet/section is self-contained without having
+/// to cross-reference the main Report table -- useful for the Phase 13
+/// calibration pilot's manual-inspection workflow.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct WeightedLocBreakdown {
+    pub added_points: f64,
+    pub removed_points: f64,
+    /// Points attributed to each Stage 1 novelty bucket (see
+    /// `weighted_loc::Bucket`); zero when that bucket had no matching
+    /// content in this PR, never missing/`None` -- the bucket set is
+    /// fixed, not data-dependent.
+    pub formatting_points: f64,
+    pub low_points: f64,
+    pub medium_low_points: f64,
+    pub medium_high_points: f64,
+    pub high_points: f64,
+    pub move_points: f64,
+    pub new_points: f64,
+    /// Points attributed to each content-factor artifact category (see
+    /// `weighted_loc::ArtifactCategory`/`ArtifactTotals`); likewise
+    /// zero-filled, never missing.
+    pub production_points: f64,
+    pub test_points: f64,
+    pub comment_points: f64,
+    pub doc_points: f64,
+    pub traceability_points: f64,
 }

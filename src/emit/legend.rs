@@ -346,6 +346,39 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+/// (column label, description) pairs for the optional "Weighted Change
+/// Breakdown" section/sheet (`--weighted-loc`, rendered only in XLSX/HTML
+/// -- see `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`'s Phase 11 "corrected
+/// scope": CSV/Markdown never get this section, only the Report table's
+/// existing rollup columns + `weighted_loc_legend` disclaimer). One row
+/// per PR whose `--weighted-loc` score succeeded or partially succeeded;
+/// PRs scored `"unavailable"` are omitted here, same as they render
+/// Added/Removed as "N/A" on the main Report table rather than a row of
+/// zeros. The seven novelty-bucket columns and five artifact-category
+/// columns both independently sum back to that row's own Added/Removed
+/// rollup (barring float rounding) -- a reader can cross-check either
+/// breakdown against the headline figure.
+pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "PR # / PR State / User / Repo",
+            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- same as the Report table's own columns.",
+        ),
+        (
+            "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
+            "points by Stage 1 novelty bucket (whitespace-only reflow through brand-new code; \"Move\" is a whole-file move/rename with no content change) -- see the Report table's Weighted Change Score legend for what a point represents. Zero, never blank, when a bucket had no matching content in this PR.",
+        ),
+        (
+            "Production / Test / Comment / Doc / Traceability Pts",
+            "the same points re-summed by content-factor artifact category instead of novelty bucket -- which part of the codebase the change actually touched. Zero, never blank, when a category had no matching content in this PR.",
+        ),
+        (
+            "Added Points / Removed Points",
+            "this row's Weighted Change Score Added/Removed -- repeated here (same figures as the Report table) so this sheet/section is self-contained without cross-referencing the main table.",
+        ),
+    ]
+}
+
 /// Explains the optional "Weighted Change Score" columns (`--weighted-loc`,
 /// see `weighted_loc::summary::score_pr`). Gated on `has_weighted_loc_rows`
 /// (at least one row carries a computed score) -- unlike the other legend

@@ -1027,3 +1027,86 @@ fn xlsx_churn_file_sheet_has_its_own_legend() {
     assert!(labels.iter().any(|l| l == "Churn %"));
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn xlsx_omits_weighted_loc_breakdown_sheet_when_no_breakdown_rows() {
+    use calamine::Reader;
+    let path = std::env::temp_dir().join("bb_loc_report_test_no_weighted_loc_breakdown_sheet.xlsx");
+    write_xlsx(&sample_rows(), path.to_str().unwrap(), false).unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(!workbook
+        .sheet_names()
+        .contains(&"Weighted Change Breakdown".to_string()));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    use calamine::{DataType, Reader};
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_sheet.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    assert!(workbook
+        .sheet_names()
+        .contains(&"Weighted Change Breakdown".to_string()));
+
+    let headers = header_row(&mut workbook, "Weighted Change Breakdown");
+    assert_eq!(
+        headers,
+        vec![
+            "PR #",
+            "PR State",
+            "User",
+            "Repo",
+            "Formatting Pts",
+            "Low Pts",
+            "Medium-Low Pts",
+            "Medium-High Pts",
+            "High Pts",
+            "Move Pts",
+            "New Pts",
+            "Production Pts",
+            "Test Pts",
+            "Comment Pts",
+            "Doc Pts",
+            "Traceability Pts",
+            "Added Points",
+            "Removed Points",
+        ]
+    );
+
+    let data_rows: Vec<Vec<calamine::Data>> =
+        data_rows_trimmed(&mut workbook, "Weighted Change Breakdown", 18)
+            .into_iter()
+            .filter(|r| !r[0].to_string().is_empty())
+            .collect();
+    // PR 202 scored "unavailable" (no breakdown) -- must not appear here.
+    assert_eq!(data_rows.len(), 1);
+    assert_eq!(data_rows[0][0].as_i64(), Some(201));
+    assert_eq!(data_rows[0][4].as_f64(), Some(0.5)); // Formatting Pts
+    assert_eq!(data_rows[0][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(data_rows[0][17].as_f64(), Some(2.5)); // Removed Points
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_sheet_has_its_own_legend() {
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_legend.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), false).unwrap();
+    let mut workbook = open_xlsx(&path);
+    let labels = legend_block_labels(&mut workbook, "Weighted Change Breakdown");
+    assert!(labels
+        .iter()
+        .any(|l| l.contains("Formatting / Low / Medium-Low")));
+    let _ = std::fs::remove_file(&path);
+}

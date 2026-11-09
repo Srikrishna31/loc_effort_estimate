@@ -4,7 +4,7 @@
 //! exercised consistently across table/csv/markdown/html/xlsx tests.
 #![cfg(test)]
 
-use crate::rows::{Row, RowType};
+use crate::rows::{Row, RowType, WeightedLocBreakdown};
 
 pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
     Row {
@@ -76,6 +76,7 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
         churn_pct: None,
         weighted_points_added: None,
         weighted_points_removed: None,
+        weighted_loc_breakdown: None,
         weighted_loc_status: None,
     }
 }
@@ -428,6 +429,65 @@ pub(super) fn sample_churn_file_rows() -> Vec<Row> {
             pre_pr_lines: Some(0),
             churn_pct: Some(0.0),
             ..base_row(RowType::ChurnFile, "Bhargav Nammi")
+        },
+    ]
+}
+
+/// A small set of `Pr` rows exercising `--weighted-loc`'s "Weighted
+/// Change Breakdown" sheet/section: one PR that scored "ok" (full
+/// breakdown present), and one that scored "unavailable" (breakdown
+/// `None`, same as any other `Pr` row when `--weighted-loc` wasn't
+/// requested or this particular PR's score failed) -- the "unavailable"
+/// row must never appear in the breakdown sheet/section, only in the
+/// main Report table with "N/A" cells. Appended to a base `rows` vec by
+/// callers that want to exercise this section without otherwise altering
+/// `sample_rows()`.
+pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
+    vec![
+        Row {
+            pr_id: Some(201),
+            title: Some("Refactor move-detection scoring".to_string()),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/201".to_string()),
+            pr_state: Some("merged".to_string()),
+            lines_added: 40,
+            lines_removed: 10,
+            lines_net: 30,
+            lines_total_change: 50,
+            weighted_points_added: Some(12.5),
+            weighted_points_removed: Some(2.5),
+            weighted_loc_breakdown: Some(WeightedLocBreakdown {
+                added_points: 12.5,
+                removed_points: 2.5,
+                formatting_points: 0.5,
+                low_points: 1.0,
+                medium_low_points: 2.0,
+                medium_high_points: 3.0,
+                high_points: 4.0,
+                move_points: 1.5,
+                new_points: 0.5,
+                production_points: 10.0,
+                test_points: 2.0,
+                comment_points: 0.3,
+                doc_points: 0.1,
+                traceability_points: 0.1,
+            }),
+            weighted_loc_status: Some("ok".to_string()),
+            ..base_row(RowType::Pr, "Krishna Addepalli")
+        },
+        Row {
+            pr_id: Some(202),
+            title: Some("Bump dependency pin".to_string()),
+            pr_url: Some("https://bitbucket.org/aevainc/eve/pull-requests/202".to_string()),
+            pr_state: Some("merged".to_string()),
+            lines_added: 1,
+            lines_removed: 1,
+            lines_net: 0,
+            lines_total_change: 2,
+            weighted_points_added: None,
+            weighted_points_removed: None,
+            weighted_loc_breakdown: None,
+            weighted_loc_status: Some("unavailable".to_string()),
+            ..base_row(RowType::Pr, "Bhargav Nammi")
         },
     ]
 }

@@ -15,11 +15,12 @@ mod tests;
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
+    weighted_loc_breakdown_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
     main_table_headers, module_summary_headers, module_summary_rows, monthly_trend_headers,
-    monthly_trend_rows, pareto_sort_and_accumulate,
+    monthly_trend_rows, pareto_sort_and_accumulate, weighted_loc_breakdown_rows,
 };
 use super::xlsx_cells::{
     write_cell_i64, write_cell_module_i64, write_cell_module_u64, write_cell_opt_f64,
@@ -74,6 +75,8 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     write_loc_velocity_sheet(&mut workbook, rows, &header_fmt, charts)?;
 
     write_churn_file_sheet(&mut workbook, rows, &header_fmt, &link_fmt)?;
+
+    write_weighted_loc_breakdown_sheet(&mut workbook, rows, &header_fmt, &link_fmt)?;
 
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
@@ -784,6 +787,109 @@ fn write_churn_file_sheet(
 
     let legend_row = churn_rows.len() as u32 + 1 + 2;
     write_xlsx_legend_block(sheet, legend_row, 12, header_fmt, &churn_legend_columns())?;
+    Ok(())
+}
+
+/// The optional "Weighted Change Breakdown" sheet (only added when at
+/// least one `Pr` row carries a computed `weighted_loc_breakdown`, i.e.
+/// `--weighted-loc` was used and at least one PR scored ok/partial): the
+/// per-PR novelty-bucket/artifact-category detail behind the "LOC
+/// Report" sheet's rollup Weighted Change Score Added/Removed columns.
+/// Same flat one-row-per-PR shape as "High-Churn Files" (see
+/// `write_churn_file_sheet`). XLSX/HTML only (see
+/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
+/// CSV/Markdown never get this sheet/section.
+fn write_weighted_loc_breakdown_sheet(
+    workbook: &mut Workbook,
+    rows: &[Row],
+    header_fmt: &Format,
+    link_fmt: &Format,
+) -> Result<()> {
+    let breakdown_rows = weighted_loc_breakdown_rows(rows);
+    if breakdown_rows.is_empty() {
+        return Ok(());
+    }
+
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Weighted Change Breakdown")?;
+
+    let headers = [
+        "PR #",
+        "PR State",
+        "User",
+        "Repo",
+        "Formatting Pts",
+        "Low Pts",
+        "Medium-Low Pts",
+        "Medium-High Pts",
+        "High Pts",
+        "Move Pts",
+        "New Pts",
+        "Production Pts",
+        "Test Pts",
+        "Comment Pts",
+        "Doc Pts",
+        "Traceability Pts",
+        "Added Points",
+        "Removed Points",
+    ];
+    for (col, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
+    }
+
+    for (idx, r) in breakdown_rows.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        // `weighted_loc_breakdown_rows` already filtered to `Some(_)` only.
+        let Some(b) = r.weighted_loc_breakdown else {
+            continue;
+        };
+        // "PR #" (column 0) is itself the clickable hyperlink straight
+        // through to the PR, same "cell is the link" convention as the
+        // "High-Churn Files" sheet's "File" column.
+        match r.pr_url.as_deref() {
+            Some(url) => {
+                let link = Url::new(url).set_text(r.pr_id.unwrap_or(0).to_string());
+                sheet.write_url_with_format(row, 0, link, link_fmt)?;
+            }
+            None => {
+                write_cell_opt_u64(sheet, row, 0, r.pr_id, None)?;
+            }
+        }
+        write_cell_opt_str(sheet, row, 1, r.pr_state.as_deref(), None)?;
+        write_cell_str(sheet, row, 2, &r.user, None)?;
+        write_cell_str(sheet, row, 3, &r.repo, None)?;
+        write_cell_opt_f64(sheet, row, 4, Some(b.formatting_points), None)?;
+        write_cell_opt_f64(sheet, row, 5, Some(b.low_points), None)?;
+        write_cell_opt_f64(sheet, row, 6, Some(b.medium_low_points), None)?;
+        write_cell_opt_f64(sheet, row, 7, Some(b.medium_high_points), None)?;
+        write_cell_opt_f64(sheet, row, 8, Some(b.high_points), None)?;
+        write_cell_opt_f64(sheet, row, 9, Some(b.move_points), None)?;
+        write_cell_opt_f64(sheet, row, 10, Some(b.new_points), None)?;
+        write_cell_opt_f64(sheet, row, 11, Some(b.production_points), None)?;
+        write_cell_opt_f64(sheet, row, 12, Some(b.test_points), None)?;
+        write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), None)?;
+        write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), None)?;
+        write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), None)?;
+        write_cell_opt_f64(sheet, row, 16, Some(b.added_points), None)?;
+        write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), None)?;
+    }
+
+    let widths: [f64; 18] = [
+        8.0, 10.0, 18.0, 18.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 14.0, 10.0, 13.0, 10.0,
+        16.0, 13.0, 15.0,
+    ];
+    for (col, w) in widths.iter().enumerate() {
+        sheet.set_column_width(col as u16, *w)?;
+    }
+
+    let legend_row = breakdown_rows.len() as u32 + 1 + 2;
+    write_xlsx_legend_block(
+        sheet,
+        legend_row,
+        20,
+        header_fmt,
+        &weighted_loc_breakdown_legend_columns(),
+    )?;
     Ok(())
 }
 

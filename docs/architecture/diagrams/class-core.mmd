@@ -122,7 +122,18 @@ classDiagram
     +monthly_opened_prs/monthly_merged_prs: Option~u64~
     +weighted_points_added/removed: Option~f64~
     +weighted_loc_status: Option~String~
+    +weighted_loc_breakdown: Option~WeightedLocBreakdown~
   }
+  Row "1" o-- "0..1" WeightedLocBreakdown : weighted_loc_breakdown
+
+  class WeightedLocBreakdown {
+    +added_points: f64
+    +removed_points: f64
+    +formatting/low/medium_low/medium_high/high_points: f64
+    +move_points/new_points: f64
+    +production/test/comment/doc/traceability_points: f64
+  }
+  note for WeightedLocBreakdown "Flattened, legend-documented novelty-bucket + artifact-category point breakdown for one PR; set only on RowType::Pr rows when --weighted-loc scored successfully. Surfaced in the HTML collapsed <details> section and the XLSX breakdown sheet only -- Markdown/CSV keep the existing rollup legend."
 
   class RowType {
     <<enumeration>>

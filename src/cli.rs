@@ -186,6 +186,17 @@ pub struct Args {
     #[arg(long)]
     pub weighted_loc: bool,
 
+    /// with --weighted-loc: write the full per-PR scoring detail (retained
+    /// evidence list, by-category/by-artifact breakdown, raw counts,
+    /// completeness/limitations, comparison identity) to this path as JSON
+    /// -- the deepest level of --weighted-loc output, for the Phase 13
+    /// calibration pilot's manual-inspection workflow. Always JSON
+    /// regardless of this path's extension; written in addition to
+    /// --outfile, not instead of it. Has no effect without --weighted-loc
+    /// (nothing to dump)
+    #[arg(long = "weighted-loc-detail")]
+    pub weighted_loc_detail: Option<String>,
+
     /// add charts (lines added/removed, PR split, contribution share,
     /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
     /// or an .html outfile's report; off by default since charts increase
@@ -384,6 +395,23 @@ mod tests {
     fn weighted_loc_defaults_to_false_when_absent() {
         let args = Args::parse_from(["bb_loc_report"]);
         assert!(!args.weighted_loc);
+    }
+
+    #[test]
+    fn parses_weighted_loc_detail_flag() {
+        let args = Args::parse_from([
+            "bb_loc_report",
+            "--weighted-loc",
+            "--weighted-loc-detail",
+            "detail.json",
+        ]);
+        assert_eq!(args.weighted_loc_detail.as_deref(), Some("detail.json"));
+    }
+
+    #[test]
+    fn weighted_loc_detail_defaults_to_none_when_absent() {
+        let args = Args::parse_from(["bb_loc_report"]);
+        assert!(args.weighted_loc_detail.is_none());
     }
 
     #[test]

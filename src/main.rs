@@ -25,6 +25,7 @@ mod scan;
 mod stats;
 mod summarize;
 mod weighted_loc;
+mod weighted_loc_detail;
 
 use anyhow::Result;
 use bitbucket::BitbucketClient;
@@ -181,6 +182,19 @@ fn run() -> Result<()> {
         args.line_stats,
         args.weighted_loc,
     );
+
+    if let Some(path) = args.weighted_loc_detail.as_deref() {
+        if !args.weighted_loc {
+            eprintln!(
+                "WARNING: --weighted-loc-detail has no effect without --weighted-loc (nothing to dump)"
+            );
+        }
+        let count =
+            weighted_loc_detail::write_weighted_loc_detail(path, &uuid_to_name, &pr_details)?;
+        status(&format!(
+            "Weighted-LOC detail: wrote {count} PR record(s) to {path}"
+        ));
+    }
 
     if !args.no_module_summary {
         let module_matchers = build_module_matchers(config.modules.as_deref())?;

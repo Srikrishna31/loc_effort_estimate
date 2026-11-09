@@ -8,6 +8,7 @@ use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
+    weighted_loc_breakdown_legend_columns,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -15,6 +16,7 @@ use super::shared::{
     main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
     module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
+    weighted_loc_breakdown_rows,
 };
 use crate::rows::{Row, RowType};
 
@@ -486,6 +488,69 @@ fn render_churn_html(rows: &[Row]) -> String {
     out
 }
 
+/// Renders the optional "Weighted Change Breakdown" section (`--weighted-
+/// loc`, see `Row::weighted_loc_breakdown`): one row per PR whose score
+/// succeeded/partially succeeded, broken out by novelty bucket and by
+/// artifact category -- the detail behind the Report table's rollup
+/// Weighted Change Score Added/Removed columns. Collapsed by default
+/// (`<details>`, no `open` attribute), same "don't overwhelm the reader"
+/// convention as `render_churn_html`. XLSX/HTML only (see
+/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
+/// CSV/Markdown never get this section.
+fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
+    let breakdown_rows = weighted_loc_breakdown_rows(rows);
+    if breakdown_rows.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown ({} PRs)</h2></summary>\n",
+        breakdown_rows.len()
+    ));
+    out.push_str(
+        "<table>\n<thead><tr><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Production Pts</th><th>Test Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th></tr></thead>\n<tbody>\n",
+    );
+    for r in &breakdown_rows {
+        // `weighted_loc_breakdown_rows` already filtered to `Some(_)` only.
+        let Some(b) = r.weighted_loc_breakdown else {
+            continue;
+        };
+        let pr_cell = match r.pr_url.as_deref() {
+            Some(url) => format!(
+                "<a class=\"pr-link\" href=\"{}\">{}</a>",
+                html_escape(url),
+                r.pr_id.unwrap_or(0)
+            ),
+            None => r.pr_id.unwrap_or(0).to_string(),
+        };
+        out.push_str(&format!(
+            "<tr><td>{pr_cell}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
+            html_escape(r.pr_state.as_deref().unwrap_or("")),
+            html_escape(&r.user),
+            html_escape(&r.repo),
+            b.formatting_points,
+            b.low_points,
+            b.medium_low_points,
+            b.medium_high_points,
+            b.high_points,
+            b.move_points,
+            b.new_points,
+            b.production_points,
+            b.test_points,
+            b.comment_points,
+            b.doc_points,
+            b.traceability_points,
+            b.added_points,
+            b.removed_points,
+        ));
+    }
+    out.push_str("</tbody>\n</table>\n");
+    out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
+    out.push_str("</details>\n");
+    out
+}
+
 /// Renders the same sections as the XLSX workbook (Delivered Summary,
 /// optional Module Summary, Report -- Delivered Summary leads and Module
 /// Summary (when present) follows it directly, ahead of Report, matching
@@ -570,6 +635,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
 
     out.push_str(&render_loc_velocity_html(rows));
     out.push_str(&render_churn_html(rows));
+    out.push_str(&render_weighted_loc_breakdown_html(rows));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
     // its chart is folded into the one "Charts" gallery above (see
@@ -1027,5 +1093,34 @@ mod tests {
         assert!(churn_idx < report_idx);
         let report_section = &text[report_idx..];
         assert!(!report_section.contains("hotspot.py"));
+    }
+
+    #[test]
+    fn html_omits_weighted_loc_breakdown_section_when_absent() {
+        let text = render_html(&sample_rows(), false);
+        assert!(!text.contains("Weighted Change Breakdown"));
+    }
+
+    #[test]
+    fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_prs() {
+        use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_weighted_loc_breakdown_rows());
+
+        let text = render_html(&rows, false);
+        // Collapsed by default -- no `open` attribute on `<details>`.
+        assert!(text.contains("Weighted Change Breakdown (1 PRs)"));
+
+        // Must come before the Report section, must not leak into it.
+        let breakdown_idx = text.find("Weighted Change Breakdown").unwrap();
+        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        assert!(breakdown_idx < report_idx);
+
+        let breakdown_section = &text[breakdown_idx..report_idx];
+        // Title isn't a breakdown column -- only PR #/state/user/repo + points.
+        assert!(!breakdown_section.contains("Refactor move-detection scoring"));
+        assert!(breakdown_section.contains(">201<") || breakdown_section.contains(">201</a>"));
+        // PR 202 scored "unavailable" (no breakdown) -- must not appear.
+        assert!(!breakdown_section.contains(">202<") && !breakdown_section.contains(">202</a>"));
     }
 }

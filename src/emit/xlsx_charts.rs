@@ -186,7 +186,7 @@ pub(super) fn write_delivered_charts(
     sheet.insert_chart(48, chart_col, &new_vs_modified)?;
 
     let mut avg_lines_per_pr_label = ChartDataLabel::new();
-    avg_lines_per_pr_label.show_value().set_num_format("0.0");
+    avg_lines_per_pr_label.show_value().set_num_format("0.00");
 
     let mut avg_lines_per_pr = Chart::new(ChartType::Column);
     avg_lines_per_pr
@@ -205,7 +205,7 @@ pub(super) fn write_delivered_charts(
     avg_lines_per_pr
         .y_axis()
         .set_name("Lines per PR")
-        .set_num_format("0.0");
+        .set_num_format("0.00");
     sheet.insert_chart(64, chart_col, &avg_lines_per_pr)?;
 
     let mut test_vs_production = Chart::new(ChartType::ColumnStacked);

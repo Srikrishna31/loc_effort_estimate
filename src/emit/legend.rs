@@ -354,31 +354,93 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
 /// per PR whose `--weighted-loc` score succeeded or partially succeeded;
 /// PRs scored `"unavailable"` are omitted here, same as they render
 /// Added/Removed as "N/A" on the main Report table rather than a row of
-/// zeros. The seven novelty-bucket columns and five artifact-category
-/// columns both independently sum back to that row's own Added/Removed
-/// rollup (barring float rounding) -- a reader can cross-check either
-/// breakdown against the headline figure.
+/// zeros. The seven novelty-bucket columns sum back to that row's own
+/// Added Points exactly (barring float rounding) -- a reader can
+/// cross-check that breakdown against the headline figure. The five
+/// artifact-category columns do **not** reconcile to Added/Removed at
+/// all (an earlier version of this comment wrongly claimed they did):
+/// they're priced on an independent axis -- flat per-category weight
+/// (no novelty/complexity discount) over the surviving ("new_text")
+/// side of every block, falling back to the removed ("old_text") side
+/// only when a block has no new_text at all (a pure deletion) -- see
+/// `weighted_loc::summary`'s module doc and `types.rs`'s `ArtifactTotals`
+/// doc ("independent of the Bucket/complexity breakdowns above").
 pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             "PR # / PR State / User / Repo",
-            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- same as the Report table's own columns, or \"GRAND TOTAL\" (with these four columns blank) on the final row summing every PR shown.",
+            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- or \"GRAND TOTAL\" (these four columns blank) on the final row summing every PR shown.",
         ),
         (
             "Production / Test Pts",
-            "points re-summed by the two content-factor artifact categories readers check first -- which part of the codebase the change actually touched. Zero, never blank, when a category had no matching content in this PR.",
+            "which part of the codebase the change touched, by content type -- an independent axis from Added/Removed (flat weight, no bucket/complexity discount; see coefficients below). Does not sum to Added minus Removed. Zero, never blank, when a category had no matching content.",
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
-            "points by Stage 1 novelty bucket (whitespace-only reflow through brand-new code; \"Move\" is a whole-file move/rename with no content change) -- see the Report table's Weighted Change Score legend for what a point represents. Zero, never blank, when a bucket had no matching content in this PR.",
+            "points by Stage 1 novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = whole-file move/rename, no content change -- see coefficients below for each bucket's weight). These seven columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
         ),
         (
             "Comment / Doc / Traceability Pts",
-            "the remaining content-factor artifact categories, same re-summing as Production/Test Pts above. Zero, never blank, when a category had no matching content in this PR.",
+            "the remaining content-factor categories, same independent-axis caveat as Production/Test Pts (see coefficients below). Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
         ),
         (
-            "Added Points / Removed Points",
-            "this row's Weighted Change Score Added/Removed -- repeated here (same figures as the Report table) so this sheet/section is self-contained without cross-referencing the main table.",
+            "Added Points",
+            "this row's Weighted Change Score Added -- same figure as the Report table, repeated here so this sheet/section is self-contained.",
+        ),
+        (
+            "Removed Points",
+            "this row's Weighted Change Score Removed -- prices only content deleted with nothing reused/moved elsewhere (an edit's replaced text is priced once, under Added Points, not charged again here). One flat coefficient, never split by bucket or content-type -- see coefficients below.",
+        ),
+    ]
+}
+
+/// Compact reference table of `EffortWeights::default()`'s actual
+/// coefficient values -- the numbers behind every "Pts" column in
+/// `weighted_loc_breakdown_legend_columns` above, so a reader can see
+/// the model's pricing instead of taking it on faith. These are the
+/// built-in defaults; a project's `effort_weights:` config section can
+/// override any of them, so this may not exactly match the coefficients
+/// that produced a given report -- cross-check against the Model/
+/// version line in `weighted_loc_legend` for this run's actual model
+/// ID/algorithm version.
+pub(super) fn weighted_loc_coefficients_legend() -> Vec<String> {
+    let w = crate::weighted_loc::EffortWeights::default();
+    vec![
+        "Coefficients (Weighted Change Score defaults):".to_string(),
+        "  These are the model's built-in default values -- override any of them via `effort_weights:` in config; a report produced with an overridden config will not match these numbers.".to_string(),
+        format!(
+            "  Novelty bucket weights (Added Points; by edit_fraction, the share of a change unit's tokens that changed): Formatting {:.2} (whitespace/reflow only) | Low {:.2} (edit_fraction < {:.0}%) | Medium-Low {:.2} (< {:.0}%) | Medium-High {:.2} (< {:.0}%) | High {:.2} (>= {:.0}%) | Move {:.2} (whole-file move/rename, reused content) | New {:.2} (no match anywhere).",
+            w.bucket_formatting,
+            w.bucket_low,
+            w.threshold_low * 100.0,
+            w.bucket_medium_low,
+            w.threshold_medium_low * 100.0,
+            w.bucket_medium_high,
+            w.threshold_medium_high * 100.0,
+            w.bucket_high,
+            w.threshold_medium_high * 100.0,
+            w.bucket_move,
+            w.bucket_new,
+        ),
+        format!(
+            "  Complexity multiplier (stacks on the bucket weight above): Plain {:.2} | Branching {:.2} | Nested {:.2} (result capped at {:.2}).",
+            w.complexity_plain, w.complexity_branch, w.complexity_nested, w.complexity_cap,
+        ),
+        format!(
+            "  Content-type factors (Production/Test/Comment/Doc/Traceability Pts; stacks alongside the bucket weight and complexity multiplier): Production {:.2} | Test {:.2} | Comment {:.2} | Doc {:.2} | Blank {:.2}.",
+            w.factor_production, w.factor_test, w.factor_comment, w.factor_doc, w.factor_blank,
+        ),
+        format!(
+            "  Removed Points: flat {:.2} (removed_content_weight), applied only to content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type.",
+            w.removed_content_weight,
+        ),
+        format!(
+            "  Traceability Pts: {:.2} point per tagged occurrence, off by default (empty `effort_weights.traceability_tag_patterns` unless your config sets it).",
+            w.traceability_weight,
+        ),
+        format!(
+            "  Size unit: every {:.2} substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size unit, the quantity every weight/factor above multiplies.",
+            w.tokens_per_unit,
         ),
     ]
 }

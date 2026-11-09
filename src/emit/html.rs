@@ -7,8 +7,8 @@
 use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
-    module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
-    weighted_loc_breakdown_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    weighted_loc_breakdown_legend_columns, weighted_loc_coefficients_legend, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -77,14 +77,15 @@ fn html_legend_section(columns: &[(&'static str, &'static str)]) -> String {
     out
 }
 
-/// Appends the `--weighted-loc` disclaimer (caveat, unit, heuristic, and
-/// model/version provenance) directly under the Report table's own
-/// "Legend" section, as plain paragraph lines -- mirrors
-/// `markdown::md_weighted_loc_notice`'s placement rationale.
-fn html_weighted_loc_notice() -> String {
+/// Renders a flat list of pre-formatted legend/notice lines as plain
+/// `<p>` paragraphs -- used both for the `--weighted-loc` disclaimer
+/// directly under the Report table's own "Legend" section (mirrors
+/// `markdown::md_weighted_loc_notice`'s placement rationale) and for the
+/// Weighted Change Breakdown section's own coefficients reference.
+fn html_plain_lines(lines: &[String]) -> String {
     let mut out = String::new();
-    for line in weighted_loc_legend() {
-        out.push_str(&format!("<p>{}</p>\n", html_escape(&line)));
+    for line in lines {
+        out.push_str(&format!("<p>{}</p>\n", html_escape(line)));
     }
     out
 }
@@ -527,7 +528,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{title_cell}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
+            "<tr><td>{title_cell}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
             html_escape(r.pr_state.as_deref().unwrap_or("")),
             html_escape(&r.user),
             html_escape(&r.repo),
@@ -549,7 +550,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     }
     let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     out.push_str(&format!(
-        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td></td><td></td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
+        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td></td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
         g.production_points,
         g.test_points,
         g.formatting_points,
@@ -603,6 +604,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         &closed_rows,
     ));
     out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
+    out.push_str(&html_plain_lines(&weighted_loc_coefficients_legend()));
     out.push_str("</details>\n");
     out
 }
@@ -649,7 +651,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
             ""
         };
         out.push_str(&format!(
-            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{production_added}</td><td>{test_added}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.1}</td><td>{closed}</td></tr>\n",
+            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{production_added}</td><td>{test_added}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.2}</td><td>{closed}</td></tr>\n",
             html_escape(&user)
         ));
     }
@@ -737,7 +739,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     out.push_str("</tbody>\n</table>\n");
     out.push_str(&html_legend_section(&report_legend_columns()));
     if include_weighted_loc {
-        out.push_str(&html_weighted_loc_notice());
+        out.push_str(&html_plain_lines(&weighted_loc_legend()));
     }
 
     if rows.iter().any(is_open_row) {
@@ -1191,7 +1193,7 @@ mod tests {
             breakdown_section.matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>").count(),
             2
         );
-        assert!(breakdown_section.contains("<td>12.5</td><td>2.5</td></tr>\n</tbody>"));
-        assert!(breakdown_section.contains("<td>6.0</td><td>1.0</td></tr>\n</tbody>"));
+        assert!(breakdown_section.contains("<td>12.50</td><td>2.50</td></tr>\n</tbody>"));
+        assert!(breakdown_section.contains("<td>6.00</td><td>1.00</td></tr>\n</tbody>"));
     }
 }

@@ -14,8 +14,8 @@ mod tests;
 
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
-    module_legend_columns, open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
-    weighted_loc_breakdown_legend_columns,
+    module_legend_columns, open_prs_legend_columns, report_legend_columns,
+    weighted_loc_breakdown_legend_columns, weighted_loc_coefficients_legend, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
@@ -116,6 +116,20 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     // are chart-only, folded into the Delivered sheet. `LocVelocity` rows
     // belong on their own "LOC Velocity" pivot sheet, written just after
     // "Module Summary" below.
+    // Weighted Change Score cells always render to exactly 2 decimal
+    // places (see `shared::opt_f64`/`weighted_score_cell`'s own
+    // `{v:.2}` convention for CSV/Markdown/plain-text) -- XLSX needs its
+    // own `num_format` for the same effect, since a cell written with no
+    // format falls back to Excel's "General" display (which can show up
+    // to ~11 significant digits, inconsistent with every other
+    // renderer). One "0.00" variant per row-type background this sheet
+    // already uses, so the 2dp format doesn't clobber the
+    // Subtotal/Total/GrandTotal row shading.
+    let points_fmt = Format::new().set_num_format("0.00");
+    let subtotal_points_fmt = subtotal_fmt.clone().set_num_format("0.00");
+    let total_points_fmt = total_fmt.clone().set_num_format("0.00");
+    let grand_total_points_fmt = grand_total_fmt.clone().set_num_format("0.00");
+
     let mut next_sheet_row = 1u32;
     for (idx, r) in rows.iter().enumerate() {
         if matches!(
@@ -210,8 +224,20 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         write_cell_opt_i64(worksheet, row, base + 18, r.blank_lines_added, fmt)?;
         write_cell_opt_i64(worksheet, row, base + 19, r.blank_lines_removed, fmt)?;
         if include_weighted_loc {
-            write_cell_opt_f64(worksheet, row, base + 20, r.weighted_points_added, fmt)?;
-            write_cell_opt_f64(worksheet, row, base + 21, r.weighted_points_removed, fmt)?;
+            let weighted_fmt = match r.row_type {
+                RowType::Subtotal => Some(&subtotal_points_fmt),
+                RowType::Total => Some(&total_points_fmt),
+                RowType::GrandTotal => Some(&grand_total_points_fmt),
+                _ => Some(&points_fmt),
+            };
+            write_cell_opt_f64(worksheet, row, base + 20, r.weighted_points_added, weighted_fmt)?;
+            write_cell_opt_f64(
+                worksheet,
+                row,
+                base + 21,
+                r.weighted_points_removed,
+                weighted_fmt,
+            )?;
             write_cell_opt_str(
                 worksheet,
                 row,
@@ -253,10 +279,11 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         &report_legend_columns(),
     )?;
     if include_weighted_loc {
-        write_xlsx_weighted_loc_notice(
+        write_xlsx_plain_lines(
             worksheet,
             next_sheet_row + 2 + report_legend_columns().len() as u32 + 3,
             30,
+            &weighted_loc_legend(),
         )?;
     }
 
@@ -444,18 +471,20 @@ fn write_xlsx_legend_block(
     Ok(())
 }
 
-/// Appends the `--weighted-loc` disclaimer (caveat, unit, heuristic, and
-/// model/version provenance) a couple of rows below a sheet's own
-/// "Legend" block, as plain single-cell lines rather than a second
-/// Column/Meaning table -- mirrors `markdown::md_weighted_loc_notice`'s
-/// placement rationale. Only the "LOC Report" sheet calls this; the
-/// Open-WIP PRs sheet never carries weighted-loc data.
-fn write_xlsx_weighted_loc_notice(
+/// Writes a flat list of pre-formatted legend/notice lines a couple of
+/// rows below a sheet's own "Legend" block, as plain single-cell lines
+/// rather than a second Column/Meaning table -- mirrors
+/// `markdown::md_weighted_loc_notice`'s placement rationale. Used for
+/// both the "LOC Report" sheet's `--weighted-loc` disclaimer (caveat,
+/// unit, heuristic, model/version provenance) and the "Weighted Change
+/// Breakdown" sheet's own coefficients reference.
+fn write_xlsx_plain_lines(
     sheet: &mut rust_xlsxwriter::Worksheet,
     start_row: u32,
     start_col: u16,
+    lines: &[String],
 ) -> Result<()> {
-    for (idx, line) in weighted_loc_legend().iter().enumerate() {
+    for (idx, line) in lines.iter().enumerate() {
         sheet.write(start_row + idx as u32, start_col, line.as_str())?;
     }
     Ok(())
@@ -870,6 +899,12 @@ fn write_weighted_loc_breakdown_sheet(
         header_fmt,
         &weighted_loc_breakdown_legend_columns(),
     )?;
+    write_xlsx_plain_lines(
+        sheet,
+        legend_row + 2 + weighted_loc_breakdown_legend_columns().len() as u32 + 1,
+        20,
+        &weighted_loc_coefficients_legend(),
+    )?;
     Ok(())
 }
 
@@ -927,6 +962,12 @@ fn write_weighted_loc_breakdown_table(
         sheet.write_with_format(header_row_idx, col as u16, *h, header_fmt)?;
     }
 
+    // Same "0.00" num_format rationale as the "LOC Report" sheet's own
+    // Weighted Change Score cells (see `write_xlsx`'s `points_fmt`
+    // comment): a cell with no format shows Excel's "General" display,
+    // inconsistent with every other renderer's `{v:.2}` convention.
+    let points_fmt = Format::new().set_num_format("0.00");
+
     for (idx, r) in breakdown_rows.iter().enumerate() {
         let row = header_row_idx + 1 + idx as u32;
         // Callers already filtered to `Some(_)` only.
@@ -949,20 +990,20 @@ fn write_weighted_loc_breakdown_table(
         write_cell_opt_str(sheet, row, 1, r.pr_state.as_deref(), None)?;
         write_cell_str(sheet, row, 2, &r.user, None)?;
         write_cell_str(sheet, row, 3, &r.repo, None)?;
-        write_cell_opt_f64(sheet, row, 4, Some(b.production_points), None)?;
-        write_cell_opt_f64(sheet, row, 5, Some(b.test_points), None)?;
-        write_cell_opt_f64(sheet, row, 6, Some(b.formatting_points), None)?;
-        write_cell_opt_f64(sheet, row, 7, Some(b.low_points), None)?;
-        write_cell_opt_f64(sheet, row, 8, Some(b.medium_low_points), None)?;
-        write_cell_opt_f64(sheet, row, 9, Some(b.medium_high_points), None)?;
-        write_cell_opt_f64(sheet, row, 10, Some(b.high_points), None)?;
-        write_cell_opt_f64(sheet, row, 11, Some(b.move_points), None)?;
-        write_cell_opt_f64(sheet, row, 12, Some(b.new_points), None)?;
-        write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), None)?;
-        write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), None)?;
-        write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), None)?;
-        write_cell_opt_f64(sheet, row, 16, Some(b.added_points), None)?;
-        write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), None)?;
+        write_cell_opt_f64(sheet, row, 4, Some(b.production_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 5, Some(b.test_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 6, Some(b.formatting_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 7, Some(b.low_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 8, Some(b.medium_low_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 9, Some(b.medium_high_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 10, Some(b.high_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 11, Some(b.move_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 12, Some(b.new_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 16, Some(b.added_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), Some(&points_fmt))?;
     }
 
     // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
@@ -1135,6 +1176,12 @@ fn write_delivered_sheet(
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(0, col as u16, *h, header_fmt)?;
     }
+    // `Avg Delivered Lines/PR` is a division result, so it needs an
+    // explicit 2-decimal num_format -- otherwise Excel shows it at
+    // "General" precision, inconsistent with every other rounded figure
+    // in the report.
+    let avg_fmt = Format::new().set_num_format("0.00");
+    let grand_total_avg_fmt = grand_total_fmt.clone().set_num_format("0.00");
 
     let mut next_row = 1u32;
     // Field order matches the new column layout: prs, production, test,
@@ -1166,7 +1213,7 @@ fn write_delivered_sheet(
         write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_removed, None)?;
         write_cell_opt_i64(sheet, next_row, 6, r.delivered_lines_net, None)?;
         write_cell_opt_i64(sheet, next_row, 7, r.delivered_lines_total_change, None)?;
-        write_cell_opt_f64(sheet, next_row, 8, avg_delivered_lines_per_pr, None)?;
+        write_cell_opt_f64(sheet, next_row, 8, avg_delivered_lines_per_pr, Some(&avg_fmt))?;
         write_cell_opt_u64(sheet, next_row, 9, r.closed_prs, None)?;
         write_cell_opt_i64(sheet, next_row, 10, r.lines_added_new, None)?;
         write_cell_opt_i64(sheet, next_row, 11, r.lines_added_modified, None)?;
@@ -1205,7 +1252,7 @@ fn write_delivered_sheet(
     write_cell_opt_i64(sheet, next_row, 5, Some(grand.4), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 6, Some(grand.5), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 7, Some(grand.6), Some(grand_total_fmt))?;
-    write_cell_opt_f64(sheet, next_row, 8, grand_avg, Some(grand_total_fmt))?;
+    write_cell_opt_f64(sheet, next_row, 8, grand_avg, Some(&grand_total_avg_fmt))?;
     write_cell_opt_u64(sheet, next_row, 9, Some(grand.7), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 10, Some(grand.8), Some(grand_total_fmt))?;
     write_cell_opt_i64(sheet, next_row, 11, Some(grand.9), Some(grand_total_fmt))?;

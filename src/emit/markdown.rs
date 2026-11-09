@@ -187,7 +187,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             md_escape(&user)
         };
         out.push_str(&format!(
-            "| {user_cell} | {prs} | {production_added} | {test_added} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.1} | {closed} |\n"
+            "| {user_cell} | {prs} | {production_added} | {test_added} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.2} | {closed} |\n"
         ));
     }
     out.push_str(&md_legend_section(&delivered_legend_columns()));
@@ -338,10 +338,10 @@ mod tests {
         // bolded; Production/Test right after Delivered PRs, no New/Modified
         // Lines Added columns.
         assert!(
-            text.contains("| Krishna Addepalli | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.0 | 1 |")
+            text.contains("| Krishna Addepalli | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.00 | 1 |")
         );
         assert!(
-            text.contains("| **GRAND TOTAL** | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.0 | 1 |")
+            text.contains("| **GRAND TOTAL** | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.00 | 1 |")
         );
         // Delivered Summary leads the document, ahead of Report.
         let summary_idx = text.find("## Delivered (Merged) Summary").unwrap();

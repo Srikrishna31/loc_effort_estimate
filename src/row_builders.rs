@@ -30,6 +30,8 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
         comment_points: summary.by_artifact.comment,
         doc_points: summary.by_artifact.doc,
         traceability_points: summary.by_artifact.traceability,
+        moved_lines: summary.moved_lines,
+        pr_touched_lines: summary.pr_touched_lines,
     }
 }
 

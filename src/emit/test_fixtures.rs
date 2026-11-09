@@ -472,6 +472,8 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                 comment_points: 0.3,
                 doc_points: 0.1,
                 traceability_points: 0.1,
+                moved_lines: 8,
+                pr_touched_lines: 40,
             }),
             weighted_loc_status: Some("ok".to_string()),
             ..base_row(RowType::Pr, "Krishna Addepalli")
@@ -517,6 +519,8 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                 comment_points: 0.1,
                 doc_points: 0.05,
                 traceability_points: 0.05,
+                moved_lines: 2,
+                pr_touched_lines: 20,
             }),
             weighted_loc_status: Some("ok".to_string()),
             ..base_row(RowType::Pr, "Krishna Addepalli")

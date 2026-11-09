@@ -326,4 +326,28 @@ pub struct WeightedLocBreakdown {
     pub comment_points: f64,
     pub doc_points: f64,
     pub traceability_points: f64,
+    /// Raw (unweighted) move-magnitude figures, independent of
+    /// `move_points`'s `bucket_move`/complexity weighting -- see
+    /// `weighted_loc::types::WeightedLocSummary`'s `moved_lines`/
+    /// `pr_touched_lines` doc for exactly what each counts.
+    /// `moved_lines` / `pr_touched_lines` is this row's raw "% of PR is
+    /// Move" figure; renderers must treat `pr_touched_lines == 0` (a
+    /// genuinely empty diff) as 0%, never divide by it.
+    pub moved_lines: u64,
+    pub pr_touched_lines: u64,
+}
+
+impl WeightedLocBreakdown {
+    /// `moved_lines / pr_touched_lines * 100` -- this row's raw "% of PR
+    /// is Move" figure, renderers' derived companion to the raw
+    /// `moved_lines` count. `0.0` (not NaN/division-by-zero) for a
+    /// genuinely empty diff (`pr_touched_lines == 0`), same "zero is
+    /// zero, never blank" convention as the rest of this struct.
+    pub fn move_pct(&self) -> f64 {
+        if self.pr_touched_lines == 0 {
+            0.0
+        } else {
+            self.moved_lines as f64 / self.pr_touched_lines as f64 * 100.0
+        }
+    }
 }

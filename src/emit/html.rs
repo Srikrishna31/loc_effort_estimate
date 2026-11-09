@@ -780,7 +780,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table>\n<thead><tr><th>Title</th><th>User</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table>\n<thead><tr><th>Title</th><th>User</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>Moved Lines</th><th>% PR Moved</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in breakdown_rows {
         // Callers already filtered to `Some(_)` only.
@@ -797,7 +797,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
+            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
             html_escape(&r.user),
             b.production_points,
             b.test_points,
@@ -807,6 +807,8 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             b.medium_high_points,
             b.high_points,
             b.move_points,
+            b.moved_lines,
+            b.move_pct(),
             b.new_points,
             b.comment_points,
             b.doc_points,
@@ -818,7 +820,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     }
     let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     out.push_str(&format!(
-        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
+        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
         g.production_points,
         g.test_points,
         g.formatting_points,
@@ -827,6 +829,8 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         g.medium_high_points,
         g.high_points,
         g.move_points,
+        g.moved_lines,
+        g.move_pct(),
         g.new_points,
         g.comment_points,
         g.doc_points,
@@ -1683,15 +1687,17 @@ mod tests {
         ));
         assert!(!breakdown_section.contains("<th>PR State</th>"));
         // Repo trails the row, after Removed Points, not right after User.
-        assert!(breakdown_section.contains("<th>Removed Points</th><th>Repo</th>"));
+        assert!(breakdown_section.contains("<th>Removed Points</th><th>Repo</th></tr>"));
         // Both tables end in their own GRAND TOTAL row, styled like the
         // main table's own, scoped to just that table's one scored PR.
         assert_eq!(
             breakdown_section.matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>").count(),
             2
         );
-        assert!(breakdown_section.contains("<td>12.50</td><td>2.50</td><td>"));
-        assert!(breakdown_section.contains("<td>6.00</td><td>1.00</td><td>"));
+        // These match the GRAND TOTAL row (blank Repo), not the PR's own
+        // row, since the single-scored-PR GRAND TOTAL mirrors its values.
+        assert!(breakdown_section.contains("<td>12.50</td><td>2.50</td><td></td></tr>\n</tbody>"));
+        assert!(breakdown_section.contains("<td>6.00</td><td>1.00</td><td></td></tr>\n</tbody>"));
     }
 
     #[test]

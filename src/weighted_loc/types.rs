@@ -553,6 +553,26 @@ pub(crate) struct WeightedLocSummary {
     pub by_category: HashMap<Bucket, CategoryTotals>,
     pub by_artifact: ArtifactTotals,
     pub raw_counts: RawCounts,
+    /// Raw (unweighted) line count behind every `Bucket::Move` evidence
+    /// row this PR produced -- a cross-file matched block's full line
+    /// span (prorated against any residual, see `summary.rs`'s Step B),
+    /// plus a whole file's line count for every pure `git mv` rename
+    /// (Step D). Deliberately *not* multiplied by `bucket_move`/
+    /// complexity: this is the volume a reader sees was moved, distinct
+    /// from `by_category[Bucket::Move].points`'s already-discounted
+    /// weighted contribution to `added_points` -- the point of this
+    /// field is to show "high volume, low cost" side by side with it.
+    #[serde(default)]
+    pub moved_lines: u64,
+    /// Total raw (unweighted) line volume this PR touched -- every
+    /// scored block's old+new line counts, plus every successfully
+    /// snapshotted pure rename's whole-file line count (same scope
+    /// `moved_lines` draws from, so `moved_lines as f64 /
+    /// pr_touched_lines as f64` is a meaningful share). `0` only for a
+    /// genuinely empty diff; a renderer must treat `0` as "0%", never
+    /// divide by it.
+    #[serde(default)]
+    pub pr_touched_lines: u64,
     pub evidence: Vec<ChangeEvidence>,
     pub baseline_scope: BaselineScope,
     pub completeness: InputCompleteness,

@@ -80,6 +80,8 @@ mod tests {
             by_category: HashMap::new(),
             by_artifact: Default::default(),
             raw_counts: RawCounts::default(),
+            moved_lines: 0,
+            pr_touched_lines: 0,
             evidence: Vec::new(),
             baseline_scope: BaselineScope::default(),
             completeness: InputCompleteness::default(),

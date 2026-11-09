@@ -8,7 +8,8 @@ use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns,
-    weighted_loc_breakdown_legend_columns, weighted_loc_coefficients_legend, weighted_loc_legend,
+    weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation,
+    weighted_loc_coefficients_legend, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -595,6 +596,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         "<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown ({} PRs)</h2></summary>\n",
         merged_rows.len() + closed_rows.len()
     ));
+    out.push_str(&html_plain_lines(&weighted_loc_breakdown_orientation()));
     out.push_str(&render_weighted_loc_breakdown_table_html(
         "Merged PRs",
         &merged_rows,
@@ -1176,6 +1178,10 @@ mod tests {
         assert!(breakdown_idx < report_idx);
 
         let breakdown_section = &text[breakdown_idx..report_idx];
+        // Orientation blurb comes before either table.
+        let orientation_idx = breakdown_section.find("How to read this table:").unwrap();
+        let merged_idx = breakdown_section.find("<h3>Merged PRs (1)</h3>").unwrap();
+        assert!(orientation_idx < merged_idx);
         // Two separate tables, one row each, title text leading.
         assert!(breakdown_section.contains("<h3>Merged PRs (1)</h3>"));
         assert!(breakdown_section.contains("<h3>Closed PRs (1)</h3>"));

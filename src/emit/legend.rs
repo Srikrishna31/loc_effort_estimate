@@ -346,6 +346,26 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+/// Short plain-language orientation for a reader opening the "Weighted
+/// Change Breakdown" section for the first time, placed before the tables
+/// themselves (not after, like `weighted_loc_breakdown_legend_columns`/
+/// `weighted_loc_coefficients_legend` below, which are reference material
+/// for once the shape is understood). Answers "what do I look at first
+/// and what are the two independent splits" without repeating the
+/// column-by-column legend or the required assessment caveat
+/// (`weighted_loc_legend`), which already covers those on the Report
+/// table section this breakdown supplements.
+pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
+    vec![
+        "How to read this table:".to_string(),
+        "  Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
+        "  Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
+        "  Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
+        "  Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
+        "  Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
+    ]
+}
+
 /// (column label, description) pairs for the optional "Weighted Change
 /// Breakdown" section/sheet (`--weighted-loc`, rendered only in XLSX/HTML
 /// -- see `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`'s Phase 11 "corrected

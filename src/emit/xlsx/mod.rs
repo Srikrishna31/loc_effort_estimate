@@ -15,7 +15,8 @@ mod tests;
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns,
-    weighted_loc_breakdown_legend_columns, weighted_loc_coefficients_legend, weighted_loc_legend,
+    weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation,
+    weighted_loc_coefficients_legend, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
@@ -864,7 +865,9 @@ fn write_weighted_loc_breakdown_sheet(
         sheet.set_column_width(col as u16, *w)?;
     }
 
-    let mut next_row = 0u32;
+    let orientation = weighted_loc_breakdown_orientation();
+    write_xlsx_plain_lines(sheet, 0, 0, &orientation)?;
+    let mut next_row = orientation.len() as u32 + 1;
     if !merged_rows.is_empty() {
         next_row = write_weighted_loc_breakdown_table(
             sheet,

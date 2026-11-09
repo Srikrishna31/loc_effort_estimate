@@ -361,6 +361,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "  Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
         "  Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
         "  Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
+        "  Traceability Pts counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
         "  Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
         "  Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
     ]
@@ -401,7 +402,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Comment / Doc / Traceability Pts",
-            "the remaining content-factor categories, same independent-axis caveat as Production/Test Pts (see coefficients below). Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
+            "the remaining content-factor categories, same independent-axis caveat as Production/Test Pts (see coefficients below). Traceability Pts counts only tag occurrences found in this PR's own edited diff (added/removed/updated tags, scored at `traceability_weight`; a relocated tag scores at the Move bucket weight instead) -- never the rest of the file, and never summed into Added/Removed Points. A line carrying a counted tag is excluded from that same pass's Comment/Doc Pts, so it is never charged twice. Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
         ),
         (
             "Added Points",

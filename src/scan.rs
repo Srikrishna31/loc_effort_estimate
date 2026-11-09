@@ -1249,4 +1249,241 @@ mod tests {
         assert_eq!(uuid_to_name.get("{alice}").map(String::as_str), Some("Alice"));
         assert!(!raw_uuid_idents.contains("{alice}"));
     }
+
+    /// `scan_all_open_repos` hardcodes `WeightedLocConfig::disabled()`
+    /// internally (see its own doc comment) rather than accepting one
+    /// from the caller, so there is no way to even pass it an enabled
+    /// config here -- which is itself the point: the Open/WIP PRs pass
+    /// must never score weighted-loc, regardless of what `--weighted-loc`
+    /// is set to on the merged/closed scan this same run also performs.
+    #[test]
+    fn open_pr_scan_path_never_produces_a_weighted_loc_score() {
+        let mut server = Server::new();
+        let _probe = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "q".into(),
+                "author.uuid=\"{alice}\"".into(),
+            ))
+            .with_status(400)
+            .with_body("BBQL not supported")
+            .create();
+        let _list = server
+            .mock("GET", "/repositories/ws/repo/pullrequests")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"id": 1, "state": "OPEN", "title": "wip",
+                     "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )
+            .create();
+        let _diffstat = server
+            .mock("GET", "/repositories/ws/repo/pullrequests/1/diffstat")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"status": "added", "lines_added": 5, "lines_removed": 0, "new": {"path": "a.py"}}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+        let matcher = ExcludeMatcher::new(&[]).unwrap();
+        let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+        let styles = CommentStyleTable::built_in();
+        let mut cache: Cache = HashMap::new();
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+
+        scan_all_open_repos(
+            &client,
+            "ws",
+            &["repo".to_string()],
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            &matcher,
+            &test_matcher,
+            None,
+            &styles,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            false,
+            &ThreadPool::new(1),
+            1,
+            |_c| Ok(()),
+        )
+        .unwrap();
+
+        let alice_prs = pr_details
+            .get("{alice}")
+            .and_then(|m| m.get("repo"))
+            .expect("alice's open PR must be recorded");
+        assert_eq!(alice_prs.len(), 1);
+        assert!(
+            alice_prs[0].weighted_loc.is_none(),
+            "the open/WIP PRs scan must never carry a weighted-loc score"
+        );
+    }
+
+    /// `repo_concurrency > 1`'s per-repo scoped-thread merge (see
+    /// `repo_concurrency_above_one_merges_every_repos_results_and_cache`
+    /// above) must behave identically once `--weighted-loc` is also
+    /// enabled: every PR across every repo in the batch still ends up
+    /// with a real (non-`None`) `WeightedLocSummary`, and the scored
+    /// points are deterministic regardless of which thread happened to
+    /// process which repo.
+    #[test]
+    fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
+        let mut server = Server::new();
+        for repo in ["r1", "r2"] {
+            let _probe = server
+                .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+                .match_query(mockito::Matcher::UrlEncoded(
+                    "q".into(),
+                    "author.uuid=\"{alice}\"".into(),
+                ))
+                .with_status(400)
+                .with_body("BBQL not supported")
+                .create();
+            let pr_id = if repo == "r1" { 1 } else { 2 };
+            let _list = server
+                .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+                .match_query(mockito::Matcher::Any)
+                .with_status(200)
+                .with_body(format!(
+                    r#"{{"values": [
+                        {{"id": {pr_id}, "state": "MERGED", "title": "work",
+                         "updated_on": "2026-01-01T00:00:00Z",
+                         "author": {{"uuid": "{{alice}}", "display_name": "Alice"}},
+                         "destination": {{"branch": {{"name": "main"}}}}}}
+                    ]}}"#
+                ))
+                .create();
+            let _diffstat = server
+                .mock(
+                    "GET",
+                    format!("/repositories/ws/{repo}/pullrequests/{pr_id}/diffstat").as_str(),
+                )
+                .match_query(mockito::Matcher::Any)
+                .with_status(200)
+                .with_body(
+                    r#"{"values": [
+                        {"status": "added", "lines_added": 3, "lines_removed": 0, "new": {"path": "a.py"}}
+                    ]}"#,
+                )
+                .create();
+            // A new-file diff: `fetch_weighted_loc` never needs a pre-PR
+            // snapshot fetch for an "added" diffstat entry (see
+            // `fetch_weighted_loc_snapshots`'s own filter), so this is the
+            // only extra endpoint weighted-loc scoring needs here.
+            let _diff = server
+                .mock(
+                    "GET",
+                    format!("/repositories/ws/{repo}/pullrequests/{pr_id}/diff").as_str(),
+                )
+                .with_status(200)
+                .with_body(
+                    "diff --git a/a.py b/a.py\n\
+                     new file mode 100644\n\
+                     --- /dev/null\n\
+                     +++ b/a.py\n\
+                     @@ -0,0 +1,3 @@\n\
+                     +def foo():\n\
+                     +    return 1\n\
+                     +\n",
+                )
+                .create();
+        }
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let weights = crate::weighted_loc::EffortWeights::default();
+        let weighted_loc = WeightedLocConfig::new(true, weights).unwrap();
+
+        let run = |repo_concurrency: usize| {
+            let mut uuid_to_name = HashMap::new();
+            uuid_to_name.insert("{alice}".to_string(), "{alice}".to_string());
+            let mut raw_uuid_idents = HashSet::new();
+            raw_uuid_idents.insert("{alice}".to_string());
+            let matcher = ExcludeMatcher::new(&[]).unwrap();
+            let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+            let styles = CommentStyleTable::built_in();
+            let mut cache: Cache = HashMap::new();
+            let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+            let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+            let repos = vec!["r1".to_string(), "r2".to_string()];
+
+            scan_all_repos(
+                &client,
+                "ws",
+                &repos,
+                &["{alice}".to_string()],
+                &mut uuid_to_name,
+                &mut raw_uuid_idents,
+                None,
+                None,
+                &matcher,
+                &test_matcher,
+                None,
+                &styles,
+                &mut cache,
+                &mut results,
+                &mut pr_details,
+                false,
+                false,
+                &weighted_loc,
+                &ThreadPool::new(4),
+                repo_concurrency,
+                |_c| Ok(()),
+            )
+            .unwrap();
+            pr_details
+        };
+
+        let concurrent = run(2);
+        let serial = run(1);
+
+        let alice_concurrent = concurrent
+            .get("{alice}")
+            .expect("alice must have pr_details (concurrent)");
+        let alice_serial = serial
+            .get("{alice}")
+            .expect("alice must have pr_details (serial)");
+        assert_eq!(alice_concurrent.len(), 2, "both repos must be present");
+        assert_eq!(alice_serial.len(), 2, "both repos must be present");
+
+        for repo in ["r1", "r2"] {
+            let concurrent_prs = &alice_concurrent[repo];
+            let serial_prs = &alice_serial[repo];
+            assert_eq!(concurrent_prs.len(), 1);
+            assert_eq!(serial_prs.len(), 1);
+
+            assert!(
+                concurrent_prs[0].weighted_loc.is_some(),
+                "[{repo}] concurrent PR must carry a weighted-loc score"
+            );
+            assert!(
+                serial_prs[0].weighted_loc.is_some(),
+                "[{repo}] serial PR must carry a weighted-loc score"
+            );
+            let concurrent_summary = concurrent_prs[0].weighted_loc.as_ref().unwrap();
+            let serial_summary = serial_prs[0].weighted_loc.as_ref().unwrap();
+
+            assert_eq!(
+                concurrent_summary.added_points, serial_summary.added_points,
+                "[{repo}] scored points must be identical regardless of repo_concurrency"
+            );
+        }
+    }
 }

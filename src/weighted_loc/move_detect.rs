@@ -686,6 +686,37 @@ mod tests {
     }
 
     #[test]
+    fn tied_candidates_resolve_deterministically() {
+        // Two new spans with *identical* token content (so `diff_pair`
+        // scores them identically against the one old span) -- step 4's
+        // tie-break chain must still pick the same winner every time,
+        // not whichever one a HashMap happened to iterate first.
+        let old_words = FN_WORDS;
+        let new_words = [
+            "int", "computeAdapted", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";",
+        ];
+        let spans = vec![
+            old_span("a.c", 0, &old_words),
+            new_span("b.c", 1, &new_words),
+            new_span("b.c", 2, &new_words),
+        ];
+        let weights = EffortWeights::default();
+
+        let run1 = detect_moves(&spans, &weights);
+        let run2 = detect_moves(&spans, &weights);
+        assert_eq!(run1, run2, "repeated runs must resolve the tie identically");
+
+        let SpanOutcome::Matched { other_index, .. } = &run1[0] else {
+            panic!("expected old span to match, got {:?}", run1[0]);
+        };
+        assert_eq!(
+            *other_index, 1,
+            "tie-break must deterministically prefer the lower input index"
+        );
+        assert_eq!(run1[2], SpanOutcome::Unmatched);
+    }
+
+    #[test]
     fn budget_exhaustion_leaves_content_matching_limited() {
         // Four distinct (non-exact) spans sharing one fingerprint bucket
         // (same length bucket, same trailing tokens) -- four candidate

@@ -303,6 +303,49 @@ mod tests {
     }
 
     #[test]
+    fn removed_argument_scores_the_deletion_once() {
+        // The old side's trailing `, c` argument has no new-side
+        // counterpart: a real signature-narrowing edit, not a no-op.
+        let b = block("foo(a, b, c);", "foo(a, b);", false);
+        let scored = score_block(&b, Lang::C, &EffortWeights::default());
+        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
+        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
+        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+    }
+
+    #[test]
+    fn removed_null_check_scores_the_deletion_once() {
+        // The guard statement is deleted outright; the surviving call is
+        // untouched -- must not read as formatting-only.
+        let b = block(
+            "if (ptr == nullptr) return;\nptr->doWork();",
+            "ptr->doWork();",
+            false,
+        );
+        let scored = score_block(&b, Lang::C, &EffortWeights::default());
+        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
+        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
+        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+    }
+
+    #[test]
+    fn negation_change_scores_the_deletion_once() {
+        // Dropping the `!` flips the condition's meaning -- a one-token
+        // deletion that must still score as a real change.
+        let b = block("if (!enabled)", "if (enabled)", false);
+        let scored = score_block(&b, Lang::C, &EffortWeights::default());
+        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
+        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
+        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+    }
+
+    #[test]
     fn bucket_boundaries_match_default_thresholds() {
         let weights = EffortWeights::default();
         assert_eq!(bucket_for_edit_fraction(0.2, &weights), Bucket::Low);

@@ -1156,4 +1156,185 @@ mod tests {
         assert_eq!(summary.baseline_scope.files_with_known_original, 0);
         assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
     }
+
+    /// Confirms the token-level classification from
+    /// `tokenize/c_family.rs`'s
+    /// `type_suffix_is_a_single_identifier_token_change` carries through
+    /// the full `score_pr_diff` pipeline: a type-suffix rename (`uint32`
+    /// -> `uint32_t`) inside an otherwise-unchanged function signature is
+    /// a single-token replace against a long unchanged token stream, so
+    /// its `edit_fraction` lands in the cheapest nonzero bucket, not
+    /// `High`/`New`. This only proves the low-bucket classification --
+    /// it is not itself an effort estimate; the legend's "not an effort
+    /// estimate" disclaimer (tested separately in `src/emit/legend.rs`)
+    /// is what prevents this low-bucket score from being read as "low
+    /// effort".
+    #[test]
+    fn type_suffix_edit_scores_as_low_change_end_to_end() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-uint32 compute(uint32 a, uint32 b) { return a + b; }",
+            "+uint32_t compute(uint32 a, uint32 b) { return a + b; }",
+            " int unrelated_anchor;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.evidence.len(), 1);
+        let bucket = summary.evidence[0].bucket;
+        assert_ne!(bucket, Bucket::High);
+        assert_ne!(bucket, Bucket::New);
+        assert_eq!(bucket, Bucket::Low);
+        assert!(summary.added_points > 0.0);
+    }
+
+    /// `removed_content_weight` is the only weight that scales a pure
+    /// deletion's `removed_points` contribution (see
+    /// `score_unmatched_pure_span`'s `SpanOrigin::Old` arm) -- doubling
+    /// it on an otherwise-identical diff and weight set must double
+    /// `removed_points`, holding every other weight (and thus the
+    /// complexity multiplier) fixed.
+    #[test]
+    fn removed_points_scales_with_removed_content_weight() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,1 @@",
+            "-int totally_removed_function_body_marker = 99;",
+            " int b;",
+        ]);
+        let base = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert!(base.removed_points > 0.0);
+
+        let mut doubled = weights.clone();
+        doubled.removed_content_weight = weights.removed_content_weight * 2.0;
+        let scaled = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &doubled).unwrap();
+
+        assert!((scaled.removed_points - 2.0 * base.removed_points).abs() < 1e-9);
+    }
+
+    /// The module doc's "Traceability/comment double-charge" note: a
+    /// line carrying a recorded traceability occurrence is excluded from
+    /// that same pass's content-factor scoring entirely, so it must not
+    /// also land in `by_artifact.comment` (or `.production`/`.doc`) --
+    /// the other half of this invariant, that the tag itself counts
+    /// exactly once into `by_artifact.traceability`, is
+    /// `traceability_added_tag_counts_once_into_by_artifact` above.
+    #[test]
+    fn traceability_line_is_not_also_charged_as_production_or_comment() {
+        let (cs, cx, test_m, excl_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let tags = CompiledTagPatterns::new(&["REQ-\\d+".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,1 +1,2 @@",
+            " int b;",
+            "+// REQ-42 implements the thing",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.by_artifact.traceability, weights.traceability_weight);
+        assert_eq!(summary.by_artifact.comment, 0.0);
+        assert_eq!(summary.by_artifact.production, 0.0);
+        assert_eq!(summary.by_artifact.doc, 0.0);
+    }
+
+    /// `by_category`'s per-bucket `points` are already the fully-weighted
+    /// contribution folded into `added_points` (every `added_points +=
+    /// points` site in `score_pr_diff`'s Step A/B updates the matching
+    /// `by_category` entry with that exact same `points` value), so
+    /// summing `by_category` across a PR touching several distinct
+    /// buckets must reproduce `added_points` exactly.
+    #[test]
+    fn by_category_rollup_reproduces_added_points_total() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/a.c b/a.c",
+            "--- a/a.c",
+            "+++ a/a.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 222222222;",
+            " int unrelated_anchor_one;",
+            "diff --git a/b.c b/b.c",
+            "--- a/b.c",
+            "+++ b/b.c",
+            "@@ -1,1 +1,2 @@",
+            " int unrelated_anchor_two;",
+            "+int totally_new_function_body_marker = 99;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert!(summary.by_category.len() >= 2);
+        let category_sum: f64 = summary.by_category.values().map(|t| t.points).sum();
+        assert!((category_sum - summary.added_points).abs() < 1e-9);
+    }
+
+    /// Two files scored in one PR: the test-path file's content lands
+    /// under `by_artifact.test`, the production-path file's content
+    /// lands under `by_artifact.production`, and scoring them together
+    /// reproduces exactly the same per-artifact totals and the same
+    /// summed `added_points` as scoring each file alone -- no
+    /// cross-file double-counting from scoring them in one pass.
+    #[test]
+    fn mixed_test_and_production_files_score_independently_with_no_double_count() {
+        let (cs, cx, tags, excl_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let test_m = ExcludeMatcher::new(&["*_test.*".to_string()]).unwrap();
+
+        let prod_lines = [
+            "diff --git a/src/calc.c b/src/calc.c",
+            "--- a/src/calc.c",
+            "+++ b/src/calc.c",
+            "@@ -1,2 +1,2 @@",
+            "-int x = 1;",
+            "+int x = 222222222;",
+            " int unrelated_anchor_one;",
+        ];
+        let test_lines = [
+            "diff --git a/src/calc_test.c b/src/calc_test.c",
+            "--- a/src/calc_test.c",
+            "+++ b/src/calc_test.c",
+            "@@ -1,2 +1,2 @@",
+            "-int y = 5;",
+            "+int y = 5555555555;",
+            " int unrelated_anchor_two;",
+        ];
+        let mut combined_lines: Vec<&str> = prod_lines.to_vec();
+        combined_lines.extend_from_slice(&test_lines);
+
+        let d_prod = diff(&prod_lines);
+        let d_test = diff(&test_lines);
+        let d_combined = diff(&combined_lines);
+
+        let prod_only =
+            score_pr_diff(&input(&d_prod), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        let test_only =
+            score_pr_diff(&input(&d_test), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        let combined =
+            score_pr_diff(&input(&d_combined), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        assert!(combined.by_artifact.production > 0.0);
+        assert!(combined.by_artifact.test > 0.0);
+        assert_eq!(combined.by_artifact.production, prod_only.by_artifact.production);
+        assert_eq!(combined.by_artifact.test, test_only.by_artifact.test);
+        assert!(
+            (combined.added_points - (prod_only.added_points + test_only.added_points)).abs()
+                < 1e-9
+        );
+    }
 }

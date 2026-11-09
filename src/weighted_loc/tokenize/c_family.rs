@@ -277,6 +277,28 @@ mod tests {
     }
 
     #[test]
+    fn preprocessor_define_with_line_continuation_tokenizes_as_one_logical_unit() {
+        // `#define`'s body spans two physical lines via `\`-continuation;
+        // this must stay one Structural token (the whole logical line),
+        // not break mid-token at the continuation point.
+        let text = "#define FOO(x) \\\n    ((x) + 1)\nint y;";
+        let tokens = super::super::tokenize(text, Lang::C);
+        let directives: Vec<&Token> = tokens
+            .iter()
+            .filter(|t| t.kind == TokenKind::Structural)
+            .collect();
+        assert_eq!(directives.len(), 1);
+        assert!(directives[0].text.starts_with("#define"));
+        assert!(directives[0].text.contains("((x) + 1)"));
+        // The following logical line still tokenizes normally.
+        assert!(tokens.iter().any(|t| t.text == "y" && t.kind == TokenKind::Identifier));
+    }
+
+    // Raw string literal handling already has dedicated coverage above
+    // (`raw_string_literal_is_one_token_and_hides_interior_keywords`,
+    // `multiline_raw_string_tracks_line_offset`); not duplicated here.
+
+    #[test]
     fn c_block_comment_text_is_not_tokenized_as_source() {
         // Comment stripping itself is classify.rs's job (Phase 2's other
         // half); the tokenizer only guarantees it never has to run over

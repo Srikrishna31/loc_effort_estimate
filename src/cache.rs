@@ -211,6 +211,33 @@ pub(crate) fn store_cache_weighted_loc(
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    use crate::weighted_loc::{
+        BaselineScope, ComparisonIdentity, ComparisonMode, ExcludedCounts, InputCompleteness,
+        RawCounts,
+    };
+
+    fn sample_weighted_loc_summary(config_fingerprint: u64) -> WeightedLocSummary {
+        WeightedLocSummary {
+            added_points: 10.0,
+            removed_points: 0.0,
+            by_category: HashMap::new(),
+            by_artifact: Default::default(),
+            raw_counts: RawCounts::default(),
+            evidence: Vec::new(),
+            baseline_scope: BaselineScope::default(),
+            completeness: InputCompleteness::default(),
+            excluded_counts: ExcludedCounts::default(),
+            limitations: Vec::new(),
+            comparison: ComparisonIdentity {
+                source_commit_hash: "src123".to_string(),
+                dest_commit_hash: "dst456".to_string(),
+                mode: ComparisonMode::DirectDiff,
+            },
+            model_id: "test-model",
+            algorithm_version: 1,
+            config_fingerprint,
+        }
+    }
 
     fn file(path: &str) -> DiffstatFile {
         DiffstatFile {
@@ -340,5 +367,56 @@ mod tests {
         let text = r#"{"aevainc/eve/55": [120, 40]}"#;
         let cache: Cache = serde_json::from_str(text).unwrap();
         assert!(cached_files(&cache, "aevainc/eve/55").is_none());
+    }
+
+    #[test]
+    fn cached_weighted_loc_misses_on_fingerprint_mismatch() {
+        let mut cache = Cache::new();
+        store_cache_weighted_loc(
+            &mut cache,
+            "ws/repo/1".to_string(),
+            sample_weighted_loc_summary(42),
+            42,
+        );
+        assert!(
+            cached_weighted_loc(&cache, "ws/repo/1", 43).is_none(),
+            "a config_fingerprint mismatch (weights edited since caching) must be a cache miss"
+        );
+    }
+
+    #[test]
+    fn cached_weighted_loc_misses_on_algorithm_version_mismatch() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/2".to_string(), vec![file("a.rs")]);
+        let stale_entry = WeightedLocCacheEntry {
+            summary: sample_weighted_loc_summary(42),
+            config_fingerprint: 42,
+            algorithm_version: crate::weighted_loc::ALGORITHM_VERSION + 1,
+        };
+        match cache.get_mut("ws/repo/2").unwrap() {
+            CacheEntry::V2 { weighted_loc, .. } => {
+                *weighted_loc = Some(Box::new(stale_entry));
+            }
+            CacheEntry::Legacy(..) => unreachable!("store_cache_files always writes v2"),
+        }
+        assert!(
+            cached_weighted_loc(&cache, "ws/repo/2", 42).is_none(),
+            "an algorithm_version bump since caching must also be a cache miss, \
+             even with a matching config_fingerprint"
+        );
+    }
+
+    #[test]
+    fn cached_weighted_loc_hits_on_matching_fingerprint_and_version() {
+        let mut cache = Cache::new();
+        store_cache_weighted_loc(
+            &mut cache,
+            "ws/repo/3".to_string(),
+            sample_weighted_loc_summary(42),
+            42,
+        );
+        let hit = cached_weighted_loc(&cache, "ws/repo/3", 42);
+        assert!(hit.is_some());
+        assert_eq!(hit.unwrap().config_fingerprint, 42);
     }
 }

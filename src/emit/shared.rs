@@ -100,6 +100,8 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.comment_points += b.comment_points;
         total.doc_points += b.doc_points;
         total.traceability_points += b.traceability_points;
+        total.moved_lines += b.moved_lines;
+        total.pr_touched_lines += b.pr_touched_lines;
     }
     total
 }

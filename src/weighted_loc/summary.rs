@@ -95,9 +95,10 @@ use super::{
     diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
     score_complexity, tokenize, ArtifactCategory, ArtifactTotals, BaselineScope, Bucket,
     CategoryTotals, ChangeEvidence, CompiledTagPatterns, ComparisonIdentity, ComplexityStyleTable,
-    DiffAnalysisInput, EffortWeights, ExcludedCounts, FileBaseline, LeftoverSpan, MovePairing,
-    RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, TokenKind,
-    TraceabilityAction, WeightedLocError, WeightedLocSummary, ALGORITHM_VERSION, MODEL_ID,
+    DiffAnalysisInput, EffortWeights, ExcludedCounts, FileBaseline, LeftoverSpan, MoveConfidence,
+    MovePairing, PureRenameFile, RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome,
+    TokenKind, TraceabilityAction, WeightedLocError, WeightedLocSummary, ALGORITHM_VERSION,
+    MODEL_ID,
 };
 
 /// Score one PR's whole diff per the Phase 8 pipeline -- see the module
@@ -124,16 +125,39 @@ pub(crate) fn score_pr_diff(
 
     let parsed = parse_replace_blocks(&input.diff_text, comment_styles, &input.original_snapshots);
     let mut excluded_counts = parsed.excluded;
-    let files = parsed.files;
+    // Every pure (no-hunk) rename gets a synthetic `FileBaseline` too, so
+    // `fold_baseline_counts` below folds it into the original/final line
+    // totals and failed/unknown-fetch tracking exactly like any other
+    // non-new, non-deleted file -- no separate bookkeeping needed here.
+    let mut files = parsed.files;
+    files.extend(parsed.pure_renames.iter().map(|r| FileBaseline {
+        path: r.new_path.clone(),
+        old_path: Some(r.old_path.clone()),
+        is_new: false,
+        is_deleted: false,
+    }));
 
-    let excluded_file_count = parsed
+    let mut excluded_file_paths: HashSet<&str> = parsed
         .blocks
         .iter()
         .map(|b| b.file_path.as_str())
         .filter(|p| exclude_matcher.is_excluded(p))
-        .collect::<HashSet<&str>>()
-        .len() as u64;
-    excluded_counts.generated_or_vendored_files = excluded_file_count;
+        .collect();
+    excluded_file_paths.extend(
+        parsed
+            .pure_renames
+            .iter()
+            .map(|r| r.new_path.as_str())
+            .filter(|p| exclude_matcher.is_excluded(p)),
+    );
+    excluded_counts.generated_or_vendored_files = excluded_file_paths.len() as u64;
+    drop(excluded_file_paths);
+
+    let pure_renames: Vec<PureRenameFile> = parsed
+        .pure_renames
+        .into_iter()
+        .filter(|r| !exclude_matcher.is_excluded(&r.new_path))
+        .collect();
 
     let scored_blocks: Vec<ReplaceBlock> = parsed
         .blocks
@@ -160,6 +184,16 @@ pub(crate) fn score_pr_diff(
     let mut added_points = 0.0f64;
     let mut removed_points = 0.0f64;
     let mut matching_limited = 0u64;
+    // Raw (unweighted) move-magnitude figures -- see `types.rs`'s
+    // `moved_lines`/`pr_touched_lines` doc. Populated in Step B (the
+    // reused share of a matched pure<->pure move, prorated against any
+    // residual), Step D (a pure rename's whole-file line count), and
+    // Step D2 (a renamed-with-edit file's untouched majority);
+    // `pr_touched_lines` is also populated in Step C, which already
+    // visits every scored block exactly once on the same
+    // new_text-else-old_text basis.
+    let mut moved_lines = 0u64;
+    let mut pr_touched_lines = 0u64;
 
     // Mixed blocks' pairing to a leftover span Stage 2 matched is
     // informational only (see the module doc) -- collected up front so
@@ -297,6 +331,23 @@ pub(crate) fn score_pr_diff(
                     totals.points += move_points;
                     totals.unit_count += 1;
                 }
+                {
+                    // `span` (the New-origin side) covers reused +
+                    // residual together; prorate its raw line count by
+                    // the reused share of the pair's substantive tokens
+                    // so an adapted move's edited remainder isn't
+                    // counted as "moved" here either -- same split the
+                    // points above already make.
+                    let residual_units = residual.as_ref().map_or(0.0, |r| r.size_units);
+                    let total_units = reused_size_units + residual_units;
+                    let span_lines = span_line_count(&span.tokens) as f64;
+                    let reused_lines = if total_units > 0.0 {
+                        span_lines * (reused_size_units / total_units)
+                    } else {
+                        span_lines
+                    };
+                    moved_lines += reused_lines.round() as u64;
+                }
                 evidence.push(ChangeEvidence {
                     path: new_block.file_path.clone(),
                     line_range: (
@@ -425,6 +476,7 @@ pub(crate) fn score_pr_diff(
                 &new_excluded_lines,
                 &mut by_artifact,
             );
+            pr_touched_lines += block.new_text.lines().count() as u64;
         } else if !block.old_text.is_empty() {
             score_content_factors(
                 &block.old_text,
@@ -435,7 +487,201 @@ pub(crate) fn score_pr_diff(
                 &old_excluded_lines,
                 &mut by_artifact,
             );
+            pr_touched_lines += block.old_text.lines().count() as u64;
         }
+    }
+
+    // Step D: pure (no-hunk) renames -- a `git mv` with byte-identical
+    // content never produces a `ReplaceBlock` (nothing for Git/
+    // Bitbucket to show), so Steps A-C above never see these files at
+    // all. The rename header alone already proves the move with
+    // certainty (unlike Step B's heuristic token-overlap matching), so
+    // each one scores directly as a single whole-file `Bucket::Move`
+    // once its pre-PR snapshot is available -- skipped (not zero-filled)
+    // when the snapshot is missing/failed, consistent with
+    // `fold_baseline_counts`'s "unknown is distinct from zero" rule;
+    // `files` above already folds that same file into
+    // `baseline_scope`/`completeness` regardless.
+    for rename in &pure_renames {
+        let Some(Some(text)) = input.original_snapshots.get(&rename.old_path) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+
+        let lang = lang_for_path(&rename.new_path);
+        let rules = complexity_styles.shape_for_path(&rename.new_path);
+        // The whole file is available and unchanged end to end, so
+        // there is no partial-hunk ambiguity here -- `needs_context` is
+        // always `false`, unlike a `ReplaceBlock` built from a diff hunk.
+        let complexity = score_complexity(text, text, lang, rules, false, weights);
+        let size_units = substantive_count(&tokenize(text, lang)) / weights.tokens_per_unit;
+        let move_points = size_units * weights.bucket_move * complexity.multiplier;
+        added_points += move_points;
+        {
+            let totals = by_category.entry(Bucket::Move).or_default();
+            totals.points += move_points;
+            totals.unit_count += 1;
+        }
+        let rename_lines = text.lines().count() as u64;
+        moved_lines += rename_lines;
+        pr_touched_lines += rename_lines;
+        evidence.push(ChangeEvidence {
+            path: rename.new_path.clone(),
+            line_range: (1, text.lines().count() as u64),
+            bucket: Bucket::Move,
+            size_units,
+            edit_fraction: Some(0.0),
+            complexity_multiplier: complexity.multiplier,
+            move_pairing: Some(MovePairing {
+                other_path: rename.old_path.clone(),
+                confidence: MoveConfidence::Exact,
+            }),
+        });
+
+        // Content-type axis: scored once over the unchanged text, same
+        // as any other pure (insert-only) block in Step C -- no
+        // traceability-tag exclusion pass here, since a byte-identical
+        // old/new text can never register an Added/Updated/Removed
+        // occurrence (there is nothing to diff it against); its tags
+        // (if any) fall through to ordinary content-type scoring like
+        // the rest of the file, a deliberate V1 scope boundary rather
+        // than the richer "Relocated" treatment Step C gives a
+        // tag that actually crosses two different diff blocks.
+        let is_test = test_matcher.is_test_file(&rename.new_path);
+        let style = comment_styles
+            .style_for_path(&rename.new_path)
+            .cloned()
+            .unwrap_or_else(empty_comment_style);
+        score_content_factors(
+            text,
+            lang,
+            &style,
+            is_test,
+            weights,
+            &HashSet::new(),
+            &mut by_artifact,
+        );
+    }
+
+    // Step D2: renamed files that *also* carry at least one hunk -- a
+    // migration's typical shape (`git mv` plus a local touch-up, e.g. an
+    // updated import path or package declaration, to match the new
+    // location). `old_path != path` on a `FileBaseline` already proves
+    // file identity with certainty, the same as Step D's rename header
+    // -- so unlike Step B's heuristic token-overlap matching, there is
+    // no ambiguity to resolve here. Without this step the portion of
+    // the file no `ReplaceBlock` touched (often nearly the whole file)
+    // is invisible to every move-aware figure, weighted and raw alike:
+    // Step D's whole-file credit only fires for a *pure* (no-hunk)
+    // rename, and Step B only pairs spans across two distinct files'
+    // blocks, not a single file's old/new path pair.
+    let mut blocks_by_file: HashMap<&str, Vec<&ReplaceBlock>> = HashMap::new();
+    for block in &scored_blocks {
+        blocks_by_file
+            .entry(block.file_path.as_str())
+            .or_default()
+            .push(block);
+    }
+    for file in &files {
+        if file.is_new || file.is_deleted {
+            continue;
+        }
+        let Some(old_path) = file.old_path.as_deref() else {
+            continue;
+        };
+        if old_path == file.path {
+            continue; // not a rename
+        }
+        // No hunks at all: already handled as a `PureRenameFile` in Step D.
+        let Some(file_blocks) = blocks_by_file.get(file.path.as_str()) else {
+            continue;
+        };
+        let Some(Some(text)) = input.original_snapshots.get(old_path) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+
+        let old_lines: Vec<&str> = text.lines().collect();
+        let mut covered = vec![false; old_lines.len()];
+        for block in file_blocks {
+            if block.old_text.is_empty() {
+                continue; // pure insertion: nothing on the old side to subtract
+            }
+            let (start, end) = block.old_range;
+            for line_no in start..=end {
+                if let Some(idx) = (line_no as usize)
+                    .checked_sub(1)
+                    .and_then(|idx| covered.get_mut(idx))
+                {
+                    *idx = true;
+                }
+            }
+        }
+        let untouched_text = old_lines
+            .iter()
+            .zip(covered.iter())
+            .filter(|&(_, &is_covered)| !is_covered)
+            .map(|(line, _)| *line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if untouched_text.is_empty() {
+            continue;
+        }
+
+        let lang = lang_for_path(&file.path);
+        let rules = complexity_styles.shape_for_path(&file.path);
+        // Stitched together from possibly-non-adjacent lines (the gaps
+        // between this file's edited hunks) -- unlike Step D's genuinely
+        // contiguous whole file, bracket/comment nesting across a seam
+        // can't be trusted, hence `needs_context: true` here (Step D
+        // uses `false`).
+        let complexity =
+            score_complexity(&untouched_text, &untouched_text, lang, rules, true, weights);
+        let size_units = substantive_count(&tokenize(&untouched_text, lang)) / weights.tokens_per_unit;
+        let move_points = size_units * weights.bucket_move * complexity.multiplier;
+        added_points += move_points;
+        {
+            let totals = by_category.entry(Bucket::Move).or_default();
+            totals.points += move_points;
+            totals.unit_count += 1;
+        }
+        let untouched_lines = untouched_text.lines().count() as u64;
+        moved_lines += untouched_lines;
+        pr_touched_lines += untouched_lines;
+        evidence.push(ChangeEvidence {
+            path: file.path.clone(),
+            line_range: (1, old_lines.len() as u64),
+            bucket: Bucket::Move,
+            size_units,
+            edit_fraction: Some(0.0),
+            complexity_multiplier: complexity.multiplier,
+            move_pairing: Some(MovePairing {
+                other_path: old_path.to_string(),
+                confidence: MoveConfidence::Exact,
+            }),
+        });
+
+        // Content-type axis, same treatment as Step D's pure rename --
+        // scored once over the untouched text; the edited hunk(s) are
+        // already covered by Step C over the same file's blocks.
+        let is_test = test_matcher.is_test_file(&file.path);
+        let style = comment_styles
+            .style_for_path(&file.path)
+            .cloned()
+            .unwrap_or_else(empty_comment_style);
+        score_content_factors(
+            &untouched_text,
+            lang,
+            &style,
+            is_test,
+            weights,
+            &HashSet::new(),
+            &mut by_artifact,
+        );
     }
 
     let mut limitations = Vec::new();
@@ -459,6 +705,8 @@ pub(crate) fn score_pr_diff(
         by_category,
         by_artifact,
         raw_counts,
+        moved_lines,
+        pr_touched_lines,
         evidence,
         baseline_scope,
         completeness,
@@ -684,6 +932,15 @@ fn substantive_count(tokens: &[super::Token]) -> f64 {
     tokens.iter().filter(|t| t.kind != TokenKind::Structural).count() as f64
 }
 
+/// Physical line count a token span covers -- the distinct
+/// `line_offset` values among its tokens (including `Structural` ones,
+/// unlike `substantive_count`: a blank/structural-only line is still a
+/// real line in the raw move-magnitude figures this feeds, see
+/// `types.rs`'s `moved_lines` doc).
+fn span_line_count(tokens: &[super::Token]) -> u64 {
+    tokens.iter().map(|t| t.line_offset).collect::<HashSet<_>>().len() as u64
+}
+
 fn empty_comment_style() -> CommentStyle {
     CommentStyle {
         line_prefixes: Vec::new(),
@@ -699,6 +956,8 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
         by_category: HashMap::new(),
         by_artifact: ArtifactTotals::default(),
         raw_counts: RawCounts::default(),
+        moved_lines: 0,
+        pr_touched_lines: 0,
         evidence: Vec::new(),
         baseline_scope: BaselineScope::default(),
         completeness: input.completeness.clone(),
@@ -938,6 +1197,12 @@ mod tests {
         assert_eq!(pairing.other_path, "a.c");
         assert_eq!(move_rows[0].path, "b.c");
         assert!(summary.removed_points == 0.0 || summary.removed_points < summary.added_points);
+        // Raw magnitude: one line matched/reused (the moved function
+        // body on its new-side span); pr_touched_lines counts both the
+        // a.c deletion and the b.c insertion -- see `types.rs`'s
+        // `moved_lines`/`pr_touched_lines` doc.
+        assert_eq!(summary.moved_lines, 1);
+        assert_eq!(summary.pr_touched_lines, 2);
     }
 
     #[test]
@@ -1090,6 +1355,139 @@ mod tests {
         assert_eq!(summary.raw_counts.original_lines, Some(3));
         assert_eq!(summary.baseline_scope.files_with_known_original, 1);
         assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    }
+
+    #[test]
+    fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/old.c b/new.c",
+            "similarity index 100%",
+            "rename from old.c",
+            "rename to new.c",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots.insert(
+            "old.c".to_string(),
+            Some("int compute(int alpha, int beta) { return alpha + beta; }\n".to_string()),
+        );
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        let move_rows: Vec<_> = summary
+            .evidence
+            .iter()
+            .filter(|e| e.bucket == Bucket::Move)
+            .collect();
+        assert_eq!(move_rows.len(), 1);
+        assert_eq!(move_rows[0].path, "new.c");
+        let pairing = move_rows[0].move_pairing.as_ref().expect("move has pairing");
+        assert_eq!(pairing.other_path, "old.c");
+        assert_eq!(pairing.confidence, MoveConfidence::Exact);
+        assert!(summary.added_points > 0.0);
+        assert!(summary.by_category.contains_key(&Bucket::Move));
+        // Also folded into baseline counts, same as any other non-new/
+        // non-deleted file (see the `files.extend` comment in
+        // `score_pr_diff`).
+        assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+        // Whole-file raw line count (one line of text, no trailing blank
+        // beyond the final "\n") -- see `types.rs`'s `moved_lines` doc.
+        assert_eq!(summary.moved_lines, 1);
+        assert_eq!(summary.pr_touched_lines, 1);
+    }
+
+    #[test]
+    fn rename_with_a_trivial_edit_credits_the_untouched_majority_as_move() {
+        // A real-world "migration" rename is rarely byte-identical -- it
+        // typically also updates something file-local like an import
+        // path or package declaration to match the new location. The
+        // instant a rename carries *any* hunk, git emits `--- `/`+++ `
+        // lines and `diff_blocks.rs` routes it through the ordinary
+        // `FileBaseline`/`ReplaceBlock` path instead of `PureRenameFile`
+        // (see its own doc comment, ~line 276), so Step D's whole-file
+        // credit never fires, and Step B's cross-file move-matching
+        // doesn't either (this is a *single* file with one old/new path
+        // pair, not two separate files' spans to pair up). Step D2
+        // covers exactly this case: `old_path != path` on the
+        // `FileBaseline` is itself proof of identity, so the 19
+        // untouched lines (never part of any `ReplaceBlock`) are
+        // credited as `Bucket::Move`, leaving the one literally-changed
+        // import line to ordinary edit scoring.
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let old_lines: Vec<String> = (1..=20)
+            .map(|i| {
+                if i == 1 {
+                    "#include \"old/pkg/util.h\"".to_string()
+                } else {
+                    format!("int line_{i};")
+                }
+            })
+            .collect();
+        let mut new_lines = old_lines.clone();
+        new_lines[0] = "#include \"new/pkg/util.h\"".to_string();
+        let original_text = format!("{}\n", old_lines.join("\n"));
+
+        let mut diff_lines = vec![
+            "diff --git a/old/pkg/mod.c b/new/pkg/mod.c".to_string(),
+            "rename from old/pkg/mod.c".to_string(),
+            "rename to new/pkg/mod.c".to_string(),
+            "--- a/old/pkg/mod.c".to_string(),
+            "+++ b/new/pkg/mod.c".to_string(),
+            "@@ -1,20 +1,20 @@".to_string(),
+            format!("-{}", old_lines[0]),
+            format!("+{}", new_lines[0]),
+        ];
+        diff_lines.extend(old_lines[1..].iter().map(|l| format!(" {l}")));
+        let d = diff(&diff_lines.iter().map(String::as_str).collect::<Vec<_>>());
+
+        let mut in_ = input(&d);
+        in_.original_snapshots
+            .insert("old/pkg/mod.c".to_string(), Some(original_text));
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        // 19 lines moved (untouched majority, Step D2) + the 1 edited
+        // import line (Step C) = all 20 lines of the file accounted for.
+        assert_eq!(summary.moved_lines, 19);
+        assert_eq!(summary.pr_touched_lines, 20);
+        assert!(summary.by_category.contains_key(&Bucket::Move));
+    }
+
+    #[test]
+    fn pure_rename_without_snapshot_scores_zero_but_counts_as_unknown_baseline() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/old.c b/new.c",
+            "similarity index 100%",
+            "rename from old.c",
+            "rename to new.c",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.added_points, 0.0);
+        assert!(summary.evidence.is_empty());
+        assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
+    }
+
+    #[test]
+    fn pure_rename_matching_exclude_pattern_is_dropped_and_counted() {
+        let (cs, cx, tags, test_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let excl_m = ExcludeMatcher::new(&["vendor/**".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/old.c b/vendor/new.c",
+            "similarity index 100%",
+            "rename from old.c",
+            "rename to vendor/new.c",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots
+            .insert("old.c".to_string(), Some("int a = 1;\n".to_string()));
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert_eq!(summary.added_points, 0.0);
+        assert!(summary.evidence.is_empty());
+        assert_eq!(summary.excluded_counts.generated_or_vendored_files, 1);
     }
 
     #[test]

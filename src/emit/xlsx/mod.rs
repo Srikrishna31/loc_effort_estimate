@@ -857,9 +857,9 @@ fn write_weighted_loc_breakdown_sheet(
     let sheet = workbook.add_worksheet();
     sheet.set_name("Weighted Change Breakdown")?;
 
-    let widths: [f64; 18] = [
-        40.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 13.0, 10.0,
-        16.0, 13.0, 15.0,
+    let widths: [f64; 20] = [
+        40.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 12.0, 10.0, 10.0, 10.0, 10.0,
+        13.0, 10.0, 16.0, 13.0, 15.0,
     ];
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
@@ -943,9 +943,7 @@ fn write_weighted_loc_breakdown_table(
     let header_row_idx = start_row + 1;
     let headers = [
         "Title",
-        "PR State",
         "User",
-        "Repo",
         "Production Pts",
         "Test Pts",
         "Formatting Pts",
@@ -954,12 +952,15 @@ fn write_weighted_loc_breakdown_table(
         "Medium-High Pts",
         "High Pts",
         "Move Pts",
+        "Moved Lines",
+        "% PR Moved",
         "New Pts",
         "Comment Pts",
         "Doc Pts",
         "Traceability Pts",
         "Added Points",
         "Removed Points",
+        "Repo",
     ];
     for (col, h) in headers.iter().enumerate() {
         sheet.write_with_format(header_row_idx, col as u16, *h, header_fmt)?;
@@ -970,6 +971,10 @@ fn write_weighted_loc_breakdown_table(
     // comment): a cell with no format shows Excel's "General" display,
     // inconsistent with every other renderer's `{v:.2}` convention.
     let points_fmt = Format::new().set_num_format("0.00");
+    // "% PR Moved" is a derived percentage (`WeightedLocBreakdown::
+    // move_pct`, already scaled *100) -- a dedicated literal "%" suffix
+    // format so Excel shows e.g. "18.42%" rather than the bare number.
+    let pct_fmt = Format::new().set_num_format("0.00\"%\"");
 
     for (idx, r) in breakdown_rows.iter().enumerate() {
         let row = header_row_idx + 1 + idx as u32;
@@ -990,23 +995,24 @@ fn write_weighted_loc_breakdown_table(
                 write_cell_str(sheet, row, 0, title, None)?;
             }
         }
-        write_cell_opt_str(sheet, row, 1, r.pr_state.as_deref(), None)?;
-        write_cell_str(sheet, row, 2, &r.user, None)?;
-        write_cell_str(sheet, row, 3, &r.repo, None)?;
-        write_cell_opt_f64(sheet, row, 4, Some(b.production_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 5, Some(b.test_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 6, Some(b.formatting_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 7, Some(b.low_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 8, Some(b.medium_low_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 9, Some(b.medium_high_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 10, Some(b.high_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 11, Some(b.move_points), Some(&points_fmt))?;
+        write_cell_str(sheet, row, 1, &r.user, None)?;
+        write_cell_opt_f64(sheet, row, 2, Some(b.production_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 3, Some(b.test_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 4, Some(b.formatting_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 5, Some(b.low_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 6, Some(b.medium_low_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 7, Some(b.medium_high_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 8, Some(b.high_points), Some(&points_fmt))?;
+        write_cell_opt_f64(sheet, row, 9, Some(b.move_points), Some(&points_fmt))?;
+        write_cell_opt_u64(sheet, row, 10, Some(b.moved_lines), None)?;
+        write_cell_opt_f64(sheet, row, 11, Some(b.move_pct()), Some(&pct_fmt))?;
         write_cell_opt_f64(sheet, row, 12, Some(b.new_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 16, Some(b.added_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), Some(&points_fmt))?;
+        write_cell_str(sheet, row, 18, &r.repo, None)?;
     }
 
     // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
@@ -1022,62 +1028,74 @@ fn write_weighted_loc_breakdown_table(
         Some(grand_total_fmt),
     )?;
     write_cell_str(sheet, grand_total_row, 1, "", Some(grand_total_fmt))?;
-    write_cell_str(sheet, grand_total_row, 2, "", Some(grand_total_fmt))?;
-    write_cell_str(sheet, grand_total_row, 3, "", Some(grand_total_fmt))?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        4,
+        2,
         Some(g.production_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        5,
+        3,
         Some(g.test_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        6,
+        4,
         Some(g.formatting_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        7,
+        5,
         Some(g.low_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        8,
+        6,
         Some(g.medium_low_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        9,
+        7,
         Some(g.medium_high_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        10,
+        8,
         Some(g.high_points),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        11,
+        9,
         Some(g.move_points),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_u64(
+        sheet,
+        grand_total_row,
+        10,
+        Some(g.moved_lines),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        11,
+        Some(g.move_pct()),
         Some(grand_total_fmt),
     )?;
     write_cell_opt_f64(
@@ -1122,6 +1140,7 @@ fn write_weighted_loc_breakdown_table(
         Some(g.removed_points),
         Some(grand_total_fmt),
     )?;
+    write_cell_str(sheet, grand_total_row, 18, "", Some(grand_total_fmt))?;
 
     Ok(grand_total_row + 1)
 }

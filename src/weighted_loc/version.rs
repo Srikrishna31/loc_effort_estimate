@@ -15,4 +15,13 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 
 /// Bump on any scoring-semantics change (see module docs). Starts at 1 for
 /// the initial implementation described in `WEIGHTED_LOC_PLAN_UPDATED.md`.
-pub(crate) const ALGORITHM_VERSION: u32 = 1;
+/// Bumped to 2: pure (`git mv`, no-hunk) renames now score as `Bucket::Move`
+/// instead of silently scoring 0 (`summary.rs`'s Step D), and
+/// `WeightedLocSummary` gained `moved_lines`/`pr_touched_lines` (raw,
+/// unweighted move-volume figures behind the "Moved Lines"/"% of PR is
+/// Move" breakdown columns).
+/// Bumped to 3: a renamed file that *also* carries a hunk (e.g. a
+/// migration-style rename plus a local import-path touch-up) now credits
+/// its untouched majority as `Bucket::Move` too (`summary.rs`'s Step D2),
+/// instead of that content being invisible to every move-aware figure.
+pub(crate) const ALGORITHM_VERSION: u32 = 3;

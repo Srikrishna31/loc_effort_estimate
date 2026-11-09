@@ -72,17 +72,37 @@ pub(crate) struct FileBaseline {
     pub is_deleted: bool,
 }
 
+/// A file whose diff header is *only* `rename from `/`rename to ` (plus
+/// mode/similarity-index lines) with no following `---`/`+++`/`@@`
+/// section at all -- a `git mv` with byte-identical content. Git/
+/// Bitbucket emit no hunk at all when there is nothing to show, so such
+/// a file produces neither a [`ReplaceBlock`] nor a [`FileBaseline`]
+/// entry and would otherwise be completely invisible to every later
+/// scoring stage (the gap `FileBaseline`'s own doc comment and the
+/// `rename_only_header_produces_zero_blocks` test name).
+/// `summary.rs` uses `old_path`'s pre-PR snapshot (already fetched for
+/// every non-added diffstat entry, renames included -- see
+/// `fetch::fetch_weighted_loc_snapshots`) to score the whole file as a
+/// single `Bucket::Move`, same as any other whole-PR move match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PureRenameFile {
+    pub old_path: String,
+    pub new_path: String,
+}
+
 /// `parse_replace_blocks`'s full result: the blocks found, plus counts of
 /// whole files skipped rather than scored (Phase 3 only ever populates
 /// `binary_files` here; `generated_or_vendored_files`/
 /// `matching_limited_units` are later phases' job -- see
 /// `ExcludedCounts`), plus the per-file baseline identities Phase 9 folds
-/// into original/final line counts.
+/// into original/final line counts, plus any pure (no-hunk) renames
+/// found (see [`PureRenameFile`]).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ParsedDiffBlocks {
     pub blocks: Vec<ReplaceBlock>,
     pub excluded: ExcludedCounts,
     pub files: Vec<FileBaseline>,
+    pub pure_renames: Vec<PureRenameFile>,
 }
 
 /// Per-file-side in-comment/in-string state, tracked as either a single
@@ -211,12 +231,14 @@ struct Building {
 
 /// Diff header/metadata line prefixes that must be explicitly recognized
 /// and skipped rather than ever falling through to content-line handling
-/// (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 3): renames, mode-only
+/// (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 3): copies, mode-only
 /// changes, and the other `diff --git` preamble lines that appear before
-/// `---`/`+++`/`@@`.
+/// `---`/`+++`/`@@`. `rename from `/`rename to ` are deliberately *not*
+/// here -- the parse loop below captures their paths explicitly (see
+/// `pending_rename_from`/`pending_rename_to`) instead of silently
+/// discarding them, so a pure (no-hunk) rename can still be surfaced via
+/// `PureRenameFile`.
 const SKIPPED_HEADER_PREFIXES: &[&str] = &[
-    "rename from ",
-    "rename to ",
     "copy from ",
     "copy to ",
     "old mode ",
@@ -241,6 +263,7 @@ pub(crate) fn parse_replace_blocks(
     let mut blocks = Vec::new();
     let mut excluded = ExcludedCounts::default();
     let mut files = Vec::new();
+    let mut pure_renames = Vec::new();
 
     let mut file_path = String::new();
     let mut old_path = String::new();
@@ -249,6 +272,19 @@ pub(crate) fn parse_replace_blocks(
     let mut old_state = SideState::Known(false);
     let mut new_state = SideState::Known(false);
     let mut skip_file = false;
+    // Captured from `rename from `/`rename to ` header lines, cleared on
+    // every `diff --git` boundary. Flushed into `pure_renames` only if
+    // the current file never also saw a `+++` line (see `saw_file_header`
+    // below) -- a rename *with* content changes already gets `--- `/
+    // `+++ ` lines (old path on one side, new path on the other) and
+    // flows through the normal `files`/`blocks` path instead.
+    let mut pending_rename_from: Option<String> = None;
+    let mut pending_rename_to: Option<String> = None;
+    // True once this file's `+++` line has been seen -- i.e. it has (or
+    // will have) a normal `FileBaseline`/`ReplaceBlock` entry, so any
+    // pending rename capture for it must *not* also be flushed as a
+    // `PureRenameFile` (that would double-count the same file).
+    let mut saw_file_header = false;
     // The current file's pre-PR snapshot text, keyed by `old_path`, when
     // the caller supplied one. `Some(None)` in the map (fetch attempted
     // but failed/404) is distinct from no entry at all (never fetched) --
@@ -290,6 +326,17 @@ pub(crate) fn parse_replace_blocks(
     for raw_line in diff_text.lines() {
         if raw_line.starts_with("diff --git ") {
             flush_block!();
+            if !saw_file_header
+                && let (Some(from), Some(to)) = (pending_rename_from.take(), pending_rename_to.take())
+            {
+                pure_renames.push(PureRenameFile {
+                    old_path: from,
+                    new_path: to,
+                });
+            }
+            pending_rename_from = None;
+            pending_rename_to = None;
+            saw_file_header = false;
             file_path.clear();
             old_path.clear();
             old_style = None;
@@ -303,6 +350,14 @@ pub(crate) fn parse_replace_blocks(
             continue;
         }
         if skip_file {
+            continue;
+        }
+        if let Some(rest) = raw_line.strip_prefix("rename from ") {
+            pending_rename_from = Some(rest.to_string());
+            continue;
+        }
+        if let Some(rest) = raw_line.strip_prefix("rename to ") {
+            pending_rename_to = Some(rest.to_string());
             continue;
         }
         if let Some(rest) = raw_line.strip_prefix("--- ") {
@@ -335,12 +390,19 @@ pub(crate) fn parse_replace_blocks(
                 is_new,
                 is_deleted,
             });
+            saw_file_header = true;
             continue;
         }
         if raw_line.starts_with("Binary files ") {
             flush_block!();
             excluded.binary_files += 1;
             skip_file = true;
+            // A binary diff with actual content differences is already
+            // counted above -- never also surface it as a pure rename
+            // (it isn't one: content differs, that's exactly why this
+            // line was emitted).
+            pending_rename_from = None;
+            pending_rename_to = None;
             continue;
         }
         if SKIPPED_HEADER_PREFIXES
@@ -433,11 +495,20 @@ pub(crate) fn parse_replace_blocks(
         }
     }
     flush_block!();
+    if !saw_file_header
+        && let (Some(from), Some(to)) = (pending_rename_from.take(), pending_rename_to.take())
+    {
+        pure_renames.push(PureRenameFile {
+            old_path: from,
+            new_path: to,
+        });
+    }
 
     ParsedDiffBlocks {
         blocks,
         excluded,
         files,
+        pure_renames,
     }
 }
 
@@ -537,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn rename_only_header_produces_zero_blocks() {
+    fn rename_only_header_produces_zero_blocks_but_records_pure_rename() {
         let diff = diff(&[
             "diff --git a/old.txt b/new.txt",
             "similarity index 100%",
@@ -546,6 +617,61 @@ mod tests {
         ]);
         let result = parse_replace_blocks(&diff, &styles(), &no_snapshots());
         assert!(result.blocks.is_empty());
+        assert!(result.files.is_empty());
+        assert_eq!(
+            result.pure_renames,
+            vec![PureRenameFile {
+                old_path: "old.txt".to_string(),
+                new_path: "new.txt".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn rename_with_content_change_is_not_also_recorded_as_pure_rename() {
+        let diff = diff(&[
+            "diff --git a/old.txt b/new.txt",
+            "similarity index 50%",
+            "rename from old.txt",
+            "rename to new.txt",
+            "--- a/old.txt",
+            "+++ b/new.txt",
+            "@@ -1,1 +1,1 @@",
+            "-hello",
+            "+hello world",
+        ]);
+        let result = parse_replace_blocks(&diff, &styles(), &no_snapshots());
+        assert_eq!(result.blocks.len(), 1);
+        assert!(result.pure_renames.is_empty());
+    }
+
+    #[test]
+    fn two_pure_renames_in_one_diff_are_both_recorded() {
+        let diff = diff(&[
+            "diff --git a/a.txt b/a2.txt",
+            "similarity index 100%",
+            "rename from a.txt",
+            "rename to a2.txt",
+            "diff --git a/b.txt b/b2.txt",
+            "similarity index 100%",
+            "rename from b.txt",
+            "rename to b2.txt",
+        ]);
+        let result = parse_replace_blocks(&diff, &styles(), &no_snapshots());
+        assert!(result.blocks.is_empty());
+        assert_eq!(
+            result.pure_renames,
+            vec![
+                PureRenameFile {
+                    old_path: "a.txt".to_string(),
+                    new_path: "a2.txt".to_string(),
+                },
+                PureRenameFile {
+                    old_path: "b.txt".to_string(),
+                    new_path: "b2.txt".to_string(),
+                },
+            ]
+        );
     }
 
     #[test]

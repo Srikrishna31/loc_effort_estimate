@@ -360,6 +360,8 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "How to read this table:".to_string(),
         "  Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
         "  Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
+        "  Move Pts = content matched to another location in this same PR instead of being charged as both a deletion and a fresh addition -- a code block moved/renamed between files, or a whole file renamed with identical content (git mv, no diff hunk at all).".to_string(),
+        "  Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
         "  Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
         "  Traceability Pts counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
         "  Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
@@ -389,8 +391,8 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
-            "PR # / PR State / User / Repo",
-            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- or \"GRAND TOTAL\" (these four columns blank) on the final row summing every PR shown.",
+            "Title / User / Repo",
+            "which PR this breakdown is for (the title, linked to the PR), who authored it, and which repo it's in -- PR state is implied by which of the two tables (\"Merged PRs\"/\"Closed PRs\") a row appears in, so it isn't repeated as its own column. \"GRAND TOTAL\" (these columns blank) on the final row summing every PR shown.",
         ),
         (
             "Production / Test Pts",
@@ -398,7 +400,11 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
-            "points by Stage 1 novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = whole-file move/rename, no content change -- see coefficients below for each bucket's weight). These seven columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
+            "points by novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = content the model matched to another location in this same PR rather than charging as both a deletion and a fresh addition -- either a block of code moved/lightly adapted between files (an adapted move's edited remainder is priced separately, under its own edit-fraction bucket, not under Move) or a whole file renamed with byte-identical content (\"git mv\", no diff hunk at all, scored from the pre-PR snapshot) -- see coefficients below for each bucket's weight). These seven columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
+        ),
+        (
+            "Moved Lines / % PR Moved",
+            "the RAW (unweighted) magnitude behind this row's Move Pts -- deliberately not run through bucket_move/complexity, so a high-move-volume PR with a low final Move Pts score (because its content barely changed) still shows up here at full size. \"Moved Lines\" is the raw line count matched/renamed; \"% PR Moved\" is that figure as a share of this PR's total raw touched lines (Moved Lines / total touched lines x 100), so a whole-repo `git mv` migration PR reads as ~100% here even though its Move Pts may be small. 0% (never blank) for a PR with no raw touched lines at all.",
         ),
         (
             "Comment / Doc / Traceability Pts",
@@ -430,7 +436,7 @@ pub(super) fn weighted_loc_coefficients_legend() -> Vec<String> {
         "Coefficients (Weighted Change Score defaults):".to_string(),
         "  These are the model's built-in default values -- override any of them via `effort_weights:` in config; a report produced with an overridden config will not match these numbers.".to_string(),
         format!(
-            "  Novelty bucket weights (Added Points; by edit_fraction, the share of a change unit's tokens that changed): Formatting {:.2} (whitespace/reflow only) | Low {:.2} (edit_fraction < {:.0}%) | Medium-Low {:.2} (< {:.0}%) | Medium-High {:.2} (< {:.0}%) | High {:.2} (>= {:.0}%) | Move {:.2} (whole-file move/rename, reused content) | New {:.2} (no match anywhere).",
+            "  Novelty bucket weights (Added Points; by edit_fraction, the share of a change unit's tokens that changed): Formatting {:.2} (whitespace/reflow only) | Low {:.2} (edit_fraction < {:.0}%) | Medium-Low {:.2} (< {:.0}%) | Medium-High {:.2} (< {:.0}%) | High {:.2} (>= {:.0}%) | Move {:.2} (content reused from elsewhere in this PR -- a matched moved/renamed block, or a whole git-mv-renamed file with no content change) | New {:.2} (no match anywhere).",
             w.bucket_formatting,
             w.bucket_low,
             w.threshold_low * 100.0,

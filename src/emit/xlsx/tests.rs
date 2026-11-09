@@ -1055,8 +1055,8 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
         .sheet_names()
         .contains(&"Weighted Change Breakdown".to_string()));
 
-    // Orientation blurb occupies rows 0-6 (one blank row below it), then
-    // two stacked tables -- "Merged PRs" (row 8 title, row 9 headers, one
+    // Orientation blurb occupies rows 0-8 (one blank row below it), then
+    // two stacked tables -- "Merged PRs" (row 10 title, row 11 headers, one
     // scored PR, GRAND TOTAL), then "Closed PRs" (same shape, one blank
     // separator row above it). PR 202 scored "unavailable" (no
     // breakdown) -- must not appear in either table.
@@ -1064,19 +1064,17 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
     let sheet_rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
 
     assert_eq!(sheet_rows[0][0].to_string(), "How to read this table:");
-    assert_eq!(sheet_rows[8][0].to_string(), "Merged PRs (1)");
-    let merged_headers: Vec<String> = sheet_rows[9]
+    assert_eq!(sheet_rows[10][0].to_string(), "Merged PRs (1)");
+    let merged_headers: Vec<String> = sheet_rows[11]
         .iter()
-        .take(18)
+        .take(19)
         .map(|c| c.to_string())
         .collect();
     assert_eq!(
         merged_headers,
         vec![
             "Title",
-            "PR State",
             "User",
-            "Repo",
             "Production Pts",
             "Test Pts",
             "Formatting Pts",
@@ -1085,45 +1083,59 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             "Medium-High Pts",
             "High Pts",
             "Move Pts",
+            "Moved Lines",
+            "% PR Moved",
             "New Pts",
             "Comment Pts",
             "Doc Pts",
             "Traceability Pts",
             "Added Points",
             "Removed Points",
+            "Repo",
         ]
     );
     assert_eq!(
-        sheet_rows[10][0].to_string(),
+        sheet_rows[12][0].to_string(),
         "Refactor move-detection scoring"
     );
-    assert_eq!(sheet_rows[10][4].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(sheet_rows[10][5].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(sheet_rows[10][6].as_f64(), Some(0.5)); // Formatting Pts
-    assert_eq!(sheet_rows[10][16].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(sheet_rows[10][17].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[12][2].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[12][3].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[12][4].as_f64(), Some(0.5)); // Formatting Pts
+    assert_eq!(sheet_rows[12][9].as_f64(), Some(1.5)); // Move Pts
+    assert_eq!(sheet_rows[12][10].as_f64(), Some(8.0)); // Moved Lines
+    assert_eq!(sheet_rows[12][11].as_f64(), Some(20.0)); // % PR Moved
+    assert_eq!(sheet_rows[12][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[12][17].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[12][18].to_string(), "eve"); // Repo
     // GRAND TOTAL row: a single scored PR, so it mirrors that PR's own
     // values (same convention the Module Summary GRAND TOTAL test uses).
-    assert_eq!(sheet_rows[11][0].to_string(), "GRAND TOTAL");
-    assert_eq!(sheet_rows[11][4].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(sheet_rows[11][5].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(sheet_rows[11][16].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(sheet_rows[11][17].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[13][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[13][2].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[13][3].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[13][10].as_f64(), Some(8.0)); // Moved Lines
+    assert_eq!(sheet_rows[13][11].as_f64(), Some(20.0)); // % PR Moved
+    assert_eq!(sheet_rows[13][16].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[13][17].as_f64(), Some(2.5)); // Removed Points
 
     // Blank separator row, then "Closed PRs" with PR 203's own entry.
-    assert!(sheet_rows[12][0].to_string().is_empty());
-    assert_eq!(sheet_rows[13][0].to_string(), "Closed PRs (1)");
+    assert!(sheet_rows[14][0].to_string().is_empty());
+    assert_eq!(sheet_rows[15][0].to_string(), "Closed PRs (1)");
     assert_eq!(
-        sheet_rows[15][0].to_string(),
+        sheet_rows[17][0].to_string(),
         "Attempt async retry rework (declined)"
     );
-    assert_eq!(sheet_rows[15][4].as_f64(), Some(5.0)); // Production Pts
-    assert_eq!(sheet_rows[15][16].as_f64(), Some(6.0)); // Added Points
-    assert_eq!(sheet_rows[15][17].as_f64(), Some(1.0)); // Removed Points
-    assert_eq!(sheet_rows[16][0].to_string(), "GRAND TOTAL");
-    assert_eq!(sheet_rows[16][4].as_f64(), Some(5.0)); // Production Pts
-    assert_eq!(sheet_rows[16][16].as_f64(), Some(6.0)); // Added Points
-    assert_eq!(sheet_rows[16][17].as_f64(), Some(1.0)); // Removed Points
+    assert_eq!(sheet_rows[17][2].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[17][10].as_f64(), Some(2.0)); // Moved Lines
+    assert_eq!(sheet_rows[17][11].as_f64(), Some(10.0)); // % PR Moved
+    assert_eq!(sheet_rows[17][16].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[17][17].as_f64(), Some(1.0)); // Removed Points
+    assert_eq!(sheet_rows[17][18].to_string(), "eve"); // Repo
+    assert_eq!(sheet_rows[18][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[18][2].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[18][10].as_f64(), Some(2.0)); // Moved Lines
+    assert_eq!(sheet_rows[18][11].as_f64(), Some(10.0)); // % PR Moved
+    assert_eq!(sheet_rows[18][16].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[18][17].as_f64(), Some(1.0)); // Removed Points
     let _ = std::fs::remove_file(&path);
 }
 

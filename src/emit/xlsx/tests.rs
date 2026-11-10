@@ -749,8 +749,10 @@ fn xlsx_delivered_sheet_has_monthly_trends_chart_when_enabled() {
 fn xlsx_monthly_trends_hidden_columns_dont_add_an_extra_hidden_sheet() {
     // Delivered already hides its own chart-only helper columns; folding
     // Monthly Trends' Month/Opened/Merged grid into the same sheet must
-    // not add a second sheet with hidden columns -- exactly one sheet
-    // (Delivered) should have any.
+    // not add a *third* sheet with hidden columns on top of Delivered's
+    // own and LOC Report's own per-user chart-aggregate grid (see
+    // `write_loc_report_charts`) -- exactly two sheets (Delivered, LOC
+    // Report) should have any.
     use super::super::test_fixtures::sample_monthly_trend_rows;
 
     let mut rows = sample_rows();
@@ -772,7 +774,7 @@ fn xlsx_monthly_trends_hidden_columns_dont_add_an_extra_hidden_sheet() {
             }
         }
     }
-    assert_eq!(sheets_with_hidden_cols, 1);
+    assert_eq!(sheets_with_hidden_cols, 2);
     let _ = std::fs::remove_file(&path);
 }
 
@@ -889,16 +891,13 @@ fn xlsx_loc_velocity_sheet_has_charts_when_enabled_with_two_or_more_buckets() {
     write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
     let chart_xml = all_chart_xml(&path);
 
-    assert!(chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
-    assert!(chart_xml.contains("Krishna Addepalli Opened"));
-    assert!(chart_xml.contains("Krishna Addepalli Merged"));
-    assert!(chart_xml.contains("Bhargav Nammi Opened"));
-    assert!(chart_xml.contains("Bhargav Nammi Merged"));
-    assert!(chart_xml.contains("Lines Added vs Removed by User per Bucket"));
-    assert!(chart_xml.contains("Krishna Addepalli Added"));
-    assert!(chart_xml.contains("Krishna Addepalli Removed"));
-    assert!(chart_xml.contains("Bhargav Nammi Added"));
-    assert!(chart_xml.contains("Bhargav Nammi Removed"));
+    // Small multiples: one chart pair per user, each titled with that
+    // user's name, rather than one combined chart with a per-user series
+    // (see `write_loc_velocity_charts`'s own doc comment).
+    assert!(chart_xml.contains("PRs Opened &amp; Merged by User per Bucket - Krishna Addepalli"));
+    assert!(chart_xml.contains("PRs Opened &amp; Merged by User per Bucket - Bhargav Nammi"));
+    assert!(chart_xml.contains("Lines Added vs Removed by User per Bucket - Krishna Addepalli"));
+    assert!(chart_xml.contains("Lines Added vs Removed by User per Bucket - Bhargav Nammi"));
     let _ = std::fs::remove_file(&path);
 }
 

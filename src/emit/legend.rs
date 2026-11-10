@@ -440,7 +440,7 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
 /// Short plain-language orientation for a reader opening the "Weighted
 /// Change Breakdown" section for the first time, placed before the tables
 /// themselves (not after, like `weighted_loc_breakdown_legend_columns`/
-/// `weighted_loc_coefficients_legend` below, which are reference material
+/// `weighted_loc_coefficients_tables` below, which are reference material
 /// for once the shape is understood). Answers "what do I look at first
 /// and what are the two independent splits" without repeating the
 /// column-by-column legend or the required assessment caveat
@@ -521,54 +521,140 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
     ]
 }
 
-/// Compact reference table of `EffortWeights::default()`'s actual
-/// coefficient values -- the numbers behind every "Pts" column in
-/// `weighted_loc_breakdown_legend_columns` above, so a reader can see
-/// the model's pricing instead of taking it on faith. These are the
-/// built-in defaults; a project's `effort_weights:` config section can
-/// override any of them, so this may not exactly match the coefficients
-/// that produced a given report -- cross-check against the Model/
-/// version line in `weighted_loc_legend` for this run's actual model
-/// ID/algorithm version.
-pub(super) fn weighted_loc_coefficients_legend() -> Vec<String> {
+/// One coefficients sub-table: a title, an optional lead-in sentence,
+/// a header row, and one data row per table entry -- the structured
+/// counterpart of a single `html_coefficients_table()` call in
+/// `html.rs`.
+pub(super) struct CoefficientsTable {
+    pub(super) title: &'static str,
+    pub(super) lead_in: Option<String>,
+    pub(super) headers: &'static [&'static str],
+    pub(super) rows: Vec<Vec<String>>,
+}
+
+/// Structured, tabular counterpart of `weighted_loc_coefficients_legend`
+/// above: the same `EffortWeights::default()` coefficients, laid out as
+/// the same six sub-tables `html.rs`'s `render_coefficients_html` builds
+/// (Novelty Bucket Weights, Complexity Multiplier, Content-Type Factors,
+/// Removed Points, Traceability Pts, Size Unit) instead of one dense
+/// pipe-separated paragraph per category. Used by the XLSX "Weighted
+/// Change Breakdown" sheet so its coefficients reference reads as an
+/// actual table (Excel autofit/column-width friendly) rather than plain
+/// text; CSV/Markdown keep using the paragraph form above since neither
+/// has a native table widget worth the extra structure.
+pub(super) fn weighted_loc_coefficients_tables() -> Vec<CoefficientsTable> {
     let w = crate::weighted_loc::EffortWeights::default();
     vec![
-        "Coefficients (Weighted Change Score defaults):".to_string(),
-        "  These are the model's built-in default values -- override any of them via `effort_weights:` in config; a report produced with an overridden config will not match these numbers.".to_string(),
-        format!(
-            "  Novelty bucket weights (Added Points; by edit_fraction, the share of a change unit's tokens that changed): Formatting {:.2} (whitespace/reflow only) | Low {:.2} (edit_fraction < {:.0}%) | Medium-Low {:.2} (< {:.0}%) | Medium-High {:.2} (< {:.0}%) | High {:.2} (>= {:.0}%) | Move {:.2} (content reused from elsewhere in this PR -- a matched moved/renamed block, or a whole git-mv-renamed file with no content change) | New {:.2} (no match anywhere).",
-            w.bucket_formatting,
-            w.bucket_low,
-            w.threshold_low * 100.0,
-            w.bucket_medium_low,
-            w.threshold_medium_low * 100.0,
-            w.bucket_medium_high,
-            w.threshold_medium_high * 100.0,
-            w.bucket_high,
-            w.threshold_medium_high * 100.0,
-            w.bucket_move,
-            w.bucket_new,
-        ),
-        format!(
-            "  Complexity multiplier (stacks on the bucket weight above): Plain {:.2} | Branching {:.2} | Nested {:.2} (result capped at {:.2}).",
-            w.complexity_plain, w.complexity_branch, w.complexity_nested, w.complexity_cap,
-        ),
-        format!(
-            "  Content-type split (Comment/Doc Pts; a relative split-weight over Added Points, not a flat per-line score -- Production/Test Pts take the remainder, routed by test-path match with no separate factor of their own): Comment {:.2} | Doc {:.2} | Blank {:.2} (`factor_production`/`factor_test` -- currently {:.2}/{:.2} -- are accepted for config compatibility but have no effect on any score).",
-            w.factor_comment, w.factor_doc, w.factor_blank, w.factor_production, w.factor_test,
-        ),
-        format!(
-            "  Removed Points: flat {:.2} (removed_content_weight), applied only to content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type.",
-            w.removed_content_weight,
-        ),
-        format!(
-            "  Traceability Pts: {:.2} point per tagged occurrence, off by default (empty `effort_weights.traceability_tag_patterns` unless your config sets it).",
-            w.traceability_weight,
-        ),
-        format!(
-            "  Size unit: every {:.2} substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size unit, the quantity every weight/factor above multiplies.",
-            w.tokens_per_unit,
-        ),
+        CoefficientsTable {
+            title: "Novelty Bucket Weights (Added Points)",
+            lead_in: Some(
+                "Keyed by edit_fraction, the share of a change unit's tokens that changed."
+                    .to_string(),
+            ),
+            headers: &["Bucket", "Weight", "Applies When"],
+            rows: vec![
+                vec![
+                    "Formatting".to_string(),
+                    format!("{:.2}", w.bucket_formatting),
+                    "Whitespace/reflow only".to_string(),
+                ],
+                vec![
+                    "Low".to_string(),
+                    format!("{:.2}", w.bucket_low),
+                    format!("edit_fraction < {:.0}%", w.threshold_low * 100.0),
+                ],
+                vec![
+                    "Medium-Low".to_string(),
+                    format!("{:.2}", w.bucket_medium_low),
+                    format!("edit_fraction < {:.0}%", w.threshold_medium_low * 100.0),
+                ],
+                vec![
+                    "Medium-High".to_string(),
+                    format!("{:.2}", w.bucket_medium_high),
+                    format!("edit_fraction < {:.0}%", w.threshold_medium_high * 100.0),
+                ],
+                vec![
+                    "High".to_string(),
+                    format!("{:.2}", w.bucket_high),
+                    format!("edit_fraction >= {:.0}%", w.threshold_medium_high * 100.0),
+                ],
+                vec![
+                    "Move".to_string(),
+                    format!("{:.2}", w.bucket_move),
+                    "Whole-file move/rename, reused content".to_string(),
+                ],
+                vec![
+                    "New".to_string(),
+                    format!("{:.2}", w.bucket_new),
+                    "No match anywhere".to_string(),
+                ],
+            ],
+        },
+        CoefficientsTable {
+            title: "Complexity Multiplier",
+            lead_in: Some(format!(
+                "Stacks on the bucket weight above; result capped at {:.2}.",
+                w.complexity_cap
+            )),
+            headers: &["Complexity", "Multiplier"],
+            rows: vec![
+                vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
+                vec!["Branching".to_string(), format!("{:.2}", w.complexity_branch)],
+                vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
+            ],
+        },
+        CoefficientsTable {
+            title: "Content-Type Factors",
+            lead_in: Some(
+                "Stacks alongside the bucket weight and complexity multiplier (Production/Test/\
+                 Comment/Doc/Traceability Pts)."
+                    .to_string(),
+            ),
+            headers: &["Factor", "Weight"],
+            rows: vec![
+                vec!["Production".to_string(), format!("{:.2}", w.factor_production)],
+                vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
+                vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
+                vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
+                vec!["Blank".to_string(), format!("{:.2}", w.factor_blank)],
+            ],
+        },
+        CoefficientsTable {
+            title: "Removed Points",
+            lead_in: None,
+            headers: &["Coefficient", "Weight", "Applies To"],
+            rows: vec![vec![
+                "removed_content_weight (flat)".to_string(),
+                format!("{:.2}", w.removed_content_weight),
+                "Content deleted with nothing reused/moved elsewhere -- never split by bucket \
+                 or content-type."
+                    .to_string(),
+            ]],
+        },
+        CoefficientsTable {
+            title: "Traceability Pts",
+            lead_in: None,
+            headers: &["Coefficient", "Weight", "Applies To"],
+            rows: vec![vec![
+                "traceability_weight (per tagged occurrence)".to_string(),
+                format!("{:.2}", w.traceability_weight),
+                "Off by default -- empty effort_weights.traceability_tag_patterns unless your \
+                 config sets it."
+                    .to_string(),
+            ]],
+        },
+        CoefficientsTable {
+            title: "Size Unit",
+            lead_in: None,
+            headers: &["Coefficient", "Value", "Meaning"],
+            rows: vec![vec![
+                "tokens_per_unit".to_string(),
+                format!("{:.2}", w.tokens_per_unit),
+                "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 \
+                 size unit, the quantity every weight/factor above multiplies."
+                    .to_string(),
+            ]],
+        },
     ]
 }
 

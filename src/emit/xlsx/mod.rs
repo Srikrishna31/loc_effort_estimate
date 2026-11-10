@@ -16,7 +16,7 @@ use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns,
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation,
-    weighted_loc_coefficients_legend, weighted_loc_legend,
+    weighted_loc_coefficients_tables, weighted_loc_legend, CoefficientsTable,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
@@ -29,9 +29,9 @@ use super::xlsx_cells::{
     write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
 };
 use super::xlsx_charts::{
-    write_delivered_charts, write_loc_velocity_charts, write_monthly_trends_chart,
-    CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW, LOC_VELOCITY_LAST_CHART_ROW,
-    MONTHLY_TRENDS_CHART_ROW,
+    write_delivered_charts, write_loc_report_charts, write_loc_velocity_charts,
+    write_monthly_trends_chart, CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW,
+    LOC_VELOCITY_CHART_ROW_STRIDE, MONTHLY_TRENDS_CHART_ROW,
 };
 use crate::rows::{Row, RowType};
 use anyhow::Result;
@@ -42,13 +42,16 @@ use rust_xlsxwriter::{
 
 /// Sheet tab colors (`Worksheet::set_tab_color`), grouped by rough theme
 /// so the tab strip itself hints at a sheet's role before it's even
-/// opened: "Contents" neutral gray, "Delivered"/"Module Summary" green
-/// (per-user/per-module totals), "LOC Report"/"Open-WIP PRs" blue (the
-/// detailed PR-level tables), "LOC Velocity" teal, "High-Churn Files"
-/// red (a "where to look first" signal), "Weighted Change Breakdown"
-/// purple.
+/// opened, while every sheet still gets its own distinct shade (no two
+/// tabs share a literal color, even within the same theme family):
+/// "Contents" neutral gray, "Delivered"/"Module Summary" two shades of
+/// green (per-user/per-module totals), "LOC Report" blue and "Open-WIP
+/// PRs" orange (both detailed PR-level tables, but distinct from each
+/// other), "LOC Velocity" teal, "High-Churn Files" red (a "where to
+/// look first" signal), "Weighted Change Breakdown" purple.
 const TAB_COLOR_CONTENTS: u32 = 0x808080;
 const TAB_COLOR_DELIVERED: u32 = 0x70AD47;
+const TAB_COLOR_MODULE_SUMMARY: u32 = 0x375623;
 const TAB_COLOR_REPORT: u32 = 0x4472C4;
 const TAB_COLOR_OPEN: u32 = 0xED7D31;
 const TAB_COLOR_VELOCITY: u32 = 0x2E86AB;
@@ -473,6 +476,44 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         )?;
     }
 
+    // Optional chart gallery for this sheet's own per-user merged+closed
+    // totals -- previously this was the one sheet in the workbook with
+    // `--charts` set but no charts of its own. Distinct data from the
+    // Delivered sheet's charts (merged-only): built from this sheet's own
+    // `Total` rows (already merged+closed combined, see that row type's
+    // doc comment), not a duplicate of Delivered's. A native chart can
+    // only reference real sheet cells, so the totals are first copied
+    // into a small hidden grid -- placed at column 45, comfortably clear
+    // of "Repo" (up to column 27) and this sheet's own Legend block (30/
+    // 31, with column 31 alone 110 characters wide) so neither a hidden
+    // cell nor a chart's pixel box lands under either.
+    if charts {
+        let totals: Vec<(&str, u64, i64, i64)> = rows
+            .iter()
+            .filter(|r| matches!(r.row_type, RowType::Total))
+            .map(|r| (r.user.as_str(), r.prs.unwrap_or(0), r.lines_added, r.lines_removed))
+            .collect();
+        if !totals.is_empty() {
+            let agg_col: u16 = 45;
+            worksheet.write_with_format(0, agg_col, "User", &header_fmt)?;
+            worksheet.write_with_format(0, agg_col + 1, "PRs", &header_fmt)?;
+            worksheet.write_with_format(0, agg_col + 2, "Lines Added", &header_fmt)?;
+            worksheet.write_with_format(0, agg_col + 3, "Lines Removed", &header_fmt)?;
+            for (idx, (user, prs, added, removed)) in totals.iter().enumerate() {
+                let row = 1 + idx as u32;
+                write_cell_str(worksheet, row, agg_col, user, None)?;
+                write_cell_opt_u64(worksheet, row, agg_col + 1, Some(*prs), None)?;
+                write_cell_i64(worksheet, row, agg_col + 2, *added, None)?;
+                write_cell_i64(worksheet, row, agg_col + 3, *removed, None)?;
+            }
+            for c in agg_col..=agg_col + 3 {
+                worksheet.set_column_hidden(c)?;
+            }
+            let last_total_row = totals.len() as u32;
+            write_loc_report_charts(worksheet, agg_col, last_total_row, agg_col + 5)?;
+        }
+    }
+
     // A named range over this sheet's data (header row included) so a
     // formula/Contents-sheet reference survives a future column/row
     // shuffle instead of hardcoding "LOC Report!A1:AB123" by hand. Not a
@@ -801,6 +842,62 @@ fn write_xlsx_plain_lines(
     Ok(())
 }
 
+/// Writes a stack of `CoefficientsTable`s (see
+/// `legend::weighted_loc_coefficients_tables`) as real Column/Meaning-
+/// style tables -- a bold title row, an optional plain lead-in row, a
+/// bold header row, then one data row per entry, each sub-table followed
+/// by a blank row of margin -- mirroring `html.rs`'s
+/// `html_coefficients_table`/`render_coefficients_html` layout (one
+/// `<h4>` + `<table>` per weight category) in place of the single dense
+/// pipe-separated paragraph `write_xlsx_plain_lines` rendered here
+/// before. Used only by the "Weighted Change Breakdown" sheet's own
+/// coefficients reference.
+fn write_xlsx_coefficients_tables(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    start_row: u32,
+    start_col: u16,
+    bold_fmt: &Format,
+    tables: &[CoefficientsTable],
+) -> Result<()> {
+    sheet.write_with_format(
+        start_row,
+        start_col,
+        "Coefficients (Weighted Change Score defaults)",
+        bold_fmt,
+    )?;
+    sheet.write(
+        start_row + 1,
+        start_col,
+        "These are the model's built-in default values -- override any of them via \
+         effort_weights: in config; a report produced with an overridden config will not \
+         match these numbers.",
+    )?;
+    let mut row = start_row + 3;
+    for table in tables {
+        sheet.write_with_format(row, start_col, table.title, bold_fmt)?;
+        row += 1;
+        if let Some(lead_in) = &table.lead_in {
+            sheet.write(row, start_col, lead_in.as_str())?;
+            row += 1;
+        }
+        for (col, header) in table.headers.iter().enumerate() {
+            sheet.write_with_format(row, start_col + col as u16, *header, bold_fmt)?;
+        }
+        row += 1;
+        for data_row in &table.rows {
+            for (col, cell) in data_row.iter().enumerate() {
+                sheet.write(row, start_col + col as u16, cell.as_str())?;
+            }
+            row += 1;
+        }
+        row += 1;
+    }
+    sheet.set_column_width(start_col, 32.0)?;
+    sheet.set_column_width(start_col + 1, 14.0)?;
+    sheet.set_column_width(start_col + 2, 65.0)?;
+    Ok(())
+}
+
 /// The optional "Module Summary" sheet (only added when at least one
 /// `Module` row is present, i.e. `modules:` was configured -- see
 /// `config::Config::modules`/`module_stats::build_module_rows`): one row
@@ -824,7 +921,7 @@ fn write_module_summary_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Module Summary")?;
-    sheet.set_tab_color(Color::RGB(TAB_COLOR_DELIVERED));
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_MODULE_SUMMARY));
     apply_standard_page_setup(sheet, 1)?;
 
     let headers = module_summary_headers();
@@ -1063,7 +1160,13 @@ fn write_loc_velocity_sheet(
     // drawn) can collide with a chart's actual pixel-width box. Below
     // everything sidesteps that column math entirely.
     if charts_drawn {
-        let legend_row = (users.len() as u32 + 1 + 2).max(LOC_VELOCITY_LAST_CHART_ROW + CHART_ROW_HEIGHT + 2);
+        // One chart-pair row per user now (see `write_loc_velocity_charts`),
+        // so the stack's bottom edge scales with team size instead of
+        // sitting at a fixed two-chart row.
+        let last_chart_row =
+            (users.len() as u32).saturating_sub(1) * LOC_VELOCITY_CHART_ROW_STRIDE;
+        let legend_row =
+            (users.len() as u32 + 1 + 2).max(last_chart_row + CHART_ROW_HEIGHT + 2);
         write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &loc_velocity_legend_columns())?;
     } else {
         let legend_col = 1 + (buckets.len() as u16) * 4 + 1;
@@ -1243,7 +1346,19 @@ fn write_weighted_loc_breakdown_sheet(
     let orientation = weighted_loc_breakdown_orientation();
     write_xlsx_plain_lines(sheet, 0, 0, &orientation)?;
     let mut next_row = orientation.len() as u32 + 1;
+    // Filter dropdowns over whichever table(s) are present -- Excel only
+    // supports one `autofilter` region per worksheet, and this sheet has
+    // two independently-headed tables (Merged PRs, Closed PRs) rather
+    // than one contiguous block, so a single filter spans from the first
+    // table's own header row through the last table's GRAND TOTAL row.
+    // The second table's header row then sits inside that range as an
+    // ordinary (if visually obvious) row rather than a second set of
+    // dropdowns -- Excel has no native concept of two headers in one
+    // filter region, and this still gets every column's sort/filter
+    // dropdown without the two-tables-in-one-sheet layout fighting it.
+    let mut first_header_row: Option<u32> = None;
     if !merged_rows.is_empty() {
+        first_header_row = Some(next_row + 1);
         next_row = write_weighted_loc_breakdown_table(
             sheet,
             next_row,
@@ -1258,6 +1373,9 @@ fn write_weighted_loc_breakdown_sheet(
         if next_row > 0 {
             next_row += 1;
         }
+        if first_header_row.is_none() {
+            first_header_row = Some(next_row + 1);
+        }
         next_row = write_weighted_loc_breakdown_table(
             sheet,
             next_row,
@@ -1268,6 +1386,11 @@ fn write_weighted_loc_breakdown_sheet(
             grand_total_fmt,
         )?;
     }
+    if let Some(header_row) = first_header_row {
+        if next_row > 0 {
+            sheet.autofilter(header_row, 0, next_row - 1, 18)?;
+        }
+    }
 
     let legend_row = next_row + 2;
     write_xlsx_legend_block(
@@ -1277,11 +1400,12 @@ fn write_weighted_loc_breakdown_sheet(
         header_fmt,
         &weighted_loc_breakdown_legend_columns(),
     )?;
-    write_xlsx_plain_lines(
+    write_xlsx_coefficients_tables(
         sheet,
         legend_row + 2 + weighted_loc_breakdown_legend_columns().len() as u32 + 1,
-        20,
-        &weighted_loc_coefficients_legend(),
+        24,
+        header_fmt,
+        &weighted_loc_coefficients_tables(),
     )?;
     Ok(())
 }

@@ -38,14 +38,6 @@ pub(super) const LAST_PER_USER_CHART_ROW: u32 = 80;
 /// page image.
 pub(super) const PARETO_CHART_COL2: u16 = 30;
 
-/// Row anchor of the second and last chart slot in the "LOC Velocity"
-/// sheet's own two-chart stack (see `write_loc_velocity_charts`), one
-/// 16-row stride past the first chart at row 0. Exposed so `xlsx/mod.rs`
-/// can compute a legend/footer row guaranteed clear of this stack's
-/// bottom edge, same reasoning as `MONTHLY_TRENDS_CHART_ROW` for the
-/// Delivered sheet's own stack.
-pub(super) const LOC_VELOCITY_LAST_CHART_ROW: u32 = 16;
-
 /// Rows a single chart's default height (288px) occupies at the default
 /// row height (20px): 288 / 20 = 14.4, rounded up to 15 so `chart_row +
 /// CHART_ROW_HEIGHT` is always past the chart's actual bottom edge, never
@@ -361,20 +353,43 @@ pub(super) fn write_monthly_trends_chart(
     Ok(())
 }
 
-/// The two charts on the "LOC Velocity" sheet (see `xlsx/mod.rs`'s
-/// `write_loc_velocity_sheet`): a per-user, per-bucket breakdown -- "PRs
-/// Opened & Merged by User per Bucket" (two series per user: Opened,
-/// Merged) and "Lines Added vs Removed by User per Bucket" (two series
-/// per user: Added, Removed) -- stacked vertically the same way
-/// `write_delivered_charts`/`write_monthly_trends_chart` stack theirs.
-/// `bucket_col` is the hidden grid's own bucket-label column (its
-/// category axis for both charts); `user_columns` is, per user, the
-/// `(name, prs_opened_col, prs_merged_col, lines_added_col,
-/// lines_removed_col)` quad of that same hidden grid (written by
-/// `write_loc_velocity_sheet` just for these charts to point at, since a
-/// native XLSX chart can only reference real sheet cells, and the
-/// sheet's own pivot table lays per-user values out at a stride the
-/// chart axis can't follow -- see that function's own comment).
+/// Row stride between one user's chart pair and the next on the "LOC
+/// Velocity" sheet (see `write_loc_velocity_charts`): one 16-row step,
+/// same spacing convention as every other chart stack in this module
+/// (`CHART_ROW_HEIGHT` rounded up, plus a one-row buffer).
+pub(super) const LOC_VELOCITY_CHART_ROW_STRIDE: u32 = 16;
+
+/// Column offset of the second (Lines Added/Removed) chart in each
+/// user's side-by-side pair on the "LOC Velocity" sheet, relative to
+/// `chart_col` (the first/PRs chart's column). Same reasoning as
+/// `PARETO_CHART_COL2`: must clear the first chart's own ~480px-wide
+/// rendered box, confirmed by rendering to PDF via LibreOffice and
+/// inspecting the page image.
+pub(super) const LOC_VELOCITY_CHART_COL2_OFFSET: u16 = 9;
+
+/// The chart gallery on the "LOC Velocity" sheet (see `xlsx/mod.rs`'s
+/// `write_loc_velocity_sheet`): one small-multiple pair of charts *per
+/// user* -- "PRs Opened & Merged by User per Bucket" and "Lines Added vs
+/// Removed by User per Bucket", each with exactly two series (Opened/
+/// Merged, or Added/Removed) -- rather than one combined chart carrying
+/// 2*N series (and 2*N bars in every bucket's group) across every user
+/// at once. The combined form became unreadable well before team size
+/// reached the handful of users a typical report covers; mirrors the
+/// small-multiples fix already applied to the HTML renderer's own
+/// gallery (see `html.rs`'s `render_velocity_charts_html`), just laid
+/// out as a grid of native charts instead of flex-wrapped inline SVG:
+/// each user's pair sits on its own row (`LOC_VELOCITY_CHART_ROW_STRIDE`
+/// apart), the PRs chart at `chart_col` and the Lines chart
+/// `LOC_VELOCITY_CHART_COL2_OFFSET` columns further right, so the two
+/// stay legible side by side regardless of how many users or buckets the
+/// report covers. `bucket_col` is the hidden grid's own bucket-label
+/// column (the shared category axis for every chart); `user_columns` is,
+/// per user, the `(name, prs_opened_col, prs_merged_col,
+/// lines_added_col, lines_removed_col)` quad of that same hidden grid
+/// (written by `write_loc_velocity_sheet` just for these charts to point
+/// at, since a native XLSX chart can only reference real sheet cells,
+/// and the sheet's own pivot table lays per-user values out at a stride
+/// the chart axis can't follow -- see that function's own comment).
 /// `last_bucket_row` is the sheet row of the last bucket (data starts at
 /// row 1, since row 0 is the grid's own header).
 pub(super) fn write_loc_velocity_charts(
@@ -386,27 +401,106 @@ pub(super) fn write_loc_velocity_charts(
 ) -> Result<()> {
     let mut pr_count_label = ChartDataLabel::new();
     pr_count_label.show_value();
+    let mut lines_of_code_label = ChartDataLabel::new();
+    lines_of_code_label.show_value().set_num_format("#,##0");
+    let chart_col2 = chart_col + LOC_VELOCITY_CHART_COL2_OFFSET;
 
-    let mut prs_by_user = Chart::new(ChartType::Column);
-    for (user, opened_col, merged_col, _, _) in user_columns {
+    for (i, (user, opened_col, merged_col, added_col, removed_col)) in
+        user_columns.iter().enumerate()
+    {
+        let row = i as u32 * LOC_VELOCITY_CHART_ROW_STRIDE;
+
+        let mut prs_by_user = Chart::new(ChartType::Column);
         prs_by_user
             .add_series()
-            .set_name(&format!("{user} Opened"))
+            .set_name("Opened")
             .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
             .set_values(("LOC Velocity", 1, *opened_col, last_bucket_row, *opened_col))
             .set_data_label(&pr_count_label);
         prs_by_user
             .add_series()
-            .set_name(&format!("{user} Merged"))
+            .set_name("Merged")
             .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
             .set_values(("LOC Velocity", 1, *merged_col, last_bucket_row, *merged_col))
             .set_data_label(&pr_count_label);
+        prs_by_user
+            .title()
+            .set_name(&format!("PRs Opened & Merged by User per Bucket - {user}"));
+        prs_by_user.legend().set_position(ChartLegendPosition::Bottom);
+        prs_by_user.x_axis().set_name("Bucket");
+        prs_by_user.y_axis().set_name("PR Count").set_num_format("0");
+        sheet.insert_chart(row, chart_col, &prs_by_user)?;
+
+        let mut lines_by_user = Chart::new(ChartType::Column);
+        lines_by_user
+            .add_series()
+            .set_name("Added")
+            .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
+            .set_values(("LOC Velocity", 1, *added_col, last_bucket_row, *added_col))
+            .set_data_label(&lines_of_code_label);
+        lines_by_user
+            .add_series()
+            .set_name("Removed")
+            .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
+            .set_values(("LOC Velocity", 1, *removed_col, last_bucket_row, *removed_col))
+            .set_data_label(&lines_of_code_label);
+        lines_by_user
+            .title()
+            .set_name(&format!("Lines Added vs Removed by User per Bucket - {user}"));
+        lines_by_user
+            .legend()
+            .set_position(ChartLegendPosition::Bottom);
+        lines_by_user.x_axis().set_name("Bucket");
+        lines_by_user
+            .y_axis()
+            .set_name("Lines of Code")
+            .set_num_format("#,##0");
+        sheet.insert_chart(row, chart_col2, &lines_by_user)?;
     }
+
+    Ok(())
+}
+
+/// The two-chart gallery on the "LOC Report" sheet (see `xlsx/mod.rs`'s
+/// inline writer): "PRs by User (Merged + Closed)" and "Lines Added vs
+/// Removed by User (Merged + Closed)" -- distinct data from the
+/// Delivered sheet's own charts (merged-only), since this is the full
+/// per-PR/file detail table and its headline totals are merged+closed
+/// combined (see each `Row::prs`/`lines_added`/`lines_removed` field's
+/// own doc comment on `Total` rows). Built from a small hidden aggregate
+/// grid at `agg_col` (`User | PRs | Lines Added | Lines Removed`, one row
+/// per user, header at row 0, data rows 1..=`last_row`) that `xlsx/mod.rs`
+/// writes from this sheet's own `Total` rows just for these charts to
+/// point at -- same "a native chart can only reference real sheet cells"
+/// reasoning as the Delivered/LOC Velocity charts' own hidden grids.
+/// Stacked vertically one `CHART_ROW_HEIGHT` apart, same convention as
+/// `write_monthly_trends_chart` continuing an existing stack.
+pub(super) fn write_loc_report_charts(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    agg_col: u16,
+    last_row: u32,
+    chart_col: u16,
+) -> Result<()> {
+    let user_col = agg_col;
+    let prs_col = agg_col + 1;
+    let added_col = agg_col + 2;
+    let removed_col = agg_col + 3;
+
+    let mut pr_count_label = ChartDataLabel::new();
+    pr_count_label.show_value();
+
+    let mut prs_by_user = Chart::new(ChartType::Column);
+    prs_by_user
+        .add_series()
+        .set_name("PRs")
+        .set_categories(("LOC Report", 1, user_col, last_row, user_col))
+        .set_values(("LOC Report", 1, prs_col, last_row, prs_col))
+        .set_data_label(&pr_count_label);
     prs_by_user
         .title()
-        .set_name("PRs Opened & Merged by User per Bucket");
+        .set_name("PRs by User (Merged + Closed)");
     prs_by_user.legend().set_position(ChartLegendPosition::Bottom);
-    prs_by_user.x_axis().set_name("Bucket");
+    prs_by_user.x_axis().set_name("User");
     prs_by_user.y_axis().set_name("PR Count").set_num_format("0");
     sheet.insert_chart(0, chart_col, &prs_by_user)?;
 
@@ -414,32 +508,30 @@ pub(super) fn write_loc_velocity_charts(
     lines_of_code_label.show_value().set_num_format("#,##0");
 
     let mut lines_by_user = Chart::new(ChartType::Column);
-    for (user, _, _, added_col, removed_col) in user_columns {
-        lines_by_user
-            .add_series()
-            .set_name(&format!("{user} Added"))
-            .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
-            .set_values(("LOC Velocity", 1, *added_col, last_bucket_row, *added_col))
-            .set_data_label(&lines_of_code_label);
-        lines_by_user
-            .add_series()
-            .set_name(&format!("{user} Removed"))
-            .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
-            .set_values(("LOC Velocity", 1, *removed_col, last_bucket_row, *removed_col))
-            .set_data_label(&lines_of_code_label);
-    }
+    lines_by_user
+        .add_series()
+        .set_name("Added")
+        .set_categories(("LOC Report", 1, user_col, last_row, user_col))
+        .set_values(("LOC Report", 1, added_col, last_row, added_col))
+        .set_data_label(&lines_of_code_label);
+    lines_by_user
+        .add_series()
+        .set_name("Removed")
+        .set_categories(("LOC Report", 1, user_col, last_row, user_col))
+        .set_values(("LOC Report", 1, removed_col, last_row, removed_col))
+        .set_data_label(&lines_of_code_label);
     lines_by_user
         .title()
-        .set_name("Lines Added vs Removed by User per Bucket");
+        .set_name("Lines Added vs Removed by User (Merged + Closed)");
     lines_by_user
         .legend()
         .set_position(ChartLegendPosition::Bottom);
-    lines_by_user.x_axis().set_name("Bucket");
+    lines_by_user.x_axis().set_name("User");
     lines_by_user
         .y_axis()
         .set_name("Lines of Code")
         .set_num_format("#,##0");
-    sheet.insert_chart(LOC_VELOCITY_LAST_CHART_ROW, chart_col, &lines_by_user)?;
+    sheet.insert_chart(CHART_ROW_HEIGHT + 1, chart_col, &lines_by_user)?;
 
     Ok(())
 }

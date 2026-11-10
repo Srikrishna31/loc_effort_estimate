@@ -875,11 +875,12 @@ fn html_coefficients_table(
 
 /// Renders the "Coefficients (Weighted Change Score defaults)" reference
 /// as one small sub-table per weight category, instead of the dense
-/// pipe-separated paragraph `weighted_loc_coefficients_legend` renders
-/// for CSV/Markdown/XLSX -- each table's own narrow column set (Bucket/
+/// pipe-separated paragraph CSV/Markdown render for the same reference
+/// (XLSX also now uses a tabular form, via `legend::weighted_loc_coefficients_tables`)
+/// -- each table's own narrow column set (Bucket/
 /// Weight/Applies When, etc.) is far faster to scan than one long run-on
 /// line. Reads `EffortWeights::default()` directly rather than reusing
-/// `weighted_loc_coefficients_legend`'s pre-formatted strings, so the
+/// `legend::weighted_loc_coefficients_tables`'s data, so the
 /// numbers must be kept in sync by hand if that struct's defaults change
 /// -- both ultimately read off the same `Default` impl, just via two
 /// different presentations for two different output formats. These are

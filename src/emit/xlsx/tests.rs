@@ -75,8 +75,9 @@ fn xlsx_has_expected_sheets_in_order() {
     // No more standalone "Legend" sheet -- each sheet now carries its own
     // legend block, offset below and to the right of its own table. No
     // Module rows here, so "Module Summary" is absent and the order is
-    // just Delivered -> LOC Report.
-    assert_eq!(workbook.sheet_names(), ["Delivered", "LOC Report"]);
+    // just Contents -> Delivered -> LOC Report ("Contents" always leads,
+    // as the workbook's table-of-contents tab).
+    assert_eq!(workbook.sheet_names(), ["Contents", "Delivered", "LOC Report"]);
     let _ = std::fs::remove_file(&path);
 }
 
@@ -100,7 +101,7 @@ fn xlsx_adds_open_prs_sheet_last_when_open_rows_present() {
     let mut workbook = open_xlsx(&path);
     assert_eq!(
         workbook.sheet_names(),
-        ["Delivered", "LOC Report", "Open-WIP PRs"]
+        ["Contents", "Delivered", "LOC Report", "Open-WIP PRs"]
     );
 
     let header = header_row(&mut workbook, "Open-WIP PRs");
@@ -144,7 +145,7 @@ fn xlsx_module_summary_sheet_comes_right_after_delivered() {
     // Report, instead of trailing at the very end.
     assert_eq!(
         workbook.sheet_names(),
-        ["Delivered", "Module Summary", "LOC Report"]
+        ["Contents", "Delivered", "Module Summary", "LOC Report"]
     );
     let _ = std::fs::remove_file(&path);
 }
@@ -662,7 +663,7 @@ fn xlsx_delivered_sheet_carries_monthly_trend_data_in_hidden_columns_when_charts
     let mut workbook = open_xlsx(&path);
     assert_eq!(
         workbook.sheet_names(),
-        ["Delivered", "Module Summary", "LOC Report"]
+        ["Contents", "Delivered", "Module Summary", "LOC Report"]
     );
 
     let headers = header_row(&mut workbook, "Delivered");

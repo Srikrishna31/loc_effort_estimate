@@ -8,16 +8,35 @@ use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
 
 /// Row anchor of the eighth and last chart slot in the Delivered sheet's
 /// stack ("Opened vs Merged PRs by Month", see `write_monthly_trends_chart`),
-/// one 16-row stride past the seventh per-user chart at row 96. Exposed so
-/// `xlsx/mod.rs` can compute a legend/footer row guaranteed clear of the
-/// chart stack's bottom edge without duplicating (and risking drift from)
-/// this literal.
-pub(super) const MONTHLY_TRENDS_CHART_ROW: u32 = 112;
+/// one 16-row stride past the sixth per-user chart at row 80 (the two
+/// Pareto charts at row 32 now sit side by side rather than each taking
+/// their own vertical slot -- see `PARETO_CHART_COL2` -- so the stack is
+/// one slot shorter than it used to be). Exposed so `xlsx/mod.rs` can
+/// compute a legend/footer row guaranteed clear of the chart stack's
+/// bottom edge without duplicating (and risking drift from) this literal.
+pub(super) const MONTHLY_TRENDS_CHART_ROW: u32 = 96;
 
-/// Row anchor of the seventh and last *per-user* chart slot ("Share of
-/// Total Effort (Merged + Closed) by User"), used by `xlsx/mod.rs` as the
-/// chart stack's bottom anchor when no monthly-trends chart is drawn.
-pub(super) const LAST_PER_USER_CHART_ROW: u32 = 96;
+/// Row anchor of the sixth and last *per-user* chart slot in the single-
+/// column part of the stack ("Test vs Production Lines Added by User"),
+/// used by `xlsx/mod.rs` as the chart stack's bottom anchor when no
+/// monthly-trends chart is drawn. The two Pareto (bar+cumulative-line)
+/// charts at row 32 don't extend this, since they sit side by side at
+/// the same row rather than below it.
+pub(super) const LAST_PER_USER_CHART_ROW: u32 = 80;
+
+/// Column anchor of the second of the two side-by-side Pareto charts at
+/// row 32 (see `write_delivered_charts`). Must clear the first chart's
+/// own ~480px-wide rendered box, which starts at `chart_col`'s real-width
+/// pixel offset and runs through the sheet's hidden helper columns
+/// (10-21, see `write_delivered_sheet`) before it starts consuming any
+/// real column's width -- so anchoring the second chart anywhere inside
+/// or just past that hidden run would still land its top-left corner at
+/// (or very near) the same pixel X as the first chart's, overlapping
+/// rather than sitting beside it. column 30 gives roughly eight real
+/// (non-hidden) columns of clearance past the first chart's own box,
+/// confirmed by rendering both to PDF via LibreOffice and inspecting the
+/// page image.
+pub(super) const PARETO_CHART_COL2: u16 = 30;
 
 /// Row anchor of the second and last chart slot in the "LOC Velocity"
 /// sheet's own two-chart stack (see `write_loc_velocity_charts`), one
@@ -278,7 +297,12 @@ pub(super) fn write_delivered_charts(
         .set_num_format("0%")
         .set_min(0.0)
         .set_max(1.0);
-    sheet.insert_chart(LAST_PER_USER_CHART_ROW, chart_col, &total_effort_bars)?;
+    // Same row as `delivered_effort_bars` above, in the second Pareto
+    // chart column -- side by side rather than its own vertical slot, so
+    // the two bar+cumulative-line combo charts (the pair this report
+    // calls out specifically as "paired bar+line charts") sit next to
+    // each other for a direct visual comparison.
+    sheet.insert_chart(32, PARETO_CHART_COL2, &total_effort_bars)?;
 
     Ok(())
 }

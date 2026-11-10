@@ -35,12 +35,36 @@ use super::xlsx_charts::{
 };
 use crate::rows::{Row, RowType};
 use anyhow::Result;
-use rust_xlsxwriter::{Color, Format, Url, Workbook, Worksheet};
+use rust_xlsxwriter::{
+    worksheet_range_absolute, Color, ConditionalFormat3ColorScale, ConditionalFormatDataBar,
+    Format, Note, Table, TableColumn, Url, Workbook, Worksheet,
+};
+
+/// Sheet tab colors (`Worksheet::set_tab_color`), grouped by rough theme
+/// so the tab strip itself hints at a sheet's role before it's even
+/// opened: "Contents" neutral gray, "Delivered"/"Module Summary" green
+/// (per-user/per-module totals), "LOC Report"/"Open-WIP PRs" blue (the
+/// detailed PR-level tables), "LOC Velocity" teal, "High-Churn Files"
+/// red (a "where to look first" signal), "Weighted Change Breakdown"
+/// purple.
+const TAB_COLOR_CONTENTS: u32 = 0x808080;
+const TAB_COLOR_DELIVERED: u32 = 0x70AD47;
+const TAB_COLOR_REPORT: u32 = 0x4472C4;
+const TAB_COLOR_OPEN: u32 = 0xED7D31;
+const TAB_COLOR_VELOCITY: u32 = 0x2E86AB;
+const TAB_COLOR_CHURN: u32 = 0xC00000;
+const TAB_COLOR_WEIGHTED: u32 = 0x7030A0;
 
 pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
     let mut workbook = Workbook::new();
 
-    let header_fmt = Format::new().set_bold();
+    // Header row styling: bold text plus a light fill and a thin border
+    // so a header row reads as a distinct banner rather than just bold
+    // text sitting on the same white background as the data beneath it.
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0xD9E1F2))
+        .set_border(rust_xlsxwriter::FormatBorder::Thin);
     let subtotal_fmt = Format::new()
         .set_bold()
         .set_background_color(Color::RGB(0xDCE6F1));
@@ -58,11 +82,76 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         .set_font_color(Color::RGB(0x0563C1))
         .set_underline(rust_xlsxwriter::FormatUnderline::Single);
 
-    // "Delivered" is added first so it's the workbook's first sheet, per
-    // the user's request (sheet order follows `add_worksheet()` call
-    // order in rust_xlsxwriter). The optional "Module Summary" sheet comes
-    // right after it, ahead of "LOC Report". Monthly Trends has no sheet
-    // of its own -- its hidden data columns and chart are written by
+    // "Contents" is added first so it's the workbook's leftmost tab
+    // (sheet order follows `add_worksheet()` call order in
+    // rust_xlsxwriter): a one-row-per-sheet table of internal hyperlinks
+    // straight to every other sheet this report actually produced, in
+    // the same order those sheets are added below. A sheet that gets
+    // skipped for having no rows of its own (e.g. "Module Summary" with
+    // no `modules:` configured) is simply left out here too, same "no
+    // rows -> no entry" rule every sheet already follows for its own
+    // content.
+    let has_module_summary = !module_summary_rows(rows).is_empty();
+    let has_velocity = rows.iter().any(|r| matches!(r.row_type, RowType::LocVelocity));
+    let has_churn = rows.iter().any(|r| matches!(r.row_type, RowType::ChurnFile));
+    let has_weighted_breakdown = !weighted_loc_breakdown_rows_for_state(rows, "merged").is_empty()
+        || !weighted_loc_breakdown_rows_for_state(rows, "closed").is_empty();
+    let has_open = rows.iter().any(|r| {
+        matches!(
+            r.row_type,
+            RowType::OpenPr
+                | RowType::OpenFile
+                | RowType::OpenSubtotal
+                | RowType::OpenTotal
+                | RowType::OpenGrandTotal
+        )
+    });
+
+    let mut contents_entries: Vec<(&str, &str)> = vec![(
+        "Delivered",
+        "Per-user delivered (merged-only) totals, with native charts when --charts is set.",
+    )];
+    if has_module_summary {
+        contents_entries.push((
+            "Module Summary",
+            "Delivered/Closed PR and line totals per configured module.",
+        ));
+    }
+    contents_entries.push((
+        "LOC Report",
+        "The full per-PR/per-file line-change detail, one row per PR (and per file with --file-details).",
+    ));
+    if has_velocity {
+        contents_entries.push((
+            "LOC Velocity",
+            "Per-user, per-bucket PR/line pivot (--bucket), with charts when enabled.",
+        ));
+    }
+    if has_churn {
+        contents_entries.push((
+            "High-Churn Files",
+            "Every changed file across merged+closed PRs, ranked by churn % (--file-churn).",
+        ));
+    }
+    if has_weighted_breakdown {
+        contents_entries.push((
+            "Weighted Change Breakdown",
+            "Per-PR novelty/artifact scoring detail behind the Weighted Change Score columns (--weighted-loc).",
+        ));
+    }
+    if has_open {
+        contents_entries.push((
+            "Open-WIP PRs",
+            "Still-open/WIP PRs, same column layout as LOC Report.",
+        ));
+    }
+    write_contents_sheet(&mut workbook, &header_fmt, &link_fmt, &contents_entries)?;
+
+    // "Delivered" comes next so it's the first *data* sheet, per the
+    // user's request (sheet order follows `add_worksheet()` call order in
+    // rust_xlsxwriter). The optional "Module Summary" sheet comes right
+    // after it, ahead of "LOC Report". Monthly Trends has no sheet of its
+    // own -- its hidden data columns and chart are written by
     // `write_delivered_sheet` as part of the Delivered sheet.
     write_delivered_sheet(&mut workbook, rows, &header_fmt, &grand_total_fmt, charts)?;
 
@@ -88,6 +177,7 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
 
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
+    worksheet.set_tab_color(Color::RGB(TAB_COLOR_REPORT));
     // Freeze "S.No"/"User"/"Title / File" so row context survives a
     // horizontal scroll through the 20+ trailing data columns.
     apply_standard_page_setup(worksheet, 3)?;
@@ -114,6 +204,39 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     let weighted_loc_col_count: u16 = if include_weighted_loc { 3 } else { 0 };
     let repo_col = base + 20 + weighted_loc_col_count;
 
+    // Header-cell notes on the three "Weighted Change Score" columns --
+    // the least self-explanatory headers on this sheet -- so a reader
+    // hovering the header gets the one-line definition immediately,
+    // without having to scroll right to this sheet's own Legend block
+    // first. Mirrors the wording in `report_legend_columns`/
+    // `weighted_loc_legend` rather than duplicating a third phrasing.
+    if include_weighted_loc {
+        worksheet.insert_note(
+            0,
+            base + 20,
+            &Note::new(
+                "Heuristic, lexical (not semantic) weighting of this PR's added lines by file type, change shape, and other surface signals -- a relative effort PROXY, not a measurement of actual effort. Points, not hours. See this sheet's Legend block for the full caveat.",
+            )
+            .set_author("bb_loc_report"),
+        )?;
+        worksheet.insert_note(
+            0,
+            base + 21,
+            &Note::new(
+                "Same heuristic weighting applied to this PR's removed lines. See this sheet's Legend block for the full caveat.",
+            )
+            .set_author("bb_loc_report"),
+        )?;
+        worksheet.insert_note(
+            0,
+            base + 22,
+            &Note::new(
+                "\"ok\" = scored normally. \"partial\" = diff truncated/fetch degraded, score likely understates the change. \"unavailable\" = no usable diff found; Added/Removed render as N/A, never 0.",
+            )
+            .set_author("bb_loc_report"),
+        )?;
+    }
+
     // `Module` rows have no user/repo/PR data -- they belong on their own
     // "Module Summary" sheet below, not this one. `Open*` rows belong on
     // the separate "Open-WIP PRs" sheet below that. `MonthlyTrend` rows
@@ -135,6 +258,15 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     let grand_total_points_fmt = grand_total_fmt.clone().set_num_format("0.00");
 
     let mut next_sheet_row = 1u32;
+    // Row outline grouping (see below): a repo's PR/File detail rows
+    // collapse under that repo's own Subtotal row (only emitted when a
+    // user touched more than one repo -- see `build_rows::build_rows`),
+    // and every repo block for one user -- any Subtotal rows included --
+    // collapses under that user's own Total row, mirroring the HTML
+    // report's collapsible sections.
+    let mut user_group_start: Option<u32> = None;
+    let mut repo_group_start: Option<u32> = None;
+    let mut last_repo: Option<&str> = None;
     for (idx, r) in rows.iter().enumerate() {
         if matches!(
             r.row_type,
@@ -152,6 +284,36 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         }
         let row = next_sheet_row;
         next_sheet_row += 1;
+
+        match r.row_type {
+            RowType::Pr | RowType::File => {
+                if user_group_start.is_none() {
+                    user_group_start = Some(row);
+                }
+                if last_repo != Some(r.repo.as_str()) {
+                    repo_group_start = Some(row);
+                    last_repo = Some(r.repo.as_str());
+                }
+            }
+            RowType::Subtotal => {
+                if let Some(start) = repo_group_start.take() {
+                    if row > start {
+                        worksheet.group_rows(start, row - 1)?;
+                    }
+                }
+            }
+            RowType::Total => {
+                repo_group_start = None;
+                last_repo = None;
+                if let Some(start) = user_group_start.take() {
+                    if row > start {
+                        worksheet.group_rows(start, row - 1)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+
         let merged = if matches!(r.row_type, RowType::Pr) {
             r.merged_on.as_deref().unwrap_or("")
         } else {
@@ -253,6 +415,26 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         write_cell_str(worksheet, row, repo_col, &r.repo, fmt)?;
     }
 
+    // Filter dropdowns on the header row -- this table mixes PR/File
+    // detail rows with inline Subtotal/Total/GrandTotal rows (not a
+    // clean contiguous data block), so a native Excel Table (which
+    // expects one data shape throughout) doesn't fit; a plain
+    // `autofilter` over the same range gets the same dropdown-based
+    // filtering/sorting without that constraint.
+    let last_data_row = next_sheet_row.saturating_sub(1);
+    if last_data_row >= 1 {
+        worksheet.autofilter(0, 0, last_data_row, repo_col)?;
+    }
+
+    // Data bars on the Weighted Change Score columns so a reviewer can
+    // spot high-novelty/high-effort PRs by eye, without needing to sort.
+    if include_weighted_loc && last_data_row >= 1 {
+        let added_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0x638EC6));
+        let removed_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0xE06666));
+        worksheet.add_conditional_format(1, base + 20, last_data_row, base + 20, &added_bar)?;
+        worksheet.add_conditional_format(1, base + 21, last_data_row, base + 21, &removed_bar)?;
+    }
+
     let mut widths: Vec<f64> = vec![8.0, 20.0, 50.0];
     if include_file_status {
         widths.push(10.0);
@@ -291,6 +473,18 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         )?;
     }
 
+    // A named range over this sheet's data (header row included) so a
+    // formula/Contents-sheet reference survives a future column/row
+    // shuffle instead of hardcoding "LOC Report!A1:AB123" by hand. Not a
+    // native Excel Table here (see the `autofilter` comment above for
+    // why), so this is the one place that benefit comes from otherwise.
+    if last_data_row >= 1 {
+        workbook.define_name(
+            "LocReportData",
+            &format!("={}", worksheet_range_absolute("LOC Report", 0, 0, last_data_row, repo_col)),
+        )?;
+    }
+
     write_open_prs_sheet(
         &mut workbook,
         rows,
@@ -303,6 +497,36 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
     )?;
 
     workbook.save(outfile)?;
+    Ok(())
+}
+
+/// The "Contents" sheet (see `write_xlsx`'s call site for how `entries`
+/// is assembled): one row per `(sheet name, one-line description)` pair,
+/// the sheet name itself written as a clickable internal hyperlink
+/// (`internal:'Name'!A1`) straight to that sheet's own top-left cell, so
+/// opening the workbook lands on a table of contents rather than
+/// whichever sheet happens to be first.
+fn write_contents_sheet(
+    workbook: &mut Workbook,
+    header_fmt: &Format,
+    link_fmt: &Format,
+    entries: &[(&str, &str)],
+) -> Result<()> {
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Contents")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_CONTENTS));
+    apply_standard_page_setup(sheet, 0)?;
+
+    sheet.write_with_format(0, 0, "Sheet", header_fmt)?;
+    sheet.write_with_format(0, 1, "Contents", header_fmt)?;
+    for (idx, (name, desc)) in entries.iter().enumerate() {
+        let row = 1 + idx as u32;
+        let url = Url::new(format!("internal:'{name}'!A1")).set_text(*name);
+        sheet.write_url_with_format(row, 0, url, link_fmt)?;
+        sheet.write(row, 1, *desc)?;
+    }
+    sheet.set_column_width(0, 26.0)?;
+    sheet.set_column_width(1, 90.0)?;
     Ok(())
 }
 
@@ -343,6 +567,7 @@ fn write_open_prs_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Open-WIP PRs")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_OPEN));
     apply_standard_page_setup(sheet, 3)?;
 
     let include_file_status = has_open_file_rows(rows);
@@ -357,6 +582,11 @@ fn write_open_prs_sheet(
     let base: u16 = if include_file_status { 4 } else { 3 };
 
     let mut next_sheet_row = 1u32;
+    // Same repo-under-Subtotal/user-under-Total row grouping as the "LOC
+    // Report" sheet above (see its own comment for the rationale).
+    let mut user_group_start: Option<u32> = None;
+    let mut repo_group_start: Option<u32> = None;
+    let mut last_repo: Option<&str> = None;
     for (idx, r) in rows.iter().enumerate() {
         if !matches!(
             r.row_type,
@@ -370,6 +600,36 @@ fn write_open_prs_sheet(
         }
         let row = next_sheet_row;
         next_sheet_row += 1;
+
+        match r.row_type {
+            RowType::OpenPr | RowType::OpenFile => {
+                if user_group_start.is_none() {
+                    user_group_start = Some(row);
+                }
+                if last_repo != Some(r.repo.as_str()) {
+                    repo_group_start = Some(row);
+                    last_repo = Some(r.repo.as_str());
+                }
+            }
+            RowType::OpenSubtotal => {
+                if let Some(start) = repo_group_start.take() {
+                    if row > start {
+                        sheet.group_rows(start, row - 1)?;
+                    }
+                }
+            }
+            RowType::OpenTotal => {
+                repo_group_start = None;
+                last_repo = None;
+                if let Some(start) = user_group_start.take() {
+                    if row > start {
+                        sheet.group_rows(start, row - 1)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+
         let merged = if matches!(r.row_type, RowType::OpenPr) {
             r.merged_on.as_deref().unwrap_or("")
         } else {
@@ -428,6 +688,11 @@ fn write_open_prs_sheet(
         write_cell_str(sheet, row, base + 20, &r.repo, fmt)?;
     }
 
+    let last_data_row = next_sheet_row.saturating_sub(1);
+    if last_data_row >= 1 {
+        sheet.autofilter(0, 0, last_data_row, base + 20)?;
+    }
+
     let mut widths: Vec<f64> = vec![8.0, 20.0, 50.0];
     if include_file_status {
         widths.push(10.0);
@@ -447,6 +712,16 @@ fn write_open_prs_sheet(
         header_fmt,
         &open_prs_legend_columns(),
     )?;
+
+    if last_data_row >= 1 {
+        workbook.define_name(
+            "OpenWipPrsData",
+            &format!(
+                "={}",
+                worksheet_range_absolute("Open-WIP PRs", 0, 0, last_data_row, base + 20)
+            ),
+        )?;
+    }
 
     Ok(())
 }
@@ -549,12 +824,10 @@ fn write_module_summary_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Module Summary")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_DELIVERED));
     apply_standard_page_setup(sheet, 1)?;
 
     let headers = module_summary_headers();
-    for (col, h) in headers.iter().enumerate() {
-        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
-    }
 
     for (idx, entry) in module_rows.iter().enumerate() {
         let row = (idx + 1) as u32;
@@ -579,6 +852,22 @@ fn write_module_summary_sheet(
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
+
+    // Same "flat, one consistent row shape" case as "High-Churn Files":
+    // a native Excel Table for banded rows and filter dropdowns, with
+    // the already-computed "GRAND TOTAL" row just as an ordinary last
+    // row of table data rather than the table's own formula-driven total
+    // row (it's a cross-module sum, not a per-column `SUBTOTAL`, and
+    // it's already right there in `module_rows`).
+    let last_row = module_rows.len() as u32;
+    let table_columns: Vec<TableColumn> = headers
+        .iter()
+        .map(|h| TableColumn::new().set_header(*h).set_header_format(header_fmt.clone()))
+        .collect();
+    let table = Table::new()
+        .set_name("ModuleSummaryTable")
+        .set_columns(&table_columns);
+    sheet.add_table(0, 0, last_row, 9, &table)?;
 
     // This sheet's own Legend block, a couple of blank rows below the
     // table and a couple of columns to the right of it (the table only
@@ -618,6 +907,7 @@ fn write_loc_velocity_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("LOC Velocity")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_VELOCITY));
     // Freeze "User" too: this pivot grows 4 columns per bucket, so a
     // multi-month report scrolls horizontally almost immediately.
     apply_standard_page_setup(sheet, 1)?;
@@ -814,6 +1104,7 @@ fn write_churn_file_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("High-Churn Files")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_CHURN));
     apply_standard_page_setup(sheet, 1)?;
 
     let headers = [
@@ -828,9 +1119,13 @@ fn write_churn_file_sheet(
         "User",
         "Repo",
     ];
-    for (col, h) in headers.iter().enumerate() {
-        sheet.write_with_format(0, col as u16, *h, header_fmt)?;
-    }
+
+    // "Churn %" is a computed percentage (`(Lines Added + Lines Removed) /
+    // Pre-PR Lines * 100`, see `churn_legend_columns`) -- same "0.00\"%\""
+    // convention as every other derived-percentage column in this report
+    // (e.g. the Weighted Change Breakdown sheet's "% PR Moved"), rather
+    // than Excel's bare "General" display this column had before.
+    let churn_pct_fmt = Format::new().set_num_format("0.00\"%\"");
 
     for (idx, r) in churn_rows.iter().enumerate() {
         let row = (idx + 1) as u32;
@@ -846,7 +1141,7 @@ fn write_churn_file_sheet(
                 write_cell_opt_str(sheet, row, 0, r.file_path.as_deref(), None)?;
             }
         }
-        write_cell_opt_f64(sheet, row, 1, r.churn_pct, None)?;
+        write_cell_opt_f64(sheet, row, 1, r.churn_pct, Some(&churn_pct_fmt))?;
         write_cell_opt_i64(sheet, row, 2, r.pre_pr_lines, None)?;
         write_cell_i64(sheet, row, 3, r.lines_added, None)?;
         write_cell_i64(sheet, row, 4, r.lines_removed, None)?;
@@ -861,6 +1156,42 @@ fn write_churn_file_sheet(
     for (col, w) in widths.iter().enumerate() {
         sheet.set_column_width(col as u16, *w)?;
     }
+
+    // This is a flat, already-sorted ranked list with one consistent row
+    // shape throughout (no inline Subtotal/Total rows to break it up,
+    // unlike "LOC Report"/"Open-WIP PRs"), so it converts cleanly to a
+    // native Excel Table: banded rows plus a filter/sort dropdown on
+    // every column, both for free from the table style, rather than a
+    // bare `autofilter` range.
+    let last_row = churn_rows.len() as u32;
+    let table_columns: Vec<TableColumn> = headers
+        .iter()
+        .map(|h| TableColumn::new().set_header(*h).set_header_format(header_fmt.clone()))
+        .collect();
+    let table = Table::new()
+        .set_name("HighChurnFilesTable")
+        .set_columns(&table_columns);
+    sheet.add_table(0, 0, last_row, 9, &table)?;
+
+    // A 3-color scale on "Churn %" so the highest-risk files stand out
+    // by color without needing to re-sort (the list is already ranked,
+    // but a long one still benefits from an at-a-glance heat map).
+    if last_row >= 1 {
+        // Default color scale is already green (low) -> yellow (mid) ->
+        // red (high), which conveniently matches "green: low churn risk"
+        // / "red: high churn risk" with no color overrides needed.
+        let scale = ConditionalFormat3ColorScale::new();
+        sheet.add_conditional_format(1, 1, last_row, 1, &scale)?;
+    }
+
+    sheet.insert_note(
+        0,
+        1,
+        &Note::new(
+            "(Lines Added + Lines Removed) / Pre-PR Lines x 100 -- this PR's touch relative to the file's pre-PR size, not a cross-file-history churn measure. 100% for a brand-new file. See this sheet's Legend block for the exact definition.",
+        )
+        .set_author("bb_loc_report"),
+    )?;
 
     let legend_row = churn_rows.len() as u32 + 1 + 2;
     write_xlsx_legend_block(sheet, legend_row, 12, header_fmt, &churn_legend_columns())?;
@@ -896,6 +1227,7 @@ fn write_weighted_loc_breakdown_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Weighted Change Breakdown")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_WEIGHTED));
     // No single header row at a fixed position here (two stacked tables
     // with their own headers below a notice block), so print-layout only.
     apply_print_only_page_setup(sheet);
@@ -1014,6 +1346,12 @@ fn write_weighted_loc_breakdown_table(
     // comment): a cell with no format shows Excel's "General" display,
     // inconsistent with every other renderer's `{v:.2}` convention.
     let points_fmt = Format::new().set_num_format("0.00");
+    // Same 2dp/percentage formats as above, but for the trailing GRAND
+    // TOTAL row below, which otherwise inherits only `grand_total_fmt`'s
+    // bold+fill (no num_format) and would show the sums at Excel's bare
+    // "General" precision -- inconsistent with every per-PR row above it.
+    let grand_total_points_fmt = grand_total_fmt.clone().set_num_format("0.00");
+    let grand_total_pct_fmt = grand_total_fmt.clone().set_num_format("0.00\"%\"");
     // "% PR Moved" is a derived percentage (`WeightedLocBreakdown::
     // move_pct`, already scaled *100) -- a dedicated literal "%" suffix
     // format so Excel shows e.g. "18.42%" rather than the bare number.
@@ -1058,6 +1396,19 @@ fn write_weighted_loc_breakdown_table(
         write_cell_str(sheet, row, 18, &r.repo, None)?;
     }
 
+    // Data bars on "Added Points"/"Removed Points" -- the two rollup
+    // columns this whole table exists to justify -- scoped to just the
+    // per-PR data rows (excludes the trailing GRAND TOTAL row below so
+    // one outsized sum doesn't flatten every other bar's scale).
+    if !breakdown_rows.is_empty() {
+        let first_data_row = header_row_idx + 1;
+        let last_data_row = header_row_idx + breakdown_rows.len() as u32;
+        let added_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0x638EC6));
+        let removed_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0xE06666));
+        sheet.add_conditional_format(first_data_row, 16, last_data_row, 16, &added_bar)?;
+        sheet.add_conditional_format(first_data_row, 17, last_data_row, 17, &removed_bar)?;
+    }
+
     // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
     // and Module Summary sheets' own synthesized totals row, scoped to
     // just this state's subset.
@@ -1076,56 +1427,56 @@ fn write_weighted_loc_breakdown_table(
         grand_total_row,
         2,
         Some(g.production_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         3,
         Some(g.test_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         4,
         Some(g.formatting_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         5,
         Some(g.low_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         6,
         Some(g.medium_low_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         7,
         Some(g.medium_high_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         8,
         Some(g.high_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         9,
         Some(g.move_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_u64(
         sheet,
@@ -1139,42 +1490,42 @@ fn write_weighted_loc_breakdown_table(
         grand_total_row,
         11,
         Some(g.move_pct()),
-        Some(grand_total_fmt),
+        Some(&grand_total_pct_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         12,
         Some(g.new_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         13,
         Some(g.comment_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         14,
         Some(g.doc_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         15,
         Some(g.traceability_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         16,
         Some(g.added_points),
-        Some(grand_total_fmt),
+        Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
@@ -1222,6 +1573,7 @@ fn write_delivered_sheet(
 ) -> Result<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Delivered")?;
+    sheet.set_tab_color(Color::RGB(TAB_COLOR_DELIVERED));
     apply_standard_page_setup(sheet, 1)?;
 
     let headers = [
@@ -1351,6 +1703,18 @@ fn write_delivered_sheet(
         write_cell_opt_f64(sheet, row, 18, Some(cumulative_b[i]), None)?;
     }
 
+    // Filtering/sorting on the per-user rows, and data bars on the two
+    // "how much did this person actually deliver" headline columns --
+    // same rationale as the "LOC Report" sheet's own data bars. Scoped to
+    // the per-user rows only (excludes GRAND TOTAL, same reasoning as
+    // every other sheet's data bars).
+    if last_user_row >= 1 {
+        sheet.autofilter(0, 0, last_user_row, 12)?;
+        let added_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0x638EC6));
+        sheet.add_conditional_format(1, 7, last_user_row, 7, &added_bar)?;
+        sheet.add_conditional_format(1, 12, last_user_row, 12, &added_bar)?;
+    }
+
     let widths: [f64; 19] = [
         20.0, 14.0, 18.0, 16.0, 18.0, 18.0, 16.0, 18.0, 18.0, 12.0, 16.0, 18.0, 22.0, 20.0, 18.0,
         14.0, 20.0, 18.0, 14.0,
@@ -1441,5 +1805,11 @@ fn write_delivered_sheet(
         next_row + 2
     };
     write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &delivered_legend_columns())?;
+
+    workbook.define_name(
+        "DeliveredData",
+        &format!("={}", worksheet_range_absolute("Delivered", 0, 0, next_row, 12)),
+    )?;
+
     Ok(())
 }

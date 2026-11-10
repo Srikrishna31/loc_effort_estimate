@@ -700,6 +700,30 @@ pub(super) fn module_cell_u64(v: Option<u64>) -> String {
         .unwrap_or_else(|| "N/A".to_string())
 }
 
+/// The `data-agg` value HTML's `TABLE_CONTROLS_SCRIPT` needs on a Detailed
+/// LOC Report/Open-WIP PRs column header so a live filter can recompute
+/// that table's GRAND TOTAL row -- `"sum"` for a plain integer column
+/// (summed from currently-visible leaf rows), `"sum2"` for a 2-decimal
+/// float column (the Weighted Change Score pair, which render "N/A" via
+/// `weighted_score_cell` for an unavailable PR -- `""` for a non-numeric
+/// column (S.No/User/Title/File Status/Merged On/PR State/Weighted Change
+/// Score Status/Repo), which gets no attribute at all and is left alone
+/// by the recompute. Table-agnostic by header text, not column index, so
+/// it's correct regardless of which optional columns (`include_file_status`/
+/// `include_weighted_loc`) are present.
+pub(super) fn main_col_agg(header: &str) -> &'static str {
+    match header {
+        "Lines Added" | "Lines Removed" | "Lines Net" | "Total Change"
+        | "Added (New Files)" | "Removed (New Files)" | "Added (Modified Files)"
+        | "Removed (Modified Files)" | "Added (Test)" | "Removed (Test)"
+        | "Added (Production)" | "Removed (Production)" | "Comment Lines Added"
+        | "Comment Lines Removed" | "Source Lines Added" | "Source Lines Removed"
+        | "Blank Lines Added" | "Blank Lines Removed" => "sum",
+        "Weighted Change Score Added" | "Weighted Change Score Removed" => "sum2",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

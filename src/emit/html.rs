@@ -18,7 +18,7 @@ use super::legend::{
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
     delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
-    main_row_values, main_table_headers,
+    main_col_agg, main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
     module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
     weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
@@ -58,6 +58,26 @@ fn html_escape(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// Renders one `<th>` for a `table.data-table` header row: plain
+/// `<th>{label}</th>` when `agg` is empty, or `<th data-agg="{agg}">`
+/// when it isn't -- `TABLE_CONTROLS_SCRIPT`'s filter-apply code path
+/// reads that attribute to decide whether/how to recompute the table's
+/// GRAND TOTAL row from currently-visible rows (`"sum"`/`"sum2"` =
+/// numeric sum, `"avg:N:D"` = sum(col N)/sum(col D), `"ratio"` = reads
+/// each leaf row's own `data-num`/`data-den` cell attributes instead of
+/// its visible text -- see `render_weighted_loc_breakdown_table_html`'s
+/// "% PR Moved" column, whose true denominator isn't a displayed column).
+/// No attribute at all (not even empty `data-agg=""`) for a non-numeric
+/// column, so the recompute's `th.getAttribute('data-agg')` truthiness
+/// check skips it with zero special-casing on the JS side.
+fn th_tag(label: &str, agg: &str) -> String {
+    if agg.is_empty() {
+        format!("<th>{}</th>", html_escape(label))
+    } else {
+        format!("<th data-agg=\"{agg}\">{}</th>", html_escape(label))
+    }
 }
 
 /// Renders one table's own "Column | Meaning" legend as its own small
@@ -202,7 +222,33 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
   div.kpi-card { flex: 1 1 140px; border: 1px solid #ccc; border-radius: 4px; padding: 0.8em 1em; background-color: #fafafa; text-align: center; }
   div.kpi-card .kpi-value { font-size: 1.8em; font-weight: bold; color: #1F4E79; }
   div.kpi-card .kpi-label { font-size: 0.85em; color: #555; margin-top: 0.2em; }
+  /* Sort/filter controls added to every `table.data-table` by
+     `TABLE_CONTROLS_SCRIPT` -- see that constant for the behavior. The
+     column label is clickable (sort toggle); the filter button sits in
+     its own second header row so it doesn't fight the label for click
+     area, mirroring the XLSX workbook's own autofiltered header row. */
+  th .col-label { cursor: pointer; }
+  th .col-label:hover { text-decoration: underline; }
+  th .sort-arrow { font-size: 0.8em; }
+  tr.filter-row th { font-weight: normal; background-color: #fff; padding: 2px 6px; }
+  .filter-btn { cursor: pointer; border: 1px solid #ccc; background: #fafafa; border-radius: 3px; font-size: 0.75em; padding: 1px 6px; color: #555; }
+  .filter-btn:hover { background-color: #e8e8e8; }
+  .filter-btn.filter-active { background-color: #1F4E79; color: #fff; border-color: #1F4E79; }
+  /* Appended straight to `<body>` (not inside the `<th>`) and positioned
+     with `position: fixed` from the button's own screen coordinates, so
+     it floats free of the data table's own `overflow: auto` scroll box
+     instead of being clipped by it. */
+  .filter-panel { position: fixed; z-index: 10; background: #fff; border: 1px solid #999; border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); padding: 0.6em; min-width: 180px; max-width: 280px; }
+  .filter-panel input[type="text"] { width: 100%; box-sizing: border-box; margin-bottom: 0.4em; padding: 3px 5px; }
+  .filter-panel .filter-controls { display: flex; justify-content: space-between; font-size: 0.8em; margin-bottom: 0.4em; }
+  .filter-panel .filter-controls a { color: #0563C1; text-decoration: none; cursor: pointer; }
+  .filter-panel .filter-controls a:hover { text-decoration: underline; }
+  .filter-panel .filter-list { max-height: 220px; overflow-y: auto; margin-bottom: 0.4em; border-top: 1px solid #eee; border-bottom: 1px solid #eee; padding: 0.3em 0; }
+  .filter-panel .filter-list label { display: block; font-weight: normal; white-space: nowrap; padding: 2px 0; font-size: 0.9em; }
+  .filter-panel .filter-actions { display: flex; justify-content: flex-end; gap: 0.4em; }
+  .filter-panel .filter-actions button { font-size: 0.8em; padding: 3px 10px; cursor: pointer; }
   @media print {
+    .filter-btn, tr.filter-row { display: none; }
     @page { size: A4 landscape; margin: 12mm; }
     table { display: table; max-height: none; overflow: visible; font-size: 8px; }
     th, td { padding: 2px 4px; position: static; }
@@ -218,6 +264,385 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
   }
 </style>
 </head>
+"#;
+
+/// Click-to-sort column headers plus per-column value-checklist filters
+/// (like Excel's autofilter -- see the XLSX workbook's own autofiltered
+/// sheets) for every `table.data-table` in the document -- the Delivered
+/// Summary, optional Module Summary, optional LOC Velocity, High-Churn
+/// Files, Weighted Change Breakdown (both state tables), Detailed LOC
+/// Report, and Open/WIP PRs tables all carry that class (see each
+/// `render_*_html` function's `<table class="data-table">` open tag);
+/// the small reference-only `table.legend`/`table.coefficients` tables
+/// deliberately don't, since sorting/filtering a two-column glossary
+/// buys nothing. Pure vanilla JS, no dependencies, since the report is a
+/// standalone offline file (same constraint `HTML_HEAD`'s doc comment
+/// notes for fonts).
+///
+/// Sorting: clicking a column's label toggles ascending/descending for
+/// that column and moves `<tr>` elements within `<tbody>` accordingly
+/// (numeric compare when every visible cell in the column parses as a
+/// number, else locale-aware text compare); clicking a different column
+/// resets the indicator arrow on the previous one. Row-type styling
+/// (subtotal/total/grand-total/etc.) travels with its `<tr>`, so a sort
+/// can interleave a summary row among its data rows -- the same
+/// limitation Excel's own per-column sort has on a sheet mixing detail
+/// and subtotal rows (e.g. the Weighted Change Breakdown/LOC Report
+/// sheets), not a regression specific to this HTML renderer.
+///
+/// Filtering: each column gets its own `.filter-btn` opening a
+/// `.filter-panel` checklist of every distinct value currently in that
+/// column (with a search box to narrow a long list), "Select all"/
+/// "Clear" shortcuts, and Apply/Cancel -- a row is hidden the moment any
+/// column's active filter excludes its value, filters across columns
+/// compose with AND, same semantics as stacking multiple Excel
+/// autofilter dropdowns. The panel is appended to `<body>` and
+/// `position: fixed` from the button's own screen coordinates (not
+/// nested inside the scrolling `<table>`) so it is never clipped by the
+/// table's own `overflow: auto` scroll box.
+///
+/// GRAND TOTAL recompute: every time a filter is applied, each table's own
+/// GRAND TOTAL row (see `recomputeGrandTotals`) is recalculated from only
+/// the rows the filter currently leaves visible, so e.g. filtering
+/// Delivered Summary down to one user updates that row to that user's own
+/// figures rather than staying frozen at the whole-report total. The
+/// GRAND TOTAL row itself is exempt from being hidden by a filter, so
+/// there's always somewhere visible for that recomputed number to land.
+/// Subtotal/Total rows (Detailed LOC Report/Open-WIP PRs' per-user rollups)
+/// are left as originally rendered and can still be hidden like any other
+/// row -- only the final GRAND TOTAL is a live, filter-aware number.
+pub(super) const TABLE_CONTROLS_SCRIPT: &str = r#"<script>
+(function () {
+  function cellText(td) {
+    return td ? (td.textContent || '').trim() : '';
+  }
+
+  function parseNumeric(s) {
+    if (s === '') return NaN;
+    var t = s.replace(/[,%]/g, '').trim();
+    if (t === '' || t === '-') return NaN;
+    return Number(t);
+  }
+
+  function closePanel(panel) {
+    if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
+  }
+
+  // A "summary" row (subtotal/total/grand-total/file-row) is itself an
+  // already-aggregated rollup of other visible rows, so it must never be
+  // counted a second time when a GRAND TOTAL recomputes from "currently
+  // visible rows" -- see `row_style_class`/`module_row_style_class` for
+  // where each of these classes comes from.
+  function isSummaryRow(row) {
+    return /(^|\s)(subtotal|total|grand-total|file-row)(\s|$)/.test(row.className || '');
+  }
+
+  function isGrandTotalRow(row) {
+    return /(^|\s)grand-total(\s|$)/.test(row.className || '');
+  }
+
+  // Recomputes every GRAND TOTAL row's `data-agg`-marked cells (see
+  // `th_tag`) from the data currently visible in `tbody` -- i.e. every row
+  // that isn't itself a GRAND TOTAL/Total/Subtotal/file-row, and isn't
+  // hidden by an active filter. A table with no GRAND TOTAL row at all is
+  // a no-op. Three `data-agg` grammars: "sum"/"sum2" (plain numeric sum,
+  // "sum2" formats to 2 decimals), an "avg:N:D" column (= sum(col N) /
+  // sum(col D), its own two source columns), and "ratio" (= sum(data-num)
+  // / sum(data-den) * 100 read off each leaf row's own cell attributes,
+  // for a derived percentage whose true denominator isn't itself a
+  // displayed column).
+  function recomputeGrandTotals(table) {
+    var thead = table.tHead;
+    var tbody = table.tBodies[0];
+    if (!thead || !tbody || !thead.rows.length) return;
+    var headerRow = thead.rows[0];
+    var allRows = Array.prototype.slice.call(tbody.rows);
+    var grandRows = allRows.filter(isGrandTotalRow);
+    if (!grandRows.length) return;
+    var leafRows = allRows.filter(function (r) {
+      return !isSummaryRow(r) && r.style.display !== 'none';
+    });
+
+    Array.prototype.forEach.call(headerRow.cells, function (th, col) {
+      var agg = th.getAttribute('data-agg');
+      if (!agg) return;
+      var result;
+      if (agg === 'sum' || agg === 'sum2') {
+        var total = 0;
+        leafRows.forEach(function (r) {
+          var n = parseNumeric(cellText(r.cells[col]));
+          if (!isNaN(n)) total += n;
+        });
+        result = agg === 'sum2' ? total.toFixed(2) : String(total);
+      } else if (agg === 'ratio') {
+        var num = 0, den = 0;
+        leafRows.forEach(function (r) {
+          var cell = r.cells[col];
+          if (!cell) return;
+          var n = parseFloat(cell.getAttribute('data-num'));
+          var d = parseFloat(cell.getAttribute('data-den'));
+          if (!isNaN(n)) num += n;
+          if (!isNaN(d)) den += d;
+        });
+        result = (den > 0 ? num / den * 100 : 0).toFixed(2) + '%';
+      } else if (agg.indexOf('avg:') === 0) {
+        var parts = agg.split(':');
+        var numCol = parseInt(parts[1], 10);
+        var denCol = parseInt(parts[2], 10);
+        var numTotal = 0, denTotal = 0;
+        leafRows.forEach(function (r) {
+          var n = parseNumeric(cellText(r.cells[numCol]));
+          var d = parseNumeric(cellText(r.cells[denCol]));
+          if (!isNaN(n)) numTotal += n;
+          if (!isNaN(d)) denTotal += d;
+        });
+        result = (denTotal > 0 ? numTotal / denTotal : 0).toFixed(2);
+      } else {
+        return;
+      }
+      grandRows.forEach(function (gr) {
+        if (gr.cells[col]) gr.cells[col].textContent = result;
+      });
+    });
+  }
+
+  function enhanceTable(table) {
+    var thead = table.tHead;
+    var tbody = table.tBodies[0];
+    if (!thead || !tbody || !thead.rows.length) return;
+    var headerRow = thead.rows[0];
+    var ncols = headerRow.cells.length;
+    var filters = new Array(ncols).fill(null); // null = no active filter (all values pass)
+    var sortState = { col: -1, ascending: true };
+    var activePanel = null;
+    var activeBtn = null;
+
+    function bodyRows() {
+      return Array.prototype.slice.call(tbody.rows);
+    }
+
+    function applyFilters() {
+      bodyRows().forEach(function (row) {
+        // A GRAND TOTAL row is always shown, even when its own cells
+        // wouldn't otherwise pass the active filters (e.g. its blank "PR
+        // State" cell against a filter that excludes blanks) -- it's the
+        // one row whose whole point is to reflect "the rows the filter
+        // selected", so recomputeGrandTotals needs somewhere visible to
+        // write that number.
+        if (isGrandTotalRow(row)) {
+          row.style.display = '';
+          return;
+        }
+        var visible = true;
+        for (var c = 0; c < ncols; c++) {
+          if (filters[c] !== null && !filters[c].has(cellText(row.cells[c]))) {
+            visible = false;
+            break;
+          }
+        }
+        row.style.display = visible ? '' : 'none';
+      });
+      recomputeGrandTotals(table);
+    }
+
+    function sortByColumn(col, ascending) {
+      var rows = bodyRows();
+      var numeric = rows.every(function (r) {
+        var t = cellText(r.cells[col]);
+        return t === '' || !isNaN(parseNumeric(t));
+      });
+      rows.sort(function (a, b) {
+        var ta = cellText(a.cells[col]);
+        var tb = cellText(b.cells[col]);
+        var cmp;
+        if (numeric) {
+          var na = parseNumeric(ta);
+          var nb = parseNumeric(tb);
+          if (isNaN(na)) na = -Infinity;
+          if (isNaN(nb)) nb = -Infinity;
+          cmp = na - nb;
+        } else {
+          cmp = ta.localeCompare(tb, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return ascending ? cmp : -cmp;
+      });
+      rows.forEach(function (r) {
+        tbody.appendChild(r);
+      });
+    }
+
+    function closeActivePanel() {
+      if (activePanel) {
+        closePanel(activePanel);
+        activePanel = null;
+      }
+      if (activeBtn) {
+        activeBtn.setAttribute('aria-expanded', 'false');
+        activeBtn = null;
+      }
+    }
+
+    function openFilterPanel(col, btn) {
+      if (activeBtn === btn) {
+        closeActivePanel();
+        return;
+      }
+      closeActivePanel();
+
+      var values = {};
+      bodyRows().forEach(function (row) {
+        values[cellText(row.cells[col])] = true;
+      });
+      var uniq = Object.keys(values).sort(function (a, b) {
+        return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+      });
+      var current = filters[col];
+
+      var panel = document.createElement('div');
+      panel.className = 'filter-panel';
+
+      var search = document.createElement('input');
+      search.type = 'text';
+      search.placeholder = 'Search values...';
+      panel.appendChild(search);
+
+      var controls = document.createElement('div');
+      controls.className = 'filter-controls';
+      var selectAll = document.createElement('a');
+      selectAll.textContent = 'Select all';
+      var clearAll = document.createElement('a');
+      clearAll.textContent = 'Clear';
+      controls.appendChild(selectAll);
+      controls.appendChild(clearAll);
+      panel.appendChild(controls);
+
+      var list = document.createElement('div');
+      list.className = 'filter-list';
+      panel.appendChild(list);
+
+      var entries = uniq.map(function (v) {
+        var label = document.createElement('label');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = current === null || current.has(v);
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(' ' + (v === '' ? '(blank)' : v)));
+        list.appendChild(label);
+        return { cb: cb, value: v, label: label };
+      });
+
+      search.addEventListener('input', function () {
+        var q = search.value.toLowerCase();
+        entries.forEach(function (e) {
+          e.label.style.display = e.value.toLowerCase().indexOf(q) === -1 ? 'none' : '';
+        });
+      });
+      selectAll.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        entries.forEach(function (e) {
+          if (e.label.style.display !== 'none') e.cb.checked = true;
+        });
+      });
+      clearAll.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        entries.forEach(function (e) {
+          if (e.label.style.display !== 'none') e.cb.checked = false;
+        });
+      });
+
+      var actions = document.createElement('div');
+      actions.className = 'filter-actions';
+      var apply = document.createElement('button');
+      apply.type = 'button';
+      apply.textContent = 'Apply';
+      var cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      actions.appendChild(cancel);
+      actions.appendChild(apply);
+      panel.appendChild(actions);
+
+      apply.addEventListener('click', function () {
+        var checked = entries.filter(function (e) { return e.cb.checked; }).map(function (e) { return e.value; });
+        filters[col] = checked.length === uniq.length ? null : new Set(checked);
+        btn.classList.toggle('filter-active', filters[col] !== null);
+        applyFilters();
+        closeActivePanel();
+      });
+      cancel.addEventListener('click', function () {
+        closeActivePanel();
+      });
+
+      document.body.appendChild(panel);
+      var btnRect = btn.getBoundingClientRect();
+      var panelRect = panel.getBoundingClientRect();
+      var left = btnRect.left;
+      if (left + panelRect.width > window.innerWidth - 8) {
+        left = Math.max(8, window.innerWidth - panelRect.width - 8);
+      }
+      var top = btnRect.bottom + 4;
+      if (top + panelRect.height > window.innerHeight - 8) {
+        top = Math.max(8, btnRect.top - panelRect.height - 4);
+      }
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+      btn.setAttribute('aria-expanded', 'true');
+      activePanel = panel;
+      activeBtn = btn;
+    }
+
+    var filterRow = document.createElement('tr');
+    filterRow.className = 'filter-row';
+
+    Array.prototype.forEach.call(headerRow.cells, function (th, col) {
+      var label = document.createElement('span');
+      label.className = 'col-label';
+      label.textContent = th.textContent;
+      var arrow = document.createElement('span');
+      arrow.className = 'sort-arrow';
+      th.textContent = '';
+      th.appendChild(label);
+      th.appendChild(arrow);
+      label.addEventListener('click', function () {
+        var ascending = sortState.col === col ? !sortState.ascending : true;
+        sortState = { col: col, ascending: ascending };
+        sortByColumn(col, ascending);
+        Array.prototype.forEach.call(headerRow.cells, function (c) {
+          var a = c.querySelector('.sort-arrow');
+          if (a) a.textContent = '';
+        });
+        arrow.textContent = ascending ? ' \u25B2' : ' \u25BC';
+      });
+
+      var filterCell = document.createElement('th');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'filter-btn';
+      btn.textContent = '\u25BC Filter';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        openFilterPanel(col, btn);
+      });
+      filterCell.appendChild(btn);
+      filterRow.appendChild(filterCell);
+    });
+
+    thead.appendChild(filterRow);
+
+    document.addEventListener('click', function (ev) {
+      if (activePanel && !activePanel.contains(ev.target)) {
+        closeActivePanel();
+      }
+    });
+    window.addEventListener('scroll', function () {
+      if (activePanel) closeActivePanel();
+    }, true);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('table.data-table'), enhanceTable);
+})();
+</script>
 "#;
 
 /// Turns a heading's text into a URL-fragment-safe anchor id: lowercase
@@ -659,7 +1084,7 @@ fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
     }
 
     let mut out = String::new();
-    out.push_str("<details open>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n<table>\n<thead><tr><th>User</th>");
+    out.push_str("<details open>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n<table class=\"data-table\">\n<thead><tr><th>User</th>");
     for b in &buckets {
         out.push_str(&format!(
             "<th>{b} PRs Opened</th><th>{b} PRs Merged</th><th>{b} Added</th><th>{b} Removed</th>",
@@ -718,7 +1143,7 @@ fn render_churn_html(rows: &[Row]) -> String {
         churn_rows.len()
     ));
     out.push_str(
-        "<table>\n<thead><tr><th>File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table class=\"data-table\">\n<thead><tr><th>File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in &churn_rows {
         let churn_pct = r
@@ -780,7 +1205,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table>\n<thead><tr><th>Title</th><th>User</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th><th>Low Pts</th><th>Medium-Low Pts</th><th>Medium-High Pts</th><th>High Pts</th><th>Move Pts</th><th>Moved Lines</th><th>% PR Moved</th><th>New Pts</th><th>Comment Pts</th><th>Doc Pts</th><th>Traceability Pts</th><th>Added Points</th><th>Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table class=\"data-table\">\n<thead><tr><th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in breakdown_rows {
         // Callers already filtered to `Some(_)` only.
@@ -797,7 +1222,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
+            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
             html_escape(&r.user),
             b.production_points,
             b.test_points,
@@ -808,6 +1233,8 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             b.high_points,
             b.move_points,
             b.moved_lines,
+            b.moved_lines,
+            b.pr_touched_lines,
             b.move_pct(),
             b.new_points,
             b.comment_points,
@@ -1080,10 +1507,15 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let serials = compute_serial_numbers(rows);
 
     out.push_str(
-        "<details open>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table>\n<thead><tr>",
+        "<details open>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
     );
-    for h in delivered_summary_headers() {
-        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    // "Avg Delivered Lines/PR" (index 8) recomputes as sum(col 4, "Delivered
+    // Lines Added") / sum(col 1, "Delivered PRs") -- see `th_tag`'s doc
+    // comment for the `avg:N:D` grammar.
+    const DELIVERED_SUMMARY_AGG: [&str; 10] =
+        ["", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "avg:4:1", "sum"];
+    for (h, agg) in delivered_summary_headers().iter().zip(DELIVERED_SUMMARY_AGG) {
+        out.push_str(&th_tag(h, agg));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
     for entry in delivered_summary_rows(rows) {
@@ -1120,10 +1552,12 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let module_rows = module_summary_rows(rows);
     if !module_rows.is_empty() {
         out.push_str(
-            "<details open>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table>\n<thead><tr>",
+            "<details open>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
         );
-        for h in module_summary_headers() {
-            out.push_str(&format!("<th>{}</th>", html_escape(h)));
+        const MODULE_SUMMARY_AGG: [&str; 10] =
+            ["", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum"];
+        for (h, agg) in module_summary_headers().iter().zip(MODULE_SUMMARY_AGG) {
+            out.push_str(&th_tag(h, agg));
         }
         out.push_str("</tr></thead>\n<tbody>\n");
         for entry in &module_rows {
@@ -1163,10 +1597,10 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     // (See `render_velocity_charts_html` for its own chart redesign note.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
     out.push_str(
-        "<details open>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table>\n<thead><tr>",
+        "<details open>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
     );
     for h in main_table_headers(include_file_status, include_weighted_loc) {
-        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+        out.push_str(&th_tag(h, main_col_agg(h)));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
     for (r, serial) in rows
@@ -1211,10 +1645,10 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     if rows.iter().any(is_open_row) {
         let open_include_file_status = has_open_file_rows(rows);
         out.push_str(
-            "<details open>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n<table>\n<thead><tr>",
+            "<details open>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
         );
         for h in main_table_headers(open_include_file_status, false) {
-            out.push_str(&format!("<th>{}</th>", html_escape(h)));
+            out.push_str(&th_tag(h, main_col_agg(h)));
         }
         out.push_str("</tr></thead>\n<tbody>\n");
         for (r, serial) in rows
@@ -1257,6 +1691,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     doc.push_str(&render_kpi_stats_html(rows));
     doc.push_str(&render_toc_html(&toc));
     doc.push_str(&body_with_ids);
+    doc.push_str(TABLE_CONTROLS_SCRIPT);
     doc.push_str("</body>\n</html>\n");
     doc
 }
@@ -1277,8 +1712,8 @@ mod tests {
         assert!(!text.contains(">Legend</h2>"));
         assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
         assert!(text.contains("<th>User</th>"));
-        assert!(text.contains("<th>Added (Test)</th>"));
-        assert!(text.contains("<th>Added (Production)</th>"));
+        assert!(text.contains("<th data-agg=\"sum\">Added (Test)</th>"));
+        assert!(text.contains("<th data-agg=\"sum\">Added (Production)</th>"));
         // No separate "PR #"/"PR Link" columns -- the PR title cell
         // itself is the hyperlink straight through to Bitbucket.
         assert!(!text.contains("<th>PR #</th>"));
@@ -1305,7 +1740,7 @@ mod tests {
         // (between it and Report) covers only Delivered columns.
         let summary_section = &text[summary_idx..report_idx];
         assert!(summary_section.contains(
-            "<th>User</th><th>Delivered PRs</th><th>Production Lines Added</th><th>Test Lines Added</th>"
+            "<th>User</th><th data-agg=\"sum\">Delivered PRs</th><th data-agg=\"sum\">Production Lines Added</th><th data-agg=\"sum\">Test Lines Added</th>"
         ));
         assert!(!summary_section.contains("New Lines Added"));
         assert!(!summary_section.contains("Modified Lines Added"));
@@ -1319,6 +1754,63 @@ mod tests {
         let report_legend_section = &text[report_legend_idx..];
         assert!(report_legend_section.contains("Row types"));
         assert!(!report_legend_section.contains("Avg Delivered Lines/PR"));
+    }
+
+    #[test]
+    fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
+        let text = render_html(&sample_rows(), false);
+        // Delivered Summary and Detailed LOC Report are the only two
+        // `table.data-table`s in the base fixture (no Module Summary/LOC
+        // Velocity/churn/weighted-loc/open rows here).
+        assert_eq!(text.matches("<table class=\"data-table\">").count(), 2);
+        // The legend table (sample fixture has no coefficients section)
+        // never gets the class.
+        assert!(text.contains("<table class=\"legend\">"));
+        assert!(!text.contains("<table class=\"legend data-table\">"));
+        // The controls script is present exactly once, after the last
+        // table, right before the closing </body>.
+        let needle = "querySelectorAll('table.data-table')";
+        assert_eq!(text.matches(needle).count(), 1);
+        let script_idx = text.find(needle).unwrap();
+        let body_close_idx = text.rfind("</body>").unwrap();
+        assert!(script_idx < body_close_idx);
+        let last_table_idx = text.rfind("</table>").unwrap();
+        assert!(last_table_idx < script_idx);
+    }
+
+    #[test]
+    fn html_every_declared_data_table_opening_tag_is_well_formed() {
+        // Every section that should be sortable/filterable (per the
+        // user's "similar to xlsx file" ask) actually carries the class
+        // -- exercised with a fixture broad enough to render every
+        // optional section at once.
+        use super::super::test_fixtures::{
+            sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
+            sample_weighted_loc_breakdown_rows,
+        };
+        use crate::row_builders::module_row_no_activity;
+        let mut rows = sample_rows();
+        rows.push(module_row_no_activity("Util"));
+        rows.extend(sample_loc_velocity_rows());
+        rows.extend(sample_churn_file_rows());
+        rows.extend(sample_weighted_loc_breakdown_rows());
+        rows.extend(sample_open_rows());
+
+        let text = render_html(&rows, false);
+        for expected in [
+            ">Delivered (Merged) Summary</h2>",
+            ">Module Summary</h2>",
+            ">LOC Velocity by User</h2>",
+            ">High-Churn Files",
+            ">Weighted Change Breakdown",
+            ">Detailed LOC Report</h2>",
+            ">Open/WIP PRs</h2>",
+        ] {
+            assert!(text.contains(expected), "missing section: {expected}");
+        }
+        // One `data-table` per rendered section above except Weighted
+        // Change Breakdown, which renders two (Merged PRs + Closed PRs).
+        assert_eq!(text.matches("<table class=\"data-table\">").count(), 8);
     }
 
     #[test]
@@ -1357,7 +1849,9 @@ mod tests {
 
         let text = render_html(&rows, false);
         assert!(text.contains(">Module Summary</h2>"));
-        assert!(text.contains("<th>Module</th><th>Delivered PRs</th><th>Delivered Files</th>"));
+        assert!(text.contains(
+            "<th>Module</th><th data-agg=\"sum\">Delivered PRs</th><th data-agg=\"sum\">Delivered Files</th>"
+        ));
         assert!(!text.contains("Worked On"));
         assert!(text.contains(
             "<tr><td>Comms</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
@@ -1684,11 +2178,11 @@ mod tests {
         // Pts/Test Pts next) -- no "PR State" column (the table's own
         // "Merged PRs"/"Closed PRs" heading already says the state).
         assert!(breakdown_section.contains(
-            "<th>Title</th><th>User</th><th>Production Pts</th><th>Test Pts</th><th>Formatting Pts</th>"
+            "<th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th>"
         ));
         assert!(!breakdown_section.contains("<th>PR State</th>"));
         // Repo trails the row, after Removed Points, not right after User.
-        assert!(breakdown_section.contains("<th>Removed Points</th><th>Repo</th></tr>"));
+        assert!(breakdown_section.contains("<th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr>"));
         // Both tables end in their own GRAND TOTAL row, styled like the
         // main table's own, scoped to just that table's one scored PR.
         assert_eq!(

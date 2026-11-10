@@ -139,8 +139,14 @@ pub(super) fn svg_bar_chart(
     let tick_count = (axis_max / step).round() as u32;
 
     let mut s = String::new();
+    // `width="100%"` with no `height` attribute lets the browser derive the
+    // rendered height from the viewBox's aspect ratio, so the chart scales
+    // to whatever its flex container (`div.charts`, see html.rs) gives it
+    // instead of staying a fixed 640px wide regardless of viewport/print
+    // size. The internal coordinate system (and all the math below) is
+    // untouched -- only the outer, CSS-visible size is now fluid.
     s.push_str(&format!(
-        "<svg viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
+        "<svg viewBox=\"0 0 {width} {height}\" width=\"100%\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
     ));
     s.push_str(&format!(
         "<text x=\"{cx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",
@@ -311,8 +317,10 @@ pub(super) fn svg_pareto_chart(
     let tick_count = (axis_max / step).round() as u32;
 
     let mut s = String::new();
+    // See svg_bar_chart's matching comment: fluid width, aspect-preserving
+    // height, same internal coordinate system.
     s.push_str(&format!(
-        "<svg viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
+        "<svg viewBox=\"0 0 {width} {height}\" width=\"100%\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"sans-serif\">\n"
     ));
     s.push_str(&format!(
         "<text x=\"{cx}\" y=\"20\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"bold\">{title}</text>\n",

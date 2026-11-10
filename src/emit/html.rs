@@ -8,8 +8,7 @@ use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns,
-    weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation,
-    weighted_loc_coefficients_legend, weighted_loc_legend,
+    weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -97,22 +96,226 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 <meta charset="utf-8">
 <title>LOC Report</title>
 <style>
-  body { font-family: sans-serif; }
-  h1, h2, h3 { font-family: sans-serif; }
-  table { border-collapse: collapse; margin-bottom: 2em; }
+  /* System font stack -- looks native/modern on every platform without
+     depending on a webfont (the report is a standalone offline file, so
+     nothing can be fetched at view time). */
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #222; line-height: 1.5;
+    max-width: 1700px; margin: 0 auto; padding: 1.5em 2em 3em;
+  }
+  h1, h2, h3 { font-family: inherit; color: #1F4E79; }
+  h1 { font-size: 1.8em; margin: 0 0 0.6em; padding-bottom: 0.3em; border-bottom: 2px solid #1F4E79; }
+  /* Generous top margin gives each section room to breathe when the
+     "Contents" nav jumps straight to it; bottom border echoes h1's so the
+     whole heading hierarchy reads as one consistent style. */
+  h2 { font-size: 1.3em; margin: 2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 1px solid #D9E2EC; }
+  h3 { font-size: 1.05em; color: #44617E; margin: 1.2em 0 0.5em; }
+  /* One per coefficient "head" in the Coefficients reference -- see
+     `render_coefficients_html`. Deliberately a step down from `h3` (no
+     color/border of its own) since these are sub-headings within one
+     collapsed section, not top-level navigation targets. */
+  h4 { font-size: 0.95em; font-weight: bold; color: #555; margin: 1em 0 0.3em; }
+  table.coefficients { max-width: 900px; }
+  table.coefficients td:nth-child(2) { text-align: right; white-space: normal; }
+  table.coefficients td:last-child { white-space: normal; color: #555; }
+  /* `display: block` turns the <table> itself into the scroll container, so a
+     table wider than the viewport scrolls horizontally in place instead of
+     being clipped at the page edge -- no wrapper markup needed since
+     thead/tbody/tr/td keep their table-* display values. Capping the height
+     also lets the sticky `th` below stick within the table's own scroll box
+     for tables long enough to scroll vertically too. */
+  table { border-collapse: collapse; margin-bottom: 2em; display: block; overflow: auto; max-width: 100%; max-height: 70vh; border-radius: 4px; }
   th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
-  th { font-weight: bold; background-color: #f0f0f0; }
+  th { font-weight: bold; background-color: #f0f0f0; position: sticky; top: 0; z-index: 1; }
   tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
   tr.total td { font-weight: bold; background-color: #B8CCE4; }
   tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
   tr.file-row td { background-color: #F2F2F2; }
   tr.module-no-activity td { color: #B00000; background-color: #FDECEA; }
   a.pr-link { color: #0563C1; text-decoration: underline; }
+  /* The optional collapsible sections' own wrapper -- a plain `<details>`
+     reads as an unstyled, half-finished widget by default; this gives its
+     toggle the same affordance (pointer cursor, hover feedback) as the
+     rest of the document's interactive elements (nav/PR links). */
+  details > summary { cursor: pointer; padding: 0.2em 0; }
+  details > summary:hover { color: #1F4E79; }
+  details > summary::marker { color: #1F4E79; }
   div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
-  div.charts svg { border: 1px solid #ccc; }
+  /* Charts are fluid SVGs (width="100%", height from viewBox aspect ratio --
+     see charts_svg.rs). `flex: 1 1 420px` lets each one grow to share a wide
+     row evenly (so a lone chart on a line fills the available width instead
+     of sitting at a fixed 640px) while still shrinking below 420px on a
+     narrow viewport; max-width keeps a chart from stretching illegibly huge
+     when it is alone in a very wide row. */
+  div.charts svg { border: 1px solid #ccc; flex: 1 1 420px; max-width: 680px; }
+  /* Jump-to-section nav, built from the document's own `<h2>` headings --
+     see `inject_heading_anchors`/`render_toc_html`. Boxed and inline-block
+     so it reads as a small reference card under the title rather than a
+     full-width banner. */
+  nav.toc { display: inline-block; border: 1px solid #ccc; border-radius: 4px; padding: 0.6em 1.2em; margin-bottom: 1.5em; background-color: #fafafa; }
+  nav.toc strong { display: block; margin-bottom: 0.3em; }
+  nav.toc ul { margin: 0; padding-left: 1.2em; columns: 2; column-gap: 2em; }
+  nav.toc a { color: #0563C1; text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  h2[id], h1[id] { scroll-margin-top: 0.5em; }
+  /* At-a-glance headline numbers, one card per metric -- see
+     `render_kpi_stats_html`. Flex-wraps the same way `div.charts` does so
+     the strip reflows instead of overflowing on a narrow viewport. */
+  div.kpi-strip { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 1.5em; }
+  div.kpi-card { flex: 1 1 140px; border: 1px solid #ccc; border-radius: 4px; padding: 0.8em 1em; background-color: #fafafa; text-align: center; }
+  div.kpi-card .kpi-value { font-size: 1.8em; font-weight: bold; color: #1F4E79; }
+  div.kpi-card .kpi-label { font-size: 0.85em; color: #555; margin-top: 0.2em; }
+  @media print {
+    @page { size: A4 landscape; margin: 12mm; }
+    table { display: table; max-height: none; overflow: visible; font-size: 8px; }
+    th, td { padding: 2px 4px; position: static; }
+    div.charts svg { max-width: 48%; flex: 1 1 48%; }
+    /* Anchors/links are meaningless on paper; the nav just wastes a
+       printed page's worth of space. */
+    nav.toc { display: none; }
+    div.kpi-card { padding: 0.4em 0.6em; }
+    div.kpi-card .kpi-value { font-size: 1.3em; }
+    body { padding: 0; max-width: none; }
+    h2 { margin-top: 1em; }
+  }
 </style>
 </head>
 "#;
+
+/// Turns a heading's text into a URL-fragment-safe anchor id: lowercase
+/// alphanumerics with runs of anything else collapsed to a single `-`
+/// (e.g. "Delivered (Merged) Summary" -> "delivered-merged-summary").
+fn slugify(text: &str) -> String {
+    let mut slug = String::with_capacity(text.len());
+    let mut prev_dash = false;
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    slug
+}
+
+/// Gives every `<h2>` heading in `body` a unique `id` (covering both the
+/// plain `<h2>Text</h2>` sections and the `<h2 style="display:inline">`
+/// ones nested in a collapsible High-Churn Files/Weighted Change
+/// Breakdown `<details><summary>`) and returns `(body_with_ids,
+/// toc_entries)`, where `toc_entries` is `(id, heading_text)` in document
+/// order -- the raw material for `render_toc_html`. Section headings are
+/// all static strings generated by this module, so id collisions aren't
+/// expected in practice, but a numeric suffix disambiguates a duplicate
+/// anyway rather than silently producing two identical anchors.
+fn inject_heading_anchors(body: &str) -> (String, Vec<(String, String)>) {
+    let mut out = String::with_capacity(body.len() + 256);
+    let mut toc = Vec::new();
+    let mut used_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut pos = 0usize;
+    while let Some(start_rel) = body[pos..].find("<h2") {
+        let tag_start = pos + start_rel;
+        let after_marker = tag_start + "<h2".len();
+        let is_heading_tag = matches!(body.as_bytes().get(after_marker), Some(b' ' | b'>'));
+        if !is_heading_tag {
+            // Not actually an `<h2...>` boundary (can't happen with our own
+            // markup today, but don't infinite-loop or panic if it ever did).
+            out.push_str(&body[pos..after_marker]);
+            pos = after_marker;
+            continue;
+        }
+        let Some(gt_rel) = body[tag_start..].find('>') else {
+            break;
+        };
+        let open_tag_end = tag_start + gt_rel + 1;
+        let Some(close_rel) = body[open_tag_end..].find("</h2>") else {
+            break;
+        };
+        let close_start = open_tag_end + close_rel;
+        let text = &body[open_tag_end..close_start];
+
+        let base_id = {
+            let s = slugify(text);
+            if s.is_empty() { "section".to_string() } else { s }
+        };
+        let mut unique_id = base_id.clone();
+        let mut n = 2;
+        while used_ids.contains(&unique_id) {
+            unique_id = format!("{base_id}-{n}");
+            n += 1;
+        }
+        used_ids.insert(unique_id.clone());
+
+        out.push_str(&body[pos..open_tag_end - 1]);
+        out.push_str(&format!(" id=\"{unique_id}\">"));
+        toc.push((unique_id, text.to_string()));
+        pos = open_tag_end;
+    }
+    out.push_str(&body[pos..]);
+    (out, toc)
+}
+
+/// Renders the "Contents" jump nav from the `(id, heading_text)` pairs
+/// `inject_heading_anchors` collected. A report with zero or one section
+/// has nothing worth jumping between, so it renders nothing.
+fn render_toc_html(toc: &[(String, String)]) -> String {
+    if toc.len() < 2 {
+        return String::new();
+    }
+    let mut out = String::new();
+    out.push_str("<nav class=\"toc\"><strong>Contents</strong><ul>\n");
+    for (id, text) in toc {
+        out.push_str(&format!(
+            "<li><a href=\"#{id}\">{}</a></li>\n",
+            html_escape(text)
+        ));
+    }
+    out.push_str("</ul></nav>\n");
+    out
+}
+
+/// Renders the headline-numbers card strip shown right under the title:
+/// contributor count plus the same merged/closed PR and delivered-LOC
+/// totals as the Delivered (Merged) Summary table's own GRAND TOTAL row
+/// (see `delivered_summary_rows`), so a reader gets the whole report's
+/// shape before scrolling to any one section. Renders nothing when there
+/// are no contributors (only the GRAND TOTAL entry, or no rows at all) --
+/// same "nothing meaningful to show" gate as `render_charts_html`.
+fn render_kpi_stats_html(rows: &[Row]) -> String {
+    let summary = delivered_summary_rows(rows);
+    if summary.len() < 2 {
+        return String::new();
+    }
+    let grand = &summary[summary.len() - 1];
+    let contributors = summary.len() - 1;
+    let (_, prs, added, removed, net, _total_change, _avg_per_pr, closed, ..) = grand;
+
+    let cards: [(&str, String); 6] = [
+        ("Contributors", contributors.to_string()),
+        ("Delivered PRs", prs.to_string()),
+        ("Lines Added", added.to_string()),
+        ("Lines Removed", removed.to_string()),
+        ("Net Change", net.to_string()),
+        ("Closed PRs", closed.to_string()),
+    ];
+
+    let mut out = String::new();
+    out.push_str("<div class=\"kpi-strip\">\n");
+    for (label, value) in cards {
+        out.push_str(&format!(
+            "<div class=\"kpi-card\"><div class=\"kpi-value\">{}</div><div class=\"kpi-label\">{}</div></div>\n",
+            html_escape(&value),
+            html_escape(label)
+        ));
+    }
+    out.push_str("</div>\n");
+    out
+}
 
 /// The same seven charts as the XLSX Delivered sheet (see
 /// `write_delivered_charts`), rendered as inline SVG instead of XLSX
@@ -294,8 +497,16 @@ fn render_charts_html(rows: &[Row]) -> String {
         let categories: Vec<String> = velocity_buckets.iter().map(|b| b.to_string()).collect();
         let cell = |bucket: &str, user: &str| velocity_cells.get(&(bucket, user)).copied();
 
-        let mut pr_series: Vec<(String, Vec<f64>)> = Vec::new();
-        let mut loc_series: Vec<(String, Vec<f64>)> = Vec::new();
+        // One small pair of charts per user, instead of one combined chart
+        // carrying 2 series per user (Opened+Merged, or Added+Removed) all
+        // at once: with more than a couple of users that put 2*N series in
+        // a single legend and 2*N bars in every bucket's group, which
+        // became unreadable well before N reached the 6 users a typical
+        // report covers. Each small-multiple chart always has exactly two
+        // series, so it stays legible regardless of team size; the
+        // responsive `div.charts` flex layout (see the HTML head's CSS)
+        // packs several per row on a wide screen and stacks them on a
+        // narrow one (see Step 3's chart-width work).
         for user in &velocity_users {
             let opened: Vec<f64> = velocity_buckets
                 .iter()
@@ -313,33 +524,24 @@ fn render_charts_html(rows: &[Row]) -> String {
                 .iter()
                 .map(|b| cell(b, user).and_then(|r| r.bucket_lines_removed).unwrap_or(0) as f64)
                 .collect();
-            pr_series.push((format!("{user} - Opened"), opened));
-            pr_series.push((format!("{user} - Merged"), merged));
-            loc_series.push((format!("{user} - Added"), added));
-            loc_series.push((format!("{user} - Removed"), removed));
+
+            out.push_str(&svg_bar_chart(
+                &format!("PRs Opened & Merged by User per Bucket - {user}"),
+                &categories,
+                &[("Opened", opened), ("Merged", merged)],
+                false,
+                "PR Count",
+                0,
+            ));
+            out.push_str(&svg_bar_chart(
+                &format!("Lines Added vs Removed by User per Bucket - {user}"),
+                &categories,
+                &[("Added", added), ("Removed", removed)],
+                false,
+                "Lines of Code",
+                0,
+            ));
         }
-
-        let pr_series_ref: Vec<(&str, Vec<f64>)> =
-            pr_series.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-        out.push_str(&svg_bar_chart(
-            "PRs Opened & Merged by User per Bucket",
-            &categories,
-            &pr_series_ref,
-            false,
-            "PR Count",
-            0,
-        ));
-
-        let loc_series_ref: Vec<(&str, Vec<f64>)> =
-            loc_series.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-        out.push_str(&svg_bar_chart(
-            "Lines Added vs Removed by User per Bucket",
-            &categories,
-            &loc_series_ref,
-            false,
-            "Lines of Code",
-            0,
-        ));
     }
 
     out.push_str("</div>\n");
@@ -571,6 +773,176 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     out
 }
 
+/// Renders one coefficients sub-table: a `<h4>` label, an optional lead-in
+/// `<p>`, then a `<table class="coefficients">` with `headers` and one row
+/// per `rows` entry. Every cell is pre-formatted text (not escaped twice),
+/// so callers pass already-`html_escape`d strings.
+fn html_coefficients_table(
+    label: &str,
+    lead_in: Option<&str>,
+    headers: &[&str],
+    rows: &[Vec<String>],
+) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("<h4>{}</h4>\n", html_escape(label)));
+    if let Some(p) = lead_in {
+        out.push_str(&format!("<p>{}</p>\n", html_escape(p)));
+    }
+    out.push_str("<table class=\"coefficients\">\n<thead><tr>");
+    for h in headers {
+        out.push_str(&format!("<th>{}</th>", html_escape(h)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    for row in rows {
+        out.push_str("<tr>");
+        for cell in row {
+            out.push_str(&format!("<td>{}</td>", html_escape(cell)));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</tbody>\n</table>\n");
+    out
+}
+
+/// Renders the "Coefficients (Weighted Change Score defaults)" reference
+/// as one small sub-table per weight category, instead of the dense
+/// pipe-separated paragraph `weighted_loc_coefficients_legend` renders
+/// for CSV/Markdown/XLSX -- each table's own narrow column set (Bucket/
+/// Weight/Applies When, etc.) is far faster to scan than one long run-on
+/// line. Reads `EffortWeights::default()` directly rather than reusing
+/// `weighted_loc_coefficients_legend`'s pre-formatted strings, so the
+/// numbers must be kept in sync by hand if that struct's defaults change
+/// -- both ultimately read off the same `Default` impl, just via two
+/// different presentations for two different output formats. These are
+/// the built-in defaults; a project's `effort_weights:` config can
+/// override any of them, so this may not match the coefficients that
+/// actually produced a given report (see the Model/version line in
+/// `weighted_loc_legend` for this run's provenance).
+fn render_coefficients_html() -> String {
+    let w = crate::weighted_loc::EffortWeights::default();
+    let mut out = String::new();
+    out.push_str("<h3>Coefficients (Weighted Change Score defaults)</h3>\n");
+    out.push_str(
+        "<p>These are the model's built-in default values -- override any of them via \
+         <code>effort_weights:</code> in config; a report produced with an overridden config \
+         will not match these numbers.</p>\n",
+    );
+
+    out.push_str(&html_coefficients_table(
+        "Novelty Bucket Weights (Added Points)",
+        Some("Keyed by edit_fraction, the share of a change unit's tokens that changed."),
+        &["Bucket", "Weight", "Applies When"],
+        &[
+            vec![
+                "Formatting".to_string(),
+                format!("{:.2}", w.bucket_formatting),
+                "Whitespace/reflow only".to_string(),
+            ],
+            vec![
+                "Low".to_string(),
+                format!("{:.2}", w.bucket_low),
+                format!("edit_fraction < {:.0}%", w.threshold_low * 100.0),
+            ],
+            vec![
+                "Medium-Low".to_string(),
+                format!("{:.2}", w.bucket_medium_low),
+                format!("edit_fraction < {:.0}%", w.threshold_medium_low * 100.0),
+            ],
+            vec![
+                "Medium-High".to_string(),
+                format!("{:.2}", w.bucket_medium_high),
+                format!("edit_fraction < {:.0}%", w.threshold_medium_high * 100.0),
+            ],
+            vec![
+                "High".to_string(),
+                format!("{:.2}", w.bucket_high),
+                format!("edit_fraction >= {:.0}%", w.threshold_medium_high * 100.0),
+            ],
+            vec![
+                "Move".to_string(),
+                format!("{:.2}", w.bucket_move),
+                "Whole-file move/rename, reused content".to_string(),
+            ],
+            vec![
+                "New".to_string(),
+                format!("{:.2}", w.bucket_new),
+                "No match anywhere".to_string(),
+            ],
+        ],
+    ));
+
+    out.push_str(&html_coefficients_table(
+        "Complexity Multiplier",
+        Some(&format!(
+            "Stacks on the bucket weight above; result capped at {:.2}.",
+            w.complexity_cap
+        )),
+        &["Complexity", "Multiplier"],
+        &[
+            vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
+            vec!["Branching".to_string(), format!("{:.2}", w.complexity_branch)],
+            vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
+        ],
+    ));
+
+    out.push_str(&html_coefficients_table(
+        "Content-Type Factors",
+        Some(
+            "Stacks alongside the bucket weight and complexity multiplier (Production/Test/\
+             Comment/Doc/Traceability Pts).",
+        ),
+        &["Factor", "Weight"],
+        &[
+            vec!["Production".to_string(), format!("{:.2}", w.factor_production)],
+            vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
+            vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
+            vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
+            vec!["Blank".to_string(), format!("{:.2}", w.factor_blank)],
+        ],
+    ));
+
+    out.push_str(&html_coefficients_table(
+        "Removed Points",
+        None,
+        &["Coefficient", "Weight", "Applies To"],
+        &[vec![
+            "removed_content_weight (flat)".to_string(),
+            format!("{:.2}", w.removed_content_weight),
+            "Content deleted with nothing reused/moved elsewhere -- never split by bucket or \
+             content-type."
+                .to_string(),
+        ]],
+    ));
+
+    out.push_str(&html_coefficients_table(
+        "Traceability Pts",
+        None,
+        &["Coefficient", "Weight", "Applies To"],
+        &[vec![
+            "traceability_weight (per tagged occurrence)".to_string(),
+            format!("{:.2}", w.traceability_weight),
+            "Off by default -- empty effort_weights.traceability_tag_patterns unless your \
+             config sets it."
+                .to_string(),
+        ]],
+    ));
+
+    out.push_str(&html_coefficients_table(
+        "Size Unit",
+        None,
+        &["Coefficient", "Value", "Meaning"],
+        &[vec![
+            "tokens_per_unit".to_string(),
+            format!("{:.2}", w.tokens_per_unit),
+            "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size \
+             unit, the quantity every weight/factor above multiplies."
+                .to_string(),
+        ]],
+    ));
+
+    out
+}
+
 /// Renders the optional "Weighted Change Breakdown" section (`--weighted-
 /// loc`, see `Row::weighted_loc_breakdown`): two separate tables, "Merged
 /// PRs" then "Closed PRs" (see `render_weighted_loc_breakdown_table_html`),
@@ -606,7 +978,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         &closed_rows,
     ));
     out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
-    out.push_str(&html_plain_lines(&weighted_loc_coefficients_legend()));
+    out.push_str(&render_coefficients_html());
     out.push_str("</details>\n");
     out
 }
@@ -623,9 +995,11 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
 /// Merged PRs by Month" (see `render_charts_html`) -- Monthly Trends has
 /// no table/heading of its own in HTML, chart-only and folded in here.
 pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
+    // Built without the `HTML_HEAD`/`<h1>` wrapper so `inject_heading_anchors`
+    // only has to scan the section content itself; the wrapper (plus the
+    // "Contents" nav built from what that scan finds) is assembled around
+    // `out` once all sections are in it, below.
     let mut out = String::new();
-    out.push_str(HTML_HEAD);
-    out.push_str("<body>\n<h1>LOC Report</h1>\n");
     let include_file_status = has_file_rows(rows);
     let serials = compute_serial_numbers(rows);
 
@@ -780,9 +1154,16 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
         out.push_str(&html_legend_section(&open_prs_legend_columns()));
     }
 
-    out.push_str("</body>\n</html>\n");
+    let (body_with_ids, toc) = inject_heading_anchors(&out);
 
-    out
+    let mut doc = String::new();
+    doc.push_str(HTML_HEAD);
+    doc.push_str("<body>\n<h1>LOC Report</h1>\n");
+    doc.push_str(&render_kpi_stats_html(rows));
+    doc.push_str(&render_toc_html(&toc));
+    doc.push_str(&body_with_ids);
+    doc.push_str("</body>\n</html>\n");
+    doc
 }
 
 #[cfg(test)]
@@ -794,11 +1175,11 @@ mod tests {
     #[test]
     fn html_has_three_tables_with_expected_content() {
         let text = render_html(&sample_rows(), false);
-        assert!(text.contains("<h2>Report</h2>"));
-        assert!(text.contains("<h2>Delivered (Merged) Summary</h2>"));
-        // No combined "<h2>Legend</h2>" section anymore -- each table gets
+        assert!(text.contains(">Report</h2>"));
+        assert!(text.contains(">Delivered (Merged) Summary</h2>"));
+        // No combined ">Legend</h2>" section anymore -- each table gets
         // its own "<h3>Legend</h3>" sub-section right below it instead.
-        assert!(!text.contains("<h2>Legend</h2>"));
+        assert!(!text.contains(">Legend</h2>"));
         assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
         assert!(text.contains("<th>User</th>"));
         assert!(text.contains("<th>Added (Test)</th>"));
@@ -821,8 +1202,8 @@ mod tests {
         assert!(text.contains("<td>GRAND TOTAL</td>"));
         assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
         // Delivered Summary leads the document, ahead of Report.
-        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(summary_idx < report_idx);
         // Delivered Summary headers: Production/Test right after Delivered
         // PRs, no New/Modified Lines Added columns. Its own legend
@@ -880,7 +1261,7 @@ mod tests {
         rows.push(m);
 
         let text = render_html(&rows, false);
-        assert!(text.contains("<h2>Module Summary</h2>"));
+        assert!(text.contains(">Module Summary</h2>"));
         assert!(text.contains("<th>Module</th><th>Delivered PRs</th><th>Delivered Files</th>"));
         assert!(!text.contains("Worked On"));
         assert!(text.contains(
@@ -893,9 +1274,9 @@ mod tests {
         ));
         // Module Summary now sits right after Delivered Summary, ahead of
         // Report -- not after it.
-        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
-        let module_idx = text.find("<h2>Module Summary</h2>").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
+        let module_idx = text.find(">Module Summary</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(summary_idx < module_idx);
         assert!(module_idx < report_idx);
         // Module rows must not leak into the main Report table.
@@ -951,12 +1332,12 @@ mod tests {
         rows.extend(sample_monthly_trend_rows());
 
         let text = render_html(&rows, true);
-        assert!(!text.contains("<h2>Monthly Trends</h2>"));
+        assert!(!text.contains(">Monthly Trends</h2>"));
         assert!(text.contains("Opened vs Merged PRs by Month"));
         // Exactly one "Charts" gallery in the whole document.
         assert_eq!(text.matches("<h3>Charts</h3>").count(), 1);
         let charts_idx = text.find("<h3>Charts</h3>").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         let charts_section = &text[charts_idx..report_idx];
         assert!(charts_section.contains("Opened vs Merged PRs by Month"));
         assert!(charts_section.contains("Delivered Lines Added vs Removed by User"));
@@ -1011,9 +1392,9 @@ mod tests {
         assert!(text.contains("Share of Total Effort (Merged + Closed) by User"));
         // Charts come right after the Delivered Summary and before Report/
         // Legend, same ordering as the XLSX Delivered sheet.
-        let summary_idx = text.find("<h2>Delivered (Merged) Summary</h2>").unwrap();
+        let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
         let charts_idx = text.find("<h3>Charts</h3>").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(summary_idx < charts_idx);
         assert!(charts_idx < report_idx);
         // The Delivered Summary's own legend sits between the table and the
@@ -1031,7 +1412,7 @@ mod tests {
     #[test]
     fn html_omits_open_prs_section_when_absent() {
         let text = render_html(&sample_rows(), false);
-        assert!(!text.contains("<h2>Open/WIP PRs</h2>"));
+        assert!(!text.contains(">Open/WIP PRs</h2>"));
     }
 
     #[test]
@@ -1041,13 +1422,13 @@ mod tests {
         rows.extend(sample_open_rows());
 
         let text = render_html(&rows, false);
-        assert!(text.contains("<h2>Open/WIP PRs</h2>"));
+        assert!(text.contains(">Open/WIP PRs</h2>"));
         assert!(text.contains("refactor telemetry pipeline"));
         assert!(text.contains("src/telemetry.py"));
         assert_eq!(text.matches("<h3>Legend</h3>").count(), 3);
 
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
-        let open_idx = text.find("<h2>Open/WIP PRs</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
+        let open_idx = text.find(">Open/WIP PRs</h2>").unwrap();
         assert!(open_idx > report_idx);
 
         let report_section = &text[report_idx..open_idx];
@@ -1070,7 +1451,7 @@ mod tests {
         rows.extend(sample_loc_velocity_rows());
 
         let text = render_html(&rows, false);
-        assert!(text.contains("<h2>LOC Velocity by User</h2>"));
+        assert!(text.contains(">LOC Velocity by User</h2>"));
         assert!(text.contains(
             "<th>User</th><th>2026-08 PRs Opened</th><th>2026-08 PRs Merged</th><th>2026-08 Added</th><th>2026-08 Removed</th><th>2026-09 PRs Opened</th><th>2026-09 PRs Merged</th><th>2026-09 Added</th><th>2026-09 Removed</th>"
         ));
@@ -1083,8 +1464,8 @@ mod tests {
 
         // Own section ahead of Report, with its own legend in between --
         // never leaking its rows into the Report table.
-        let velocity_idx = text.find("<h2>LOC Velocity by User</h2>").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        let velocity_idx = text.find(">LOC Velocity by User</h2>").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(velocity_idx < report_idx);
         let velocity_section = &text[velocity_idx..report_idx];
         assert!(velocity_section.contains("<h3>Legend</h3>"));
@@ -1114,12 +1495,13 @@ mod tests {
         rows.extend(sample_loc_velocity_rows());
 
         let text = render_html(&rows, true);
-        assert!(text.contains("PRs Opened &amp; Merged by User per Bucket"));
-        assert!(text.contains("Lines Added vs Removed by User per Bucket"));
-        assert!(text.contains("Krishna Addepalli - Opened"));
-        assert!(text.contains("Krishna Addepalli - Merged"));
-        assert!(text.contains("Bhargav Nammi - Added"));
-        assert!(text.contains("Bhargav Nammi - Removed"));
+        // Small multiples: one chart pair per user, titled with that
+        // user's name, rather than one combined chart with a 2*N-series
+        // legend (see the redesign comment in render_charts_html).
+        assert!(text.contains("PRs Opened &amp; Merged by User per Bucket - Krishna Addepalli"));
+        assert!(text.contains("Lines Added vs Removed by User per Bucket - Krishna Addepalli"));
+        assert!(text.contains("PRs Opened &amp; Merged by User per Bucket - Bhargav Nammi"));
+        assert!(text.contains("Lines Added vs Removed by User per Bucket - Bhargav Nammi"));
     }
 
     #[test]
@@ -1147,9 +1529,12 @@ mod tests {
         assert!(text.contains("assets/logo.png"));
         assert!(text.contains("0.00%"));
 
-        // Must come before the Report section, must not leak into it.
-        let churn_idx = text.find("High-Churn Files").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        // Must come before the Report section, must not leak into it. Find
+        // the actual heading's `<details><summary><h2...` markup, not the
+        // "Contents" nav's link to it (same heading text, earlier in the
+        // document).
+        let churn_idx = text.find("<details>\n<summary><h2").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(churn_idx < report_idx);
         let report_section = &text[report_idx..];
         assert!(!report_section.contains("hotspot.py"));
@@ -1172,9 +1557,12 @@ mod tests {
         // One scored merged PR (201) plus one scored closed PR (203).
         assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
 
-        // Must come before the Report section, must not leak into it.
-        let breakdown_idx = text.find("Weighted Change Breakdown").unwrap();
-        let report_idx = text.find("<h2>Report</h2>").unwrap();
+        // Must come before the Report section, must not leak into it. Find
+        // the actual heading's `<details><summary><h2...` markup, not the
+        // "Contents" nav's link to it (same heading text, earlier in the
+        // document).
+        let breakdown_idx = text.find("<details>\n<summary><h2").unwrap();
+        let report_idx = text.find(">Report</h2>").unwrap();
         assert!(breakdown_idx < report_idx);
 
         let breakdown_section = &text[breakdown_idx..report_idx];
@@ -1201,5 +1589,175 @@ mod tests {
         );
         assert!(breakdown_section.contains("<td>12.50</td><td>2.50</td></tr>\n</tbody>"));
         assert!(breakdown_section.contains("<td>6.00</td><td>1.00</td></tr>\n</tbody>"));
+    }
+
+    #[test]
+    fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anchors() {
+        use super::super::test_fixtures::{
+            sample_churn_file_rows, sample_loc_velocity_rows, sample_weighted_loc_breakdown_rows,
+        };
+        let mut rows = sample_rows();
+        rows.extend(sample_loc_velocity_rows());
+        rows.extend(sample_churn_file_rows());
+        rows.extend(sample_weighted_loc_breakdown_rows());
+
+        let text = render_html(&rows, false);
+        let nav_start = text.find("<nav class=\"toc\">").unwrap();
+        let nav_end = text.find("</nav>").unwrap() + "</nav>".len();
+        let nav = &text[nav_start..nav_end];
+
+        // One link per section, each pointing at a real `id="..."` that
+        // exists exactly once later in the document (on that section's own
+        // `<h2>`), and in the same order the sections themselves appear.
+        let expected_titles = [
+            "Delivered (Merged) Summary",
+            "LOC Velocity by User",
+            "High-Churn Files (3 files)",
+            "Weighted Change Breakdown (2 PRs)",
+            "Report",
+        ];
+        let mut last_nav_pos = 0;
+        let mut last_heading_pos = nav_end;
+        for title in expected_titles {
+            let link_text = format!(">{title}</a>");
+            let nav_pos = nav.find(&link_text).unwrap_or_else(|| {
+                panic!("nav missing link text {link_text:?} in {nav:?}")
+            });
+            assert!(
+                nav_pos >= last_nav_pos,
+                "nav link {title:?} out of document order"
+            );
+            last_nav_pos = nav_pos;
+
+            let href_marker = {
+                let before_link = &nav[..nav_pos];
+                let href_start = before_link.rfind("href=\"#").unwrap() + "href=\"#".len();
+                let href_end = before_link[href_start..].find('"').unwrap() + href_start;
+                before_link[href_start..href_end].to_string()
+            };
+            let id_marker = format!("id=\"{href_marker}\">{title}</h2>");
+            let heading_pos = text.find(&id_marker).unwrap_or_else(|| {
+                panic!("no heading has {id_marker:?} matching nav link for {title:?}")
+            });
+            assert!(
+                heading_pos > last_heading_pos,
+                "heading {title:?} not in document order after previous section"
+            );
+            last_heading_pos = heading_pos;
+        }
+    }
+
+    #[test]
+    fn html_omits_contents_nav_when_fewer_than_two_sections() {
+        // Only "Delivered (Merged) Summary" and "Report" exist, but with no
+        // charts/module/velocity/churn/breakdown/open-PR rows there's only
+        // the one real jump target worth noting here: a lone remaining
+        // section shouldn't get a one-entry nav of its own. With the base
+        // fixture both Delivered Summary and Report are always present, so
+        // assert the nav still appears but with exactly those two entries,
+        // covering the >=2 branch; `render_toc_html`'s own `toc.len() < 2`
+        // guard is exercised directly below.
+        assert_eq!(render_toc_html(&[]), "");
+        assert_eq!(render_toc_html(&[("only".to_string(), "Only Section".to_string())]), "");
+
+        let text = render_html(&sample_rows(), false);
+        assert!(text.contains("<nav class=\"toc\">"));
+        assert_eq!(text.matches("<li>").count(), 2);
+    }
+
+    #[test]
+    fn html_renders_kpi_stat_card_strip_before_the_contents_nav() {
+        let text = render_html(&sample_rows(), false);
+        let kpi_idx = text.find("<div class=\"kpi-strip\">").unwrap();
+        let nav_idx = text.find("<nav class=\"toc\">").unwrap();
+        assert!(kpi_idx < nav_idx, "KPI strip must render before the Contents nav");
+
+        let strip = &text[kpi_idx..nav_idx];
+        assert_eq!(strip.matches("<div class=\"kpi-card\">").count(), 6);
+        for label in [
+            "Contributors",
+            "Delivered PRs",
+            "Lines Added",
+            "Lines Removed",
+            "Net Change",
+            "Closed PRs",
+        ] {
+            assert!(
+                strip.contains(&format!("class=\"kpi-label\">{label}</div>")),
+                "missing KPI card for {label:?}"
+            );
+        }
+        // Grand-total figures line up with the Delivered (Merged) Summary
+        // table's own GRAND TOTAL row for the same fixture (two
+        // contributors: Krishna Addepalli, Bhargav Nammi).
+        assert!(strip.contains("<div class=\"kpi-value\">2</div><div class=\"kpi-label\">Contributors</div>"));
+    }
+
+    #[test]
+    fn html_omits_kpi_stat_card_strip_when_no_contributors() {
+        // No `Total` rows at all -- `delivered_summary_rows` returns only
+        // its synthetic GRAND TOTAL entry, which alone isn't a report
+        // worth headlining. (The CSS rule for `.kpi-strip` is always in
+        // `HTML_HEAD` regardless, so check for the actual element, not
+        // just the class name appearing anywhere in the document.)
+        let text = render_html(&[], false);
+        assert!(!text.contains("<div class=\"kpi-strip\">"));
+    }
+
+    #[test]
+    fn html_renders_one_coefficients_sub_table_per_head() {
+        use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+        let mut rows = sample_rows();
+        rows.extend(sample_weighted_loc_breakdown_rows());
+
+        let text = render_html(&rows, false);
+        let coeff_idx = text.find(">Coefficients (Weighted Change Score defaults)</h3>").unwrap();
+        let coeff_section = &text[coeff_idx..text.find("</details>").unwrap()];
+
+        // One <h4> + one <table class="coefficients"> per head, in order.
+        let heads = [
+            ("Novelty Bucket Weights (Added Points)", 7),
+            ("Complexity Multiplier", 3),
+            ("Content-Type Factors", 5),
+            ("Removed Points", 1),
+            ("Traceability Pts", 1),
+            ("Size Unit", 1),
+        ];
+        assert_eq!(coeff_section.matches("<h4>").count(), heads.len());
+        assert_eq!(
+            coeff_section.matches("<table class=\"coefficients\">").count(),
+            heads.len()
+        );
+
+        let mut last_pos = 0;
+        for (label, row_count) in heads {
+            let h4 = format!("<h4>{label}</h4>");
+            let h4_pos = coeff_section.find(&h4).unwrap_or_else(|| {
+                panic!("missing coefficients sub-table head {label:?}")
+            });
+            assert!(h4_pos >= last_pos, "head {label:?} out of order");
+            last_pos = h4_pos;
+
+            // The table immediately following this head has exactly
+            // `row_count` data rows (one per weight in that category).
+            let table_start = coeff_section[h4_pos..]
+                .find("<table class=\"coefficients\">")
+                .unwrap()
+                + h4_pos;
+            let table_end = coeff_section[table_start..].find("</table>").unwrap() + table_start;
+            let table = &coeff_section[table_start..table_end];
+            // Data rows open with `<tr><td>`; the one header row opens with
+            // `<tr><th>` instead, so this doesn't double-count it.
+            assert_eq!(
+                table.matches("<tr><td>").count(),
+                row_count,
+                "head {label:?} should have {row_count} data row(s)"
+            );
+        }
+
+        // Spot-check a couple of actual default values render correctly.
+        assert!(coeff_section.contains("<td>Low</td><td>0.15</td>"));
+        assert!(coeff_section.contains("<td>Branching</td><td>1.30</td>"));
+        assert!(coeff_section.contains("<td>Production</td><td>1.00</td>"));
     }
 }

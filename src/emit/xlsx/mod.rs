@@ -88,6 +88,9 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
 
     let worksheet = workbook.add_worksheet();
     worksheet.set_name("LOC Report")?;
+    // Freeze "S.No"/"User"/"Title / File" so row context survives a
+    // horizontal scroll through the 20+ trailing data columns.
+    apply_standard_page_setup(worksheet, 3)?;
 
     // "File Status" is only ever populated on `File` rows (--file-details);
     // with no file rows it would be blank on every row, so drop the column
@@ -340,6 +343,7 @@ fn write_open_prs_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Open-WIP PRs")?;
+    apply_standard_page_setup(sheet, 3)?;
 
     let include_file_status = has_open_file_rows(rows);
     let serials = compute_serial_numbers(rows);
@@ -472,6 +476,37 @@ fn write_xlsx_legend_block(
     Ok(())
 }
 
+/// Applies a consistent page setup to a sheet whose header row sits at
+/// row 0: freezes that row plus `freeze_cols` leading columns
+/// (`set_freeze_panes`) so they stay visible while scrolling in Excel
+/// (pass 0 to freeze just the header row), repeats the header row as the
+/// print title row on every printed page, and switches to landscape A4
+/// with the printed width capped to one page
+/// (`set_print_fit_to_pages(1, 0)` -- unlimited pages tall, but never
+/// more than one page wide). Without this, a worksheet wider than one
+/// printed page silently splits its columns across several separate
+/// pages instead of just growing taller. Call right after
+/// `add_worksheet()`/`set_name()`, before any data is written.
+fn apply_standard_page_setup(sheet: &mut Worksheet, freeze_cols: u16) -> Result<()> {
+    sheet.set_freeze_panes(1, freeze_cols)?;
+    sheet.set_repeat_rows(0, 0)?;
+    sheet.set_landscape();
+    sheet.set_paper_size(9); // A4
+    sheet.set_print_fit_to_pages(1, 0);
+    Ok(())
+}
+
+/// Same print-layout fix as `apply_standard_page_setup` (landscape A4,
+/// fit-to-one-page-wide), but for sheets that don't have a single header
+/// row at a fixed position -- e.g. "Weighted Change Breakdown", which
+/// stacks two independently-headed tables -- so no freeze panes/repeated
+/// print-title row is set (there's no one row to pin).
+fn apply_print_only_page_setup(sheet: &mut Worksheet) {
+    sheet.set_landscape();
+    sheet.set_paper_size(9); // A4
+    sheet.set_print_fit_to_pages(1, 0);
+}
+
 /// Writes a flat list of pre-formatted legend/notice lines a couple of
 /// rows below a sheet's own "Legend" block, as plain single-cell lines
 /// rather than a second Column/Meaning table -- mirrors
@@ -514,6 +549,7 @@ fn write_module_summary_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Module Summary")?;
+    apply_standard_page_setup(sheet, 1)?;
 
     let headers = module_summary_headers();
     for (col, h) in headers.iter().enumerate() {
@@ -582,6 +618,9 @@ fn write_loc_velocity_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("LOC Velocity")?;
+    // Freeze "User" too: this pivot grows 4 columns per bucket, so a
+    // multi-month report scrolls horizontally almost immediately.
+    apply_standard_page_setup(sheet, 1)?;
 
     // `velocity_rows` is bucket-major (see
     // `loc_velocity_stats::build_loc_velocity_rows`) -- a consecutive
@@ -775,6 +814,7 @@ fn write_churn_file_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("High-Churn Files")?;
+    apply_standard_page_setup(sheet, 1)?;
 
     let headers = [
         "File",
@@ -856,6 +896,9 @@ fn write_weighted_loc_breakdown_sheet(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name("Weighted Change Breakdown")?;
+    // No single header row at a fixed position here (two stacked tables
+    // with their own headers below a notice block), so print-layout only.
+    apply_print_only_page_setup(sheet);
 
     let widths: [f64; 18] = [
         40.0, 10.0, 18.0, 18.0, 14.0, 10.0, 14.0, 10.0, 15.0, 16.0, 10.0, 10.0, 10.0, 13.0, 10.0,
@@ -1160,6 +1203,7 @@ fn write_delivered_sheet(
 ) -> Result<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Delivered")?;
+    apply_standard_page_setup(sheet, 1)?;
 
     let headers = [
         "User",

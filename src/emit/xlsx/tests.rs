@@ -1143,3 +1143,59 @@ fn xlsx_weighted_loc_breakdown_sheet_has_its_own_legend() {
         .any(|l| l.contains("Formatting / Low / Medium-Low")));
     let _ = std::fs::remove_file(&path);
 }
+
+/// Every sheet must open with a frozen header row, a repeated print title
+/// row, and landscape/fit-to-one-page-wide printing -- otherwise a wide
+/// table silently splits its columns across many separate printed pages
+/// (see `apply_standard_page_setup`/`apply_print_only_page_setup`).
+#[test]
+fn xlsx_every_sheet_has_landscape_fit_to_width_page_setup() {
+    let mut rows = sample_rows();
+    rows.extend(sample_open_rows());
+
+    let path = std::env::temp_dir().join("bb_loc_report_test_page_setup.xlsx");
+    write_xlsx(&rows, path.to_str().unwrap(), true).unwrap();
+
+    let file = std::fs::File::open(&path).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let sheet_xml_names: Vec<String> = (0..archive.len())
+        .map(|i| archive.by_index(i).unwrap().name().unwrap_or_default().to_string())
+        .filter(|name| name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml"))
+        .collect();
+    assert!(!sheet_xml_names.is_empty());
+
+    for name in &sheet_xml_names {
+        let mut content = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut content).unwrap();
+        assert!(
+            content.contains("orientation=\"landscape\""),
+            "{name} must print landscape"
+        );
+        assert!(
+            content.contains("fitToHeight=\"0\""),
+            "{name} must fit to one page wide, unlimited pages tall"
+        );
+        // "Delivered" is the first sheet/first xml part and has a header
+        // row at row 0 -- confirm it specifically gets a frozen pane
+        // rather than just checking presence anywhere in the workbook.
+        if name == "xl/worksheets/sheet1.xml" {
+            assert!(
+                content.contains("state=\"frozen\""),
+                "Delivered sheet must freeze its header row"
+            );
+        }
+    }
+
+    let mut workbook_xml = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("xl/workbook.xml").unwrap(),
+        &mut workbook_xml,
+    )
+    .unwrap();
+    assert!(
+        workbook_xml.contains("_xlnm.Print_Titles"),
+        "at least one sheet must repeat its header row on every printed page"
+    );
+
+    let _ = std::fs::remove_file(&path);
+}

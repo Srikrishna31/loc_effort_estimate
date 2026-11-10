@@ -459,8 +459,8 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
         "Move Pts = content matched to another location in this same PR instead of being charged as both a deletion and a fresh addition -- a code block moved/renamed between files, or a whole file renamed with identical content (git mv, no diff hunk at all).".to_string(),
         "Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
-        "Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
-        "Traceability Pts counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
+        "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points -- they sum to Added Points exactly (barring float rounding), the same guarantee the seven bucket columns above already give.".to_string(),
+        "Traceability Pts is the one column on this table that stays independent: it counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
         "Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
         "Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
     ]
@@ -476,15 +476,18 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 /// Added/Removed as "N/A" on the main Report table rather than a row of
 /// zeros. The seven novelty-bucket columns sum back to that row's own
 /// Added Points exactly (barring float rounding) -- a reader can
-/// cross-check that breakdown against the headline figure. The five
-/// artifact-category columns do **not** reconcile to Added/Removed at
-/// all (an earlier version of this comment wrongly claimed they did):
-/// they're priced on an independent axis -- flat per-category weight
-/// (no novelty/complexity discount) over the surviving ("new_text")
-/// side of every block, falling back to the removed ("old_text") side
-/// only when a block has no new_text at all (a pure deletion) -- see
-/// `weighted_loc::summary`'s module doc and `types.rs`'s `ArtifactTotals`
-/// doc ("independent of the Bucket/complexity breakdowns above").
+/// cross-check that breakdown against the headline figure. As of
+/// `ALGORITHM_VERSION` 4, Production/Test/Comment/Doc Pts reconcile to
+/// Added Points too (an earlier version of this comment claimed the
+/// opposite, when these were still priced on a flat, independent
+/// per-category weight): each block now routes its own share of its
+/// already-computed bucket-weighted points -- the same points folded
+/// into Added Points -- across these four categories, so they sum back
+/// to Added Points exactly (barring float rounding), the same guarantee
+/// the seven bucket columns already give. Traceability Pts is the one
+/// remaining genuinely independent column: a parallel add-on never
+/// folded into Added/Removed. See `weighted_loc::summary`'s module doc
+/// and `types.rs`'s `ArtifactTotals` doc for the exact routing.
 pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -493,7 +496,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Production / Test Pts",
-            "which part of the codebase the change touched, by content type -- an independent axis from Added/Removed (flat weight, no bucket/complexity discount; see coefficients below). Does not sum to Added minus Removed. Zero, never blank, when a category had no matching content.",
+            "which part of the codebase the change touched, by content type -- each change unit's share of its own Added Points (the same bucket/complexity-weighted figure, routed here instead of a separate flat weight), split by whether its file matched a test-path pattern. A moved file's Production/Test Pts are discounted the same way its Added Points are (bucket_move), rather than being priced at full weight. Zero, never blank, when a category had no matching content.",
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
@@ -505,7 +508,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Comment / Doc / Traceability Pts",
-            "the remaining content-factor categories, same independent-axis caveat as Production/Test Pts (see coefficients below). Traceability Pts counts only tag occurrences found in this PR's own edited diff (added/removed/updated tags, scored at `traceability_weight`; a relocated tag scores at the Move bucket weight instead) -- never the rest of the file, and never summed into Added/Removed Points. A line carrying a counted tag is excluded from that same pass's Comment/Doc Pts, so it is never charged twice. Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
+            "Comment/Doc Pts are carved out of the same change unit's Added Points as Production/Test Pts above, using `factor_comment`/`factor_doc` as a relative split-weight (not a flat per-line score) over the unit's raw content mix -- see coefficients below. Traceability Pts is the one genuinely independent column here: it counts only tag occurrences found in this PR's own edited diff (added/removed/updated tags, scored at `traceability_weight`; a relocated tag scores at the Move bucket weight instead) -- never the rest of the file, and never summed into Added/Removed Points. A line carrying a counted tag is excluded from that same pass's Comment/Doc Pts, so it is never charged twice. Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
         ),
         (
             "Added Points",
@@ -551,8 +554,8 @@ pub(super) fn weighted_loc_coefficients_legend() -> Vec<String> {
             w.complexity_plain, w.complexity_branch, w.complexity_nested, w.complexity_cap,
         ),
         format!(
-            "  Content-type factors (Production/Test/Comment/Doc/Traceability Pts; stacks alongside the bucket weight and complexity multiplier): Production {:.2} | Test {:.2} | Comment {:.2} | Doc {:.2} | Blank {:.2}.",
-            w.factor_production, w.factor_test, w.factor_comment, w.factor_doc, w.factor_blank,
+            "  Content-type split (Comment/Doc Pts; a relative split-weight over Added Points, not a flat per-line score -- Production/Test Pts take the remainder, routed by test-path match with no separate factor of their own): Comment {:.2} | Doc {:.2} | Blank {:.2} (`factor_production`/`factor_test` -- currently {:.2}/{:.2} -- are accepted for config compatibility but have no effect on any score).",
+            w.factor_comment, w.factor_doc, w.factor_blank, w.factor_production, w.factor_test,
         ),
         format!(
             "  Removed Points: flat {:.2} (removed_content_weight), applied only to content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type.",

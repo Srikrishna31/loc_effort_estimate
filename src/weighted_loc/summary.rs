@@ -18,11 +18,17 @@
 //!    removed) gets Stage 3's complexity multiplier (Phase 6) before its
 //!    points are folded into `added_points`/`removed_points`/`by_category`.
 //! 5. Content-type (by_artifact) and traceability scoring (Phase 7) run
-//!    as an independent dimension over the same blocks -- see
-//!    `types.rs`'s `ArtifactTotals` doc ("independent of the
-//!    Bucket/complexity breakdowns above"): these points are *not* added
-//!    into `added_points`/`removed_points`, they are a parallel
-//!    breakdown of the same underlying change.
+//!    over the same blocks. Traceability (`by_artifact.traceability`) is
+//!    still a parallel add-on, not folded into `added_points`/
+//!    `removed_points`. Production/Test/Comment/Doc are **not**
+//!    independent of step 4, though (ALGORITHM_VERSION 4 onward): each
+//!    block routes its own already-computed bucket-weighted points
+//!    (step 4's contribution to `added_points`) across these four
+//!    totals, so `Production + Test + Comment + Doc == added_points`
+//!    by construction -- see `score_content_factors`'s doc comment and
+//!    `docs/ideation_production_test_from_added_points.md`'s "Resolved
+//!    direction". `removed_points` is never split this way (Option A):
+//!    it stays one flat, undifferentiated scalar.
 //! 6. Fold everything into `WeightedLocSummary`, including a
 //!    `config_fingerprint` hash of the effective `EffortWeights`.
 //!
@@ -62,21 +68,38 @@
 //!   block's `new_text` (mixed or pure-insertion) or `old_text`
 //!   (pure-deletion only, when `new_text` is empty) -- never both sides
 //!   of a mixed block, which would double the same edit's content under
-//!   two separate line sets. Per-line substantive token counts come
-//!   from tokenizing the whole side once and grouping by
-//!   `Token::line_offset`, mirroring `size_units`'s own
-//!   tokens-per-unit convention rather than a flat per-line weight.
+//!   two separate line sets. A pure-deletion block's `block_points` is
+//!   always `0.0` (it has no `added_points` contribution, only
+//!   `removed_points`), so this call is a no-op for it; the `old_text`
+//!   branch exists only to keep the two branches symmetric, not because
+//!   removed content gets its own Production/Test/Comment/Doc share
+//!   (Option A). Per-line substantive token counts come from tokenizing
+//!   the whole side once and grouping by `Token::line_offset`, mirroring
+//!   `size_units`'s own tokens-per-unit convention. `factor_comment`/
+//!   `factor_doc` are *relative* split-weights over the block's own
+//!   bucket-weighted points (not an absolute per-line score); Production/
+//!   Test lines get an implicit weight of `1.0` with no independent
+//!   `factor_production`/`factor_test` multiplier any more.
 //! - **Traceability/comment double-charge** (plan: "carve the tag span
 //!   out of the comment's score before it's scored"): this module's V1
 //!   is line-granularity, not byte-span: a physical line carrying a
 //!   recorded traceability occurrence is excluded from that same pass's
-//!   content-factor scoring entirely (it scored under `by_artifact
-//!   .traceability` instead), rather than subtracting the matched
-//!   substring's own token span from an otherwise-still-scored
-//!   comment/doc line. A named V1 simplification, not a silent gap --
-//!   the conservation property (every token accounted for exactly once)
-//!   still holds, just at line rather than token granularity for this
-//!   one interaction.
+//!   Comment/Doc scoring (it scored under `by_artifact.traceability`
+//!   instead), rather than subtracting the matched substring's own
+//!   token span from an otherwise-still-scored comment/doc line. A
+//!   named V1 simplification, not a silent gap -- the conservation
+//!   property (every token accounted for exactly once) still holds,
+//!   just at line rather than token granularity for this one
+//!   interaction. Excluding the line is scoped to Comment/Doc only,
+//!   though, not to the whole `by_artifact` partition: the line's share
+//!   of `block_points` still falls through to Production/Test like
+//!   ordinary code (there being no comment/doc content left to carve it
+//!   out of), so `Production + Test + Comment + Doc == added_points`
+//!   keeps holding even for a block whose only changed line is a
+//!   traceability-tagged comment. An earlier revision excluded such
+//!   lines from `total_weighted` too, which shrank or zeroed the
+//!   denominator and dropped `block_points` on the floor instead --
+//!   fixed; see `traceability_only_block_still_reconciles_to_added_points`.
 //! - **Relocated traceability occurrences**: scored at `bucket_move`
 //!   (the move weight), not full `traceability_weight` -- "scored via
 //!   bucket_move, not as a fresh Added" per the plan. `Added`/`Updated`/
@@ -194,6 +217,18 @@ pub(crate) fn score_pr_diff(
     // new_text-else-old_text basis.
     let mut moved_lines = 0u64;
     let mut pr_touched_lines = 0u64;
+    // Per-block Added Points, keyed by index into `scored_blocks` --
+    // Step C (content-type scoring) reads this to route a block's
+    // Production/Test Pts as a share of its *already-computed* bucket
+    // points, instead of an independent `factor_production`/
+    // `factor_test` weight. Deliberately excludes any block's
+    // `removed_points` contribution (Option A: Removed Points stays
+    // unsplit, never routed into Production/Test either) -- a block
+    // with no entry here (e.g. a pure deletion, or the old-origin side
+    // of a pure<->pure move already priced via its new-side
+    // counterpart) routes 0.0 to Production/Test, same as it already
+    // contributes 0.0 to Added Points.
+    let mut block_added_points: HashMap<usize, f64> = HashMap::new();
 
     // Mixed blocks' pairing to a leftover span Stage 2 matched is
     // informational only (see the module doc) -- collected up front so
@@ -237,6 +272,7 @@ pub(crate) fn score_pr_diff(
         );
         let points = unit.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
         added_points += points;
+        *block_added_points.entry(block_id).or_insert(0.0) += points;
         {
             let totals = by_category.entry(bucket).or_default();
             totals.points += points;
@@ -298,6 +334,7 @@ pub(crate) fn score_pr_diff(
                         &mut added_points,
                         &mut removed_points,
                         &mut by_category,
+                        &mut block_added_points,
                         &mut evidence,
                     );
                     continue;
@@ -326,6 +363,7 @@ pub(crate) fn score_pr_diff(
 
                 let move_points = reused_size_units * weights.bucket_move * complexity.multiplier;
                 added_points += move_points;
+                *block_added_points.entry(block_id).or_insert(0.0) += move_points;
                 {
                     let totals = by_category.entry(Bucket::Move).or_default();
                     totals.points += move_points;
@@ -370,6 +408,7 @@ pub(crate) fn score_pr_diff(
                         * bucket_weight(residual_bucket, weights)
                         * complexity.multiplier;
                     added_points += residual_points;
+                    *block_added_points.entry(block_id).or_insert(0.0) += residual_points;
                     {
                         let totals = by_category.entry(residual_bucket).or_default();
                         totals.points += residual_points;
@@ -401,6 +440,7 @@ pub(crate) fn score_pr_diff(
                     &mut added_points,
                     &mut removed_points,
                     &mut by_category,
+                    &mut block_added_points,
                     &mut evidence,
                 );
             }
@@ -414,17 +454,23 @@ pub(crate) fn score_pr_diff(
                     &mut added_points,
                     &mut removed_points,
                     &mut by_category,
+                    &mut block_added_points,
                     &mut evidence,
                 );
             }
         }
     }
 
-    // Step C: content-type (by_artifact) and traceability -- an
-    // independent dimension over the same blocks, not folded into
-    // added_points/removed_points/by_category above. See the module
-    // doc's "Content-factor line scoring" and "Traceability/comment
-    // double-charge" notes.
+    // Step C: content-type (by_artifact) and traceability, over the
+    // same blocks. Traceability is still an independent add-on
+    // (`by_artifact.traceability`, folded into neither `added_points`
+    // nor the four content-type totals). Production/Test/Comment/Doc
+    // are *not* independent, though: each block routes its own share
+    // of `block_added_points` (Step A/B/D/D2's already-computed
+    // bucket-weighted points) into these four totals, so they strictly
+    // partition `added_points` -- see `score_content_factors`'s doc
+    // comment and the module doc's "Content-factor line scoring" and
+    // "Traceability/comment double-charge" notes.
     let mut by_artifact = ArtifactTotals::default();
     let scan_traceability = !tag_patterns.is_empty();
 
@@ -466,6 +512,14 @@ pub(crate) fn score_pr_diff(
             }
         }
 
+        // Routed from `block_added_points`, not re-derived -- see
+        // `score_content_factors`'s doc comment. A pure-deletion block
+        // (empty `new_text`, scored into `removed_points` only, never
+        // `block_added_points`) naturally resolves to `0.0` here, so it
+        // contributes nothing to Production/Test/Comment/Doc Pts either
+        // (Option A: Removed Points stays unsplit).
+        let block_points = block_added_points.get(&block_id).copied().unwrap_or(0.0);
+
         if !block.new_text.is_empty() {
             score_content_factors(
                 &block.new_text,
@@ -474,6 +528,7 @@ pub(crate) fn score_pr_diff(
                 is_test,
                 weights,
                 &new_excluded_lines,
+                block_points,
                 &mut by_artifact,
             );
             pr_touched_lines += block.new_text.lines().count() as u64;
@@ -485,6 +540,7 @@ pub(crate) fn score_pr_diff(
                 is_test,
                 weights,
                 &old_excluded_lines,
+                block_points,
                 &mut by_artifact,
             );
             pr_touched_lines += block.old_text.lines().count() as u64;
@@ -561,6 +617,7 @@ pub(crate) fn score_pr_diff(
             is_test,
             weights,
             &HashSet::new(),
+            move_points,
             &mut by_artifact,
         );
     }
@@ -680,6 +737,7 @@ pub(crate) fn score_pr_diff(
             is_test,
             weights,
             &HashSet::new(),
+            move_points,
             &mut by_artifact,
         );
     }
@@ -810,11 +868,15 @@ fn fold_baseline_counts(
 /// Score a pure block's leftover span that Stage 2 left `TooSmall`/
 /// `Unmatched`/`MatchingLimited`, or that matched a mixed block's
 /// leftover (priced once already -- see the module doc). `New`-origin
-/// scores under `bucket_new`/`ArtifactTotals`-independent `added_points`;
-/// `Old`-origin scores under `removed_content_weight` into
-/// `removed_points` only -- per `types.rs`'s design, there is no
-/// `Bucket::Removed` and no `ChangeEvidence` row for independently
-/// removed content, just the standalone rollup.
+/// scores under `bucket_new`/`ArtifactTotals`-independent `added_points`,
+/// and also feeds `block_added_points` (Step C reads this to route
+/// Production/Test Pts); `Old`-origin scores under
+/// `removed_content_weight` into `removed_points` only -- per
+/// `types.rs`'s design, there is no `Bucket::Removed` and no
+/// `ChangeEvidence` row for independently removed content, just the
+/// standalone rollup, and (Option A) it never feeds `block_added_points`
+/// either, so this content routes 0.0 to Production/Test just as it
+/// already contributes 0.0 to Added Points.
 #[allow(clippy::too_many_arguments)]
 fn score_unmatched_pure_span(
     span: &LeftoverSpan,
@@ -824,6 +886,7 @@ fn score_unmatched_pure_span(
     added_points: &mut f64,
     removed_points: &mut f64,
     by_category: &mut HashMap<Bucket, CategoryTotals>,
+    block_added_points: &mut HashMap<usize, f64>,
     evidence: &mut Vec<ChangeEvidence>,
 ) {
     let size_units = substantive_count(&span.tokens) / weights.tokens_per_unit;
@@ -836,6 +899,7 @@ fn score_unmatched_pure_span(
                 score_complexity("", &block.new_text, lang, rules, block.needs_context, weights);
             let points = size_units * weights.bucket_new * complexity.multiplier;
             *added_points += points;
+            *block_added_points.entry(span.block_id).or_insert(0.0) += points;
             {
                 let totals = by_category.entry(Bucket::New).or_default();
                 totals.points += points;
@@ -860,10 +924,29 @@ fn score_unmatched_pure_span(
 }
 
 /// Classify every line of `text` (one side of a block -- see the module
-/// doc's "Content-factor line scoring" note) and fold each line's
-/// `content_factor`-weighted substantive token count into `by_artifact`,
-/// skipping any line index in `excluded_lines` (already scored under
-/// `by_artifact.traceability` instead).
+/// doc's "Content-factor line scoring" note) and split `block_points`
+/// (that block's *already-computed* bucket-weighted Added Points, from
+/// `block_added_points` -- see the module doc's "Resolved direction" in
+/// `docs/ideation_production_test_from_added_points.md`) across
+/// `by_artifact`'s four categories. A line index in `excluded_lines`
+/// (already scored under `by_artifact.traceability` instead) is
+/// skipped only for Comment/Doc classification, so it can't be double-
+/// charged there too; its own share of `block_points` still lands in
+/// Production/Test like ordinary code rather than being dropped from
+/// the partition entirely.
+///
+/// This is a strict partition, not four independent measurements:
+/// `factor_comment`/`factor_doc` are *relative* split-weights over the
+/// line's raw substantive token count (a bigger `factor_comment` claims
+/// a bigger share of `block_points` for Comment, leaving less for
+/// Production/Test), not an absolute per-line score the way they used
+/// to be. Production/Test lines carry an implicit weight of `1.0` each
+/// -- there is deliberately no `factor_production`/`factor_test`
+/// multiplier any more (routing, not re-weighting, is the whole point:
+/// a moved file's content now inherits `bucket_move`'s discount here
+/// too). By construction this guarantees `Production Pts + Test Pts +
+/// Comment Pts + Doc Pts == block_points` for every block (modulo float
+/// epsilon), hence `== Added Points` in aggregate.
 #[allow(clippy::too_many_arguments)]
 fn score_content_factors(
     text: &str,
@@ -872,8 +955,12 @@ fn score_content_factors(
     is_test: bool,
     weights: &EffortWeights,
     excluded_lines: &HashSet<usize>,
+    block_points: f64,
     by_artifact: &mut ArtifactTotals,
 ) {
+    if block_points == 0.0 {
+        return;
+    }
     let lines: Vec<&str> = text.lines().collect();
     // `entry`: `None` (run both comment-entry hypotheses, see
     // `classify_c_style_span`) when this block's lexical start state
@@ -892,23 +979,62 @@ fn score_content_factors(
         }
     }
 
+    let mut comment_weighted = 0.0;
+    let mut doc_weighted = 0.0;
+    let mut code_weighted = 0.0;
+
     for (line_idx, classification) in classifications.iter().enumerate() {
+        let line_tokens = tokens_by_line.get(&line_idx).copied().unwrap_or(0.0);
         if excluded_lines.contains(&line_idx) {
+            // Already scored under `by_artifact.traceability` separately
+            // (a flat add-on, never drawn from `block_points`) -- excluded
+            // here only so a tagged comment line isn't *also* double-
+            // charged as Comment/Doc Pts. Its share of `block_points`
+            // still needs a home in the partition, so it falls through to
+            // Production/Test like ordinary code, rather than being
+            // dropped from every category (and from `total_weighted`,
+            // which would shrink the denominator and over-weight the
+            // block's other lines instead of just reallocating this
+            // line's own share).
+            code_weighted += line_tokens;
             continue;
         }
         let (factor, category) = content_factor(classification.kind, is_test, weights);
         let Some(category) = category else { continue };
-        let line_units = tokens_by_line.get(&line_idx).copied().unwrap_or(0.0) / weights.tokens_per_unit;
-        add_artifact(by_artifact, category, factor * line_units);
+        match category {
+            ArtifactCategory::Comment => comment_weighted += factor * line_tokens,
+            ArtifactCategory::Doc => doc_weighted += factor * line_tokens,
+            ArtifactCategory::Production | ArtifactCategory::Test => code_weighted += line_tokens,
+        }
     }
-}
 
-fn add_artifact(totals: &mut ArtifactTotals, category: ArtifactCategory, amount: f64) {
-    match category {
-        ArtifactCategory::Production => totals.production += amount,
-        ArtifactCategory::Test => totals.test += amount,
-        ArtifactCategory::Comment => totals.comment += amount,
-        ArtifactCategory::Doc => totals.doc += amount,
+    let total_weighted = comment_weighted + doc_weighted + code_weighted;
+    // When no line in this block carried any significant token at all
+    // (e.g. a blank-only change, or every line was excluded above and
+    // had zero tokens besides), there's nothing to split by -- the whole
+    // block's points fall through to Production/Test as code (comment_
+    // points/doc_points both 0) rather than being silently dropped from
+    // every category, which would break this function's own guarantee
+    // that these four fields always reconcile to `block_points`.
+    let (comment_points, doc_points) = if total_weighted > 0.0 {
+        (
+            block_points * (comment_weighted / total_weighted),
+            block_points * (doc_weighted / total_weighted),
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    // Remainder, not a third `block_points * (code_weighted /
+    // total_weighted)` term, so the three points sum back to
+    // `block_points` exactly rather than drifting by float rounding.
+    let code_points = block_points - comment_points - doc_points;
+
+    by_artifact.comment += comment_points;
+    by_artifact.doc += doc_points;
+    if is_test {
+        by_artifact.test += code_points;
+    } else {
+        by_artifact.production += code_points;
     }
 }
 
@@ -1617,13 +1743,20 @@ mod tests {
 
     /// The module doc's "Traceability/comment double-charge" note: a
     /// line carrying a recorded traceability occurrence is excluded from
-    /// that same pass's content-factor scoring entirely, so it must not
-    /// also land in `by_artifact.comment` (or `.production`/`.doc`) --
-    /// the other half of this invariant, that the tag itself counts
-    /// exactly once into `by_artifact.traceability`, is
-    /// `traceability_added_tag_counts_once_into_by_artifact` above.
+    /// that same pass's Comment/Doc scoring, so it must not also land in
+    /// `by_artifact.comment`/`.doc` on top of its own flat
+    /// `traceability_weight` -- the other half of this invariant, that
+    /// the tag itself counts exactly once into `by_artifact.traceability`,
+    /// is `traceability_added_tag_counts_once_into_by_artifact` above.
+    /// Its share of the block's points is *not* dropped, though: with no
+    /// comment/doc content left to carve out of this single-line block,
+    /// it falls through to Production/Test like ordinary code, so this
+    /// block's own Production + Test + Comment + Doc still reconciles to
+    /// its Added Points exactly (see
+    /// `traceability_only_block_still_reconciles_to_added_points` below
+    /// for a case where that reconciliation used to break).
     #[test]
-    fn traceability_line_is_not_also_charged_as_production_or_comment() {
+    fn traceability_line_is_not_also_charged_as_comment_or_doc() {
         let (cs, cx, test_m, excl_m, weights) = (
             CommentStyleTable::built_in(),
             ComplexityStyleTable::built_in(),
@@ -1643,8 +1776,13 @@ mod tests {
         let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
         assert_eq!(summary.by_artifact.traceability, weights.traceability_weight);
         assert_eq!(summary.by_artifact.comment, 0.0);
-        assert_eq!(summary.by_artifact.production, 0.0);
         assert_eq!(summary.by_artifact.doc, 0.0);
+        assert!(
+            (summary.by_artifact.production - summary.added_points).abs() < 1e-9,
+            "the tagged line's own share of block_points has nowhere else to go but \
+             Production (no comment/doc content left in this single-line block), so it \
+             must equal this block's Added Points exactly, not 0.0"
+        );
     }
 
     /// `by_category`'s per-bucket `points` are already the fully-weighted
@@ -1733,6 +1871,160 @@ mod tests {
         assert!(
             (combined.added_points - (prod_only.added_points + test_only.added_points)).abs()
                 < 1e-9
+        );
+    }
+
+    /// `ALGORITHM_VERSION` 4's core invariant: Production/Test/Comment/
+    /// Doc Pts strictly partition Added Points, across every scoring
+    /// path (ordinary mixed edits, pure insertions, pure renames, and
+    /// rename+edit's Step D2), not just the simple single-bucket case.
+    #[test]
+    fn production_test_comment_doc_pts_sum_to_added_points() {
+        let (cs, cx, tags, excl_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            CompiledTagPatterns::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let test_m = ExcludeMatcher::new(&["*_test.*".to_string()]).unwrap();
+
+        let d = diff(&[
+            "diff --git a/src/calc.c b/src/calc.c",
+            "--- a/src/calc.c",
+            "+++ b/src/calc.c",
+            "@@ -1,2 +1,3 @@",
+            "-int x = 1;",
+            "+// what this does\n+int x = 222222222;",
+            " int unrelated_anchor_one;",
+            "diff --git a/src/calc_test.c b/src/calc_test.c",
+            "--- a/src/calc_test.c",
+            "+++ b/src/calc_test.c",
+            "@@ -1,1 +1,2 @@",
+            " int y = 5;",
+            "+int z = 9;",
+            "diff --git a/src/new_file.c b/src/new_file.c",
+            "new file mode 100644",
+            "--- /dev/null",
+            "+++ b/src/new_file.c",
+            "@@ -0,0 +1,2 @@",
+            "+/// Doc comment.",
+            "+int brand_new = 1;",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        let by_artifact_total = summary.by_artifact.production
+            + summary.by_artifact.test
+            + summary.by_artifact.comment
+            + summary.by_artifact.doc;
+        assert!(
+            (by_artifact_total - summary.added_points).abs() < 1e-9,
+            "Production {} + Test {} + Comment {} + Doc {} = {} should equal Added Points {}",
+            summary.by_artifact.production,
+            summary.by_artifact.test,
+            summary.by_artifact.comment,
+            summary.by_artifact.doc,
+            by_artifact_total,
+            summary.added_points,
+        );
+        assert!(summary.by_artifact.production > 0.0);
+        assert!(summary.by_artifact.test > 0.0);
+    }
+
+    /// The original motivating complaint: a moved production/test file's
+    /// content used to score Production/Test Pts at full price (flat
+    /// `factor_production`/`factor_test`, no bucket/complexity discount)
+    /// even though the identical content's Added Points were already
+    /// discounted to `bucket_move`. As of `ALGORITHM_VERSION` 4,
+    /// Production/Test Pts are routed from the same discounted points,
+    /// so a pure rename's whole-file Move Pts equal its Production Pts
+    /// exactly (single-category file, nothing carved out for Comment/
+    /// Doc), and that figure must be cheaper per raw line than an
+    /// ordinary (non-moved) edit of equivalent size -- not just on Added
+    /// Points, but on Production Pts too.
+    #[test]
+    fn moved_production_file_shows_discounted_production_pts() {
+        let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+        let d = diff(&[
+            "diff --git a/old.c b/new.c",
+            "similarity index 100%",
+            "rename from old.c",
+            "rename to new.c",
+        ]);
+        let mut in_ = input(&d);
+        in_.original_snapshots.insert(
+            "old.c".to_string(),
+            Some("int compute(int alpha, int beta) { return alpha + beta; }\n".to_string()),
+        );
+        let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        // No comments/docs in this file, so Production Pts should equal
+        // Added Points (and both equal the single Move Pts evidence row)
+        // exactly -- the whole point of the routing.
+        assert!(summary.by_artifact.production > 0.0);
+        assert_eq!(summary.by_artifact.test, 0.0);
+        assert_eq!(summary.by_artifact.comment, 0.0);
+        assert_eq!(summary.by_artifact.doc, 0.0);
+        assert!((summary.by_artifact.production - summary.added_points).abs() < 1e-9);
+
+        // Cross-check against an ordinary (non-moved) edit of equivalent
+        // raw size: per-token, the moved file's Production Pts must be
+        // strictly cheaper, since it inherits `bucket_move` (0.1,
+        // strictly below every edit-fraction bucket) instead of an
+        // edit/new bucket weight.
+        let edit_d = diff(&[
+            "diff --git a/other.c b/other.c",
+            "--- a/other.c",
+            "+++ b/other.c",
+            "@@ -0,0 +1,1 @@",
+            "+int compute(int alpha, int beta) { return alpha + beta; }",
+        ]);
+        let edit_summary =
+            score_pr_diff(&input(&edit_d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+        assert!(edit_summary.by_artifact.production > summary.by_artifact.production);
+    }
+
+    /// REPRO: a block whose only changed line is a traceability
+    /// occurrence must still show up in Production/Test/Comment/Doc Pts
+    /// -- `score_content_factors` must not drop `block_points` on the
+    /// floor just because every line in the block was excluded
+    /// (traceability-tagged) and so contributed nothing to the
+    /// weighting denominator.
+    #[test]
+    fn traceability_only_block_still_reconciles_to_added_points() {
+        let (cs, cx, test_m, excl_m, weights) = (
+            CommentStyleTable::built_in(),
+            ComplexityStyleTable::built_in(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            ExcludeMatcher::new(&[]).unwrap(),
+            EffortWeights::default(),
+        );
+        let tags = CompiledTagPatterns::new(&["REQ-\\d+".to_string()]).unwrap();
+        let d = diff(&[
+            "diff --git a/f.c b/f.c",
+            "new file mode 100644",
+            "--- /dev/null",
+            "+++ b/f.c",
+            "@@ -0,0 +1,1 @@",
+            "+// REQ-42",
+        ]);
+        let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        assert!(summary.added_points > 0.0, "a brand-new line must score Added Points");
+        let by_artifact_total = summary.by_artifact.production
+            + summary.by_artifact.test
+            + summary.by_artifact.comment
+            + summary.by_artifact.doc;
+        assert!(
+            (by_artifact_total - summary.added_points).abs() < 1e-9,
+            "Production {} + Test {} + Comment {} + Doc {} = {} should equal Added Points {} \
+             even when the block's only line was excluded as a traceability occurrence",
+            summary.by_artifact.production,
+            summary.by_artifact.test,
+            summary.by_artifact.comment,
+            summary.by_artifact.doc,
+            by_artifact_total,
+            summary.added_points,
         );
     }
 }

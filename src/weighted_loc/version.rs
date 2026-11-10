@@ -24,4 +24,28 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// migration-style rename plus a local import-path touch-up) now credits
 /// its untouched majority as `Bucket::Move` too (`summary.rs`'s Step D2),
 /// instead of that content being invisible to every move-aware figure.
-pub(crate) const ALGORITHM_VERSION: u32 = 3;
+/// Bumped to 4: Production/Test/Comment/Doc Pts (`by_artifact`) are no
+/// longer an independent `content_factor * line_units` measurement --
+/// each block now routes its own share of its already-computed
+/// bucket-weighted points (the same number folded into `added_points`,
+/// so `bucket_move` and every other bucket/complexity discount now
+/// applies here too) across the four categories, strictly partitioning
+/// `added_points` (`Production + Test + Comment + Doc == Added Points`,
+/// modulo float epsilon). `removed_points` is unaffected (Option A:
+/// stays one flat, unsplit scalar). See `summary.rs`'s module doc and
+/// `docs/ideation_production_test_from_added_points.md`'s "Resolved
+/// direction".
+/// Bumped to 5: fixes a bug in version 4's own partition guarantee --
+/// `score_content_factors` dropped a block's entire
+/// `block_added_points` share from Production/Test/Comment/Doc whenever
+/// every changed line in that block was excluded as a traceability
+/// occurrence (the exclusion also zeroed `total_weighted`, the split's
+/// denominator, triggering an early return with nothing folded into
+/// `by_artifact` at all). Excluded lines are now still counted toward
+/// Production/Test like ordinary code -- only Comment/Doc exclusion is
+/// preserved, since that's what prevents a tagged comment line from
+/// being double-charged. A version-4-stamped cache entry computed
+/// before this fix reports Production + Test + Comment + Doc short of
+/// Added Points on any PR with such a block; the version bump forces
+/// those entries to be recomputed instead of silently reused.
+pub(crate) const ALGORITHM_VERSION: u32 = 5;

@@ -275,6 +275,97 @@ pub(super) fn open_prs_legend() -> Vec<String> {
     legend_lines("Legend (Open/WIP PRs):", &open_prs_legend_columns())
 }
 
+/// HTML-only combined legend covering both the Detailed LOC Report table
+/// and the separate Open/WIP PRs table in one "Legend" sub-section,
+/// instead of rendering `report_legend_columns`/`open_prs_legend_columns`
+/// back to back as two near-identical tables -- the two tables share
+/// almost every column (same `main_table_headers` shape, just a
+/// merged/closed vs. open-only row set), so one legend describing both,
+/// with the few genuinely different entries (Merged On, PR State) and
+/// Report-only entries (Delivered/Closed summary columns, Weighted
+/// Change Score) called out explicitly, is both shorter and less
+/// repetitive than duplicating the shared entries verbatim. CSV/JSON/
+/// Markdown/XLSX/plain-table still render the two separate legends via
+/// `report_legend_columns`/`open_prs_legend_columns` directly -- this is
+/// additive, not a replacement for those.
+pub(super) fn report_and_open_prs_legend_columns() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "Row types",
+            "a PR row (Detailed LOC Report table) is one matched pull request; an OpenPr row (separate Open/WIP PRs table) is one still-open pull request. A File/OpenFile row (only with --file-details) is one file changed within the PR above it; subtotal sums a user's rows within one repo (omitted when the user only has activity in a single repo, since it would then be identical to their TOTAL row); TOTAL sums a user across all repos; GRAND TOTAL sums every user.",
+        ),
+        (
+            "S.No",
+            "a per-user serial number, restarting at 1 for each new user and incrementing on PR/OpenPr rows only -- File/OpenFile/subtotal/total/grand_total rows leave this blank, since they aren't a PR entry in their own right.",
+        ),
+        (
+            "User",
+            "the PR/file author, or \"GRAND TOTAL\" on the final row.",
+        ),
+        (
+            "Title / File",
+            "the PR title (PR/OpenPr rows) or the changed file's path (File/OpenFile rows). On PR/OpenPr rows, this cell is itself a hyperlink straight through to the PR on Bitbucket -- there is no separate \"PR #\"/\"PR Link\" column.",
+        ),
+        (
+            "File Status",
+            "how the file changed: added, modified, removed, etc. (File/OpenFile rows only). Omitted entirely when a table has no File/OpenFile rows (--file-details wasn't used), rather than showing it blank on every row.",
+        ),
+        (
+            "Merged On",
+            "Detailed LOC Report table: the date the PR merged, YYYY-MM-DD (blank for closed PRs, which never merged). Open/WIP PRs table: the PR's last-updated date instead -- an open PR has no merge date yet, so this is the closest equivalent Bitbucket exposes.",
+        ),
+        (
+            "PR State",
+            "Detailed LOC Report table: \"merged\" or \"closed\" (declined). Open/WIP PRs table: always \"open\" (every row in that table already is).",
+        ),
+        (
+            "Lines Added / Lines Removed",
+            "lines added/removed by this row (full diffstat). On Detailed LOC Report summary rows, total effort (merged + closed) combined.",
+        ),
+        ("Lines Net", "Lines Added minus Lines Removed."),
+        (
+            "Total Change",
+            "Lines Added plus Lines Removed — diff volume regardless of direction.",
+        ),
+        (
+            "Added (New Files) / Removed (New Files)",
+            "the subset of Lines Added/Removed that came from brand-new files. On the Detailed LOC Report table this is merged-only; blank unless computed.",
+        ),
+        (
+            "Added (Modified Files) / Removed (Modified Files)",
+            "the subset from edits to pre-existing files. New + Modified always sum back to Lines Added/Removed. On the Detailed LOC Report table this is merged-only; blank unless computed.",
+        ),
+        (
+            "Added (Test) / Removed (Test)",
+            "the subset of Lines Added/Removed in files matching a test-file pattern (test_file_patterns in config, or a built-in default covering common test-naming/test-directory conventions). Independent of the New/Modified split above. On the Detailed LOC Report table this is merged-only; blank unless computed.",
+        ),
+        (
+            "Added (Production) / Removed (Production)",
+            "the complement of Added/Removed (Test): everything not matching a test-file pattern. Test + Production always sum back to Lines Added/Removed. On the Detailed LOC Report table this is merged-only; blank unless computed.",
+        ),
+        (
+            "Comment/Source/Blank Lines Added/Removed",
+            "--line-stats line classification (independent counters, not nested under New/Modified); blank unless --line-stats is used. On the Detailed LOC Report table this is merged-only.",
+        ),
+        (
+            "Delivered (Merged) PRs/Lines Added/Removed/Net/Total Change",
+            "Detailed LOC Report table only, on subtotal/total/grand_total rows: the merged-only subset of the headline PRs/Lines columns -- code that actually shipped. Not applicable to the Open/WIP PRs table (nothing there has shipped yet).",
+        ),
+        (
+            "Closed PRs/Lines Added/Removed/Net/Total Change",
+            "Detailed LOC Report table only, on subtotal/total/grand_total rows: the closed-only subset of the headline PRs/Lines columns -- PRs raised but declined. Delivered + Closed always sums back to the headline. Not applicable to the Open/WIP PRs table.",
+        ),
+        (
+            "Weighted Change Score Added / Removed / Status",
+            "Detailed LOC Report table only, optional (--weighted-loc): a heuristic, lexical weighting of this PR's added/removed lines -- see the dedicated \"Legend (Weighted Change Score)\" block below for the full caveat, unit, and provenance. The Open/WIP PRs table never scores weighted-loc at all.",
+        ),
+        (
+            "Repo",
+            "the repository slug, or \"TOTAL\" on a user's across-repo row. Trails the table.",
+        ),
+    ]
+}
+
 /// (column label, description) pairs for the optional "LOC Velocity"
 /// pivot sheet/section (see `loc_velocity_stats::build_loc_velocity_rows`,
 /// CLI `--bucket` feature): one row per user, four columns (PRs Opened /
@@ -357,12 +448,18 @@ pub(super) fn churn_legend_columns() -> Vec<(&'static str, &'static str)> {
 /// table section this breakdown supplements.
 pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
     vec![
+        // XLSX (`write_xlsx_plain_lines`, no `<h4>` heading mechanism of its
+        // own) dumps this vec verbatim as its first lines, so this label
+        // stays the literal first entry for that renderer; HTML instead
+        // supplies its own "How to read this table" `<h4>` and skips this
+        // entry (see `render_weighted_loc_breakdown_html`), since baking the
+        // label into the first bullet would duplicate the heading.
         "How to read this table:".to_string(),
-        "  Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
-        "  Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
-        "  Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
-        "  Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
-        "  Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
+        "Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
+        "Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
+        "Production/Test/Comment/Doc/Traceability Pts are a SEPARATE split by content type, on an independent axis -- they do not sum to Added minus Removed.".to_string(),
+        "Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
+        "Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
     ]
 }
 
@@ -388,8 +485,8 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'static str)> {
     vec![
         (
-            "PR # / PR State / User / Repo",
-            "which PR this breakdown is for, its state (\"merged\" or \"closed\"), who authored it, and which repo it's in -- or \"GRAND TOTAL\" (these four columns blank) on the final row summing every PR shown.",
+            "Title / User / Repo",
+            "which PR this breakdown is for (the title cell is itself a hyperlink straight through to the PR on Bitbucket), who authored it, and which repo it's in -- or \"GRAND TOTAL\" (User and Repo blank) on the final row summing every PR shown in this table. This table's own heading (\"Merged PRs\"/\"Closed PRs\") already tells you every row's state, so there is no separate PR State column here.",
         ),
         (
             "Production / Test Pts",

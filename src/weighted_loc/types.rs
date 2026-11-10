@@ -13,7 +13,10 @@ use std::collections::HashMap;
 /// `WEIGHTED_LOC_PLAN_UPDATED.md`'s "Discrete bucket weights" and
 /// complexity-multiplier tables for the values below; `Default` matches
 /// those tables exactly so an absent `effort_weights:` config section
-/// reproduces the documented design.
+/// reproduces the documented design -- with one deliberate deviation:
+/// `bucket_move` (see its own doc) was retuned below `bucket_low` after
+/// the design doc's original 0.2 proved to outweigh a trivial edit,
+/// contradicting "moved/reused content is the cheapest kind of change".
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct EffortWeights {
@@ -26,6 +29,9 @@ pub struct EffortWeights {
     pub bucket_high: f64,
     /// Weight applied to the *reused* portion of a whole-PR move match
     /// (Phase 5), distinct from the edit-fraction buckets above.
+    /// Deliberately kept *below* `bucket_low`: moved/renamed content is
+    /// not new work, and should always score cheaper than even a
+    /// trivially-edited line, not just cheaper than `bucket_high`/`bucket_new`.
     pub bucket_move: f64,
     /// Weight for content with no match anywhere (new-side leftover with
     /// no acceptable move candidate).
@@ -63,8 +69,15 @@ pub struct EffortWeights {
     /// Substantive tokens per one "size unit" (a `ChangeUnit`'s
     /// `size_units` is its token count divided by this).
     pub tokens_per_unit: f64,
-    // Content-type factors (Phase 7), multiplied into a `ChangeUnit`'s
-    // score alongside its bucket weight and complexity multiplier.
+    // Content-type factors (Phase 7). As of `ALGORITHM_VERSION` 4,
+    // Production/Test Pts are routed from a block's already-computed
+    // bucket-weighted points (see `summary.rs`'s `score_content_factors`
+    // doc comment), not multiplied by a separate factor, so
+    // `factor_production`/`factor_test` are currently **dead config**:
+    // still accepted/serialized for config-schema compatibility, but
+    // have no effect on any score. `factor_comment`/`factor_doc` remain
+    // live -- they now act as *relative* split-weights over a block's
+    // bucket-weighted points rather than an absolute per-line score.
     pub factor_production: f64,
     pub factor_test: f64,
     /// NOT 0.3 -- the design doc explicitly removes the old blanket
@@ -96,7 +109,7 @@ impl Default for EffortWeights {
             bucket_medium_low: 0.4,
             bucket_medium_high: 0.7,
             bucket_high: 1.0,
-            bucket_move: 0.2,
+            bucket_move: 0.1,
             bucket_new: 1.0,
             threshold_low: 0.2,
             threshold_medium_low: 0.5,
@@ -429,8 +442,15 @@ pub(crate) struct CategoryTotals {
     pub unit_count: u64,
 }
 
-/// Points broken out by content type (Phase 7), independent of the
-/// `Bucket`/complexity breakdowns above.
+/// Points broken out by content type (Phase 7). `traceability` is an
+/// independent add-on, not folded into `added_points`/`removed_points`.
+/// `production`/`test`/`comment`/`doc` are **not** independent of the
+/// `Bucket`/complexity breakdown above (`ALGORITHM_VERSION` 4 onward):
+/// each strictly partitions the same block's already-computed
+/// bucket-weighted points, so they sum back to `added_points` exactly
+/// (modulo float epsilon) -- see `summary.rs`'s `score_content_factors`
+/// doc comment and `docs/ideation_production_test_from_added_points.md`'s
+/// "Resolved direction".
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[allow(dead_code)] // populated alongside Phase 7
 pub(crate) struct ArtifactTotals {

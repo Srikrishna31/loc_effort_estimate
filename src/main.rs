@@ -24,6 +24,7 @@ mod rows;
 mod scan;
 mod stats;
 mod summarize;
+mod webtemplates;
 mod weighted_loc;
 mod weighted_loc_detail;
 

@@ -487,377 +487,6 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Shared `<head>`/`<body>` opener for all three HTML pages (board,
-/// history, trends) -- same look as before the pages split, just
-/// parameterized on title. Colors are all CSS custom properties (`var(--
-/// ...)`), with a `:root[data-theme="dark"]` override block and a
-/// synchronous head `<script>` that applies a saved (`localStorage`,
-/// same `bb_loc_report_theme` key the CLI's own HTML report uses -- see
-/// `emit::html::HTML_HEAD` -- though the two never actually share
-/// `localStorage` since this is served over HTTP and that one is a local
-/// file) or OS-preferred theme before paint, exactly mirroring
-/// `emit::html::HTML_HEAD`'s own approach (down to the dark-palette
-/// values) for one consistent dark-mode feel across both surfaces. The
-/// toggle button itself is NOT emitted here -- each page pushes
-/// `THEME_TOGGLE_BUTTON` right after its own `<h1>` and
-/// `THEME_TOGGLE_SCRIPT` right before `</body>` (see those two
-/// constants), since `html_head` only covers `<head>` plus the opening
-/// `<body>` tag.
-fn html_head(title: &str) -> String {
-    format!(
-        "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{title}</title>\n\
-         <style>\n\
-         \x20 :root {{\n\
-         \x20   --bg: #fff; --fg: #222; --border: #ccc; --th-bg: #eee;\n\
-         \x20   --card-bg: #fafafa; --accent: #1F4E79; --accent-hover: #163A5C;\n\
-         \x20   --accent-fg: #fff; --link: #0563C1;\n\
-         \x20 }}\n\
-         \x20 :root[data-theme=\"dark\"] {{\n\
-         \x20   --bg: #15191e; --fg: #dcdfe3; --border: #3a4049; --th-bg: #232933;\n\
-         \x20   --card-bg: #1e2530; --accent: #3f7cc9; --accent-hover: #5a94db;\n\
-         \x20   --accent-fg: #0b0e12; --link: #7FB8FF;\n\
-         \x20 }}\n\
-         \x20 body {{ font-family: sans-serif; background-color: var(--bg); color: var(--fg); }}\n\
-         \x20 table {{ border-collapse: collapse; }}\n\
-         \x20 th, td {{ border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: nowrap; }}\n\
-         \x20 th {{ background: var(--th-bg); }}\n\
-         \x20 a {{ color: var(--link); }}\n\
-         \x20 input[type=text] {{ width: 100%; box-sizing: border-box; background-color: var(--bg); color: var(--fg); border: 1px solid var(--border); }}\n\
-         \x20 button#theme-toggle {{\n\
-         \x20   background-color: var(--accent); color: var(--accent-fg); border: none;\n\
-         \x20   cursor: pointer; padding: 0.4em 0.9em; border-radius: 20px; font-size: 0.85em;\n\
-         \x20   font-family: inherit;\n\
-         \x20 }}\n\
-         \x20 button#theme-toggle:hover {{ background-color: var(--accent-hover); }}\n\
-         \x20 th .col-label {{ cursor: pointer; }}\n\
-         \x20 th .col-label:hover {{ text-decoration: underline; }}\n\
-         \x20 th .sort-arrow {{ font-size: 0.8em; }}\n\
-         \x20 tr.filter-row th {{ font-weight: normal; background-color: var(--bg); padding: 2px 6px; }}\n\
-         \x20 .filter-btn {{ cursor: pointer; border: 1px solid var(--border); background: var(--card-bg); border-radius: 3px; font-size: 0.75em; padding: 1px 6px; color: var(--fg); }}\n\
-         \x20 .filter-btn:hover {{ background-color: var(--th-bg); }}\n\
-         \x20 .filter-btn.filter-active {{ background-color: var(--accent); color: var(--accent-fg); border-color: var(--accent); }}\n\
-         \x20 .filter-panel {{ position: fixed; z-index: 10; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); padding: 0.6em; min-width: 180px; max-width: 280px; }}\n\
-         \x20 .filter-panel input[type=\"text\"] {{ width: 100%; box-sizing: border-box; margin-bottom: 0.4em; padding: 3px 5px; background-color: var(--bg); color: var(--fg); border: 1px solid var(--border); }}\n\
-         \x20 .filter-panel .filter-controls {{ display: flex; justify-content: space-between; font-size: 0.8em; margin-bottom: 0.4em; }}\n\
-         \x20 .filter-panel .filter-controls a {{ color: var(--link); text-decoration: none; cursor: pointer; }}\n\
-         \x20 .filter-panel .filter-controls a:hover {{ text-decoration: underline; }}\n\
-         \x20 .filter-panel .filter-list {{ max-height: 220px; overflow-y: auto; margin-bottom: 0.4em; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0.3em 0; }}\n\
-         \x20 .filter-panel .filter-list label {{ display: block; font-weight: normal; white-space: nowrap; padding: 2px 0; font-size: 0.9em; }}\n\
-         \x20 .filter-panel .filter-actions {{ display: flex; justify-content: flex-end; gap: 0.4em; }}\n\
-         \x20 .filter-panel .filter-actions button {{ font-size: 0.8em; padding: 3px 10px; cursor: pointer; }}\n\
-         \x20 @media print {{ .filter-btn, tr.filter-row {{ display: none; }} }}\n\
-         </style>\n\
-         <script>\n\
-         \x20 (function () {{\n\
-         \x20   try {{\n\
-         \x20     var saved = localStorage.getItem('bb_loc_report_theme');\n\
-         \x20     var theme = saved || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');\n\
-         \x20     document.documentElement.setAttribute('data-theme', theme);\n\
-         \x20   }} catch (e) {{}}\n\
-         \x20 }})();\n\
-         </script>\n\
-         </head>\n<body>\n"
-    )
-}
-
-/// The dark/light switch markup -- pushed right after each page's own
-/// `<h1>` (board/history/trends all call this the same way). See
-/// `THEME_TOGGLE_SCRIPT` for its click wiring and `html_head`'s doc
-/// comment for why the theme-detection script lives there instead.
-const THEME_TOGGLE_BUTTON: &str =
-    "<p><button type=\"button\" id=\"theme-toggle\" aria-pressed=\"false\">Dark mode</button></p>\n";
-
-/// Companion to `THEME_TOGGLE_BUTTON`: syncs the button's label to
-/// whatever theme `html_head`'s own head script already applied on load,
-/// then flips `data-theme` and persists the choice on click -- same
-/// shape as `emit::html::THEME_TOGGLE_SCRIPT`.
-const THEME_TOGGLE_SCRIPT: &str = "<script>\n\
-     (function () {\n\
-     \x20 var KEY = 'bb_loc_report_theme';\n\
-     \x20 var btn = document.getElementById('theme-toggle');\n\
-     \x20 if (!btn) return;\n\
-     \x20 function label(theme) { return theme === 'dark' ? 'Light mode' : 'Dark mode'; }\n\
-     \x20 function apply(theme) {\n\
-     \x20   document.documentElement.setAttribute('data-theme', theme);\n\
-     \x20   btn.textContent = label(theme);\n\
-     \x20   btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');\n\
-     \x20 }\n\
-     \x20 apply(document.documentElement.getAttribute('data-theme') || 'light');\n\
-     \x20 btn.addEventListener('click', function () {\n\
-     \x20   var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';\n\
-     \x20   try { localStorage.setItem(KEY, next); } catch (e) {}\n\
-     \x20   apply(next);\n\
-     \x20 });\n\
-     })();\n\
-     </script>\n";
-
-/// Click-to-sort column headers plus per-column value-checklist filters
-/// for every `table.data-table` on the page -- the dashboard's
-/// counterpart of `emit::html::TABLE_CONTROLS_SCRIPT` (same UI/behavior,
-/// deliberately re-implemented here rather than shared: this module has
-/// never depended on `emit::*` -- see `render_table`'s doc comment).
-/// Trimmed down from the CLI version: no `recomputeGrandTotals`/
-/// `isGrandTotalRow` machinery, since no dashboard table has a GRAND
-/// TOTAL (or any other aggregate) row to keep live -- every row here is
-/// one PR/bucket record, not a rollup.
-///
-/// Sorting: clicking a column's label toggles ascending/descending
-/// (numeric compare when every visible cell in the column parses as a
-/// number, else locale-aware text compare); clicking a different column
-/// resets the previous one's arrow.
-///
-/// Filtering: each column gets its own `.filter-btn` opening a
-/// `.filter-panel` checklist of every distinct value currently in that
-/// column (search box, Select all/Clear, Apply/Cancel); a row is hidden
-/// the moment any column's active filter excludes its value, filters
-/// across columns compose with AND. The panel is appended to `<body>`
-/// and `position: fixed` from the button's own screen coordinates so it
-/// is never clipped by the table's own scroll box.
-const TABLE_CONTROLS_SCRIPT: &str = r#"<script>
-(function () {
-  function cellText(td) {
-    return td ? (td.textContent || '').trim() : '';
-  }
-
-  function parseNumeric(s) {
-    if (s === '') return NaN;
-    var t = s.replace(/[,%]/g, '').trim();
-    if (t === '' || t === '-') return NaN;
-    return Number(t);
-  }
-
-  function closePanel(panel) {
-    if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
-  }
-
-  function enhanceTable(table) {
-    var thead = table.tHead;
-    var tbody = table.tBodies[0];
-    if (!thead || !tbody || !thead.rows.length) return;
-    var headerRow = thead.rows[0];
-    var ncols = headerRow.cells.length;
-    var filters = new Array(ncols).fill(null); // null = no active filter (all values pass)
-    var sortState = { col: -1, ascending: true };
-    var activePanel = null;
-    var activeBtn = null;
-
-    function bodyRows() {
-      return Array.prototype.slice.call(tbody.rows);
-    }
-
-    function applyFilters() {
-      bodyRows().forEach(function (row) {
-        var visible = true;
-        for (var c = 0; c < ncols; c++) {
-          if (filters[c] !== null && !filters[c].has(cellText(row.cells[c]))) {
-            visible = false;
-            break;
-          }
-        }
-        row.style.display = visible ? '' : 'none';
-      });
-    }
-
-    function sortByColumn(col, ascending) {
-      var rows = bodyRows();
-      var numeric = rows.every(function (r) {
-        var t = cellText(r.cells[col]);
-        return t === '' || !isNaN(parseNumeric(t));
-      });
-      rows.sort(function (a, b) {
-        var ta = cellText(a.cells[col]);
-        var tb = cellText(b.cells[col]);
-        var cmp;
-        if (numeric) {
-          var na = parseNumeric(ta);
-          var nb = parseNumeric(tb);
-          if (isNaN(na)) na = -Infinity;
-          if (isNaN(nb)) nb = -Infinity;
-          cmp = na - nb;
-        } else {
-          cmp = ta.localeCompare(tb, undefined, { numeric: true, sensitivity: 'base' });
-        }
-        return ascending ? cmp : -cmp;
-      });
-      rows.forEach(function (r) {
-        tbody.appendChild(r);
-      });
-    }
-
-    function closeActivePanel() {
-      if (activePanel) {
-        closePanel(activePanel);
-        activePanel = null;
-      }
-      if (activeBtn) {
-        activeBtn.setAttribute('aria-expanded', 'false');
-        activeBtn = null;
-      }
-    }
-
-    function openFilterPanel(col, btn) {
-      if (activeBtn === btn) {
-        closeActivePanel();
-        return;
-      }
-      closeActivePanel();
-
-      var values = {};
-      bodyRows().forEach(function (row) {
-        values[cellText(row.cells[col])] = true;
-      });
-      var uniq = Object.keys(values).sort(function (a, b) {
-        return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-      });
-      var current = filters[col];
-
-      var panel = document.createElement('div');
-      panel.className = 'filter-panel';
-
-      var search = document.createElement('input');
-      search.type = 'text';
-      search.placeholder = 'Search values...';
-      panel.appendChild(search);
-
-      var controls = document.createElement('div');
-      controls.className = 'filter-controls';
-      var selectAll = document.createElement('a');
-      selectAll.textContent = 'Select all';
-      var clearAll = document.createElement('a');
-      clearAll.textContent = 'Clear';
-      controls.appendChild(selectAll);
-      controls.appendChild(clearAll);
-      panel.appendChild(controls);
-
-      var list = document.createElement('div');
-      list.className = 'filter-list';
-      panel.appendChild(list);
-
-      var entries = uniq.map(function (v) {
-        var label = document.createElement('label');
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = current === null || current.has(v);
-        label.appendChild(cb);
-        label.appendChild(document.createTextNode(' ' + (v === '' ? '(blank)' : v)));
-        list.appendChild(label);
-        return { cb: cb, value: v, label: label };
-      });
-
-      search.addEventListener('input', function () {
-        var q = search.value.toLowerCase();
-        entries.forEach(function (e) {
-          e.label.style.display = e.value.toLowerCase().indexOf(q) === -1 ? 'none' : '';
-        });
-      });
-      selectAll.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        entries.forEach(function (e) {
-          if (e.label.style.display !== 'none') e.cb.checked = true;
-        });
-      });
-      clearAll.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        entries.forEach(function (e) {
-          if (e.label.style.display !== 'none') e.cb.checked = false;
-        });
-      });
-
-      var actions = document.createElement('div');
-      actions.className = 'filter-actions';
-      var apply = document.createElement('button');
-      apply.type = 'button';
-      apply.textContent = 'Apply';
-      var cancel = document.createElement('button');
-      cancel.type = 'button';
-      cancel.textContent = 'Cancel';
-      actions.appendChild(cancel);
-      actions.appendChild(apply);
-      panel.appendChild(actions);
-
-      apply.addEventListener('click', function () {
-        var checked = entries.filter(function (e) { return e.cb.checked; }).map(function (e) { return e.value; });
-        filters[col] = checked.length === uniq.length ? null : new Set(checked);
-        btn.classList.toggle('filter-active', filters[col] !== null);
-        applyFilters();
-        closeActivePanel();
-      });
-      cancel.addEventListener('click', function () {
-        closeActivePanel();
-      });
-
-      document.body.appendChild(panel);
-      var btnRect = btn.getBoundingClientRect();
-      var panelRect = panel.getBoundingClientRect();
-      var left = btnRect.left;
-      if (left + panelRect.width > window.innerWidth - 8) {
-        left = Math.max(8, window.innerWidth - panelRect.width - 8);
-      }
-      var top = btnRect.bottom + 4;
-      if (top + panelRect.height > window.innerHeight - 8) {
-        top = Math.max(8, btnRect.top - panelRect.height - 4);
-      }
-      panel.style.left = left + 'px';
-      panel.style.top = top + 'px';
-      btn.setAttribute('aria-expanded', 'true');
-      activePanel = panel;
-      activeBtn = btn;
-    }
-
-    var filterRow = document.createElement('tr');
-    filterRow.className = 'filter-row';
-
-    Array.prototype.forEach.call(headerRow.cells, function (th, col) {
-      var label = document.createElement('span');
-      label.className = 'col-label';
-      label.textContent = th.textContent;
-      var arrow = document.createElement('span');
-      arrow.className = 'sort-arrow';
-      th.textContent = '';
-      th.appendChild(label);
-      th.appendChild(arrow);
-      label.addEventListener('click', function () {
-        var ascending = sortState.col === col ? !sortState.ascending : true;
-        sortState = { col: col, ascending: ascending };
-        sortByColumn(col, ascending);
-        Array.prototype.forEach.call(headerRow.cells, function (c) {
-          var a = c.querySelector('.sort-arrow');
-          if (a) a.textContent = '';
-        });
-        arrow.textContent = ascending ? ' \u25B2' : ' \u25BC';
-      });
-
-      var filterCell = document.createElement('th');
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'filter-btn';
-      btn.textContent = '\u25BC Filter';
-      btn.setAttribute('aria-expanded', 'false');
-      btn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        openFilterPanel(col, btn);
-      });
-      filterCell.appendChild(btn);
-      filterRow.appendChild(filterCell);
-    });
-
-    thead.appendChild(filterRow);
-
-    document.addEventListener('click', function (ev) {
-      if (activePanel && !activePanel.contains(ev.target)) {
-        closeActivePanel();
-      }
-    });
-    window.addEventListener('scroll', function () {
-      if (activePanel) closeActivePanel();
-    }, true);
-  }
-
-  Array.prototype.forEach.call(document.querySelectorAll('table.data-table'), enhanceTable);
-})();
-</script>
-"#;
-
 /// Server-rendered table -- same column set as `GET /api/prs`, styled
 /// close to `emit/html.rs`'s existing report tables for visual
 /// consistency even though this is a different renderer (no shared code:
@@ -986,12 +615,13 @@ const REFRESH_SCRIPT: &str = "<script>\n\
 /// 'open'` rows (see `dashboard_html`). Includes the Refresh button;
 /// links to `/history` for merged/closed.
 fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
-    let mut out = html_head("Dashboard");
+    let mut out = crate::webtemplates::HeadTemplate::render_static("Dashboard");
+    out.push_str("<body>\n");
     out.push_str(&format!(
         "<h1>Dashboard -- {}</h1>\n",
         html_escape(workspace)
     ));
-    out.push_str(THEME_TOGGLE_BUTTON);
+    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
     out.push_str("<p><a href=\"/history\">View merged/closed history &rarr;</a> | \
          <a href=\"/trends\">View monthly trends &rarr;</a></p>\n");
     out.push_str(
@@ -1001,8 +631,8 @@ fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
     out.push_str(&render_table(workspace, rows));
     out.push_str(EDIT_SCRIPT);
     out.push_str(REFRESH_SCRIPT);
-    out.push_str(THEME_TOGGLE_SCRIPT);
-    out.push_str(TABLE_CONTROLS_SCRIPT);
+    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
+    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
     out.push_str("</body>\n</html>\n");
     out
 }
@@ -1016,12 +646,13 @@ fn render_history_html(
     state_filter: Option<&str>,
     rows: &[DashboardPrRow],
 ) -> String {
-    let mut out = html_head("PR History");
+    let mut out = crate::webtemplates::HeadTemplate::render_static("PR History");
+    out.push_str("<body>\n");
     out.push_str(&format!(
         "<h1>PR History -- {}</h1>\n",
         html_escape(workspace)
     ));
-    out.push_str(THEME_TOGGLE_BUTTON);
+    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
     out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
     out.push_str("<p>Filter: ");
     for (label, href) in [
@@ -1043,8 +674,8 @@ fn render_history_html(
     out.push_str("</p>\n");
     out.push_str(&render_table(workspace, rows));
     out.push_str(EDIT_SCRIPT);
-    out.push_str(THEME_TOGGLE_SCRIPT);
-    out.push_str(TABLE_CONTROLS_SCRIPT);
+    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
+    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
     out.push_str("</body>\n</html>\n");
     out
 }
@@ -1067,12 +698,13 @@ fn render_trends_html(
     loc: &[LocTrendRow],
     bucket: Bucket,
 ) -> String {
-    let mut out = html_head("Monthly Trends");
+    let mut out = crate::webtemplates::HeadTemplate::render_static("Monthly Trends");
+    out.push_str("<body>\n");
     out.push_str(&format!(
         "<h1>Monthly Trends -- {}</h1>\n",
         html_escape(workspace)
     ));
-    out.push_str(THEME_TOGGLE_BUTTON);
+    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
     out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
 
     out.push_str(
@@ -1146,7 +778,8 @@ fn render_trends_html(
 
     out.push_str(&render_loc_trends_section(loc, bucket));
 
-    out.push_str(TABLE_CONTROLS_SCRIPT);
+    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
+    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
     out.push_str("</body>\n</html>\n");
     out
 }

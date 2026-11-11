@@ -34,6 +34,7 @@ use super::xlsx_charts::{
     LOC_VELOCITY_CHART_ROW_STRIDE, MONTHLY_TRENDS_CHART_ROW,
 };
 use crate::rows::{Row, RowType};
+use crate::weighted_loc::EffortWeights;
 use anyhow::Result;
 use rust_xlsxwriter::{
     worksheet_range_absolute, Color, ConditionalFormat3ColorScale, ConditionalFormatDataBar,
@@ -58,7 +59,12 @@ const TAB_COLOR_VELOCITY: u32 = 0x2E86AB;
 const TAB_COLOR_CHURN: u32 = 0xC00000;
 const TAB_COLOR_WEIGHTED: u32 = 0x7030A0;
 
-pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()> {
+pub(super) fn write_xlsx(
+    rows: &[Row],
+    outfile: &str,
+    charts: bool,
+    weights: &EffortWeights,
+) -> Result<()> {
     let mut workbook = Workbook::new();
 
     // Header row styling: bold text plus a light fill and a thin border
@@ -176,6 +182,7 @@ pub(super) fn write_xlsx(rows: &[Row], outfile: &str, charts: bool) -> Result<()
         &header_fmt,
         &link_fmt,
         &grand_total_fmt,
+        weights,
     )?;
 
     let worksheet = workbook.add_worksheet();
@@ -862,15 +869,15 @@ fn write_xlsx_coefficients_tables(
     sheet.write_with_format(
         start_row,
         start_col,
-        "Coefficients (Weighted Change Score defaults)",
+        "Coefficients (Weighted Change Score)",
         bold_fmt,
     )?;
     sheet.write(
         start_row + 1,
         start_col,
-        "These are the model's built-in default values -- override any of them via \
-         effort_weights: in config; a report produced with an overridden config will not \
-         match these numbers.",
+        "These are the actual coefficients used to produce this report -- the model's \
+         built-in defaults merged with any effort_weights: override from \
+         report_settings.yaml.",
     )?;
     let mut row = start_row + 3;
     for table in tables {
@@ -1321,6 +1328,7 @@ fn write_weighted_loc_breakdown_sheet(
     header_fmt: &Format,
     link_fmt: &Format,
     grand_total_fmt: &Format,
+    weights: &EffortWeights,
 ) -> Result<()> {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
@@ -1405,7 +1413,7 @@ fn write_weighted_loc_breakdown_sheet(
         legend_row + 2 + weighted_loc_breakdown_legend_columns().len() as u32 + 1,
         24,
         header_fmt,
-        &weighted_loc_coefficients_tables(),
+        &weighted_loc_coefficients_tables(weights),
     )?;
     Ok(())
 }

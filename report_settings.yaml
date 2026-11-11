@@ -66,15 +66,84 @@ modules:
     patterns: ["aeva/**/lidar/**"]
   - name: MBOS Adapter
     patterns: ["aeva/**/mbos/**"]
+  - name: Messages
+    patterns: ["aeva/**/message/**"]
 
-# Partial override of the --weighted-loc scoring model (merged onto its
-# built-in defaults). traceability_tag_patterns are regexes (not globs)
-# searched for as a substring anywhere in comment/doc text; each match
-# scores Traceability Pts instead of 0 (see CACHE.md/report legend for
-# how this feeds the Weighted Change Breakdown). The trailing numeric ID
-# is generalized to \d+ rather than hardcoded to one example number, so
-# every tag of that family is captured, not just a literal match.
+# Full override of the --weighted-loc scoring model (merged onto its
+# built-in defaults -- any key omitted here falls back to
+# EffortWeights::default() in src/weighted_loc/types.rs). This is the
+# single source of truth for the coefficients shown in every report's
+# "Coefficients" reference table/sheet: that table always renders the
+# weights actually resolved for the run (these values merged onto the
+# defaults), never a hardcoded set baked into the binary. All values
+# below currently equal EffortWeights::default() verbatim -- edit a
+# value here to retune scoring without touching code.
 effort_weights:
+  # Stage 1 discrete bucket weights, keyed by edit_fraction (see
+  # threshold_* below for the bucket boundaries).
+  bucket_formatting: 0.0
+  bucket_low: 0.15
+  bucket_medium_low: 0.4
+  bucket_medium_high: 0.7
+  bucket_high: 1.0
+  # Weight applied to the reused portion of a whole-PR move match.
+  # Deliberately kept below bucket_low: moved/renamed content is not new
+  # work and should always score cheaper than even a trivially-edited line.
+  bucket_move: 0.1
+  # Weight for content with no match anywhere (new-side leftover with no
+  # acceptable move candidate).
+  bucket_new: 1.0
+  # edit_fraction upper bounds separating the buckets above; must be
+  # strictly increasing.
+  threshold_low: 0.2
+  threshold_medium_low: 0.5
+  threshold_medium_high: 0.8
+
+  # Stage 2 whole-PR move detection.
+  # Maximum bidirectional edit_fraction for an approximate-match candidate
+  # pair to be accepted as a move (exact-hash moves are always accepted).
+  move_match_threshold: 0.3
+  # Minimum substantive token count for a leftover span to be considered
+  # for move-matching at all.
+  move_min_tokens: 10
+  # Minimum distinct substantive token values a leftover span must contain
+  # to be considered for move-matching.
+  move_min_distinct_tokens: 3
+  # Cap on total candidate-pair comparisons during move matching.
+  move_candidate_budget: 50000
+
+  # Stage 3 complexity multiplier, applied on top of a ChangeUnit's
+  # bucket weight.
+  complexity_plain: 1.0
+  complexity_branch: 1.3
+  complexity_nested: 1.6
+  # Upper bound any computed complexity multiplier is clamped to.
+  complexity_cap: 1.6
+  # Substantive tokens per one "size unit".
+  tokens_per_unit: 10.0
+
+  # Content-type factors. factor_production/factor_test are currently
+  # dead config (kept for schema compatibility, no effect on scoring);
+  # factor_comment/factor_doc act as relative split-weights over a
+  # block's bucket-weighted points.
+  factor_production: 1.0
+  factor_test: 1.0
+  factor_comment: 1.0
+  factor_doc: 1.0
+  factor_blank: 0.0
+  # Weight applied to old-side content with no reuse/move match anywhere
+  # (pure deletions).
+  removed_content_weight: 0.3
+
+  # Traceability: points awarded per traceability-tag occurrence, and the
+  # regexes (not globs) identifying a tag, searched for as a substring
+  # anywhere in comment/doc text; each match scores Traceability Pts
+  # instead of 0 (see CACHE.md/report legend for how this feeds the
+  # Weighted Change Breakdown). The trailing numeric ID is generalized to
+  # \d+ rather than hardcoded to one example number, so every tag of that
+  # family is captured, not just a literal match. An empty list disables
+  # traceability scoring entirely.
+  traceability_weight: 1.0
   traceability_tag_patterns:
     - "MPB_SWUnitVer_\\d+"
     - "MPB-SWDES-\\d+"

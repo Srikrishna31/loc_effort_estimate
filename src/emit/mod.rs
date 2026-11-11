@@ -20,10 +20,17 @@ mod xlsx_charts;
 use crate::cli::OutputFormat;
 use crate::progress::status;
 use crate::rows::Row;
+use crate::weighted_loc::EffortWeights;
 use anyhow::Result;
 use std::fs;
 
-pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool) -> Result<()> {
+pub fn emit(
+    rows: &[Row],
+    fmt: OutputFormat,
+    outfile: Option<&str>,
+    charts: bool,
+    weights: &EffortWeights,
+) -> Result<()> {
     match fmt {
         OutputFormat::Xlsx => {
             // `cli::resolve_output_format` only ever returns `Xlsx` when
@@ -32,7 +39,7 @@ pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool
             let Some(path) = outfile else {
                 unreachable!("xlsx format implies an outfile");
             };
-            xlsx::write_xlsx(rows, path, charts)?;
+            xlsx::write_xlsx(rows, path, charts, weights)?;
             status(&format!("Written to {path}"));
         }
         OutputFormat::Json => {
@@ -52,7 +59,7 @@ pub fn emit(rows: &[Row], fmt: OutputFormat, outfile: Option<&str>, charts: bool
             write_text(&text, outfile)?;
         }
         OutputFormat::Html => {
-            let text = html::render_html(rows, charts);
+            let text = html::render_html(rows, charts, weights);
             write_text(&text, outfile)?;
         }
     }

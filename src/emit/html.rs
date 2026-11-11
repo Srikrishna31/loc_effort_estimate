@@ -24,6 +24,7 @@ use super::shared::{
     weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
+use crate::weighted_loc::EffortWeights;
 
 /// True for any row belonging to the Report table proper (see
 /// `markdown::is_report_row`'s mirror in this renderer).
@@ -785,29 +786,23 @@ fn html_coefficients_table(
     out
 }
 
-/// Renders the "Coefficients (Weighted Change Score defaults)" reference
-/// as one small sub-table per weight category, instead of the dense
+/// Renders the "Coefficients (Weighted Change Score)" reference as one
+/// small sub-table per weight category, instead of the dense
 /// pipe-separated paragraph CSV/Markdown render for the same reference
 /// (XLSX also now uses a tabular form, via `legend::weighted_loc_coefficients_tables`)
 /// -- each table's own narrow column set (Bucket/
 /// Weight/Applies When, etc.) is far faster to scan than one long run-on
-/// line. Reads `EffortWeights::default()` directly rather than reusing
-/// `legend::weighted_loc_coefficients_tables`'s data, so the
-/// numbers must be kept in sync by hand if that struct's defaults change
-/// -- both ultimately read off the same `Default` impl, just via two
-/// different presentations for two different output formats. These are
-/// the built-in defaults; a project's `effort_weights:` config can
-/// override any of them, so this may not match the coefficients that
-/// actually produced a given report (see the Model/version line in
-/// `weighted_loc_legend` for this run's provenance).
-fn render_coefficients_html() -> String {
-    let w = crate::weighted_loc::EffortWeights::default();
+/// line. Takes the actual resolved `EffortWeights` this run used (built-in
+/// `Default` merged with any `effort_weights:` config override in
+/// `report_settings.yaml`), not a hardcoded default, so the numbers shown
+/// always match the coefficients that actually produced this report.
+fn render_coefficients_html(w: &EffortWeights) -> String {
     let mut out = String::new();
-    out.push_str("<h3>Coefficients (Weighted Change Score defaults)</h3>\n");
+    out.push_str("<h3>Coefficients (Weighted Change Score)</h3>\n");
     out.push_str(
-        "<p>These are the model's built-in default values -- override any of them via \
-         <code>effort_weights:</code> in config; a report produced with an overridden config \
-         will not match these numbers.</p>\n",
+        "<p>These are the actual coefficients used to produce this report -- the model's \
+         built-in defaults merged with any <code>effort_weights:</code> override from \
+         <code>report_settings.yaml</code>.</p>\n",
     );
 
     out.push_str(&html_coefficients_table(
@@ -938,7 +933,10 @@ fn render_coefficients_html() -> String {
 /// convention as `render_churn_html`. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this section.
-fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
+fn render_weighted_loc_breakdown_html(
+    rows: &[Row],
+    weights: &EffortWeights,
+) -> String {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
     if merged_rows.is_empty() && closed_rows.is_empty() {
@@ -966,7 +964,7 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
         &closed_rows,
     ));
     out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
-    out.push_str(&render_coefficients_html());
+    out.push_str(&render_coefficients_html(weights));
     out.push_str("</details>\n");
     out
 }
@@ -982,7 +980,11 @@ fn render_weighted_loc_breakdown_html(rows: &[Row]) -> String {
 /// Delivered sheet plus, when monthly trend data is present, "Opened vs
 /// Merged PRs by Month" (see `render_charts_html`) -- Monthly Trends has
 /// no table/heading of its own in HTML, chart-only and folded in here.
-pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
+pub(super) fn render_html(
+    rows: &[Row],
+    charts: bool,
+    weights: &EffortWeights,
+) -> String {
     // Built without the `webtemplates::HeadTemplate`/`<h1>` wrapper so `inject_heading_anchors`
     // only has to scan the section content itself; the wrapper (plus the
     // "Contents" nav built from what that scan finds) is assembled around
@@ -1070,7 +1072,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
 
     out.push_str(&render_loc_velocity_html(rows, charts));
     out.push_str(&render_churn_html(rows));
-    out.push_str(&render_weighted_loc_breakdown_html(rows));
+    out.push_str(&render_weighted_loc_breakdown_html(rows, weights));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
     // its chart is folded into the Delivered Summary's own gallery (see
@@ -1191,7 +1193,7 @@ mod tests {
 
     #[test]
     fn html_has_three_tables_with_expected_content() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(text.contains(">Detailed LOC Report</h2>"));
         assert!(text.contains(">Delivered (Merged) Summary</h2>"));
         // No combined ">Legend</h2>" section anymore -- each table gets
@@ -1245,7 +1247,7 @@ mod tests {
 
     #[test]
     fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         // Delivered Summary and Detailed LOC Report are the only two
         // `table.data-table`s in the base fixture (no Module Summary/LOC
         // Velocity/churn/weighted-loc/open rows here).
@@ -1283,7 +1285,7 @@ mod tests {
         rows.extend(sample_weighted_loc_breakdown_rows());
         rows.extend(sample_open_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         for expected in [
             ">Delivered (Merged) Summary</h2>",
             ">Module Summary</h2>",
@@ -1307,7 +1309,7 @@ mod tests {
             .into_iter()
             .filter(|r| !matches!(r.row_type, RowType::File))
             .collect();
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(!text.contains("<th>File Status</th>"));
         assert!(text.contains("<th>S.No</th><th>User</th><th>Title / File</th><th>Merged On</th>"));
     }
@@ -1334,7 +1336,7 @@ mod tests {
         m.module_closed_lines_net = Some(6);
         rows.push(m);
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(text.contains(">Module Summary</h2>"));
         assert!(text.contains(
             "<th>Module</th><th data-agg=\"sum\">Delivered PRs</th><th data-agg=\"sum\">Delivered Files</th>"
@@ -1376,7 +1378,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.push(module_row_no_activity("Util"));
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(text.contains(
             "<tr class=\"module-no-activity\"><td>Util</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>"
         ));
@@ -1391,7 +1393,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_monthly_trend_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(!text.contains("Monthly Trends"));
         assert!(!text.contains("Opened vs Merged PRs by Month"));
         assert!(!text.contains("2026-08"));
@@ -1407,7 +1409,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_monthly_trend_rows());
 
-        let text = render_html(&rows, true);
+        let text = render_html(&rows, true, &EffortWeights::default());
         assert!(!text.contains(">Monthly Trends</h2>"));
         assert!(text.contains("Opened vs Merged PRs by Month"));
         // Exactly one "Charts" gallery in the whole document.
@@ -1426,14 +1428,14 @@ mod tests {
 
     #[test]
     fn html_omits_monthly_trends_chart_when_absent() {
-        let text = render_html(&sample_rows(), true);
+        let text = render_html(&sample_rows(), true, &EffortWeights::default());
         assert!(!text.contains("Monthly Trends"));
         assert!(!text.contains("Opened vs Merged PRs by Month"));
     }
 
     #[test]
     fn html_omits_module_summary_section_when_absent() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains("Module Summary"));
     }
 
@@ -1441,7 +1443,7 @@ mod tests {
     fn html_escapes_special_characters() {
         let mut rows = sample_rows();
         rows[0].title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(!text.contains("<script>alert"));
         assert!(text.contains("&lt;script&gt;"));
         assert!(text.contains("&amp;"));
@@ -1450,14 +1452,14 @@ mod tests {
 
     #[test]
     fn html_has_no_charts_by_default() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains("<h3>Charts</h3>"));
         assert!(!text.contains("<svg"));
     }
 
     #[test]
     fn html_has_all_charts_when_enabled() {
-        let text = render_html(&sample_rows(), true);
+        let text = render_html(&sample_rows(), true, &EffortWeights::default());
         assert!(text.contains("<h3>Charts</h3>"));
         assert!(text.contains("Delivered Lines Added vs Removed by User"));
         assert!(text.contains("Merged vs Closed PRs by User"));
@@ -1487,7 +1489,7 @@ mod tests {
 
     #[test]
     fn html_omits_open_prs_section_when_absent() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains(">Open/WIP PRs</h2>"));
     }
 
@@ -1497,7 +1499,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_open_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(text.contains(">Open/WIP PRs</h2>"));
         assert!(text.contains("refactor telemetry pipeline"));
         assert!(text.contains("src/telemetry.py"));
@@ -1521,7 +1523,7 @@ mod tests {
 
     #[test]
     fn html_omits_loc_velocity_section_when_absent() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains("LOC Velocity by User"));
     }
 
@@ -1531,7 +1533,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_loc_velocity_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         assert!(text.contains(">LOC Velocity by User</h2>"));
         assert!(text.contains(
             "<th>User</th><th>2026-08 PRs Opened</th><th>2026-08 PRs Merged</th><th>2026-08 Added</th><th>2026-08 Removed</th><th>2026-09 PRs Opened</th><th>2026-09 PRs Merged</th><th>2026-09 Added</th><th>2026-09 Removed</th>"
@@ -1564,7 +1566,7 @@ mod tests {
                 .filter(|r| r.bucket.as_deref() == Some("2026-08")),
         );
 
-        let text = render_html(&rows, true);
+        let text = render_html(&rows, true, &EffortWeights::default());
         assert!(!text.contains("PRs Opened &amp; Merged by User per Bucket"));
         assert!(!text.contains("Lines Added vs Removed by User per Bucket"));
     }
@@ -1575,7 +1577,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_loc_velocity_rows());
 
-        let text = render_html(&rows, true);
+        let text = render_html(&rows, true, &EffortWeights::default());
         // Small multiples: one chart pair per user, titled with that
         // user's name, rather than one combined chart with a 2*N-series
         // legend (see the redesign comment in render_velocity_charts_html).
@@ -1587,7 +1589,7 @@ mod tests {
 
     #[test]
     fn html_omits_churn_section_when_absent() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains("High-Churn Files"));
     }
 
@@ -1597,7 +1599,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_churn_file_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         // Collapsed by default -- no `open` attribute on its own `<details>`
         // (other sections like Delivered Summary and Report are `<details
         // open>` by default -- see `html_renders_churn_section...`'s own
@@ -1626,7 +1628,7 @@ mod tests {
 
     #[test]
     fn html_omits_weighted_loc_breakdown_section_when_absent() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(!text.contains("Weighted Change Breakdown"));
     }
 
@@ -1636,7 +1638,7 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_weighted_loc_breakdown_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         // Collapsed by default -- no `open` attribute on `<details>`.
         // One scored merged PR (201) plus one scored closed PR (203).
         assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
@@ -1692,7 +1694,7 @@ mod tests {
         rows.extend(sample_churn_file_rows());
         rows.extend(sample_weighted_loc_breakdown_rows());
 
-        let text = render_html(&rows, false);
+        let text = render_html(&rows, false, &EffortWeights::default());
         let nav_start = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
         let nav_end = text.find("</nav>").unwrap() + "</nav>".len();
         let nav = &text[nav_start..nav_end];
@@ -1751,7 +1753,7 @@ mod tests {
         assert_eq!(render_toc_html(&[]), "");
         assert_eq!(render_toc_html(&[("only".to_string(), "Only Section".to_string())]), "");
 
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         assert!(text.contains("<nav class=\"toc\" id=\"contents\">"));
         assert_eq!(text.matches("<li>").count(), 2);
         // Back to Contents control appears too, gated on the same >=2 guard.
@@ -1760,7 +1762,7 @@ mod tests {
 
     #[test]
     fn html_renders_kpi_stat_card_strip_before_the_contents_nav() {
-        let text = render_html(&sample_rows(), false);
+        let text = render_html(&sample_rows(), false, &EffortWeights::default());
         let kpi_idx = text.find("<div class=\"kpi-strip\">").unwrap();
         let nav_idx = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
         assert!(kpi_idx < nav_idx, "KPI strip must render before the Contents nav");
@@ -1793,7 +1795,7 @@ mod tests {
         // worth headlining. (The CSS rule for `.kpi-strip` is always in
         // the shared head template regardless, so check for the actual
         // element, not just the class name appearing anywhere in the document.)
-        let text = render_html(&[], false);
+        let text = render_html(&[], false, &EffortWeights::default());
         assert!(!text.contains("<div class=\"kpi-strip\">"));
     }
 
@@ -1803,8 +1805,8 @@ mod tests {
         let mut rows = sample_rows();
         rows.extend(sample_weighted_loc_breakdown_rows());
 
-        let text = render_html(&rows, false);
-        let coeff_idx = text.find(">Coefficients (Weighted Change Score defaults)</h3>").unwrap();
+        let text = render_html(&rows, false, &EffortWeights::default());
+        let coeff_idx = text.find(">Coefficients (Weighted Change Score)</h3>").unwrap();
         // `</details>` isn't unique anymore -- every top-level section is
         // its own `<details>` now (item 3), so find the next one *after*
         // `coeff_idx`, not the document's first.
@@ -1856,5 +1858,28 @@ mod tests {
         assert!(coeff_section.contains("<td>Low</td><td>0.15</td>"));
         assert!(coeff_section.contains("<td>Branching</td><td>1.30</td>"));
         assert!(coeff_section.contains("<td>Production</td><td>1.00</td>"));
+    }
+
+    #[test]
+    fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() {
+        // Guards the display gap this closes: the Coefficients reference
+        // must show *this run's* actual weights (defaults merged with any
+        // `effort_weights:` config override), not always
+        // `EffortWeights::default()` regardless of what produced the report.
+        let overridden = EffortWeights {
+            complexity_branch: 2.5,
+            bucket_low: 0.42,
+            ..EffortWeights::default()
+        };
+        let mut rows = sample_rows();
+        rows.extend(super::super::test_fixtures::sample_weighted_loc_breakdown_rows());
+        let text = render_html(&rows, false, &overridden);
+        let coeff_idx = text.find(">Coefficients (Weighted Change Score)</h3>").unwrap();
+        let coeff_end = coeff_idx + text[coeff_idx..].find("</details>").unwrap();
+        let coeff_section = &text[coeff_idx..coeff_end];
+
+        assert!(coeff_section.contains("<td>Branching</td><td>2.50</td>"));
+        assert!(coeff_section.contains("<td>Low</td><td>0.42</td>"));
+        assert!(!coeff_section.contains("<td>Branching</td><td>1.30</td>"));
     }
 }

@@ -274,7 +274,13 @@ fn run() -> Result<()> {
         format_duration(start.elapsed().as_secs_f64())
     ));
 
-    emit::emit(&rows, fmt, args.outfile.as_deref(), args.charts)?;
+    emit::emit(
+        &rows,
+        fmt,
+        args.outfile.as_deref(),
+        args.charts,
+        &weighted_loc.weights,
+    )?;
     Ok(())
 }
 

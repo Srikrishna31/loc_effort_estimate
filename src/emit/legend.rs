@@ -533,8 +533,9 @@ pub(super) struct CoefficientsTable {
 }
 
 /// Structured, tabular counterpart of `weighted_loc_coefficients_legend`
-/// above: the same `EffortWeights::default()` coefficients, laid out as
-/// the same six sub-tables `html.rs`'s `render_coefficients_html` builds
+/// above: the actual resolved `EffortWeights` this run used (built-in
+/// `Default` merged with any `effort_weights:` config override), laid out
+/// as the same six sub-tables `html.rs`'s `render_coefficients_html` builds
 /// (Novelty Bucket Weights, Complexity Multiplier, Content-Type Factors,
 /// Removed Points, Traceability Pts, Size Unit) instead of one dense
 /// pipe-separated paragraph per category. Used by the XLSX "Weighted
@@ -542,8 +543,9 @@ pub(super) struct CoefficientsTable {
 /// actual table (Excel autofit/column-width friendly) rather than plain
 /// text; CSV/Markdown keep using the paragraph form above since neither
 /// has a native table widget worth the extra structure.
-pub(super) fn weighted_loc_coefficients_tables() -> Vec<CoefficientsTable> {
-    let w = crate::weighted_loc::EffortWeights::default();
+pub(super) fn weighted_loc_coefficients_tables(
+    w: &crate::weighted_loc::EffortWeights,
+) -> Vec<CoefficientsTable> {
     vec![
         CoefficientsTable {
             title: "Novelty Bucket Weights (Added Points)",

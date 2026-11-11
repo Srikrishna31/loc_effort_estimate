@@ -316,6 +316,20 @@
 
     thead.appendChild(filterRow);
 
+    // Both this row and the column-label row above it are `position:
+    // sticky` (see `th` in head.html); left at the shared default of
+    // `top: 0` they would both stick to the same spot and overlap, hiding
+    // the column titles once the table scrolls. Offsetting this row by
+    // the natural (pre-scroll) top-to-top distance between the two rows
+    // keeps them stacked instead -- using that gap directly, rather than
+    // the label row's own `height`, avoids a few stray pixels of overlap
+    // from how table-cell borders are measured.
+    var filterRowTop =
+      (filterRow.getBoundingClientRect().top - headerRow.getBoundingClientRect().top) + 'px';
+    Array.prototype.forEach.call(filterRow.cells, function (cell) {
+      cell.style.top = filterRowTop;
+    });
+
     document.addEventListener('click', function (ev) {
       if (activePanel && !activePanel.contains(ev.target)) {
         closeActivePanel();

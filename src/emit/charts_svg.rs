@@ -154,12 +154,18 @@ pub(super) fn svg_bar_chart(
         title = html_escape(title)
     ));
 
-    // Gridlines and y-axis tick labels, in the chosen scale unit.
+    // Gridlines and y-axis tick labels, in the chosen scale unit. The
+    // `chart-grid`/`chart-axis` classes (and every other `chart-*` class
+    // in this file) exist purely so `html.rs`'s stylesheet can retheme
+    // this inline SVG's stroke/fill colors on a dark-mode toggle without
+    // touching the fallback presentation attribute alongside each one --
+    // see that stylesheet's `div.charts svg ...` rules for what each
+    // class maps to.
     for tick in 0..=tick_count {
         let val = tick as f64 * step;
         let y = margin_top + plot_h - (val / axis_max) * plot_h;
         s.push_str(&format!(
-            "<line x1=\"{margin_left}\" y1=\"{y:.1}\" x2=\"{x2}\" y2=\"{y:.1}\" stroke=\"#e0e0e0\"/>\n",
+            "<line class=\"chart-grid\" x1=\"{margin_left}\" y1=\"{y:.1}\" x2=\"{x2}\" y2=\"{y:.1}\" stroke=\"#e0e0e0\"/>\n",
             x2 = margin_left + plot_w
         ));
         s.push_str(&format!(
@@ -170,13 +176,13 @@ pub(super) fn svg_bar_chart(
         ));
     }
     s.push_str(&format!(
-        "<line x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        "<line class=\"chart-axis\" x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
         x = margin_left,
         top = margin_top,
         bottom = margin_top + plot_h
     ));
     s.push_str(&format!(
-        "<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
+        "<line class=\"chart-axis\" x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
         x1 = margin_left,
         x2 = margin_left + plot_w,
         y = margin_top + plot_h
@@ -208,7 +214,7 @@ pub(super) fn svg_bar_chart(
                 ));
                 if v > 0.0 {
                     s.push_str(&format!(
-                        "<text x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"#fff\">{label}</text>\n",
+                        "<text class=\"chart-bar-label\" x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"#fff\">{label}</text>\n",
                         lx = bar_x + bar_w / 2.0,
                         ly = bar_top + bar_h / 2.0 + 3.0,
                         label = format_scaled_value(v, decimals)
@@ -329,11 +335,13 @@ pub(super) fn svg_pareto_chart(
     ));
 
     // Left (primary) axis: gridlines + value tick labels for the bars.
+    // See `svg_bar_chart`'s matching comment: every `chart-*` class here
+    // is purely a theming hook for `html.rs`'s stylesheet.
     for tick in 0..=tick_count {
         let val = tick as f64 * step;
         let y = margin_top + plot_h - (val / axis_max) * plot_h;
         s.push_str(&format!(
-            "<line x1=\"{margin_left}\" y1=\"{y:.1}\" x2=\"{x2}\" y2=\"{y:.1}\" stroke=\"#e0e0e0\"/>\n",
+            "<line class=\"chart-grid\" x1=\"{margin_left}\" y1=\"{y:.1}\" x2=\"{x2}\" y2=\"{y:.1}\" stroke=\"#e0e0e0\"/>\n",
             x2 = margin_left + plot_w
         ));
         s.push_str(&format!(
@@ -358,19 +366,19 @@ pub(super) fn svg_pareto_chart(
     }
 
     s.push_str(&format!(
-        "<line x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        "<line class=\"chart-axis\" x1=\"{x}\" y1=\"{top}\" x2=\"{x}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
         x = margin_left,
         top = margin_top,
         bottom = margin_top + plot_h
     ));
     s.push_str(&format!(
-        "<line x1=\"{x:.1}\" y1=\"{top}\" x2=\"{x:.1}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
+        "<line class=\"chart-axis\" x1=\"{x:.1}\" y1=\"{top}\" x2=\"{x:.1}\" y2=\"{bottom}\" stroke=\"#888\"/>\n",
         x = margin_left + plot_w,
         top = margin_top,
         bottom = margin_top + plot_h
     ));
     s.push_str(&format!(
-        "<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
+        "<line class=\"chart-axis\" x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#888\"/>\n",
         x1 = margin_left,
         x2 = margin_left + plot_w,
         y = margin_top + plot_h
@@ -429,7 +437,7 @@ pub(super) fn svg_pareto_chart(
     // reads on top of them rather than being occluded by a tall bar.
     if points.len() == 1 {
         s.push_str(&format!(
-            "<circle cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n",
+            "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n",
             px = points[0].0,
             py = points[0].1
         ));
@@ -440,18 +448,18 @@ pub(super) fn svg_pareto_chart(
             .collect::<Vec<_>>()
             .join(" ");
         s.push_str(&format!(
-            "<polyline points=\"{poly}\" fill=\"none\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n"
+            "<polyline class=\"chart-pareto-line\" points=\"{poly}\" fill=\"none\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n"
         ));
         for (px, py) in &points {
             s.push_str(&format!(
-                "<circle cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n"
+                "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n"
             ));
         }
     }
     for (i, (px, py)) in points.iter().enumerate() {
         let pct = cumulative_fractions.get(i).copied().unwrap_or(0.0) * 100.0;
         s.push_str(&format!(
-            "<text x=\"{px:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"{PARETO_LINE_COLOR}\">{pct:.0}%</text>\n",
+            "<text class=\"chart-pareto-label\" x=\"{px:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"{PARETO_LINE_COLOR}\">{pct:.0}%</text>\n",
             ly = py - 8.0
         ));
     }
@@ -477,7 +485,7 @@ pub(super) fn svg_pareto_chart(
     ));
     legend_x += 20.0 + (bar_series_name.len() as f64 * 6.0) + 20.0;
     s.push_str(&format!(
-        "<line x1=\"{x1:.1}\" y1=\"{y:.1}\" x2=\"{x2:.1}\" y2=\"{y:.1}\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n",
+        "<line class=\"chart-pareto-line\" x1=\"{x1:.1}\" y1=\"{y:.1}\" x2=\"{x2:.1}\" y2=\"{y:.1}\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n",
         x1 = legend_x,
         x2 = legend_x + 10.0,
         y = legend_y + 5.0

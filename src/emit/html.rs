@@ -136,29 +136,75 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
 <meta charset="utf-8">
 <title>LOC Report</title>
 <style>
+  /* Theme palette -- every color elsewhere in this stylesheet is a
+     var(--...) reference into this block so the dark override below is
+     the only other place a color needs to change. Chart SVGs are the one
+     deliberate exception (see `div.charts svg` below): they keep their
+     original light rendering in both themes rather than being re-themed,
+     since their internal text/axis colors are baked into the generated
+     markup, not driven by CSS. */
+  :root {
+    --bg: #fff; --fg: #222; --heading: #1F4E79; --heading-sub: #44617E;
+    --muted: #555; --border: #ccc; --border-soft: #D9E2EC; --link: #0563C1;
+    --th-bg: #f0f0f0; --subtotal-bg: #DCE6F1; --total-bg: #B8CCE4;
+    --grand-total-bg: #8EA9DB; --file-row-bg: #F2F2F2;
+    --no-activity-fg: #B00000; --no-activity-bg: #FDECEA;
+    --accent: #1F4E79; --accent-hover: #163A5C; --accent-fg: #fff;
+    --card-bg: #fafafa; --card-hover-bg: #e8e8e8; --panel-bg: #fff;
+    --panel-border: #999; --legend-border: #eee;
+    /* Chart SVG palette -- kept separate from the generic --bg/--fg/
+       --border/--muted above (rather than reusing them) so the light
+       values here are pinned to the exact colors the un-classed SVG
+       markup used to render with no CSS at all (plain black text,
+       #e0e0e0 gridlines, #888 axis lines, #C00000 Pareto line) -- i.e.
+       the light theme's charts are bit-for-bit unchanged. Only the dark
+       row below is new. Bar/series fill colors (`CHART_COLORS` in
+       charts_svg.rs) are deliberately NOT themed -- they mirror the XLSX
+       charts' own colors exactly and already read fine against either
+       background. */
+    --chart-bg: #fff; --chart-text: #000; --chart-grid: #e0e0e0;
+    --chart-axis: #888; --chart-pareto: #C00000;
+  }
+  /* Selected via `document.documentElement`'s `data-theme` attribute
+     (set by the inline script just below, and toggled at runtime by
+     `THEME_TOGGLE_SCRIPT`'s `#theme-toggle` button) rather than an
+     `@media (prefers-color-scheme)` query, so a reader's explicit choice
+     always wins over -- but still defaults to -- their OS preference. */
+  :root[data-theme="dark"] {
+    --bg: #15191e; --fg: #dcdfe3; --heading: #7EB6E8; --heading-sub: #9FC5E8;
+    --muted: #aab1b8; --border: #3a4049; --border-soft: #2b313a; --link: #7FB8FF;
+    --th-bg: #232933; --subtotal-bg: #243447; --total-bg: #2c4059;
+    --grand-total-bg: #395670; --file-row-bg: #1d232b;
+    --no-activity-fg: #ff8f8f; --no-activity-bg: #3a2222;
+    --accent: #3f7cc9; --accent-hover: #5a94db; --accent-fg: #0b0e12;
+    --card-bg: #1e2530; --card-hover-bg: #2a323f; --panel-bg: #1c222b;
+    --panel-border: #454d58; --legend-border: #2b313a;
+    --chart-bg: #1e2530; --chart-text: #e3e6ea; --chart-grid: #333c46;
+    --chart-axis: #8d96a1; --chart-pareto: #ff6b6b;
+  }
   /* System font stack -- looks native/modern on every platform without
      depending on a webfont (the report is a standalone offline file, so
      nothing can be fetched at view time). */
   body {
     font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    color: #222; line-height: 1.5;
+    background-color: var(--bg); color: var(--fg); line-height: 1.5;
     max-width: 1700px; margin: 0 auto; padding: 1.5em 2em 3em;
   }
-  h1, h2, h3 { font-family: inherit; color: #1F4E79; }
-  h1 { font-size: 1.8em; margin: 0 0 0.6em; padding-bottom: 0.3em; border-bottom: 2px solid #1F4E79; }
+  h1, h2, h3 { font-family: inherit; color: var(--heading); }
+  h1 { font-size: 1.8em; margin: 0 0 0.6em; padding-bottom: 0.3em; border-bottom: 2px solid var(--heading); }
   /* Generous top margin gives each section room to breathe when the
      "Contents" nav jumps straight to it; bottom border echoes h1's so the
      whole heading hierarchy reads as one consistent style. */
-  h2 { font-size: 1.3em; margin: 2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 1px solid #D9E2EC; }
-  h3 { font-size: 1.05em; color: #44617E; margin: 1.2em 0 0.5em; }
+  h2 { font-size: 1.3em; margin: 2em 0 0.6em; padding-bottom: 0.2em; border-bottom: 1px solid var(--border-soft); }
+  h3 { font-size: 1.05em; color: var(--heading-sub); margin: 1.2em 0 0.5em; }
   /* One per coefficient "head" in the Coefficients reference -- see
      `render_coefficients_html`. Deliberately a step down from `h3` (no
      color/border of its own) since these are sub-headings within one
      collapsed section, not top-level navigation targets. */
-  h4 { font-size: 0.95em; font-weight: bold; color: #555; margin: 1em 0 0.3em; }
+  h4 { font-size: 0.95em; font-weight: bold; color: var(--muted); margin: 1em 0 0.3em; }
   table.coefficients { max-width: 900px; }
   table.coefficients td:nth-child(2) { text-align: right; white-space: normal; }
-  table.coefficients td:last-child { white-space: normal; color: #555; }
+  table.coefficients td:last-child { white-space: normal; color: var(--muted); }
   /* Every "Column | Meaning" legend table (see `html_legend_section`): the
      Meaning column is prose, often much longer than the viewport is wide,
      so it wraps instead of forcing the whole table into the same
@@ -172,37 +218,51 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
      also lets the sticky `th` below stick within the table's own scroll box
      for tables long enough to scroll vertically too. */
   table { border-collapse: collapse; margin-bottom: 2em; display: block; overflow: auto; max-width: 100%; max-height: 70vh; border-radius: 4px; }
-  th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; white-space: nowrap; }
-  th { font-weight: bold; background-color: #f0f0f0; position: sticky; top: 0; z-index: 1; }
-  tr.subtotal td { font-weight: bold; background-color: #DCE6F1; }
-  tr.total td { font-weight: bold; background-color: #B8CCE4; }
-  tr.grand-total td { font-weight: bold; background-color: #8EA9DB; }
-  tr.file-row td { background-color: #F2F2F2; }
-  tr.module-no-activity td { color: #B00000; background-color: #FDECEA; }
-  a.pr-link { color: #0563C1; text-decoration: underline; }
+  th, td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: nowrap; background-color: var(--bg); color: var(--fg); }
+  th { font-weight: bold; background-color: var(--th-bg); position: sticky; top: 0; z-index: 1; }
+  tr.subtotal td { font-weight: bold; background-color: var(--subtotal-bg); }
+  tr.total td { font-weight: bold; background-color: var(--total-bg); }
+  tr.grand-total td { font-weight: bold; background-color: var(--grand-total-bg); }
+  tr.file-row td { background-color: var(--file-row-bg); }
+  tr.module-no-activity td { color: var(--no-activity-fg); background-color: var(--no-activity-bg); }
+  a.pr-link { color: var(--link); text-decoration: underline; }
   /* The optional collapsible sections' own wrapper -- a plain `<details>`
      reads as an unstyled, half-finished widget by default; this gives its
      toggle the same affordance (pointer cursor, hover feedback) as the
      rest of the document's interactive elements (nav/PR links). */
   details > summary { cursor: pointer; padding: 0.2em 0; }
-  details > summary:hover { color: #1F4E79; }
-  details > summary::marker { color: #1F4E79; }
+  details > summary:hover { color: var(--heading); }
+  details > summary::marker { color: var(--heading); }
   div.charts { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 2em; }
   /* Charts are fluid SVGs (width="100%", height from viewBox aspect ratio --
      see charts_svg.rs). `flex: 1 1 420px` lets each one grow to share a wide
      row evenly (so a lone chart on a line fills the available width instead
      of sitting at a fixed 640px) while still shrinking below 420px on a
      narrow viewport; max-width keeps a chart from stretching illegibly huge
-     when it is alone in a very wide row. */
-  div.charts svg { border: 1px solid #ccc; flex: 1 1 420px; max-width: 680px; }
+     when it is alone in a very wide row. The card background and every
+     grid/axis/text/Pareto-line color inside the SVG are driven by the
+     `--chart-*` variables above, so a chart repaints with the rest of the
+     page on theme toggle; only the bar/series fill colors (`CHART_COLORS`
+     in charts_svg.rs, matching the XLSX charts exactly) stay fixed in both
+     themes -- see that file's own classes (`chart-grid`, `chart-axis`,
+     `chart-pareto-*`, plain `text`) for how each piece maps to a
+     `--chart-*` var. */
+  div.charts svg { background-color: var(--chart-bg); border: 1px solid var(--border); border-radius: 4px; flex: 1 1 420px; max-width: 680px; }
+  div.charts svg text { fill: var(--chart-text); }
+  div.charts svg .chart-grid { stroke: var(--chart-grid); }
+  div.charts svg .chart-axis { stroke: var(--chart-axis); }
+  div.charts svg text.chart-bar-label { fill: #fff; }
+  div.charts svg .chart-pareto-line { stroke: var(--chart-pareto); }
+  div.charts svg .chart-pareto-marker { fill: var(--chart-pareto); }
+  div.charts svg text.chart-pareto-label { fill: var(--chart-pareto); }
   /* Jump-to-section nav, built from the document's own `<h2>` headings --
      see `inject_heading_anchors`/`render_toc_html`. Boxed and inline-block
      so it reads as a small reference card under the title rather than a
      full-width banner. */
-  nav.toc { display: inline-block; border: 1px solid #ccc; border-radius: 4px; padding: 0.6em 1.2em; margin-bottom: 1.5em; background-color: #fafafa; }
+  nav.toc { display: inline-block; border: 1px solid var(--border); border-radius: 4px; padding: 0.6em 1.2em; margin-bottom: 1.5em; background-color: var(--card-bg); }
   nav.toc strong { display: block; margin-bottom: 0.3em; }
   nav.toc ul { margin: 0; padding-left: 1.2em; columns: 2; column-gap: 2em; }
-  nav.toc a { color: #0563C1; text-decoration: none; }
+  nav.toc a { color: var(--link); text-decoration: none; }
   nav.toc a:hover { text-decoration: underline; }
   h2[id], h1[id] { scroll-margin-top: 0.5em; }
   /* A fixed "Back to Contents" pill, always on-screen regardless of scroll
@@ -210,18 +270,30 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
      every section after the first one. */
   a.back-to-contents {
     position: fixed; bottom: 1.2em; right: 1.2em; z-index: 5;
-    background-color: #1F4E79; color: #fff; text-decoration: none;
+    background-color: var(--accent); color: var(--accent-fg); text-decoration: none;
     padding: 0.5em 1em; border-radius: 20px; font-size: 0.85em;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
   }
-  a.back-to-contents:hover { background-color: #163A5C; }
+  a.back-to-contents:hover { background-color: var(--accent-hover); }
+  /* The dark/light switch -- same fixed-pill treatment as
+     `a.back-to-contents` (so it reads as part of the same family of
+     always-on-screen controls) but pinned to the opposite top corner,
+     next to the title rather than competing with the bottom-right one.
+     See `THEME_TOGGLE_SCRIPT` for its click wiring. */
+  button.theme-toggle {
+    position: fixed; top: 1.2em; right: 1.2em; z-index: 6;
+    background-color: var(--accent); color: var(--accent-fg); border: none;
+    cursor: pointer; padding: 0.5em 1em; border-radius: 20px; font-size: 0.85em;
+    font-family: inherit; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  }
+  button.theme-toggle:hover { background-color: var(--accent-hover); }
   /* At-a-glance headline numbers, one card per metric -- see
      `render_kpi_stats_html`. Flex-wraps the same way `div.charts` does so
      the strip reflows instead of overflowing on a narrow viewport. */
   div.kpi-strip { display: flex; flex-wrap: wrap; gap: 1em; margin-bottom: 1.5em; }
-  div.kpi-card { flex: 1 1 140px; border: 1px solid #ccc; border-radius: 4px; padding: 0.8em 1em; background-color: #fafafa; text-align: center; }
-  div.kpi-card .kpi-value { font-size: 1.8em; font-weight: bold; color: #1F4E79; }
-  div.kpi-card .kpi-label { font-size: 0.85em; color: #555; margin-top: 0.2em; }
+  div.kpi-card { flex: 1 1 140px; border: 1px solid var(--border); border-radius: 4px; padding: 0.8em 1em; background-color: var(--card-bg); text-align: center; }
+  div.kpi-card .kpi-value { font-size: 1.8em; font-weight: bold; color: var(--heading); }
+  div.kpi-card .kpi-label { font-size: 0.85em; color: var(--muted); margin-top: 0.2em; }
   /* Sort/filter controls added to every `table.data-table` by
      `TABLE_CONTROLS_SCRIPT` -- see that constant for the behavior. The
      column label is clickable (sort toggle); the filter button sits in
@@ -230,20 +302,20 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
   th .col-label { cursor: pointer; }
   th .col-label:hover { text-decoration: underline; }
   th .sort-arrow { font-size: 0.8em; }
-  tr.filter-row th { font-weight: normal; background-color: #fff; padding: 2px 6px; }
-  .filter-btn { cursor: pointer; border: 1px solid #ccc; background: #fafafa; border-radius: 3px; font-size: 0.75em; padding: 1px 6px; color: #555; }
-  .filter-btn:hover { background-color: #e8e8e8; }
-  .filter-btn.filter-active { background-color: #1F4E79; color: #fff; border-color: #1F4E79; }
+  tr.filter-row th { font-weight: normal; background-color: var(--bg); padding: 2px 6px; }
+  .filter-btn { cursor: pointer; border: 1px solid var(--border); background: var(--card-bg); border-radius: 3px; font-size: 0.75em; padding: 1px 6px; color: var(--muted); }
+  .filter-btn:hover { background-color: var(--card-hover-bg); }
+  .filter-btn.filter-active { background-color: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
   /* Appended straight to `<body>` (not inside the `<th>`) and positioned
      with `position: fixed` from the button's own screen coordinates, so
      it floats free of the data table's own `overflow: auto` scroll box
      instead of being clipped by it. */
-  .filter-panel { position: fixed; z-index: 10; background: #fff; border: 1px solid #999; border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); padding: 0.6em; min-width: 180px; max-width: 280px; }
-  .filter-panel input[type="text"] { width: 100%; box-sizing: border-box; margin-bottom: 0.4em; padding: 3px 5px; }
+  .filter-panel { position: fixed; z-index: 10; background: var(--panel-bg); color: var(--fg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); padding: 0.6em; min-width: 180px; max-width: 280px; }
+  .filter-panel input[type="text"] { width: 100%; box-sizing: border-box; margin-bottom: 0.4em; padding: 3px 5px; background-color: var(--bg); color: var(--fg); border: 1px solid var(--border); }
   .filter-panel .filter-controls { display: flex; justify-content: space-between; font-size: 0.8em; margin-bottom: 0.4em; }
-  .filter-panel .filter-controls a { color: #0563C1; text-decoration: none; cursor: pointer; }
+  .filter-panel .filter-controls a { color: var(--link); text-decoration: none; cursor: pointer; }
   .filter-panel .filter-controls a:hover { text-decoration: underline; }
-  .filter-panel .filter-list { max-height: 220px; overflow-y: auto; margin-bottom: 0.4em; border-top: 1px solid #eee; border-bottom: 1px solid #eee; padding: 0.3em 0; }
+  .filter-panel .filter-list { max-height: 220px; overflow-y: auto; margin-bottom: 0.4em; border-top: 1px solid var(--legend-border); border-bottom: 1px solid var(--legend-border); padding: 0.3em 0; }
   .filter-panel .filter-list label { display: block; font-weight: normal; white-space: nowrap; padding: 2px 0; font-size: 0.9em; }
   .filter-panel .filter-actions { display: flex; justify-content: flex-end; gap: 0.4em; }
   .filter-panel .filter-actions button { font-size: 0.8em; padding: 3px 10px; cursor: pointer; }
@@ -257,12 +329,39 @@ pub(super) const HTML_HEAD: &str = r#"<!DOCTYPE html>
        printed page's worth of space. */
     nav.toc { display: none; }
     a.back-to-contents { display: none; }
+    button.theme-toggle { display: none; }
     div.kpi-card { padding: 0.4em 0.6em; }
     div.kpi-card .kpi-value { font-size: 1.3em; }
     body { padding: 0; max-width: none; }
     h2 { margin-top: 1em; }
+    /* Printed output is always plain black-on-white regardless of the
+       on-screen theme a reader happened to leave active. */
+    :root[data-theme="dark"] {
+      --bg: #fff; --fg: #222; --heading: #1F4E79; --heading-sub: #44617E;
+      --muted: #555; --border: #ccc; --border-soft: #D9E2EC; --link: #0563C1;
+      --th-bg: #f0f0f0; --subtotal-bg: #DCE6F1; --total-bg: #B8CCE4;
+      --grand-total-bg: #8EA9DB; --file-row-bg: #F2F2F2;
+      --no-activity-fg: #B00000; --no-activity-bg: #FDECEA;
+      --card-bg: #fafafa; --panel-bg: #fff; --panel-border: #999; --legend-border: #eee;
+      --chart-bg: #fff; --chart-text: #000; --chart-grid: #e0e0e0;
+      --chart-axis: #888; --chart-pareto: #C00000;
+    }
   }
 </style>
+<script>
+  // Applied synchronously here (before <body> parses/paints) so a repeat
+  // visit with a saved preference never flashes the wrong theme for a
+  // frame -- `THEME_TOGGLE_SCRIPT`'s button only has to handle the click,
+  // not this initial choice. A first-ever visit (nothing in localStorage
+  // yet) falls back to the OS/browser's own light-vs-dark preference.
+  (function () {
+    try {
+      var saved = localStorage.getItem('bb_loc_report_theme');
+      var theme = saved || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {}
+  })();
+</script>
 </head>
 "#;
 
@@ -641,6 +740,44 @@ pub(super) const TABLE_CONTROLS_SCRIPT: &str = r#"<script>
   }
 
   Array.prototype.forEach.call(document.querySelectorAll('table.data-table'), enhanceTable);
+})();
+</script>
+"#;
+
+/// Dark/light theme switch. The button itself (`#theme-toggle`) is
+/// static markup emitted by `render_html` right after `<h1>`; the actual
+/// `data-theme` attribute on `<html>` -- the thing every `var(--...)` in
+/// `HTML_HEAD`'s stylesheet reads -- is already set by a separate,
+/// synchronous script inside `<head>` (see `HTML_HEAD`'s own trailing
+/// `<script>`) before this one ever runs, specifically so a repeat visit
+/// with a saved preference never flashes the wrong theme first. This
+/// script only has to: (1) sync the button's own label/icon to whatever
+/// theme is already active on load, and (2) flip both the attribute and
+/// the button on click, persisting the choice to `localStorage` under
+/// the same key the head script reads.
+pub(super) const THEME_TOGGLE_SCRIPT: &str = r#"<script>
+(function () {
+  var KEY = 'bb_loc_report_theme';
+  var btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+
+  function label(theme) {
+    return theme === 'dark' ? '\u2600 Light mode' : '\u{1F319} Dark mode';
+  }
+
+  function apply(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    btn.textContent = label(theme);
+    btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+  }
+
+  apply(document.documentElement.getAttribute('data-theme') || 'light');
+
+  btn.addEventListener('click', function () {
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem(KEY, next); } catch (e) {}
+    apply(next);
+  });
 })();
 </script>
 "#;
@@ -1688,10 +1825,14 @@ pub(super) fn render_html(rows: &[Row], charts: bool) -> String {
     let mut doc = String::new();
     doc.push_str(HTML_HEAD);
     doc.push_str("<body>\n<h1>LOC Report</h1>\n");
+    doc.push_str(
+        "<button type=\"button\" id=\"theme-toggle\" class=\"theme-toggle\" aria-pressed=\"false\">Dark mode</button>\n",
+    );
     doc.push_str(&render_kpi_stats_html(rows));
     doc.push_str(&render_toc_html(&toc));
     doc.push_str(&body_with_ids);
     doc.push_str(TABLE_CONTROLS_SCRIPT);
+    doc.push_str(THEME_TOGGLE_SCRIPT);
     doc.push_str("</body>\n</html>\n");
     doc
 }

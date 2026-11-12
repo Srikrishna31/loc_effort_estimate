@@ -12,25 +12,35 @@ extra configuration. A secondary Python implementation lives in
 
 | | Location | Status |
 |---|---|---|
-| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete, with a 76-test suite |
-| Python (secondary) | [`python/bb_loc_report/`](./python/bb_loc_report/) | Original implementation, feature-complete, kept in sync |
+| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete; 434 tests (500 with `--features dashboard`) |
+| Python (secondary) | [`python/bb_loc_report/`](./python/bb_loc_report/) | Original implementation; covers the core scan/report flow only — see [§ Python version](#python-version) for the newer Rust-only features it lacks |
 
-Both read the same `report_settings.yaml` config (at the repo root),
-implement the same CLI flags, hit the same Bitbucket Cloud REST API, and
-produce byte-for-byte identical table output.
+Both read the same `report_settings.yaml` config (at the repo root) and hit
+the same Bitbucket Cloud REST API, producing byte-for-byte identical output
+for every flag the Python port implements. The core scan/report flow
+(merged/closed/open PRs, `--line-stats`, `--file-details`, `modules`, and
+every output format) is identical between the two; `--weighted-loc`,
+`--file-churn`, the Monthly Trends/LOC Velocity sections, and the
+`dashboard` feature are **Rust-only** — see
+[§ Python version](#python-version).
 
 See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
-diff lines, [`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for future
+diff lines, [`CACHE.md`](./CACHE.md) for exactly what `--cache` stores and
+when a run treats an entry as a hit vs. a miss,
+[`WEIGHTED_LOC_PLAN_UPDATED.md`](./WEIGHTED_LOC_PLAN_UPDATED.md) for the
+binding design behind `--weighted-loc`'s scoring model,
+[`ROADMAP.md`](./ROADMAP.md) for scoped-out ideas for future
 enhancements, [`REVIEW_SENTIMENT_ROADMAP.md`](./REVIEW_SENTIMENT_ROADMAP.md)
 for the dedicated plan to fetch PR comments and analyze review
 effectiveness/sentiment, [`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md)
 for the design of the on-demand, editable PR-tracking web dashboard
-(`bb_loc_report dashboard`, behind the `dashboard` Cargo feature), and
-[`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
+(`bb_loc_report dashboard`, behind the `dashboard` Cargo feature, now fully
+implemented — see [§ Dashboard](#dashboard-optional---features-dashboard)),
+and [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
 configure, and run that dashboard in practice. For diagrams of the
-**current** architecture (C4 context/container/component, a core-domain
-class diagram, and a scan→report sequence diagram, kept in sync with a
-pre-commit check), see
+architecture (C4 context/container/component, a core-domain
+class diagram, and a scan→report sequence diagram, checked for staleness by
+a pre-commit hook — some diagrams currently lag recent changes), see
 [`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md).
 
 ---
@@ -67,6 +77,19 @@ pre-commit check), see
    **comment**, **source**, or **blank**, using a per-file-extension
    comment-style heuristic — added on top of the PR/subtotal/total rows,
    independent of the new-file/modified-file split.
+9. Optionally (`--weighted-loc`), fetches each matched PR's full diff (one
+   extra API call, like `--line-stats`) and runs a lexical/heuristic
+   scoring model over it to produce a **Weighted Change Score** — a
+   relative-effort proxy, not calibrated effort-hours. See
+   [§ Weighted Change Score](#weighted-change-score---weighted-loc) below.
+10. Optionally (`--file-churn`), fetches each changed file's pre-PR content
+    size to compute a **churn %** per file, for the "High-Churn Files"
+    section. Optionally (`modules:` in config), groups changed files into a
+    "Module Summary". Both Monthly Trends and LOC Velocity by User are
+    built from data already fetched above — no extra API calls either way.
+11. Separately scans each repo's still-**open** PRs (on by default; opt out
+    with `--no-open-prs`) into their own "Open/WIP PRs" table, mirroring
+    steps 3–7 above but with no merged/closed split.
 
 ## Authentication
 
@@ -176,6 +199,29 @@ until: null   # e.g. "2025-12-31"
 #     patterns: ["src/comms/**"]
 #   - name: Diagnostics
 #     patterns: ["src/diag/**", "src/uds/**"]
+
+# Optional: tune every --weighted-loc scoring coefficient. This block is
+# the single source of truth -- the Coefficients table in every XLSX/HTML
+# report always shows the actual resolved values below (merged onto the
+# built-in defaults; an omitted key keeps its default). No code change is
+# needed to retune scoring. See § Weighted Change Score below for what
+# each field controls; an unknown key is rejected at startup.
+# effort_weights:
+#   bucket_formatting: 0.0
+#   bucket_low: 0.15
+#   bucket_medium_low: 0.4
+#   bucket_medium_high: 0.7
+#   bucket_high: 1.0
+#   bucket_move: 0.1
+#   bucket_new: 1.0
+#   complexity_plain: 1.0
+#   complexity_branch: 1.3
+#   complexity_nested: 1.6
+#   complexity_cap: 1.6
+#   removed_content_weight: 0.3
+#   traceability_weight: 1.0
+#   traceability_tag_patterns:
+#     - "REQ-\\d+"
 ```
 
 - `workspace` — a single Bitbucket workspace slug.
@@ -243,13 +289,25 @@ until: null   # e.g. "2025-12-31"
   rule visible instead of silently vanishing from the report. The
   `GRAND TOTAL` row sums only modules with real activity, so a
   no-activity row never skews it.
+- `effort_weights` — optional overrides for `--weighted-loc`'s scoring
+  coefficients (novelty-bucket weights, complexity multipliers, the
+  removed-content weight, and traceability weight/tag patterns). This is
+  the single source of truth: the Coefficients table in every XLSX/HTML
+  `--weighted-loc` report always renders these resolved values (merged
+  onto the built-in defaults), not a hardcoded set. Omitted keys keep
+  their default; an unrecognized key is rejected at startup. See
+  [§ Weighted Change Score](#weighted-change-score---weighted-loc) below
+  for what each field means. Has no effect unless `--weighted-loc` is
+  passed.
 
 Don't know a user's UUID? Run `--list-members` (see below) to search the
 workspace member list by name and copy the UUID into the config.
 
 ## CLI reference
 
-Both implementations accept the same flags:
+The core scan/report flags below are implemented by both the Rust and
+Python versions; flags marked **Rust-only** have no Python equivalent (see
+[§ Python version](#python-version)):
 
 | Flag | Description |
 |---|---|
@@ -257,7 +315,7 @@ Both implementations accept the same flags:
 | `--since DATE` | ISO date, overrides `since` from config |
 | `--until DATE` | ISO date, overrides `until` from config |
 | `--outfile PATH` | Write output to this file; its extension picks the format (`.csv`, `.json`, `.xlsx`, `.md`/`.markdown`, `.html`/`.htm`, `.txt`). With no `--outfile`, the plain table format is printed to stdout. An unsupported or missing extension is an error. |
-| `--cache PATH` | Path to a JSON file used to cache diffstats across runs |
+| `--cache PATH` | Path to a JSON file used to cache diffstats (and, Rust-only, `--line-stats`/`--weighted-loc` results) across runs — see [`CACHE.md`](./CACHE.md) |
 | `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
 | `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
@@ -265,9 +323,15 @@ Both implementations accept the same flags:
 | `--dest-branch PATTERN` | Glob pattern restricting matched PRs to those merged/declined into a matching destination branch (e.g. `main`, `release/*`); repeatable, appended on top of `dest_branch_patterns` from config. No default: with neither given, every destination branch is matched |
 | `--file-details` | Include one row per changed file (path, status, lines added/removed) under each PR |
 | `--line-stats` | Additionally classify added/removed lines as comment/source/blank (heuristic, per-file-extension) by fetching each PR's full diff; slower than the default diffstat-only totals (one extra API call per PR) |
+| `--file-churn` *(Rust-only)* | Add the "High-Churn Files" section: one ranked row per changed file, with churn % = (added + removed) / pre-PR file size. One extra API call per non-zero-churn file |
+| `--weighted-loc` *(Rust-only)* | Fetch each PR's diff and compute a lexical/heuristic "Weighted Change Score" instead of relying on raw added/removed counts alone — see [§ Weighted Change Score](#weighted-change-score---weighted-loc) |
+| `--weighted-loc-detail PATH` *(Rust-only)* | With `--weighted-loc`, additionally write full per-PR scoring detail to this path as JSON, for manual calibration review |
+| `--bucket week\|month` *(Rust-only)* | Time-bucket granularity for the "LOC Velocity by User" section; default `month` |
 | `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
 | `--no-module-summary` | Skip the "Module Summary" section/sheet even when `modules` is configured. The module summary is built and rendered **by default** whenever `modules` is present; this is the opt-out for a single run |
 | `--no-open-prs` | Skip fetching/rendering the "Open/WIP PRs" section/sheet. Open PRs are scanned and rendered **by default**; this is the opt-out for a single run (e.g. to save the extra API calls when only merged/closed history is wanted) |
+| `--repo-concurrency N` *(Rust-only)* | Scan this many repos concurrently; default `1` (sequential). Diffstat/diff HTTP fetches always share one global worker pool regardless of this setting |
+| `--dashboard-db PATH` *(Rust-only, requires `--features dashboard`)* | Also write every scanned row into this SQLite dashboard database, alongside the normal `--outfile` report — see [§ Dashboard](#dashboard-optional---features-dashboard) |
 | `--quiet` | Suppress progress/status output on stderr (fatal errors and warnings are still shown); the report itself (stdout, or `--outfile`) is unaffected either way. Mutually exclusive with `--verbose` |
 | `--verbose` | Show extra detail on stderr beyond the default progress output (currently: per-PR fetch timing). Mutually exclusive with `--quiet` |
 
@@ -642,6 +706,255 @@ only computed at the PR/subtotal/total level, not per file).
 
 ---
 
+## Additional optional sections (Rust-only)
+
+The three sections below are pure post-processing over data the scan
+already fetched for the main Report — none of them makes an extra API
+call by themselves (High-Churn Files is the one exception; see below).
+They have no Python equivalent.
+
+### High-Churn Files (`--file-churn`)
+
+Adds a ranked "High-Churn Files" table/sheet: one row per changed file
+across every matched PR, with `churn_pct = (lines_added + lines_removed) /
+pre_pr_lines * 100` — the fraction of the file's pre-PR size touched by
+that PR, a signal for risky/hot files independent of raw LOC. This is the
+one section that does cost extra API calls: one GET per changed file to
+fetch its pre-PR content size (`GET /repositories/{ws}/{repo}/src/
+{dest_commit_hash}/{path}`), on top of the default diffstat fetch — off by
+default, like `--line-stats`. Binary files and renames with no content
+change get `churn_pct = 0.0` (not skipped); a failed pre-PR size fetch
+leaves `pre_pr_lines`/`churn_pct` blank for that file rather than failing
+the whole run.
+
+### Monthly Trends
+
+Always built (no flag needed) whenever there's at least one merged/closed
+PR in range: one row per calendar month in the `--since`/`--until` window
+— `monthly_opened_prs` (by `created_on`) and `monthly_merged_prs` (by
+`merged_on`) across every tracked user/repo — zero-filled so a chart's
+X-axis never has a gap. Markdown/CSV/JSON/XLSX render it as its own
+table/sheet; HTML folds its one chart ("Opened vs Merged PRs by Month")
+into the Delivered Summary's chart gallery instead of a separate section.
+
+### LOC Velocity by User (`--bucket week|month`)
+
+A per-(time-bucket, user) pivot — CLI parity with the dashboard's own
+`?bucket=week|month` trend view. Each row carries `bucket` (`"YYYY-MM"` or
+ISO week `"YYYY-Www"`), `bucket_lines_added`/`bucket_lines_removed`
+(**merged-only** — declined work never shipped), and
+`bucket_prs_opened`/`bucket_prs_merged`. Zero-filled across the observed
+bucket range and every user who raised or merged at least one PR, so every
+user appears in every bucket even with zero activity that period.
+
+### Weighted Change Score (`--weighted-loc`)
+
+#### What it does
+
+`--weighted-loc` is an **opt-in** flag that fetches each matched PR's full
+unified diff (one extra API call per PR, like `--line-stats`) and runs a
+**lexical/heuristic** scoring pipeline over it, producing a **Weighted
+Change Score** alongside the existing raw Lines Added/Removed figures. The
+score is a relative effort proxy expressed in **points** — not
+person-hours, not story points, and not a semantically-aware measurement.
+The pipeline has no AST understanding, no proof of behavior preservation,
+and makes no claim about actual hours worked. See
+[`src/weighted_loc/mod.rs`](./src/weighted_loc/mod.rs) and
+[`WEIGHTED_LOC_PLAN_UPDATED.md`](./WEIGHTED_LOC_PLAN_UPDATED.md) for the
+full design.
+
+The model weights changes along three axes:
+
+- **Textual novelty** — formatting-only reflow (0 pts), lightly edited
+  existing text (low/medium buckets), heavily rewritten text (high
+  bucket), content moved or renamed within the same PR (move bucket, the
+  cheapest non-zero bucket), and genuinely new content (new bucket).
+- **Lexical control-flow shape** — a complexity multiplier (plain/branch/
+  nested, capped) applied on top of the novelty bucket weight.
+- **Artifact type** — the same Added Points are partitioned into
+  Production, Test, Comment, and Doc subtotals (not independently priced);
+  Traceability Points are scored separately for diff lines matching
+  configured tag patterns.
+
+#### Required assessment caveat
+
+Every report run that includes `--weighted-loc` prints this caveat
+verbatim in the legend, and it must be communicated alongside any score
+used in customer quotations:
+
+> This assessment excludes effort spent understanding existing behavior,
+> investigating problems, analyzing impact, and designing the solution.
+> Weighted change points are not recorded effort. Changes requiring
+> substantial investigation or design may be significantly underestimated
+> by a later conversion of these points to hours.
+>
+> Other activities, such as verification execution, review, and external
+> integration, are unknown unless supported by separate evidence or
+> supplied effort. Their absence from a diff must never be interpreted as
+> zero effort.
+
+#### Output columns and locations
+
+In **CSV, JSON, and the main Report table/sheet** each PR row gains:
+
+| Column | Values |
+|---|---|
+| **Weighted Change Score Added** | numeric points (heuristic; blank when unavailable) |
+| **Weighted Change Score Removed** | numeric points for unmatched deletions |
+| **Weighted Change Score Status** | `ok` · `partial` (truncated diff/failed snapshot) · `unavailable` |
+
+In **XLSX and HTML** output a separate **"Weighted Change Breakdown"**
+section/sheet appears with one row per scored PR, containing the full
+novelty-bucket split (Formatting / Low / Medium-Low / Medium-High / High /
+Move / New Pts — these seven columns sum back to Added Points exactly),
+raw move volume (Moved Lines / % PR Moved), content-type split
+(Production / Test / Comment / Doc Pts — also sum to Added Points exactly),
+and the independent Traceability Pts column. PRs with status `unavailable`
+are omitted from this breakdown table. The same section includes a
+**Coefficients reference table** showing every weight actually used for
+the run (the resolved `effort_weights`, not a hardcoded default set).
+
+CSV and Markdown output receive only the three rollup columns above plus
+the legend disclaimer text; they do not get the full breakdown section.
+
+#### Model and algorithm version provenance
+
+Every report legend line and every `--weighted-loc-detail` record includes
+a **Model ID** (a stable identifier for this scoring model) and an
+**algorithm version** (bumped on any scoring-semantics change — bucket
+formula, move-matching rules, complexity heuristics, content-factor
+routing — and embedded in the cache invalidation key so a stale cached
+score from an older algorithm is never silently reused after an upgrade).
+**Do not compare scores across runs or releases that report different
+algorithm versions.**
+
+#### Tuning scoring coefficients — `report_settings.yaml`
+
+The `effort_weights:` block in `report_settings.yaml` (see the config
+walkthrough above) is the single source of truth for every scoring
+coefficient; values merge onto the built-in defaults
+(`EffortWeights::default()` in `src/weighted_loc/types.rs`), and no code
+change is needed to retune scoring. For example, to make branch-level
+complexity heavier and discount moved content further, add only the
+changed keys:
+
+```yaml
+effort_weights:
+  complexity_branch: 1.5
+  bucket_move: 0.05
+```
+
+#### `--weighted-loc-detail PATH`
+
+Pass `--weighted-loc-detail output/detail.json` alongside `--weighted-loc`
+to write a **JSON sidecar** containing the full per-PR scoring evidence:
+the retained evidence list, raw `by_category`/`by_artifact` breakdowns, raw
+counts, completeness flags and limitations, and the comparison identity
+(source/dest commit hashes, diff mode). PRs with status `unavailable` (no
+usable diff) are omitted. The file is always JSON regardless of the
+sidecar path's extension, is written **in addition to** (not instead of)
+the main `--outfile`, and is sorted by repo then PR ID for deterministic
+diffs. This is the deepest level of `--weighted-loc` output, intended for
+manual calibration inspection.
+
+---
+
+## Dashboard (optional, `--features dashboard`)
+
+The dashboard is a **fully implemented**, opt-in web UI for browsing and
+annotating Bitbucket Cloud PRs. It runs as a persistent `axum`/SQLite HTTP
+server (`bb_loc_report dashboard`) that lets a team see open/WIP PRs,
+browse merged/closed history, attach free-form status labels and remarks
+to any PR, trigger a background re-scan, and view LOC-velocity trend
+charts — all without touching the existing one-shot scan/report commands.
+
+The feature is gated behind the `dashboard` Cargo feature
+(`dashboard = ["dep:sqlx", "dep:tokio", "dep:axum"]` in `Cargo.toml`) so a
+plain CLI build never pulls in an async runtime or SQLite driver.
+
+### Build
+
+```bash
+cargo build --release --features dashboard
+# produces: target/release/bb_loc_report  (adds the `dashboard` subcommand)
+```
+
+`cargo build --release` (no `--features`) still produces a fully working
+scan/report binary — build the two variants separately if you ship both.
+
+### Getting data into the store
+
+There are two ways to populate the SQLite database:
+
+1. **Alongside a normal scan** — add `--dashboard-db PATH` to any scan
+   run. Every scanned `Pr`/`OpenPr` row is written into the SQLite file
+   (created automatically with schema migrations applied) in addition to
+   producing the usual `--outfile` report. User-entered overrides
+   (status/remarks) are **never** touched by this path:
+
+   ```bash
+   BB_API_TOKEN=xxxx bb_loc_report \
+     --config report_settings.yaml \
+     --outfile report.xlsx \
+     --dashboard-db dashboard.sqlite
+   ```
+
+   A plain file path or a full `sqlx` URL
+   (`sqlite://dashboard.sqlite?mode=rwc`) are both accepted.
+
+2. **Via the server's on-demand re-scan** — once the server is running,
+   `POST /api/scan` re-runs the full scan pipeline on a background thread
+   and writes the results into the same store. `GET /api/scan/status`
+   polls progress. This is the "refresh" action in the UI; `BB_API_TOKEN`
+   must be set at server startup for it to work.
+
+### Run the server
+
+```bash
+BB_API_TOKEN=xxxx bb_loc_report dashboard \
+  --config report_settings.yaml \
+  --bind 127.0.0.1:8080 \
+  --db dashboard.sqlite
+```
+
+- `--config` (default `report_settings.yaml`) — same file as a normal
+  scan; `workspace` scopes which rows are served, `repos`/`users` drive
+  `POST /api/scan` re-scans.
+- `--bind` (default `127.0.0.1:8080`) — loopback-only by default; widen to
+  `0.0.0.0:…` only behind a reverse proxy (see `DASHBOARD_DEPLOYMENT.md`).
+- `--db` (default `dashboard.sqlite`) — SQLite file, created and migrated
+  automatically on first start; accepts a plain path or a full `sqlx` URL.
+- `BB_API_TOKEN` is **required at startup** (the server refuses to start
+  without it, since `POST /api/scan` needs it).
+
+### Routes
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/` | Open/WIP board — HTML table of open PRs, each row directly editable (status text, color, remarks) via inline fetch calls. |
+| `GET` | `/history` | Merged/closed history — same table scoped to non-open PRs; `?state=merged\|closed` narrows to one state. |
+| `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
+| `GET` | `/api/prs` | JSON feed of all PRs (any state via `?state=open\|merged\|closed`), paginated with `?limit=&offset=` and an `X-Total-Count` response header (Grafana/Infinity datasource compatible). Optionally gated by `DASHBOARD_API_TOKEN` — if set, requires `Authorization: Bearer <token>`; unset by default. |
+| `PATCH` | `/api/prs/{workspace}/{repo}/{pr_id}` | Partial-update a PR's `status_text`, `status_color`, or `remarks` override. Fields omitted from the JSON body are left unchanged. |
+| `POST` | `/api/scan` | Triggers a background re-scan; rejects a second concurrent request. |
+| `GET` | `/api/scan/status` | Polls the background scan state (idle / in-progress / last result). |
+| `GET` | `/api/trends/monthly` | JSON: zero-filled monthly opened/merged PR counts for chart rendering. |
+| `GET` | `/api/trends/loc` | JSON: per-user LOC velocity matrix, weekly or monthly (`?bucket=week\|month`). |
+| `GET` | `/api/trends/loc.xlsx` | Pivot-shaped `.xlsx` download of the LOC velocity data (users as rows, time buckets as column pairs). |
+
+User-entered overrides (status/remarks) are stored separately from scanned
+data and **survive every re-scan** — scanned rows are replaced wholesale
+on refresh; override rows are never touched. The database schema (two
+migrations, applied automatically on every startup) currently covers the
+core PR table and `created_on` tracking for trend charts.
+
+See [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for full build,
+configuration, reverse-proxy, and deployment guidance, and
+[`DASHBOARD_DESIGN.md`](./DASHBOARD_DESIGN.md) for the architectural
+rationale.
+
+---
+
 ## Rust version (primary)
 
 **Requirements:** a Rust toolchain (`cargo`/`rustc`), edition 2024.
@@ -666,20 +979,37 @@ needed.
 
 ### Project layout (`src/`)
 
-| File | Responsibility |
+`src/` is split into top-level single-purpose files plus four subdirectories
+for the larger subsystems:
+
+| File/dir | Responsibility |
 |---|---|
-| `main.rs` | Orchestration: user resolution, per-repo PR scan, concurrent diffstat fetch, filtering/summarizing, row assembly |
-| `cli.rs` | Command-line argument parsing (`clap`) |
-| `config.rs` | YAML config loading (`serde_yaml`) |
-| `bitbucket.rs` | `BitbucketClient` — auth, retry/backoff on 429/5xx, pagination, user resolution, member index, raw per-file diffstat fetch, BBQL author-filter probe |
-| `filters.rs` | `exclude_patterns`/`test_file_patterns` resolution (config + `--exclude`/`--test-pattern`) and glob-based path/basename matching (`globset`) |
-| `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files and computes added/removed totals split by new-file vs modified-file, and independently by test-file vs production-file |
-| `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification (comment/source/blank), and exclude-aware summarization |
-| `rows.rs` | Shared `Row`/`RowType` model (PR / file / subtotal / total / grand_total / module / open_pr / open_file / open_subtotal / open_total / open_grand_total) |
-| `open_rows.rs` | Builds the separate "Open/WIP PRs" table's rows from `scan_all_open_repos`'s results, mirroring `build_rows.rs`'s structure |
-| `emit.rs` | Output renderers: table, CSV, JSON, Markdown, HTML, XLSX (`rust_xlsxwriter`) |
+| `main.rs` | Orchestration: user resolution, per-repo scan (merged/closed + separately open), row assembly, emit |
+| `cli.rs` | Command-line argument parsing (`clap`); `OutputFormat`/`resolve_output_format`; the `dashboard` subcommand (feature-gated) |
+| `config.rs` | YAML config loading (`serde_yaml`): workspace/repos/users, `exclude_patterns`/`test_file_patterns`/`dest_branch_patterns`, `comment_styles`, `modules`, `effort_weights` |
+| `bitbucket/` | `BitbucketClient` split across `mod.rs` (construction/auth), `pagination.rs`, `retry.rs` (429/5xx backoff), `users.rs` (resolution, member index, BBQL author-filter probe), `prs.rs` (PR listing, raw diffstat fetch) |
+| `filters.rs` | `exclude_patterns`/`test_file_patterns`/`dest_branch_patterns` resolution and glob-based path/basename matching (`globset`); module classification |
+| `summarize.rs` | Applies the exclude matcher to a PR's raw diffstat files; new-file vs modified-file and test-file vs production-file splits |
+| `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification, exclude-aware summarization |
+| `weighted_loc/` | `--weighted-loc` scoring model: `types.rs` (`EffortWeights`/config), `tokenize.rs`/`classify.rs`/`diff_blocks.rs`/`move_detect.rs`/`edit_score.rs`/`complexity.rs` (the lexical pipeline), `summary.rs` (`score_pr_diff`), `traceability.rs`, `version.rs` (model ID/algorithm version) |
+| `weighted_loc_detail.rs` | `--weighted-loc-detail PATH`: full per-PR scoring-evidence JSON sidecar |
+| `fetch.rs` | Concurrent diffstat/diff-fetch phases (cache-aware), feeding `stats`/`weighted_loc` |
+| `scan.rs` | Per-repo PR listing + matching (merged/closed, and separately open), orchestrating `fetch` |
+| `stats.rs` | Per-user/repo running totals (`Stats`/`RepoStats`), one PR's aggregated `PrDetail` |
+| `resolve_users.rs` | Username/nickname → UUID resolution with member-index fallback |
+| `build_rows.rs` / `row_builders.rs` | Turn running totals into the final flat `Vec<Row>` (PR/file/subtotal/total/grand_total/module/...) |
+| `open_rows.rs` | Mirrors `build_rows.rs` for the separate "Open/WIP PRs" table |
+| `module_stats.rs` | Optional per-module LOC summary (`modules:` config) |
+| `monthly_stats.rs` | "Monthly Trends" rows (opened/merged PR counts per calendar month) |
+| `loc_velocity_stats.rs` | "LOC Velocity by User" pivot (`--bucket week\|month`) |
+| `churn_stats.rs` | "High-Churn Files" rows (`--file-churn`) |
+| `rows.rs` | Shared `Row`/`RowType` model, every row variant across every section |
+| `pr_state.rs` | `PrState`/`MatchedPr` shared by scan/fetch/stats/row-builders |
+| `emit/` | Output renderers, one submodule per format: `table.rs`, `csv.rs`, `markdown.rs`, `html.rs` (+ `charts_svg.rs`), `xlsx/` (`rust_xlsxwriter`, split into `mod.rs`/`xlsx_cells.rs`/`xlsx_charts.rs`), sharing layout/legend data from `shared.rs`/`legend.rs` |
+| `webtemplates.rs` | Shared Askama templates for HTML page chrome (head/style, theme toggle, table sort/filter controls), used by both `emit::html` and `dashboard::server` |
+| `dashboard/` *(feature `dashboard`)* | `mod.rs`, `store.rs` (SQLite persistence + migrations), `server.rs` (`axum` routes), `sync.rs` (`--dashboard-db` write path), `refresh.rs` (background re-scan), `xlsx_export.rs` (`/api/trends/loc.xlsx`) |
 | `dateutil.rs` | Timestamp parsing and `since`/`until` window checks |
-| `cache.rs` | JSON diffstat cache load/save, versioned (`v2`) raw-per-file format with legacy-entry fallback |
+| `cache.rs` | JSON diffstat/line-stats/weighted-loc cache load/save, versioned (`v2`) format with legacy-entry fallback — see [`CACHE.md`](./CACHE.md) |
 | `progress.rs` | TTY-aware stderr progress line, duration formatting |
 | `list_members.rs` | `--list-members` mode |
 
@@ -687,19 +1017,27 @@ needed.
 
 `reqwest` (blocking HTTP), `serde`/`serde_json`/`serde_yaml`, `chrono`,
 `clap`, `anyhow`, `urlencoding`, `csv`, `rust_xlsxwriter`, `threadpool`,
-`indexmap`, `globset` (exclude-pattern matching). Dev-only: `mockito` (HTTP
-mocking for tests).
+`indexmap`, `globset` (exclude-pattern matching), `regex`/`similar`
+(`--weighted-loc` tokenization/diffing), `askama` (HTML template
+rendering, used unconditionally by `emit::html`/`webtemplates`). Optional,
+pulled in only by `--features dashboard`: `axum`, `tokio`, `sqlx`
+(`sqlite`, `migrate` features). Dev-only: `mockito` (HTTP mocking),
+`calamine` (reading back XLSX in tests), `zip`/`tower` (test assertions).
 
 ### Testing
 
 ```bash
-cargo test                   # unit + mocked-HTTP integration tests
-cargo clippy --all-targets   # lints
+cargo test --release                              # core suite (434 tests)
+cargo test --release --features dashboard          # full suite (500 tests)
+cargo clippy --release --all-targets               # lints
+cargo clippy --release --all-targets --features dashboard
 ```
 
-The test suite (177 tests) covers every module:
+The test suite covers every module listed above via unit tests colocated
+in each file's own `mod tests`, plus module-specific integration-style
+coverage, notably:
 
-- **`bitbucket.rs`** — against a local `mockito` mock server: Bearer
+- **`bitbucket/`** — against a local `mockito` mock server: Bearer
   auth/Accept headers, identifier URL-encoding, 404 → client-error
   classification, pagination across `next` links, early termination mid-page
   (asserts a further page is never requested), 429 and 5xx retry/backoff,
@@ -714,33 +1052,47 @@ The test suite (177 tests) covers every module:
 - **`summarize.rs`** — new-file vs modified-file LOC split, test-file vs
   production-file LOC split, exclusion applied before totals, empty input.
 - **`config.rs`** — full and minimal valid YAML, missing file, malformed
-  YAML, `exclude_patterns` present/absent, `test_file_patterns`
-  present/absent.
+  YAML, every optional key present/absent, `effort_weights` override
+  parsing and rejection of unknown keys.
 - **`cache.rs`** — no path, nonexistent path, no-op save, save/load
   round-trip of raw per-file entries, legacy v1 `[added, removed]` entries
-  treated as a cache miss rather than an error, and `line_stats`
-  storage/retrieval round-tripping independently of diffstat entries.
+  treated as a cache miss rather than an error, `line_stats` and
+  `weighted_loc` storage/retrieval round-tripping independently of
+  diffstat entries, and algorithm-version-aware cache invalidation.
 - **`comments.rs`** — per-extension classification (C-style line/block
   comments, Python `#` comments, blanks), unrecognized extensions always
   counted as source, exclude-pattern filtering before summarization.
+- **`weighted_loc/`** — bucket/complexity/content-factor scoring against
+  fixture diffs, move detection, traceability tag matching, config
+  override merging onto `EffortWeights::default()`, cache-key/algorithm-
+  version round-tripping.
+- **`churn_stats.rs` / `monthly_stats.rs` / `loc_velocity_stats.rs` /
+  `module_stats.rs`** — row construction, zero-filling across the full
+  observed range, and the merged-only vs merged+closed semantics each
+  section documents.
 - **`progress.rs`** — `format_duration` across the seconds/minutes/hours
   boundaries.
 - **`cli.rs`** — default values, all long flags, `--list-members`/`--filter`,
-  repeated `--exclude` + `--file-details`, repeated `--test-pattern`,
-  `resolve_output_format`'s extension → format mapping (every known
-  extension, case-insensitively, plus the no-`--outfile`/unknown-extension/
-  no-extension error paths).
-- **`emit.rs`** — table rendering (new/modified annotations, indented file
+  repeated `--exclude`/`--test-pattern`/`--dest-branch`, `--weighted-loc`/
+  `--weighted-loc-detail`, `--bucket`, `resolve_output_format`'s extension →
+  format mapping (every known extension, case-insensitively, plus the
+  no-`--outfile`/unknown-extension/no-extension error paths).
+- **`emit/`** — table rendering (new/modified annotations, indented file
   rows, the trailing grand-total line), CSV header + row count (including
   `file` and `grand_total` rows), JSON round-trip, Markdown/HTML structure
-  (all three mirrored sections, pipe/HTML escaping), HTML charts
+  (every mirrored section, pipe/HTML escaping), HTML charts
   present/absent per `--charts` and excluding GRAND TOTAL from chart data,
   the pie chart's degenerate single-slice (100% share) fallback to a plain
-  circle, and a real XLSX file write validated by its ZIP magic bytes,
-  sheet contents, and chart XML.
+  circle, a real XLSX file write validated by its ZIP magic bytes/sheet
+  contents/chart XML (via `calamine`), and the Coefficients table
+  reflecting actual resolved `effort_weights`, not hardcoded defaults.
+- **`dashboard/`** *(feature `dashboard`, adds 66 of the 500 tests)* —
+  store round-trips, migration application, override-survives-rescan
+  semantics, every route's request/response shape via `tower`'s
+  in-process test client, `DASHBOARD_API_TOKEN` gating.
 
-No live Bitbucket network calls are made by the test suite; only `bitbucket.rs`'s
-tests talk to HTTP, and they talk to a local mock server.
+No live Bitbucket network calls are made by the test suite; only
+`bitbucket/`'s tests talk to HTTP, and they talk to a local mock server.
 
 ### Lints, formatting & security
 

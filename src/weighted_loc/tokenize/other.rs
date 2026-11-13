@@ -1,6 +1,6 @@
 //! Generic fallback tokenizer for `Lang::Other` (any extension without a
 //! dedicated tokenizer): identifiers/operators/literals/punctuation
-//! using `c_family::OPERATORS` (a reasonable superset for most
+//! using `c_family::operators()` (a reasonable superset for most
 //! curly-brace-free languages too), no preprocessor/indentation
 //! handling, and no keyword table at all (everything word-shaped is
 //! `Identifier`).
@@ -10,6 +10,7 @@ use super::common::{is_ident_start, is_ident_continue, match_operator, scan_quot
 use super::{Token, TokenKind};
 
 pub(super) fn tokenize(block: &str) -> Vec<Token> {
+    let operators = c_family::operators();
     let mut out = Vec::new();
     for (line_offset, line) in block.lines().enumerate() {
         let chars: Vec<char> = line.chars().collect();
@@ -51,7 +52,7 @@ pub(super) fn tokenize(block: &str) -> Vec<Token> {
                 i += 1;
                 continue;
             }
-            if let Some(op) = match_operator(&chars, i, c_family::OPERATORS) {
+            if let Some(op) = match_operator(&chars, i, operators) {
                 let len = op.chars().count();
                 out.push(Token::new(op, TokenKind::Operator, line_offset));
                 i += len;

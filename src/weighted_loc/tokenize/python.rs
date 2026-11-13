@@ -1,32 +1,40 @@
 //! Tokenizer for `Lang::Python`, including an approximate
 //! `INDENT`/`DEDENT` structural-token pass over leading whitespace.
 //!
+//! The keyword/operator tables live in `tokenize/keywords/python.yaml`,
+//! not in this file -- see `lexicon()` and `common::Lexicon`'s doc
+//! comment. The whitespace/string/numeric/identifier/punctuation/
+//! operator dispatch loop is `common::scan_line`, shared with
+//! `c_family.rs`; this file only supplies the Python-specific bits that
+//! don't fit that shared shape (indentation tracking, line comments,
+//! triple-quoted strings, numeric-literal rules).
+//!
 //! To add a genuinely new language instead of extending this one, write
-//! a sibling submodule with its own `KEYWORDS`/`OPERATORS` tables and
-//! `tokenize` function, then wire it into `Lang` and the two match arms
-//! in `tokenize/mod.rs`.
+//! a sibling submodule with its own `tokenize/keywords/*.yaml` lexicon
+//! and `tokenize` function, then wire it into `Lang` and the two match
+//! arms in `tokenize/mod.rs`.
 
-use super::common::{is_ident_start, is_ident_continue, match_operator, scan_quoted, PUNCTUATION};
+use super::common::{Lexicon, NumericRules, Special};
 use super::{Token, TokenKind};
+use std::sync::OnceLock;
 
-/// Python keywords, kept as a distinct set from `c_family::KEYWORDS` --
-/// in particular `and`/`or`/`not` are plain `Keyword` tokens here, never
-/// mapped onto C's `&&`/`||`/`!` (Phase 6's Python complexity scan must
-/// look them up separately).
-pub(super) const KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
-    "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-    "while", "with", "yield",
-];
+/// Python keyword and operator tables, loaded from
+/// `tokenize/keywords/python.yaml` (embedded at compile time) the first
+/// time this is called, then cached. Kept as a distinct set from
+/// `c_family`'s lexicon -- in particular `and`/`or`/`not` are plain
+/// `Keyword` tokens here, never mapped onto C's `&&`/`||`/`!` (Phase 6's
+/// Python complexity scan must look them up separately).
+fn lexicon() -> &'static Lexicon {
+    static LEXICON: OnceLock<Lexicon> = OnceLock::new();
+    LEXICON.get_or_init(|| Lexicon::parse(include_str!("keywords/python.yaml")))
+}
 
-/// A reduced operator set compared to `c_family::OPERATORS` (no `->`,
-/// `::`, etc.), longest-first.
-pub(super) const OPERATORS: &[&str] = &[
-    "**=", "//=", "<<=", ">>=", "**", "//", "<<", ">>", "<=", ">=", "==", "!=", ":=", "->", "+=",
-    "-=", "*=", "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "<",
-    ">", "=", ".",
-];
+/// Numeric literals require a leading digit (no C-style `.5`) and allow
+/// `_` digit separators (e.g. `1_000`) alongside ordinary alphanumerics.
+const NUMERIC: NumericRules = NumericRules {
+    leading_dot: false,
+    continue_char: |c| c.is_alphanumeric() || c == '.' || c == '_',
+};
 
 /// Leading-whitespace width of a physical line, counting tabs as 8
 /// columns (matching common editor convention; this is an approximation,
@@ -62,11 +70,13 @@ fn bracket_delta(tokens: &[Token]) -> i64 {
 
 /// Tokenize one logical line of Python source (possibly spanning several
 /// physical lines joined by `\n`, e.g. a bracket- or backslash-continued
-/// statement, or text containing a multi-line triple-quoted string).
-/// `line_base` is the physical-line offset of the first character;
-/// `line_offset` advances every time an embedded `\n` is crossed so
-/// tokens on later physical lines of the same logical line still map
-/// back to their real line.
+/// statement, or text containing a multi-line triple-quoted string) via
+/// `common::scan_line`, supplying the two cases that don't fit its
+/// shared shape: a `#` line comment (skipped to the next embedded
+/// newline, not emitted as a token) and a triple-quoted string literal
+/// (consumed whole, including any indentation-looking interior
+/// whitespace). `line_base` is the physical-line offset of the first
+/// character.
 ///
 /// Returns `true` if `text` ends partway through an unterminated
 /// triple-quoted string (no closing `"""`/`'''` found before the end of
@@ -74,99 +84,54 @@ fn bracket_delta(tokens: &[Token]) -> i64 {
 /// more physical lines in before re-tokenizing, the same way it already
 /// does for open brackets/trailing backslashes.
 fn tokenize_logical_line(text: &str, line_base: usize, out: &mut Vec<Token>) -> bool {
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    let mut line_offset = line_base;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\n' {
-            line_offset += 1;
-            i += 1;
-            continue;
-        }
-        if c.is_whitespace() {
-            i += 1;
-            continue;
-        }
-        if c == '#' {
-            // Rest of this physical line is a comment, not source tokens
-            // -- skip to the next embedded newline (if any).
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        // Triple-quoted string literal, consumed whole as one literal
-        // token, including any indentation-looking whitespace inside it.
-        if (c == '"' || c == '\'') && matches_triple(&chars, i, c) {
-            match scan_python_triple(&chars, i, c, line_offset) {
-                Some((tok, next_i, next_line)) => {
-                    out.push(Token::new(tok, TokenKind::Literal, line_offset));
-                    i = next_i;
-                    line_offset = next_line;
-                    continue;
+    super::common::scan_line(
+        text,
+        line_base,
+        &lexicon().keywords,
+        &lexicon().operators,
+        &NUMERIC,
+        |chars, at, line_offset, out| {
+            let c = chars[at];
+            if c == '#' {
+                // Rest of this physical line is a comment, not source
+                // tokens -- skip to the next embedded newline (if any);
+                // `scan_line`'s own newline handling takes it from there.
+                let mut j = at;
+                while j < chars.len() && chars[j] != '\n' {
+                    j += 1;
                 }
-                None => {
-                    // No closing triple-quote before end of text: consume
-                    // the rest as one (open) literal and signal the
-                    // caller to keep accumulating physical lines, rather
-                    // than falling through to single-quote handling below
-                    // (which would misread the first two quote chars as
-                    // an empty string literal).
-                    let tok: String = chars[i..].iter().collect();
-                    out.push(Token::new(tok, TokenKind::Literal, line_offset));
-                    return true;
-                }
+                return Special::Consumed {
+                    next_i: j,
+                    next_line: line_offset,
+                };
             }
-        }
-        if c == '"' || c == '\'' {
-            let (tok, next_i, next_line) = scan_quoted(&chars, i, c, line_offset);
-            out.push(Token::new(tok, TokenKind::Literal, line_offset));
-            i = next_i;
-            line_offset = next_line;
-            continue;
-        }
-        if c.is_ascii_digit() {
-            let start = i;
-            i += 1;
-            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '.' || chars[i] == '_')
-            {
-                i += 1;
+            // Triple-quoted string literal, consumed whole as one
+            // literal token, including any indentation-looking
+            // whitespace inside it.
+            if (c == '"' || c == '\'') && matches_triple(chars, at, c) {
+                return match scan_python_triple(chars, at, c, line_offset) {
+                    Some((tok, next_i, next_line)) => {
+                        out.push(Token::new(tok, TokenKind::Literal, line_offset));
+                        Special::Consumed { next_i, next_line }
+                    }
+                    None => {
+                        // No closing triple-quote before end of text:
+                        // consume the rest as one (open) literal and
+                        // signal the caller to keep accumulating
+                        // physical lines, rather than falling through to
+                        // single-quote handling (which would misread
+                        // the first two quote chars as an empty string
+                        // literal).
+                        let tok: String = chars[at..].iter().collect();
+                        out.push(Token::new(tok, TokenKind::Literal, line_offset));
+                        Special::UnterminatedTail
+                    }
+                };
             }
-            let tok: String = chars[start..i].iter().collect();
-            out.push(Token::new(tok, TokenKind::Literal, line_offset));
-            continue;
-        }
-        if is_ident_start(c) {
-            let start = i;
-            i += 1;
-            while i < chars.len() && is_ident_continue(chars[i]) {
-                i += 1;
-            }
-            let tok: String = chars[start..i].iter().collect();
-            let kind = if KEYWORDS.contains(&tok.as_str()) {
-                TokenKind::Keyword
-            } else {
-                TokenKind::Identifier
-            };
-            out.push(Token::new(tok, kind, line_offset));
-            continue;
-        }
-        if PUNCTUATION.contains(&c) {
-            out.push(Token::new(c.to_string(), TokenKind::Punctuation, line_offset));
-            i += 1;
-            continue;
-        }
-        if let Some(op) = match_operator(&chars, i, OPERATORS) {
-            let len = op.chars().count();
-            out.push(Token::new(op, TokenKind::Operator, line_offset));
-            i += len;
-            continue;
-        }
-        out.push(Token::new(c.to_string(), TokenKind::Punctuation, line_offset));
-        i += 1;
-    }
-    false
+            Special::None
+        },
+        out,
+    )
 }
 
 fn matches_triple(chars: &[char], at: usize, quote: char) -> bool {
@@ -355,5 +320,16 @@ mod tests {
         let tokens = super::super::tokenize(text, Lang::Python);
         let lit = tokens.iter().find(|t| t.kind == TokenKind::Literal).unwrap();
         assert!(lit.text.contains("    indented inside the string"));
+    }
+
+    #[test]
+    fn lexicon_yaml_parses_and_has_expected_entries() {
+        let lex = super::lexicon();
+        assert!(lex.keywords.iter().any(|k| k == "yield"));
+        assert!(lex.operators.iter().any(|op| op == "**="));
+        // Longest-first still holds after loading from YAML.
+        let pos = |op: &str| lex.operators.iter().position(|o| o == op).unwrap();
+        assert!(pos("**=") < pos("**"));
+        assert!(pos("**") < pos("*"));
     }
 }

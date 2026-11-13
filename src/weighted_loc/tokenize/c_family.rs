@@ -4,37 +4,47 @@
 //! Verilog/SystemVerilog source: all curly-brace, semicolon-terminated
 //! languages close enough to C's lexical shape for one tokenizer.
 //!
+//! The keyword/operator tables live in `tokenize/keywords/c.yaml`, not
+//! in this file -- see `lexicon()` and `common::Lexicon`'s doc comment.
+//! The whitespace/string/numeric/identifier/punctuation/operator
+//! dispatch loop is `common::scan_line`, shared with `python.rs`; this
+//! file only supplies the C-specific bits that don't fit that shared
+//! shape (continuation-joining, preprocessor directives, raw strings,
+//! numeric-literal rules).
+//!
 //! To add a genuinely new language instead of reusing this bucket,
-//! write a sibling submodule with its own `KEYWORDS`/`OPERATORS` tables
-//! and `tokenize` function (see `python.rs` for an example), then wire
-//! it into `Lang` and the two match arms in `tokenize/mod.rs`.
+//! write a sibling submodule with its own `tokenize/keywords/*.yaml`
+//! lexicon and `tokenize` function (see `python.rs` for an example),
+//! then wire it into `Lang` and the two match arms in `tokenize/mod.rs`.
 
-use super::common::{is_ident_start, is_ident_continue, match_operator, scan_quoted, PUNCTUATION};
+use super::common::{Lexicon, NumericRules, Special};
 use super::{Token, TokenKind};
+use std::sync::OnceLock;
 
-/// C/C++-family keywords. `and`/`or`/`not`/etc. are deliberately absent
-/// from the general identifier/keyword set at this layer -- this list is
-/// only used to tag `Keyword` vs `Identifier` for token-diff purposes,
-/// not to decide complexity (Phase 6 owns the control-flow subset).
-pub(super) const KEYWORDS: &[&str] = &[
-    "alignas", "alignof", "auto", "bool", "break", "case", "catch", "char", "char8_t", "char16_t",
-    "char32_t", "class", "const", "constexpr", "const_cast", "continue", "decltype", "default",
-    "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern",
-    "false", "final", "float", "for", "friend", "goto", "if", "inline", "int", "long", "mutable",
-    "namespace", "new", "noexcept", "nullptr", "operator", "override", "private", "protected",
-    "public", "register", "reinterpret_cast", "requires", "return", "short", "signed", "sizeof",
-    "static", "static_assert", "static_cast", "struct", "switch", "template", "this", "thread_local",
-    "throw", "true", "try", "typedef", "typeid", "typename", "union", "unsigned", "using",
-    "virtual", "void", "volatile", "wchar_t", "while",
-];
+/// C/C++-family keyword and operator tables, loaded from
+/// `tokenize/keywords/c.yaml` (embedded at compile time) the first time
+/// this is called, then cached. `and`/`or`/`not`/etc. are deliberately
+/// absent from `keywords` at this layer -- it's only used to tag
+/// `Keyword` vs `Identifier` for token-diff purposes, not to decide
+/// complexity (`complexity.rs` owns the control-flow subset).
+fn lexicon() -> &'static Lexicon {
+    static LEXICON: OnceLock<Lexicon> = OnceLock::new();
+    LEXICON.get_or_init(|| Lexicon::parse(include_str!("keywords/c.yaml")))
+}
 
-/// Longest-first so e.g. `<<=` matches before `<<` before `<`. Also
-/// reused by `other.rs`'s generic fallback tokenizer.
-pub(super) const OPERATORS: &[&str] = &[
-    "<<=", ">>=", "...", "->*", "<=>", "::", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=",
-    "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|",
-    "^", "~", "!", "<", ">", "=", "?", ".",
-];
+/// Reused by `other.rs`'s generic fallback tokenizer (a reasonable
+/// operator superset for most curly-brace-free languages too).
+pub(super) fn operators() -> &'static [String] {
+    &lexicon().operators
+}
+
+/// Numeric literals allow a leading `.5` and C++14-style `'` digit
+/// separators, kept alongside ordinary alphanumeric suffixes (e.g.
+/// `10UL`) as one token.
+const NUMERIC: NumericRules = NumericRules {
+    leading_dot: true,
+    continue_char: |c| c.is_alphanumeric() || c == '.' || c == '\'',
+};
 
 /// Join C/C++ `\`-line-continued physical lines into one logical line
 /// before tokenizing (the continuation backslash itself is dropped, not
@@ -63,104 +73,52 @@ fn join_continuations(block: &str) -> Vec<(String, usize)> {
     logical
 }
 
-/// Tokenize one already-continuation-joined C/C++ logical line, emitting
-/// tokens with `line_offset` relative to `line_base` (added to each
-/// embedded newline crossed while scanning a multi-physical-line literal).
+/// Tokenize one already-continuation-joined C/C++ logical line via
+/// `common::scan_line`, supplying the two cases that don't fit its
+/// shared shape: a whole-line preprocessor directive (checked only at
+/// the line's first non-whitespace character, via the `first` flag) and
+/// a raw string literal `R"delim(...)delim"` (checked at every
+/// position, since it can start mid-expression).
 fn tokenize_logical_line(text: &str, line_base: usize, out: &mut Vec<Token>) {
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    let mut line_offset = line_base;
-    // Preprocessor directive: the whole logical line is one Structural
-    // marker token so `#if`/`#define`/... never get misread as C
-    // statements.
-    let trimmed_start = chars.iter().position(|c| !c.is_whitespace());
-    if let Some(start) = trimmed_start
-        && chars[start] == '#'
-    {
-        out.push(Token::new(
-            text.trim().to_string(),
-            TokenKind::Structural,
-            line_offset,
-        ));
-        return;
-    }
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\n' {
-            line_offset += 1;
-            i += 1;
-            continue;
-        }
-        if c.is_whitespace() {
-            i += 1;
-            continue;
-        }
-        // Raw string literal: R"delim(...)delim" -- consumed whole as
-        // one literal token so its contents never leak into control-flow
-        // keyword matching.
-        if c == 'R' && chars.get(i + 1) == Some(&'"') {
-            if let Some((tok, next_i, next_line)) = scan_raw_string(&chars, i, line_offset) {
-                out.push(Token::new(tok, TokenKind::Literal, line_offset));
-                i = next_i;
-                line_offset = next_line;
-                continue;
+    let mut first = true;
+    super::common::scan_line(
+        text,
+        line_base,
+        &lexicon().keywords,
+        &lexicon().operators,
+        &NUMERIC,
+        |chars, at, line_offset, out| {
+            // Preprocessor directive: the whole logical line is one
+            // Structural marker token so `#if`/`#define`/... never get
+            // misread as C statements. Only ever considered at the
+            // line's first non-whitespace character.
+            if first {
+                first = false;
+                if chars[at] == '#' {
+                    out.push(Token::new(
+                        text.trim().to_string(),
+                        TokenKind::Structural,
+                        line_offset,
+                    ));
+                    return Special::Consumed {
+                        next_i: chars.len(),
+                        next_line: line_offset,
+                    };
+                }
             }
-        }
-        // String/char literal (including escapes), consumed whole.
-        if c == '"' || c == '\'' {
-            let (tok, next_i, next_line) = scan_quoted(&chars, i, c, line_offset);
-            out.push(Token::new(tok, TokenKind::Literal, line_offset));
-            i = next_i;
-            line_offset = next_line;
-            continue;
-        }
-        // Numeric literal, including suffixes (u/UL/f/...) as part of the
-        // same token, so e.g. `uint32`->`uint32_t` is a single-token
-        // change rather than splitting into separate tokens.
-        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
-        {
-            let start = i;
-            i += 1;
-            while i < chars.len()
-                && (chars[i].is_alphanumeric() || chars[i] == '.' || chars[i] == '\'')
-            {
-                i += 1;
+            // Raw string literal: R"delim(...)delim" -- consumed whole
+            // as one literal token so its contents never leak into
+            // control-flow keyword matching.
+            if chars[at] == 'R' && chars.get(at + 1) == Some(&'"') {
+                if let Some((tok, next_i, next_line)) = scan_raw_string(chars, at, line_offset) {
+                    out.push(Token::new(tok, TokenKind::Literal, line_offset));
+                    return Special::Consumed { next_i, next_line };
+                }
             }
-            let tok: String = chars[start..i].iter().collect();
-            out.push(Token::new(tok, TokenKind::Literal, line_offset));
-            continue;
-        }
-        if is_ident_start(c) {
-            let start = i;
-            i += 1;
-            while i < chars.len() && is_ident_continue(chars[i]) {
-                i += 1;
-            }
-            let tok: String = chars[start..i].iter().collect();
-            let kind = if KEYWORDS.contains(&tok.as_str()) {
-                TokenKind::Keyword
-            } else {
-                TokenKind::Identifier
-            };
-            out.push(Token::new(tok, kind, line_offset));
-            continue;
-        }
-        if PUNCTUATION.contains(&c) {
-            out.push(Token::new(c.to_string(), TokenKind::Punctuation, line_offset));
-            i += 1;
-            continue;
-        }
-        if let Some(op) = match_operator(&chars, i, OPERATORS) {
-            let len = op.chars().count();
-            out.push(Token::new(op, TokenKind::Operator, line_offset));
-            i += len;
-            continue;
-        }
-        // Unrecognized character: emit as a single-char punctuation token
-        // rather than silently dropping it.
-        out.push(Token::new(c.to_string(), TokenKind::Punctuation, line_offset));
-        i += 1;
-    }
+            Special::None
+        },
+        out,
+    );
 }
 
 /// Scan a raw string literal `R"delim(...)delim"` starting at `chars[start]`
@@ -318,5 +276,16 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Literal);
         assert_eq!(tokens[0].text, "\"a \\\" b\"");
         assert!(kinds(&tokens).iter().any(|(t, _)| *t == "next"));
+    }
+
+    #[test]
+    fn lexicon_yaml_parses_and_has_expected_entries() {
+        let lex = lexicon();
+        assert!(lex.keywords.iter().any(|k| k == "while"));
+        assert!(lex.operators.iter().any(|op| op == "<<="));
+        // Longest-first still holds after loading from YAML.
+        let pos = |op: &str| lex.operators.iter().position(|o| o == op).unwrap();
+        assert!(pos("<<=") < pos("<<"));
+        assert!(pos("<<") < pos("<"));
     }
 }

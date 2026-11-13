@@ -11,16 +11,24 @@
 //! so a file's language family is decided in exactly one place.
 //!
 //! One tokenizer submodule per language family (`c_family`, `python`,
-//! `other`), each owning its own keyword/operator tables and its own
-//! `tokenize(block: &str) -> Vec<Token>` entry point, plus its own unit
-//! tests. `common` holds the scanning primitives (identifier character
-//! classes, quoted-string scanning, longest-first operator matching)
-//! shared by more than one of them -- a new submodule is free to use
-//! those, write its own, or mix the two.
+//! `other`), each owning its own `tokenize(block: &str) -> Vec<Token>`
+//! entry point plus its own unit tests. `c_family` and `python` each
+//! load their keyword/operator tables from a YAML file under
+//! `tokenize/keywords/` (embedded into the binary at compile time, see
+//! `common::Lexicon`), and both drive the same shared
+//! whitespace/string/numeric/identifier/punctuation/operator dispatch
+//! loop, `common::scan_line`, parameterized by their own lexicon,
+//! numeric-literal rules, and a per-language hook for whatever doesn't
+//! fit that shared shape (preprocessor directives/raw strings for C;
+//! line comments/triple-quoted strings for Python). `common` also holds
+//! the lower-level scanning primitives (identifier character classes,
+//! quoted-string scanning) shared by more than one of them -- a new
+//! submodule is free to use any of this, or write its own.
 //!
 //! Adding a new language means: add a new submodule file here with its
-//! own keyword/operator tables and a `tokenize` function following the
-//! same convention, add a `Lang` variant, and add one match arm each to
+//! own `tokenize/keywords/<language>.yaml` lexicon and a `tokenize`
+//! function following the same convention (reusing `common::scan_line`
+//! or not, as fits), add a `Lang` variant, and add one match arm each to
 //! `lang_for_path` and to this module's `tokenize` dispatcher below --
 //! no existing language's file needs to change.
 

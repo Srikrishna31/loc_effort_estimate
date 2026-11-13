@@ -161,8 +161,8 @@ pub(crate) fn build_loc_velocity_rows(
                     let key = bucket_key(bucket, &merged);
                     let entry = cells.entry((key, name.clone())).or_default();
                     entry.prs_merged += 1;
-                    entry.lines_added += pr.added;
-                    entry.lines_removed += pr.removed;
+                    entry.lines_added += pr.total.added;
+                    entry.lines_removed += pr.total.removed;
                 }
             }
         }
@@ -220,6 +220,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::rows::RowType;
+    use crate::stats::LineDelta;
 
     fn pr(
         id: u64,
@@ -237,16 +238,11 @@ mod tests {
             state,
             dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
-            added,
-            removed,
-            added_new: 0,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: 0,
-            added_test: 0,
-            removed_test: 0,
-            added_production: 0,
-            removed_production: 0,
+            total: LineDelta { added, removed },
+            new: LineDelta::default(),
+            modified: LineDelta::default(),
+            test: LineDelta::default(),
+            production: LineDelta::default(),
             files: vec![],
             line_stats: None,
             weighted_loc: None,

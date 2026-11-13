@@ -109,7 +109,7 @@ mod tests {
     use super::*;
     use crate::pr_state::PrState;
     use crate::row_builders::{open_pr_row, pr_row, summary_row};
-    use crate::stats::{PrDetail, Stats};
+    use crate::stats::{LineDelta, PrDetail, Stats};
 
     fn pr_detail(id: u64, state: PrState, added: i64, removed: i64) -> PrDetail {
         PrDetail {
@@ -120,16 +120,14 @@ mod tests {
             state,
             dest_commit_hash: String::new(),
             url: format!("https://bitbucket.org/ws/eve/pull-requests/{id}"),
-            added,
-            removed,
-            added_new: added,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: removed,
-            added_test: 0,
-            removed_test: 0,
-            added_production: added,
-            removed_production: removed,
+            total: LineDelta { added, removed },
+            new: LineDelta { added, removed: 0 },
+            modified: LineDelta { added: 0, removed },
+            test: LineDelta {
+                added: 0,
+                removed: 0,
+            },
+            production: LineDelta { added, removed },
             files: vec![],
             line_stats: None,
             weighted_loc: None,

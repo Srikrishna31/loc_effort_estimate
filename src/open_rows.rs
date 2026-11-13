@@ -111,16 +111,16 @@ fn compute_grand_total(rows: &[Row]) -> Row {
         .filter(|r| matches!(r.row_type, RowType::OpenTotal))
     {
         grand.prs += r.prs.unwrap_or(0);
-        grand.added += r.lines_added;
-        grand.removed += r.lines_removed;
-        grand.added_new += r.lines_added_new.unwrap_or(0);
-        grand.removed_new += r.lines_removed_new.unwrap_or(0);
-        grand.added_modified += r.lines_added_modified.unwrap_or(0);
-        grand.removed_modified += r.lines_removed_modified.unwrap_or(0);
-        grand.added_test += r.lines_added_test.unwrap_or(0);
-        grand.removed_test += r.lines_removed_test.unwrap_or(0);
-        grand.added_production += r.lines_added_production.unwrap_or(0);
-        grand.removed_production += r.lines_removed_production.unwrap_or(0);
+        grand.total.added += r.lines_added;
+        grand.total.removed += r.lines_removed;
+        grand.new.added += r.lines_added_new.unwrap_or(0);
+        grand.new.removed += r.lines_removed_new.unwrap_or(0);
+        grand.modified.added += r.lines_added_modified.unwrap_or(0);
+        grand.modified.removed += r.lines_removed_modified.unwrap_or(0);
+        grand.test.added += r.lines_added_test.unwrap_or(0);
+        grand.test.removed += r.lines_removed_test.unwrap_or(0);
+        grand.production.added += r.lines_added_production.unwrap_or(0);
+        grand.production.removed += r.lines_removed_production.unwrap_or(0);
     }
     open_summary_row(RowType::OpenGrandTotal, "GRAND TOTAL", "TOTAL", &grand)
 }
@@ -130,6 +130,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::pr_state::PrState;
+    use crate::stats::LineDelta;
 
     fn pr_detail(id: u64, added: i64, removed: i64) -> PrDetail {
         PrDetail {
@@ -140,16 +141,14 @@ mod tests {
             state: PrState::Open,
             dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
-            added,
-            removed,
-            added_new: added,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: removed,
-            added_test: 0,
-            removed_test: 0,
-            added_production: added,
-            removed_production: removed,
+            total: LineDelta { added, removed },
+            new: LineDelta { added, removed: 0 },
+            modified: LineDelta { added: 0, removed },
+            test: LineDelta {
+                added: 0,
+                removed: 0,
+            },
+            production: LineDelta { added, removed },
             files: vec![],
             line_stats: None,
             weighted_loc: None,
@@ -164,8 +163,8 @@ mod tests {
         let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
         let mut repo_stats = RepoStats::default();
         repo_stats.open.prs = 1;
-        repo_stats.open.added = 20;
-        repo_stats.open.removed = 5;
+        repo_stats.open.total.added = 20;
+        repo_stats.open.total.removed = 5;
         results
             .entry("uuid-1".to_string())
             .or_default()

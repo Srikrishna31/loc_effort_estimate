@@ -98,6 +98,7 @@ mod tests {
     use super::*;
     use crate::pr_state::PrState;
     use crate::rows::RowType;
+    use crate::stats::LineDelta;
 
     fn file(
         path: &str,
@@ -125,16 +126,14 @@ mod tests {
             state,
             dest_commit_hash: "abc123".to_string(),
             url: format!("https://bitbucket.org/aevainc/eve/pull-requests/{id}"),
-            added: files.iter().map(|f| f.lines_added).sum(),
-            removed: files.iter().map(|f| f.lines_removed).sum(),
-            added_new: 0,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: 0,
-            added_test: 0,
-            removed_test: 0,
-            added_production: 0,
-            removed_production: 0,
+            total: LineDelta {
+                added: files.iter().map(|f| f.lines_added).sum(),
+                removed: files.iter().map(|f| f.lines_removed).sum(),
+            },
+            new: LineDelta::default(),
+            modified: LineDelta::default(),
+            test: LineDelta::default(),
+            production: LineDelta::default(),
             files,
             line_stats: None,
             weighted_loc: None,

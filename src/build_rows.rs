@@ -138,30 +138,30 @@ fn compute_grand_total(rows: &[Row], line_stats: bool, weighted_loc: bool) -> Ro
     let mut grand_closed = Stats::default();
     for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
         grand_merged.prs += r.delivered_prs.unwrap_or(0);
-        grand_merged.added += r.delivered_lines_added.unwrap_or(0);
-        grand_merged.removed += r.delivered_lines_removed.unwrap_or(0);
-        grand_merged.added_new += r.lines_added_new.unwrap_or(0);
-        grand_merged.removed_new += r.lines_removed_new.unwrap_or(0);
-        grand_merged.added_modified += r.lines_added_modified.unwrap_or(0);
-        grand_merged.removed_modified += r.lines_removed_modified.unwrap_or(0);
-        grand_merged.added_test += r.lines_added_test.unwrap_or(0);
-        grand_merged.removed_test += r.lines_removed_test.unwrap_or(0);
-        grand_merged.added_production += r.lines_added_production.unwrap_or(0);
-        grand_merged.removed_production += r.lines_removed_production.unwrap_or(0);
+        grand_merged.total.added += r.delivered_lines_added.unwrap_or(0);
+        grand_merged.total.removed += r.delivered_lines_removed.unwrap_or(0);
+        grand_merged.new.added += r.lines_added_new.unwrap_or(0);
+        grand_merged.new.removed += r.lines_removed_new.unwrap_or(0);
+        grand_merged.modified.added += r.lines_added_modified.unwrap_or(0);
+        grand_merged.modified.removed += r.lines_removed_modified.unwrap_or(0);
+        grand_merged.test.added += r.lines_added_test.unwrap_or(0);
+        grand_merged.test.removed += r.lines_removed_test.unwrap_or(0);
+        grand_merged.production.added += r.lines_added_production.unwrap_or(0);
+        grand_merged.production.removed += r.lines_removed_production.unwrap_or(0);
         if line_stats {
-            grand_merged.comment_added += r.comment_lines_added.unwrap_or(0);
-            grand_merged.comment_removed += r.comment_lines_removed.unwrap_or(0);
-            grand_merged.source_added += r.source_lines_added.unwrap_or(0);
-            grand_merged.source_removed += r.source_lines_removed.unwrap_or(0);
-            grand_merged.blank_added += r.blank_lines_added.unwrap_or(0);
-            grand_merged.blank_removed += r.blank_lines_removed.unwrap_or(0);
+            grand_merged.comment.added += r.comment_lines_added.unwrap_or(0);
+            grand_merged.comment.removed += r.comment_lines_removed.unwrap_or(0);
+            grand_merged.source.added += r.source_lines_added.unwrap_or(0);
+            grand_merged.source.removed += r.source_lines_removed.unwrap_or(0);
+            grand_merged.blank.added += r.blank_lines_added.unwrap_or(0);
+            grand_merged.blank.removed += r.blank_lines_removed.unwrap_or(0);
         }
         grand_closed.prs += r.closed_prs.unwrap_or(0);
-        grand_closed.added += r.closed_lines_added.unwrap_or(0);
-        grand_closed.removed += r.closed_lines_removed.unwrap_or(0);
+        grand_closed.total.added += r.closed_lines_added.unwrap_or(0);
+        grand_closed.total.removed += r.closed_lines_removed.unwrap_or(0);
         if weighted_loc {
-            grand_merged.weighted_points_added += r.weighted_points_added.unwrap_or(0.0);
-            grand_merged.weighted_points_removed += r.weighted_points_removed.unwrap_or(0.0);
+            grand_merged.weighted_points.added += r.weighted_points_added.unwrap_or(0.0);
+            grand_merged.weighted_points.removed += r.weighted_points_removed.unwrap_or(0.0);
         }
     }
     summary_row(
@@ -180,6 +180,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::pr_state::PrState;
+    use crate::stats::LineDelta;
 
     fn pr_detail(
         id: u64,
@@ -196,16 +197,17 @@ mod tests {
             state: PrState::Merged,
             dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
-            added,
-            removed,
-            added_new: added,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: removed,
-            added_test: test_added,
-            removed_test: test_removed,
-            added_production: added - test_added,
-            removed_production: removed - test_removed,
+            total: LineDelta { added, removed },
+            new: LineDelta { added, removed: 0 },
+            modified: LineDelta { added: 0, removed },
+            test: LineDelta {
+                added: test_added,
+                removed: test_removed,
+            },
+            production: LineDelta {
+                added: added - test_added,
+                removed: removed - test_removed,
+            },
             files: vec![],
             line_stats: None,
             weighted_loc: None,
@@ -229,12 +231,12 @@ mod tests {
 
         let mut alice_repo = RepoStats::default();
         alice_repo.merged.prs = 1;
-        alice_repo.merged.added = 100;
-        alice_repo.merged.removed = 10;
-        alice_repo.merged.added_test = 30;
-        alice_repo.merged.removed_test = 3;
-        alice_repo.merged.added_production = 70;
-        alice_repo.merged.removed_production = 7;
+        alice_repo.merged.total.added = 100;
+        alice_repo.merged.total.removed = 10;
+        alice_repo.merged.test.added = 30;
+        alice_repo.merged.test.removed = 3;
+        alice_repo.merged.production.added = 70;
+        alice_repo.merged.production.removed = 7;
         results
             .entry("uuid-1".to_string())
             .or_default()
@@ -246,12 +248,12 @@ mod tests {
 
         let mut bob_repo = RepoStats::default();
         bob_repo.merged.prs = 1;
-        bob_repo.merged.added = 50;
-        bob_repo.merged.removed = 5;
-        bob_repo.merged.added_test = 20;
-        bob_repo.merged.removed_test = 2;
-        bob_repo.merged.added_production = 30;
-        bob_repo.merged.removed_production = 3;
+        bob_repo.merged.total.added = 50;
+        bob_repo.merged.total.removed = 5;
+        bob_repo.merged.test.added = 20;
+        bob_repo.merged.test.removed = 2;
+        bob_repo.merged.production.added = 30;
+        bob_repo.merged.production.removed = 3;
         results
             .entry("uuid-2".to_string())
             .or_default()

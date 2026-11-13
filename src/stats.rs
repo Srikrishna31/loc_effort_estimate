@@ -7,6 +7,41 @@ use crate::pr_state::{MatchedPr, PrState, pr_url};
 use crate::summarize::DiffstatSummary;
 use crate::weighted_loc::WeightedLocSummary;
 use std::collections::HashMap;
+use std::ops::AddAssign;
+
+/// A paired added/removed line count. `Stats` and `PrDetail` both repeat
+/// this same shape five times over (total/new/modified/test/production),
+/// so it's pulled out once rather than kept as ten parallel flat fields
+/// on each struct.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct LineDelta {
+    pub(crate) added: i64,
+    pub(crate) removed: i64,
+}
+
+impl AddAssign for LineDelta {
+    fn add_assign(&mut self, other: Self) {
+        self.added += other.added;
+        self.removed += other.removed;
+    }
+}
+
+/// A paired added/removed `--weighted-loc` point total (f64, not a line
+/// count -- named "points", not "lines", so a reader never mistakes this
+/// for a line count; see the "not calibrated effort-hours" caveat in
+/// `weighted_loc/mod.rs`'s module doc).
+#[derive(Default, Clone, Copy)]
+pub(crate) struct WeightedPoints {
+    pub(crate) added: f64,
+    pub(crate) removed: f64,
+}
+
+impl AddAssign for WeightedPoints {
+    fn add_assign(&mut self, other: Self) {
+        self.added += other.added;
+        self.removed += other.removed;
+    }
+}
 
 /// One PR's contribution, aggregated and ready to render.
 pub(crate) struct PrDetail {
@@ -21,16 +56,16 @@ pub(crate) struct PrDetail {
     /// changed file's "before" size against.
     pub(crate) dest_commit_hash: String,
     pub(crate) url: String,
-    pub(crate) added: i64,
-    pub(crate) removed: i64,
-    pub(crate) added_new: i64,
-    pub(crate) removed_new: i64,
-    pub(crate) added_modified: i64,
-    pub(crate) removed_modified: i64,
-    pub(crate) added_test: i64,
-    pub(crate) removed_test: i64,
-    pub(crate) added_production: i64,
-    pub(crate) removed_production: i64,
+    /// Total added/removed lines across the whole PR.
+    pub(crate) total: LineDelta,
+    /// Added/removed lines confined to brand-new files.
+    pub(crate) new: LineDelta,
+    /// Added/removed lines confined to already-existing (modified) files.
+    pub(crate) modified: LineDelta,
+    /// Added/removed lines classified as test code.
+    pub(crate) test: LineDelta,
+    /// Added/removed lines classified as production code.
+    pub(crate) production: LineDelta,
     pub(crate) files: Vec<DiffstatFile>,
     /// Filled in by `apply_line_stats` when --line-stats is set; stays
     /// `None` otherwise so output doesn't imply a real (possibly zero)
@@ -44,33 +79,22 @@ pub(crate) struct PrDetail {
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Stats {
     pub(crate) prs: u64,
-    pub(crate) added: i64,
-    pub(crate) removed: i64,
-    pub(crate) added_new: i64,
-    pub(crate) removed_new: i64,
-    pub(crate) added_modified: i64,
-    pub(crate) removed_modified: i64,
-    pub(crate) added_test: i64,
-    pub(crate) removed_test: i64,
-    pub(crate) added_production: i64,
-    pub(crate) removed_production: i64,
-    pub(crate) comment_added: i64,
-    pub(crate) comment_removed: i64,
-    pub(crate) source_added: i64,
-    pub(crate) source_removed: i64,
-    pub(crate) blank_added: i64,
-    pub(crate) blank_removed: i64,
+    pub(crate) total: LineDelta,
+    pub(crate) new: LineDelta,
+    pub(crate) modified: LineDelta,
+    pub(crate) test: LineDelta,
+    pub(crate) production: LineDelta,
+    pub(crate) comment: LineDelta,
+    pub(crate) source: LineDelta,
+    pub(crate) blank: LineDelta,
     /// Rolled-up `WeightedLocSummary::added_points`/`removed_points`
-    /// (--weighted-loc). Named "points", not "lines", so a reader never
-    /// mistakes this for a line count -- see the "not calibrated
-    /// effort-hours" caveat in `weighted_loc/mod.rs`'s module doc.
-    pub(crate) weighted_points_added: f64,
-    pub(crate) weighted_points_removed: f64,
+    /// (--weighted-loc).
+    pub(crate) weighted_points: WeightedPoints,
 }
 
 impl Stats {
     pub(crate) fn total_change(&self) -> i64 {
-        self.added + self.removed
+        self.total.added + self.total.removed
     }
 }
 
@@ -118,16 +142,16 @@ pub(crate) fn apply_diffstat(
         .or_default();
     let stats = stats_bucket_for(repo_stats, mp.state);
     stats.prs += 1;
-    stats.added += summary.added;
-    stats.removed += summary.removed;
-    stats.added_new += summary.added_new;
-    stats.removed_new += summary.removed_new;
-    stats.added_modified += summary.added_modified;
-    stats.removed_modified += summary.removed_modified;
-    stats.added_test += summary.added_test;
-    stats.removed_test += summary.removed_test;
-    stats.added_production += summary.added_production;
-    stats.removed_production += summary.removed_production;
+    stats.total.added += summary.added;
+    stats.total.removed += summary.removed;
+    stats.new.added += summary.added_new;
+    stats.new.removed += summary.removed_new;
+    stats.modified.added += summary.added_modified;
+    stats.modified.removed += summary.removed_modified;
+    stats.test.added += summary.added_test;
+    stats.test.removed += summary.removed_test;
+    stats.production.added += summary.added_production;
+    stats.production.removed += summary.removed_production;
 
     pr_details
         .entry(mp.author_uuid.clone())
@@ -142,16 +166,26 @@ pub(crate) fn apply_diffstat(
             state: mp.state,
             dest_commit_hash: mp.dest_commit_hash.clone(),
             url: pr_url(workspace, repo, mp.pr_id),
-            added: summary.added,
-            removed: summary.removed,
-            added_new: summary.added_new,
-            removed_new: summary.removed_new,
-            added_modified: summary.added_modified,
-            removed_modified: summary.removed_modified,
-            added_test: summary.added_test,
-            removed_test: summary.removed_test,
-            added_production: summary.added_production,
-            removed_production: summary.removed_production,
+            total: LineDelta {
+                added: summary.added,
+                removed: summary.removed,
+            },
+            new: LineDelta {
+                added: summary.added_new,
+                removed: summary.removed_new,
+            },
+            modified: LineDelta {
+                added: summary.added_modified,
+                removed: summary.removed_modified,
+            },
+            test: LineDelta {
+                added: summary.added_test,
+                removed: summary.removed_test,
+            },
+            production: LineDelta {
+                added: summary.added_production,
+                removed: summary.removed_production,
+            },
             files: summary.files,
             line_stats: None,
             weighted_loc: None,
@@ -177,12 +211,12 @@ pub(crate) fn apply_line_stats(
         .entry(repo.to_string())
         .or_default();
     let stats = stats_bucket_for(repo_stats, state);
-    stats.comment_added += summary.comment_added;
-    stats.comment_removed += summary.comment_removed;
-    stats.source_added += summary.source_added;
-    stats.source_removed += summary.source_removed;
-    stats.blank_added += summary.blank_added;
-    stats.blank_removed += summary.blank_removed;
+    stats.comment.added += summary.comment_added;
+    stats.comment.removed += summary.comment_removed;
+    stats.source.added += summary.source_added;
+    stats.source.removed += summary.source_removed;
+    stats.blank.added += summary.blank_added;
+    stats.blank.removed += summary.blank_removed;
 
     if let Some(pr) = pr_details
         .get_mut(author_uuid)
@@ -211,8 +245,8 @@ pub(crate) fn apply_weighted_loc(
         .entry(repo.to_string())
         .or_default();
     let stats = stats_bucket_for(repo_stats, state);
-    stats.weighted_points_added += summary.result.added_points;
-    stats.weighted_points_removed += summary.result.removed_points;
+    stats.weighted_points.added += summary.result.added_points;
+    stats.weighted_points.removed += summary.result.removed_points;
 
     if let Some(pr) = pr_details
         .get_mut(author_uuid)
@@ -226,23 +260,14 @@ pub(crate) fn apply_weighted_loc(
 /// Fold `stats` into a running accumulator, field by field.
 pub(crate) fn accumulate(mut acc: Stats, stats: &Stats) -> Stats {
     acc.prs += stats.prs;
-    acc.added += stats.added;
-    acc.removed += stats.removed;
-    acc.added_new += stats.added_new;
-    acc.removed_new += stats.removed_new;
-    acc.added_modified += stats.added_modified;
-    acc.removed_modified += stats.removed_modified;
-    acc.added_test += stats.added_test;
-    acc.removed_test += stats.removed_test;
-    acc.added_production += stats.added_production;
-    acc.removed_production += stats.removed_production;
-    acc.comment_added += stats.comment_added;
-    acc.comment_removed += stats.comment_removed;
-    acc.source_added += stats.source_added;
-    acc.source_removed += stats.source_removed;
-    acc.blank_added += stats.blank_added;
-    acc.blank_removed += stats.blank_removed;
-    acc.weighted_points_added += stats.weighted_points_added;
-    acc.weighted_points_removed += stats.weighted_points_removed;
+    acc.total += stats.total;
+    acc.new += stats.new;
+    acc.modified += stats.modified;
+    acc.test += stats.test;
+    acc.production += stats.production;
+    acc.comment += stats.comment;
+    acc.source += stats.source;
+    acc.blank += stats.blank;
+    acc.weighted_points += stats.weighted_points;
     acc
 }

@@ -125,6 +125,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::dateutil::to_utc_dt;
+    use crate::stats::LineDelta;
 
     fn pr(id: u64, state: PrState, created_on: &str, merged_on: &str) -> PrDetail {
         PrDetail {
@@ -135,16 +136,11 @@ mod tests {
             state,
             dest_commit_hash: String::new(),
             url: "https://example.com".to_string(),
-            added: 0,
-            removed: 0,
-            added_new: 0,
-            removed_new: 0,
-            added_modified: 0,
-            removed_modified: 0,
-            added_test: 0,
-            removed_test: 0,
-            added_production: 0,
-            removed_production: 0,
+            total: LineDelta::default(),
+            new: LineDelta::default(),
+            modified: LineDelta::default(),
+            test: LineDelta::default(),
+            production: LineDelta::default(),
             files: vec![],
             line_stats: None,
             weighted_loc: None,

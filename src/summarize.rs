@@ -1,5 +1,6 @@
 use crate::bitbucket::DiffstatFile;
 use crate::filters::ExcludeMatcher;
+use crate::stats::LineDelta;
 
 /// Result of applying exclusion patterns to a PR's raw diffstat files, then
 /// totaling lines added/removed overall, split by whether the file is
@@ -11,16 +12,11 @@ use crate::filters::ExcludeMatcher;
 /// under each other.
 pub struct DiffstatSummary {
     pub files: Vec<DiffstatFile>,
-    pub added: i64,
-    pub removed: i64,
-    pub added_new: i64,
-    pub removed_new: i64,
-    pub added_modified: i64,
-    pub removed_modified: i64,
-    pub added_test: i64,
-    pub removed_test: i64,
-    pub added_production: i64,
-    pub removed_production: i64,
+    pub total: LineDelta,
+    pub new: LineDelta,
+    pub modified: LineDelta,
+    pub test: LineDelta,
+    pub production: LineDelta,
 }
 
 pub fn summarize_diffstat(
@@ -58,16 +54,23 @@ pub fn summarize_diffstat(
         .sum();
 
     DiffstatSummary {
-        added,
-        removed,
-        added_new,
-        removed_new,
-        added_modified: added - added_new,
-        removed_modified: removed - removed_new,
-        added_test,
-        removed_test,
-        added_production: added - added_test,
-        removed_production: removed - removed_test,
+        total: LineDelta { added, removed },
+        new: LineDelta {
+            added: added_new,
+            removed: removed_new,
+        },
+        modified: LineDelta {
+            added: added - added_new,
+            removed: removed - removed_new,
+        },
+        test: LineDelta {
+            added: added_test,
+            removed: removed_test,
+        },
+        production: LineDelta {
+            added: added - added_test,
+            removed: removed - removed_test,
+        },
         files: kept,
     }
 }
@@ -117,12 +120,12 @@ mod tests {
 
         assert_eq!(summary.files.len(), 3, "BUILD should be excluded");
         assert!(!summary.files.iter().any(|f| f.path == "BUILD"));
-        assert_eq!(summary.added, 60);
-        assert_eq!(summary.removed, 4);
-        assert_eq!(summary.added_new, 50);
-        assert_eq!(summary.removed_new, 0);
-        assert_eq!(summary.added_modified, 10);
-        assert_eq!(summary.removed_modified, 4);
+        assert_eq!(summary.total.added, 60);
+        assert_eq!(summary.total.removed, 4);
+        assert_eq!(summary.new.added, 50);
+        assert_eq!(summary.new.removed, 0);
+        assert_eq!(summary.modified.added, 10);
+        assert_eq!(summary.modified.removed, 4);
     }
 
     #[test]
@@ -139,12 +142,12 @@ mod tests {
 
         let summary = summarize_diffstat(&files, &matcher, &test_matcher);
 
-        assert_eq!(summary.added, 85);
-        assert_eq!(summary.removed, 6);
-        assert_eq!(summary.added_test, 25);
-        assert_eq!(summary.removed_test, 2);
-        assert_eq!(summary.added_production, 60);
-        assert_eq!(summary.removed_production, 4);
+        assert_eq!(summary.total.added, 85);
+        assert_eq!(summary.total.removed, 6);
+        assert_eq!(summary.test.added, 25);
+        assert_eq!(summary.test.removed, 2);
+        assert_eq!(summary.production.added, 60);
+        assert_eq!(summary.production.removed, 4);
     }
 
     #[test]
@@ -153,15 +156,15 @@ mod tests {
         let test_matcher = test_matcher();
         let summary = summarize_diffstat(&[], &matcher, &test_matcher);
         assert!(summary.files.is_empty());
-        assert_eq!(summary.added, 0);
-        assert_eq!(summary.removed, 0);
-        assert_eq!(summary.added_new, 0);
-        assert_eq!(summary.removed_new, 0);
-        assert_eq!(summary.added_modified, 0);
-        assert_eq!(summary.removed_modified, 0);
-        assert_eq!(summary.added_test, 0);
-        assert_eq!(summary.removed_test, 0);
-        assert_eq!(summary.added_production, 0);
-        assert_eq!(summary.removed_production, 0);
+        assert_eq!(summary.total.added, 0);
+        assert_eq!(summary.total.removed, 0);
+        assert_eq!(summary.new.added, 0);
+        assert_eq!(summary.new.removed, 0);
+        assert_eq!(summary.modified.added, 0);
+        assert_eq!(summary.modified.removed, 0);
+        assert_eq!(summary.test.added, 0);
+        assert_eq!(summary.test.removed, 0);
+        assert_eq!(summary.production.added, 0);
+        assert_eq!(summary.production.removed, 0);
     }
 }

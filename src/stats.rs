@@ -142,16 +142,11 @@ pub(crate) fn apply_diffstat(
         .or_default();
     let stats = stats_bucket_for(repo_stats, mp.state);
     stats.prs += 1;
-    stats.total.added += summary.added;
-    stats.total.removed += summary.removed;
-    stats.new.added += summary.added_new;
-    stats.new.removed += summary.removed_new;
-    stats.modified.added += summary.added_modified;
-    stats.modified.removed += summary.removed_modified;
-    stats.test.added += summary.added_test;
-    stats.test.removed += summary.removed_test;
-    stats.production.added += summary.added_production;
-    stats.production.removed += summary.removed_production;
+    stats.total += summary.total;
+    stats.new += summary.new;
+    stats.modified += summary.modified;
+    stats.test += summary.test;
+    stats.production += summary.production;
 
     pr_details
         .entry(mp.author_uuid.clone())
@@ -166,26 +161,11 @@ pub(crate) fn apply_diffstat(
             state: mp.state,
             dest_commit_hash: mp.dest_commit_hash.clone(),
             url: pr_url(workspace, repo, mp.pr_id),
-            total: LineDelta {
-                added: summary.added,
-                removed: summary.removed,
-            },
-            new: LineDelta {
-                added: summary.added_new,
-                removed: summary.removed_new,
-            },
-            modified: LineDelta {
-                added: summary.added_modified,
-                removed: summary.removed_modified,
-            },
-            test: LineDelta {
-                added: summary.added_test,
-                removed: summary.removed_test,
-            },
-            production: LineDelta {
-                added: summary.added_production,
-                removed: summary.removed_production,
-            },
+            total: summary.total,
+            new: summary.new,
+            modified: summary.modified,
+            test: summary.test,
+            production: summary.production,
             files: summary.files,
             line_stats: None,
             weighted_loc: None,

@@ -1,0 +1,263 @@
+//! Stage functions for [`super::score_pr_diff`]'s pipeline (Steps A-D2
+//! in the parent module's doc comment), plus the shared
+//! [`ScoringAccumulator`]/[`PreparedBlocks`] state they thread through.
+//! Split by stage group across this file, [`edits`] and [`content`] to
+//! stay under the repo's ~1000-line-per-file budget; see the parent
+//! module doc for the full pipeline/design rationale this just
+//! implements. Pure refactor of the pre-split `score_pr_diff` body --
+//! no behavior change.
+
+use std::collections::{HashMap, HashSet};
+
+pub(super) use super::super::{
+    ArtifactCategory, ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence,
+    CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts,
+    FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawCounts,
+    ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction,
+    classify_c_style_span, collect_leftover_spans, content_factor, detect_moves,
+    diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
+    score_complexity, tokenize,
+};
+pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
+pub(super) use crate::filters::ExcludeMatcher;
+
+mod content;
+mod edits;
+
+pub(super) use content::{
+    score_content_type_and_traceability, score_pure_renames, score_renamed_with_edits,
+};
+pub(super) use edits::{score_mixed_blocks, score_pure_block_spans};
+
+/// Everything [`prepare_scored_blocks`] produces for the rest of the
+/// pipeline to consume -- Phase 3's parsed/filtered blocks plus Phase
+/// 4's per-block Stage 1 score and Phase 5's leftover-span move
+/// outcomes.
+pub(super) struct PreparedBlocks {
+    pub(super) files: Vec<FileBaseline>,
+    pub(super) pure_renames: Vec<PureRenameFile>,
+    pub(super) scored_blocks: Vec<ReplaceBlock>,
+    pub(super) scored_file_blocks: Vec<ScoredFileBlock>,
+    pub(super) spans: Vec<LeftoverSpan>,
+    pub(super) outcomes: Vec<SpanOutcome>,
+    pub(super) excluded_counts: ExcludedCounts,
+}
+
+/// Parse, filter and Stage-1/Stage-2-score one PR's whole diff -- every
+/// step of the pipeline before Step A.
+pub(super) fn prepare_scored_blocks(
+    input: &DiffAnalysisInput,
+    comment_styles: &CommentStyleTable,
+    exclude_matcher: &ExcludeMatcher,
+    weights: &EffortWeights,
+) -> PreparedBlocks {
+    let parsed = parse_replace_blocks(&input.diff_text, comment_styles, &input.original_snapshots);
+    let mut excluded_counts = parsed.excluded;
+    // Every pure (no-hunk) rename gets a synthetic `FileBaseline` too, so
+    // `fold_baseline_counts` below folds it into the original/final line
+    // totals and failed/unknown-fetch tracking exactly like any other
+    // non-new, non-deleted file -- no separate bookkeeping needed here.
+    let mut files = parsed.files;
+    files.extend(parsed.pure_renames.iter().map(|r| FileBaseline {
+        path: r.new_path.clone(),
+        old_path: Some(r.old_path.clone()),
+        is_new: false,
+        is_deleted: false,
+    }));
+
+    let mut excluded_file_paths: HashSet<&str> = parsed
+        .blocks
+        .iter()
+        .map(|b| b.file_path.as_str())
+        .filter(|p| exclude_matcher.is_excluded(p))
+        .collect();
+    excluded_file_paths.extend(
+        parsed
+            .pure_renames
+            .iter()
+            .map(|r| r.new_path.as_str())
+            .filter(|p| exclude_matcher.is_excluded(p)),
+    );
+    excluded_counts.generated_or_vendored_files = excluded_file_paths.len() as u64;
+    drop(excluded_file_paths);
+
+    let pure_renames: Vec<PureRenameFile> = parsed
+        .pure_renames
+        .into_iter()
+        .filter(|r| !exclude_matcher.is_excluded(&r.new_path))
+        .collect();
+
+    let scored_blocks: Vec<ReplaceBlock> = parsed
+        .blocks
+        .into_iter()
+        .filter(|b| !exclude_matcher.is_excluded(&b.file_path))
+        .collect();
+
+    let scored_file_blocks: Vec<ScoredFileBlock> = scored_blocks
+        .iter()
+        .map(|block| {
+            let lang = lang_for_path(&block.file_path);
+            ScoredFileBlock {
+                file_path: block.file_path.clone(),
+                scored: score_block(block, lang, weights),
+            }
+        })
+        .collect();
+
+    let spans = collect_leftover_spans(&scored_file_blocks);
+    let outcomes = detect_moves(&spans, weights);
+
+    PreparedBlocks {
+        files,
+        pure_renames,
+        scored_blocks,
+        scored_file_blocks,
+        spans,
+        outcomes,
+        excluded_counts,
+    }
+}
+
+/// Mixed blocks' pairing to a leftover span Stage 2 matched is
+/// informational only (see the parent module doc) -- collected up
+/// front so Step A can attach it to the mixed block's own evidence row.
+pub(super) fn build_mixed_block_pairing(
+    spans: &[LeftoverSpan],
+    outcomes: &[SpanOutcome],
+    scored_file_blocks: &[ScoredFileBlock],
+) -> HashMap<usize, MovePairing> {
+    let mut mixed_block_pairing: HashMap<usize, MovePairing> = HashMap::new();
+    for (i, outcome) in outcomes.iter().enumerate() {
+        if let SpanOutcome::Matched {
+            other_index,
+            confidence,
+            ..
+        } = outcome
+        {
+            let block_id = spans[i].block_id;
+            if scored_file_blocks[block_id].scored.unit.category.is_some() {
+                mixed_block_pairing
+                    .entry(block_id)
+                    .or_insert_with(|| MovePairing {
+                        other_path: spans[*other_index].file_path.clone(),
+                        confidence: *confidence,
+                    });
+            }
+        }
+    }
+    mixed_block_pairing
+}
+
+/// Per-PR scoring accumulator threaded through Steps A-D2 -- bundles
+/// what used to be half a dozen separately-threaded `&mut` locals in
+/// the pre-split `score_pr_diff` so each stage function takes one
+/// handle instead of one parameter per field.
+#[derive(Default)]
+pub(super) struct ScoringAccumulator {
+    pub(super) by_category: HashMap<Bucket, CategoryTotals>,
+    pub(super) evidence: Vec<ChangeEvidence>,
+    pub(super) added_points: f64,
+    pub(super) removed_points: f64,
+    pub(super) matching_limited: u64,
+    pub(super) moved_lines: u64,
+    pub(super) pr_touched_lines: u64,
+    pub(super) block_added_points: HashMap<usize, f64>,
+    pub(super) by_artifact: ArtifactTotals,
+}
+
+/// Substantive (non-`Structural`) token count -- mirrors
+/// `move_detect.rs`'s own `is_substantive` filter, so a never-matched
+/// span's size stays on the same substantive-token basis Stage 2 uses
+/// for a matched span's `reused_size_units`/residual sizing. Shared by
+/// [`edits`] (Step B's unmatched spans) and [`content`] (Steps D/D2's
+/// whole-file/untouched-text renames).
+pub(super) fn substantive_count(tokens: &[Token]) -> f64 {
+    tokens
+        .iter()
+        .filter(|t| t.kind != TokenKind::Structural)
+        .count() as f64
+}
+
+/// Fold Phase 3's per-file identities (`FileBaseline`) into Phase 9's
+/// baseline-count aggregate, using whatever pre-PR snapshots the caller
+/// supplied in `original_snapshots`. Files matching `exclude_matcher` are
+/// dropped first, mirroring the exact same generated/vendored exclusion
+/// `parsed.blocks` already goes through above -- a baseline count must
+/// never silently include content the rest of the summary excludes from
+/// scoring.
+///
+/// `original_lines`/`final_lines` are partial sums over only the files
+/// with a *known* contribution (new file -> 0 original; deleted file ->
+/// 0 final; snapshot fetched -> its line count), `None` only when zero
+/// files contributed anything known -- never a silently-wrong zero.
+/// `BaselineScope` separately records how many files did/didn't resolve,
+/// so a partial sum is never mistaken for a complete one.
+///
+/// Returns the newly-discovered failed-fetch paths separately (rather
+/// than writing into `completeness` itself) so the caller folds them into
+/// `input.completeness.clone()` instead of this function silently owning
+/// that decision.
+pub(super) fn fold_baseline_counts(
+    files: &[FileBaseline],
+    snapshots: &HashMap<String, Option<String>>,
+    exclude_matcher: &ExcludeMatcher,
+) -> (RawCounts, BaselineScope, Vec<String>) {
+    let mut original_sum: u64 = 0;
+    let mut known_original = 0u64;
+    let mut unknown_original = 0u64;
+    let mut deleted_count = 0u64;
+    let mut failed_paths = Vec::new();
+
+    for file in files {
+        if exclude_matcher.is_excluded(&file.path) {
+            continue;
+        }
+
+        if file.is_new {
+            // Nothing to fetch -- a brand-new file's original is 0 by
+            // construction, mirroring `churn_stats.rs`'s `Some(0)`-on-404
+            // convention for the same case.
+            known_original += 1;
+        } else {
+            match file.old_path.as_deref().and_then(|p| snapshots.get(p)) {
+                Some(Some(text)) => {
+                    original_sum += text.lines().count() as u64;
+                    known_original += 1;
+                }
+                Some(None) => {
+                    // Fetch was attempted and genuinely failed -- distinct
+                    // from "never asked" below.
+                    unknown_original += 1;
+                    if let Some(old_path) = &file.old_path {
+                        failed_paths.push(old_path.clone());
+                    }
+                }
+                None => {
+                    // No map entry at all: this run never attempted a
+                    // fetch for this path. Unknown, but not a recorded
+                    // failure -- nothing actually went wrong.
+                    unknown_original += 1;
+                }
+            }
+        }
+
+        if file.is_deleted {
+            deleted_count += 1;
+        }
+    }
+
+    let raw_counts = RawCounts {
+        original_lines: (known_original > 0).then_some(original_sum),
+        // Every deleted file's final count is 0 by construction (no
+        // fetch needed); a surviving file's true final count is Phase
+        // 10's job (needs new-side content, which Phase 9 never fetches).
+        final_lines: (deleted_count > 0).then_some(0),
+        added: 0,
+        removed: 0,
+    };
+    let baseline_scope = BaselineScope {
+        files_with_known_original: known_original,
+        files_with_unknown_original: unknown_original,
+    };
+    (raw_counts, baseline_scope, failed_paths)
+}

@@ -1,0 +1,344 @@
+//! Step A (mixed, in-place-edit blocks) and Step B (pure
+//! insert-only/delete-only blocks' leftover spans) of
+//! [`super::super::score_pr_diff`]'s pipeline -- see the grandparent
+//! module doc for the full design rationale.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{
+    Bucket, CategoryTotals, ChangeEvidence, ComplexityStyleTable, EffortWeights, LeftoverSpan,
+    MovePairing, ReplaceBlock, ScoredFileBlock, ScoringAccumulator, SpanOrigin, SpanOutcome, Token,
+    lang_for_path, score_complexity, substantive_count,
+};
+
+/// Step A: mixed (in-place edit) blocks -- Stage 1 already produced a
+/// category/edit_fraction; apply Stage 3 complexity and fold.
+pub(crate) fn score_mixed_blocks(
+    scored_blocks: &[ReplaceBlock],
+    scored_file_blocks: &[ScoredFileBlock],
+    complexity_styles: &ComplexityStyleTable,
+    weights: &EffortWeights,
+    mixed_block_pairing: &HashMap<usize, MovePairing>,
+    acc: &mut ScoringAccumulator,
+) {
+    for (block_id, (block, sfb)) in scored_blocks
+        .iter()
+        .zip(scored_file_blocks.iter())
+        .enumerate()
+    {
+        let unit = &sfb.scored.unit;
+        let Some(bucket) = unit.category else {
+            continue;
+        };
+        let lang = lang_for_path(&block.file_path);
+        let rules = complexity_styles.shape_for_path(&block.file_path);
+        let complexity = score_complexity(
+            &block.old_text,
+            &block.new_text,
+            lang,
+            rules,
+            block.needs_context,
+            weights,
+        );
+        let points = unit.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
+        acc.added_points += points;
+        *acc.block_added_points.entry(block_id).or_insert(0.0) += points;
+        {
+            let totals = acc.by_category.entry(bucket).or_default();
+            totals.points += points;
+            totals.unit_count += 1;
+        }
+        acc.evidence.push(ChangeEvidence {
+            path: block.file_path.clone(),
+            line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+            bucket,
+            size_units: unit.size_units,
+            edit_fraction: unit.edit_fraction,
+            complexity_multiplier: complexity.multiplier,
+            move_pairing: mixed_block_pairing.get(&block_id).cloned(),
+        });
+    }
+}
+
+/// Step B: pure (insert-only/delete-only) blocks' leftover spans --
+/// Stage 2's matched/unmatched/too-small/matching-limited outcome
+/// decides whether this is a Move, a brand-new addition, an
+/// independently-removed deletion, or (a span matched to a mixed
+/// block's leftover) already priced in Step A.
+///
+/// A pure<->pure move pairing is emitted exactly once, from the
+/// New-origin side -- returns that mapping (`pure_move_new_to_old`) for
+/// Step C to consume for its own traceability pass.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn score_pure_block_spans(
+    scored_blocks: &[ReplaceBlock],
+    scored_file_blocks: &[ScoredFileBlock],
+    spans: &[LeftoverSpan],
+    outcomes: &[SpanOutcome],
+    complexity_styles: &ComplexityStyleTable,
+    weights: &EffortWeights,
+    acc: &mut ScoringAccumulator,
+) -> HashMap<usize, usize> {
+    let mut pure_move_new_to_old: HashMap<usize, usize> = HashMap::new();
+
+    for (i, span) in spans.iter().enumerate() {
+        let block_id = span.block_id;
+        if scored_file_blocks[block_id].scored.unit.category.is_some() {
+            // Mixed block's leftover: already priced (and its pairing
+            // already attached) in Step A.
+            continue;
+        }
+        let block = &scored_blocks[block_id];
+
+        match &outcomes[i] {
+            SpanOutcome::Matched {
+                other_index,
+                confidence,
+                edit_fraction,
+                reused_size_units,
+                residual,
+            } => {
+                let other_block_id = spans[*other_index].block_id;
+                let other_is_pure = scored_file_blocks[other_block_id]
+                    .scored
+                    .unit
+                    .category
+                    .is_none();
+                if !other_is_pure {
+                    // Matched to a mixed block's leftover: priced once
+                    // via that mixed block's own evidence (Step A).
+                    // Scoring this pure side again as a Move would
+                    // double-count it, so fall back to ordinary
+                    // unmatched-span scoring instead.
+                    score_unmatched_pure_span(
+                        span,
+                        block,
+                        complexity_styles,
+                        weights,
+                        &mut acc.added_points,
+                        &mut acc.removed_points,
+                        &mut acc.by_category,
+                        &mut acc.block_added_points,
+                        &mut acc.evidence,
+                    );
+                    continue;
+                }
+                if span.origin == SpanOrigin::Old {
+                    // Emitted once, from the New-origin side below.
+                    continue;
+                }
+
+                let old_span = &spans[*other_index];
+                let old_block = &scored_blocks[old_span.block_id];
+                let new_block = block;
+                pure_move_new_to_old.insert(block_id, old_span.block_id);
+
+                let lang = lang_for_path(&new_block.file_path);
+                let rules = complexity_styles.shape_for_path(&new_block.file_path);
+                let needs_ctx = old_block.needs_context || new_block.needs_context;
+                let complexity = score_complexity(
+                    &old_block.old_text,
+                    &new_block.new_text,
+                    lang,
+                    rules,
+                    needs_ctx,
+                    weights,
+                );
+
+                let move_points = reused_size_units * weights.bucket_move * complexity.multiplier;
+                acc.added_points += move_points;
+                *acc.block_added_points.entry(block_id).or_insert(0.0) += move_points;
+                {
+                    let totals = acc.by_category.entry(Bucket::Move).or_default();
+                    totals.points += move_points;
+                    totals.unit_count += 1;
+                }
+                {
+                    // `span` (the New-origin side) covers reused +
+                    // residual together; prorate its raw line count by
+                    // the reused share of the pair's substantive tokens
+                    // so an adapted move's edited remainder isn't
+                    // counted as "moved" here either -- same split the
+                    // points above already make.
+                    let residual_units = residual.as_ref().map_or(0.0, |r| r.size_units);
+                    let total_units = reused_size_units + residual_units;
+                    let span_lines = span_line_count(&span.tokens) as f64;
+                    let reused_lines = if total_units > 0.0 {
+                        span_lines * (reused_size_units / total_units)
+                    } else {
+                        span_lines
+                    };
+                    acc.moved_lines += reused_lines.round() as u64;
+                }
+                acc.evidence.push(ChangeEvidence {
+                    path: new_block.file_path.clone(),
+                    line_range: (
+                        u64::from(new_block.new_range.0),
+                        u64::from(new_block.new_range.1),
+                    ),
+                    bucket: Bucket::Move,
+                    size_units: *reused_size_units,
+                    edit_fraction: Some(*edit_fraction),
+                    complexity_multiplier: complexity.multiplier,
+                    move_pairing: Some(MovePairing {
+                        other_path: old_block.file_path.clone(),
+                        confidence: *confidence,
+                    }),
+                });
+
+                if let Some(residual) = residual {
+                    let residual_bucket = residual.category.unwrap_or(Bucket::Low);
+                    let residual_points = residual.size_units
+                        * bucket_weight(residual_bucket, weights)
+                        * complexity.multiplier;
+                    acc.added_points += residual_points;
+                    *acc.block_added_points.entry(block_id).or_insert(0.0) += residual_points;
+                    {
+                        let totals = acc.by_category.entry(residual_bucket).or_default();
+                        totals.points += residual_points;
+                        totals.unit_count += 1;
+                    }
+                    acc.evidence.push(ChangeEvidence {
+                        path: new_block.file_path.clone(),
+                        line_range: (
+                            u64::from(new_block.new_range.0),
+                            u64::from(new_block.new_range.1),
+                        ),
+                        bucket: residual_bucket,
+                        size_units: residual.size_units,
+                        edit_fraction: residual.edit_fraction,
+                        complexity_multiplier: complexity.multiplier,
+                        move_pairing: Some(MovePairing {
+                            other_path: old_block.file_path.clone(),
+                            confidence: *confidence,
+                        }),
+                    });
+                }
+            }
+            SpanOutcome::TooSmall | SpanOutcome::Unmatched => {
+                score_unmatched_pure_span(
+                    span,
+                    block,
+                    complexity_styles,
+                    weights,
+                    &mut acc.added_points,
+                    &mut acc.removed_points,
+                    &mut acc.by_category,
+                    &mut acc.block_added_points,
+                    &mut acc.evidence,
+                );
+            }
+            SpanOutcome::MatchingLimited => {
+                acc.matching_limited += 1;
+                score_unmatched_pure_span(
+                    span,
+                    block,
+                    complexity_styles,
+                    weights,
+                    &mut acc.added_points,
+                    &mut acc.removed_points,
+                    &mut acc.by_category,
+                    &mut acc.block_added_points,
+                    &mut acc.evidence,
+                );
+            }
+        }
+    }
+
+    pure_move_new_to_old
+}
+
+/// Score a pure block's leftover span that Stage 2 left `TooSmall`/
+/// `Unmatched`/`MatchingLimited`, or that matched a mixed block's
+/// leftover (priced once already -- see the grandparent module doc).
+/// `New`-origin scores under `bucket_new`/`ArtifactTotals`-independent
+/// `added_points`, and also feeds `block_added_points` (Step C reads
+/// this to route Production/Test Pts); `Old`-origin scores under
+/// `removed_content_weight` into `removed_points` only -- per
+/// `types.rs`'s design, there is no `Bucket::Removed` and no
+/// `ChangeEvidence` row for independently removed content, just the
+/// standalone rollup, and (Option A) it never feeds `block_added_points`
+/// either, so this content routes 0.0 to Production/Test just as it
+/// already contributes 0.0 to Added Points.
+#[allow(clippy::too_many_arguments)]
+fn score_unmatched_pure_span(
+    span: &LeftoverSpan,
+    block: &ReplaceBlock,
+    complexity_styles: &ComplexityStyleTable,
+    weights: &EffortWeights,
+    added_points: &mut f64,
+    removed_points: &mut f64,
+    by_category: &mut HashMap<Bucket, CategoryTotals>,
+    block_added_points: &mut HashMap<usize, f64>,
+    evidence: &mut Vec<ChangeEvidence>,
+) {
+    let size_units = substantive_count(&span.tokens) / weights.tokens_per_unit;
+    let lang = lang_for_path(&block.file_path);
+    let rules = complexity_styles.shape_for_path(&block.file_path);
+
+    match span.origin {
+        SpanOrigin::New => {
+            let complexity = score_complexity(
+                "",
+                &block.new_text,
+                lang,
+                rules,
+                block.needs_context,
+                weights,
+            );
+            let points = size_units * weights.bucket_new * complexity.multiplier;
+            *added_points += points;
+            *block_added_points.entry(span.block_id).or_insert(0.0) += points;
+            {
+                let totals = by_category.entry(Bucket::New).or_default();
+                totals.points += points;
+                totals.unit_count += 1;
+            }
+            evidence.push(ChangeEvidence {
+                path: block.file_path.clone(),
+                line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+                bucket: Bucket::New,
+                size_units,
+                edit_fraction: None,
+                complexity_multiplier: complexity.multiplier,
+                move_pairing: None,
+            });
+        }
+        SpanOrigin::Old => {
+            let complexity = score_complexity(
+                &block.old_text,
+                "",
+                lang,
+                rules,
+                block.needs_context,
+                weights,
+            );
+            *removed_points += size_units * weights.removed_content_weight * complexity.multiplier;
+        }
+    }
+}
+
+fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
+    match bucket {
+        Bucket::Formatting => weights.bucket_formatting,
+        Bucket::Low => weights.bucket_low,
+        Bucket::MediumLow => weights.bucket_medium_low,
+        Bucket::MediumHigh => weights.bucket_medium_high,
+        Bucket::High => weights.bucket_high,
+        Bucket::Move => weights.bucket_move,
+        Bucket::New => weights.bucket_new,
+    }
+}
+
+/// Physical line count a token span covers -- the distinct
+/// `line_offset` values among its tokens (including `Structural` ones,
+/// unlike `substantive_count`: a blank/structural-only line is still a
+/// real line in the raw move-magnitude figures this feeds, see
+/// `types.rs`'s `moved_lines` doc).
+fn span_line_count(tokens: &[Token]) -> u64 {
+    tokens
+        .iter()
+        .map(|t| t.line_offset)
+        .collect::<HashSet<_>>()
+        .len() as u64
+}

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::weighted_loc::ComparisonMode;
+use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence};
 use std::collections::HashMap as StdHashMap;
 
 fn diff(lines: &[&str]) -> String {
@@ -108,7 +108,11 @@ fn mixed_edit_block_scores_into_a_bucket_with_evidence() {
     assert_eq!(summary.evidence.len(), 1);
     assert!(summary.added_points > 0.0);
     assert_eq!(summary.removed_points, 0.0);
-    assert!(summary.by_category.contains_key(&summary.evidence[0].bucket));
+    assert!(
+        summary
+            .by_category
+            .contains_key(&summary.evidence[0].bucket)
+    );
 }
 
 #[test]
@@ -173,7 +177,10 @@ fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
         .filter(|e| e.bucket == Bucket::Move)
         .collect();
     assert_eq!(move_rows.len(), 1);
-    let pairing = move_rows[0].move_pairing.as_ref().expect("move has pairing");
+    let pairing = move_rows[0]
+        .move_pairing
+        .as_ref()
+        .expect("move has pairing");
     assert_eq!(pairing.other_path, "a.c");
     assert_eq!(move_rows[0].path, "b.c");
     assert!(summary.removed_points == 0.0 || summary.removed_points < summary.added_points);
@@ -204,7 +211,10 @@ fn traceability_added_tag_counts_once_into_by_artifact() {
         "+// REQ-42 implements the thing",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.by_artifact.traceability, weights.traceability_weight);
+    assert_eq!(
+        summary.by_artifact.traceability,
+        weights.traceability_weight
+    );
 }
 
 #[test]
@@ -221,8 +231,16 @@ fn config_fingerprint_changes_when_weights_change() {
     let summary_a = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     let mut other_weights = weights.clone();
     other_weights.bucket_new = 0.5;
-    let summary_b =
-        score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &other_weights).unwrap();
+    let summary_b = score_pr_diff(
+        &input(&d),
+        &cs,
+        &cx,
+        &tags,
+        &test_m,
+        &excl_m,
+        &other_weights,
+    )
+    .unwrap();
     assert_ne!(summary_a.config_fingerprint, summary_b.config_fingerprint);
 }
 
@@ -327,10 +345,8 @@ fn modified_file_with_a_snapshot_sums_into_original_lines() {
         " int b;",
     ]);
     let mut in_ = input(&d);
-    in_.original_snapshots.insert(
-        "f.c".to_string(),
-        Some("line1\nline2\nline3\n".to_string()),
-    );
+    in_.original_snapshots
+        .insert("f.c".to_string(), Some("line1\nline2\nline3\n".to_string()));
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     assert_eq!(summary.raw_counts.original_lines, Some(3));
     assert_eq!(summary.baseline_scope.files_with_known_original, 1);
@@ -359,7 +375,10 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
         .collect();
     assert_eq!(move_rows.len(), 1);
     assert_eq!(move_rows[0].path, "new.c");
-    let pairing = move_rows[0].move_pairing.as_ref().expect("move has pairing");
+    let pairing = move_rows[0]
+        .move_pairing
+        .as_ref()
+        .expect("move has pairing");
     assert_eq!(pairing.other_path, "old.c");
     assert_eq!(pairing.confidence, MoveConfidence::Exact);
     assert!(summary.added_points > 0.0);
@@ -628,7 +647,10 @@ fn traceability_line_is_not_also_charged_as_comment_or_doc() {
         "+// REQ-42 implements the thing",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.by_artifact.traceability, weights.traceability_weight);
+    assert_eq!(
+        summary.by_artifact.traceability,
+        weights.traceability_weight
+    );
     assert_eq!(summary.by_artifact.comment, 0.0);
     assert_eq!(summary.by_artifact.doc, 0.0);
     assert!(
@@ -715,16 +737,26 @@ fn mixed_test_and_production_files_score_independently_with_no_double_count() {
         score_pr_diff(&input(&d_prod), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     let test_only =
         score_pr_diff(&input(&d_test), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    let combined =
-        score_pr_diff(&input(&d_combined), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    let combined = score_pr_diff(
+        &input(&d_combined),
+        &cs,
+        &cx,
+        &tags,
+        &test_m,
+        &excl_m,
+        &weights,
+    )
+    .unwrap();
 
     assert!(combined.by_artifact.production > 0.0);
     assert!(combined.by_artifact.test > 0.0);
-    assert_eq!(combined.by_artifact.production, prod_only.by_artifact.production);
+    assert_eq!(
+        combined.by_artifact.production,
+        prod_only.by_artifact.production
+    );
     assert_eq!(combined.by_artifact.test, test_only.by_artifact.test);
     assert!(
-        (combined.added_points - (prod_only.added_points + test_only.added_points)).abs()
-            < 1e-9
+        (combined.added_points - (prod_only.added_points + test_only.added_points)).abs() < 1e-9
     );
 }
 
@@ -864,7 +896,10 @@ fn traceability_only_block_still_reconciles_to_added_points() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
 
-    assert!(summary.added_points > 0.0, "a brand-new line must score Added Points");
+    assert!(
+        summary.added_points > 0.0,
+        "a brand-new line must score Added Points"
+    );
     let by_artifact_total = summary.by_artifact.production
         + summary.by_artifact.test
         + summary.by_artifact.comment

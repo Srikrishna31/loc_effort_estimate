@@ -71,14 +71,23 @@ fn data_rows_trimmed(
 fn xlsx_has_expected_sheets_in_order() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_sheets.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
     // No more standalone "Legend" sheet -- each sheet now carries its own
     // legend block, offset below and to the right of its own table. No
     // Module rows here, so "Module Summary" is absent and the order is
     // just Contents -> Delivered -> LOC Report ("Contents" always leads,
     // as the workbook's table-of-contents tab).
-    assert_eq!(workbook.sheet_names(), ["Contents", "Delivered", "LOC Report"]);
+    assert_eq!(
+        workbook.sheet_names(),
+        ["Contents", "Delivered", "LOC Report"]
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -86,7 +95,13 @@ fn xlsx_has_expected_sheets_in_order() {
 fn xlsx_omits_open_prs_sheet_when_no_open_rows() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_no_open_prs.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
     assert!(!workbook.sheet_names().contains(&"Open-WIP PRs".to_string()));
     let _ = std::fs::remove_file(&path);
@@ -98,7 +113,13 @@ fn xlsx_adds_open_prs_sheet_last_when_open_rows_present() {
     let mut rows = sample_rows();
     rows.extend(sample_open_rows());
     let path = std::env::temp_dir().join("bb_loc_report_test_open_prs.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     assert_eq!(
         workbook.sheet_names(),
@@ -120,9 +141,11 @@ fn xlsx_adds_open_prs_sheet_last_when_open_rows_present() {
                 .join(",")
         })
         .collect();
-    assert!(joined
-        .iter()
-        .any(|l| l.contains("refactor telemetry pipeline")));
+    assert!(
+        joined
+            .iter()
+            .any(|l| l.contains("refactor telemetry pipeline"))
+    );
     assert!(joined.iter().any(|l| l.contains("src/telemetry.py")));
     assert!(joined.iter().any(|l| l.contains("GRAND TOTAL")));
     let _ = std::fs::remove_file(&path);
@@ -140,7 +163,13 @@ fn xlsx_module_summary_sheet_comes_right_after_delivered() {
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_sheet_order_module.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
     // Module Summary sheet now sits right after Delivered, ahead of LOC
     // Report, instead of trailing at the very end.
@@ -155,11 +184,19 @@ fn xlsx_module_summary_sheet_comes_right_after_delivered() {
 fn xlsx_omits_module_summary_sheet_when_no_module_rows() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_no_modules.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
-    assert!(!workbook
-        .sheet_names()
-        .contains(&"Module Summary".to_string()));
+    assert!(
+        !workbook
+            .sheet_names()
+            .contains(&"Module Summary".to_string())
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -189,11 +226,19 @@ fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_modules.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
-    assert!(workbook
-        .sheet_names()
-        .contains(&"Module Summary".to_string()));
+    assert!(
+        workbook
+            .sheet_names()
+            .contains(&"Module Summary".to_string())
+    );
 
     let headers = header_row(&mut workbook, "Module Summary");
     assert_eq!(
@@ -252,7 +297,13 @@ fn xlsx_module_summary_sheet_renders_no_activity_module_as_na() {
     rows.push(module_row_no_activity("Util"));
 
     let path = std::env::temp_dir().join("bb_loc_report_test_no_activity.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let data_rows: Vec<Vec<Data>> = data_rows_trimmed(&mut workbook, "Module Summary", 10)
         .into_iter()
@@ -284,7 +335,13 @@ fn xlsx_loc_report_sheet_excludes_module_rows() {
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_report_no_modules.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let range = workbook.worksheet_range("LOC Report").unwrap();
     let data_rows: Vec<_> = range.rows().skip(1).collect();
@@ -300,7 +357,13 @@ fn xlsx_loc_report_sheet_excludes_module_rows() {
 #[test]
 fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_report.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let headers = header_row(&mut workbook, "LOC Report");
     assert_eq!(
@@ -346,7 +409,13 @@ fn xlsx_loc_report_sheet_has_no_delivered_or_closed_columns() {
 fn xlsx_loc_report_sheet_serial_numbers_and_trailing_repo() {
     use calamine::DataType;
     let path = std::env::temp_dir().join("bb_loc_report_test_serial.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let data_rows: Vec<Vec<calamine::Data>> = data_rows_trimmed(&mut workbook, "LOC Report", 25);
     // First row is Krishna's PR row: S.No=1, User, ..., trailing Repo="eve".
@@ -366,7 +435,13 @@ fn xlsx_loc_report_sheet_serial_numbers_and_trailing_repo() {
 fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
     use calamine::{Data, DataType};
     let path = std::env::temp_dir().join("bb_loc_report_test_delivered.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let headers = header_row(&mut workbook, "Delivered");
     assert_eq!(
@@ -433,7 +508,13 @@ fn xlsx_delivered_sheet_has_merged_only_totals_and_grand_total() {
 #[test]
 fn xlsx_delivered_sheet_hides_new_and_modified_columns() {
     let path = std::env::temp_dir().join("bb_loc_report_test_delivered_hidden.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let file = std::fs::File::open(&path).unwrap();
     let mut archive = zip::ZipArchive::new(file).unwrap();
     // Find the Delivered sheet's XML part and confirm columns K/L (indices
@@ -465,7 +546,13 @@ fn xlsx_file_status_column_omitted_without_file_details() {
         .into_iter()
         .filter(|r| !matches!(r.row_type, RowType::File))
         .collect();
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let headers = header_row(&mut workbook, "LOC Report");
     assert!(!headers.contains(&"File Status".to_string()));
@@ -505,7 +592,13 @@ fn legend_block_labels(
 #[test]
 fn xlsx_report_sheet_legend_covers_report_columns_only() {
     let path = std::env::temp_dir().join("bb_loc_report_test_legend_report.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "LOC Report");
     assert!(labels.iter().any(|l| l.starts_with("PR Link")));
@@ -517,7 +610,13 @@ fn xlsx_report_sheet_legend_covers_report_columns_only() {
 #[test]
 fn xlsx_delivered_sheet_legend_covers_delivered_columns_only() {
     let path = std::env::temp_dir().join("bb_loc_report_test_legend_delivered.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "Delivered");
     assert!(labels.iter().any(|l| l.contains("Avg Delivered Lines/PR")));
@@ -538,7 +637,13 @@ fn xlsx_module_summary_sheet_legend_covers_module_columns_only() {
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_legend_module.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "Module Summary");
     assert!(labels.iter().any(|l| l.contains("N/A row")));
@@ -575,7 +680,13 @@ fn all_chart_xml(path: &std::path::Path) -> String {
 #[test]
 fn xlsx_has_no_charts_by_default() {
     let path = std::env::temp_dir().join("bb_loc_report_test_no_charts.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     assert!(all_chart_xml(&path).is_empty());
     let _ = std::fs::remove_file(&path);
 }
@@ -583,7 +694,13 @@ fn xlsx_has_no_charts_by_default() {
 #[test]
 fn xlsx_delivered_sheet_has_all_charts_when_enabled() {
     let path = std::env::temp_dir().join("bb_loc_report_test_chart.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
 
     assert!(chart_xml.contains("Delivered Lines Added"));
@@ -608,7 +725,13 @@ fn xlsx_share_of_effort_charts_are_pareto_not_pie() {
     // `<c:lineChart>` elements (one per Pareto chart's cumulative-%
     // series) are present alongside the bar charts.
     let path = std::env::temp_dir().join("bb_loc_report_test_pareto_chart_shape.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
 
     assert!(!chart_xml.contains("<c:pieChart>"));
@@ -634,7 +757,13 @@ fn xlsx_never_has_a_dedicated_monthly_trends_sheet() {
         let path = std::env::temp_dir().join(format!(
             "bb_loc_report_test_no_monthly_trends_sheet_{charts}.xlsx"
         ));
-        write_xlsx(&rows, path.to_str().unwrap(), charts, &EffortWeights::default()).unwrap();
+        write_xlsx(
+            &rows,
+            path.to_str().unwrap(),
+            charts,
+            &EffortWeights::default(),
+        )
+        .unwrap();
         let workbook = open_xlsx(&path);
         assert!(
             !workbook
@@ -660,7 +789,13 @@ fn xlsx_delivered_sheet_carries_monthly_trend_data_in_hidden_columns_when_charts
     // Sheet order is unaffected by Monthly Trends data -- it never adds
     // a sheet of its own, just three extra hidden columns on Delivered.
     let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_on_delivered.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     assert_eq!(
         workbook.sheet_names(),
@@ -702,7 +837,13 @@ fn xlsx_omits_monthly_trend_hidden_columns_when_charts_disabled() {
     // the hidden Month/Opened/Merged columns must be skipped entirely
     // rather than sitting unused on the Delivered sheet.
     let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_no_charts.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let headers = header_row(&mut workbook, "Delivered");
     assert!(!headers.iter().any(|h| h == "Month"));
@@ -721,7 +862,13 @@ fn xlsx_delivered_legend_has_no_monthly_trends_entries() {
     rows.extend(sample_monthly_trend_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_no_monthly_trends_legend.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "Delivered");
     assert!(!labels.iter().any(|l| l == "Month"));
@@ -738,7 +885,13 @@ fn xlsx_delivered_sheet_has_monthly_trends_chart_when_enabled() {
     rows.extend(sample_monthly_trend_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_chart.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
     assert!(chart_xml.contains("Opened vs Merged PRs by Month"));
     assert!(chart_xml.contains("Opened PRs"));
@@ -760,7 +913,13 @@ fn xlsx_monthly_trends_hidden_columns_dont_add_an_extra_hidden_sheet() {
     rows.extend(sample_monthly_trend_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_monthly_trends_hidden.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let file = std::fs::File::open(&path).unwrap();
     let mut archive = zip::ZipArchive::new(file).unwrap();
     let mut sheets_with_hidden_cols = 0;
@@ -785,7 +944,13 @@ fn xlsx_delivered_sheet_writes_sorted_cumulative_helper_columns() {
     // two combo charts above read their sorted-descending categories,
     // values, and cumulative fractions from.
     let path = std::env::temp_dir().join("bb_loc_report_test_pareto_helper_columns.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
 
     let mut workbook = open_xlsx(&path);
     use calamine::{Data, Reader};
@@ -808,7 +973,13 @@ fn xlsx_delivered_sheet_writes_sorted_cumulative_helper_columns() {
 fn xlsx_omits_loc_velocity_sheet_when_no_bucket_rows() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_no_loc_velocity_sheet.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
     assert!(!workbook.sheet_names().contains(&"LOC Velocity".to_string()));
     let _ = std::fs::remove_file(&path);
@@ -823,7 +994,13 @@ fn xlsx_loc_velocity_sheet_is_a_pivot_with_buckets_as_columns() {
     rows.extend(sample_loc_velocity_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_sheet.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     assert!(workbook.sheet_names().contains(&"LOC Velocity".to_string()));
 
@@ -874,7 +1051,13 @@ fn xlsx_loc_velocity_sheet_has_its_own_legend() {
     rows.extend(sample_loc_velocity_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_legend.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "LOC Velocity");
     assert!(labels.iter().any(|l| l == "User"));
@@ -889,7 +1072,13 @@ fn xlsx_loc_velocity_sheet_has_charts_when_enabled_with_two_or_more_buckets() {
     rows.extend(sample_loc_velocity_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_charts.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
 
     // Small multiples: one chart pair per user, each titled with that
@@ -910,7 +1099,13 @@ fn xlsx_omits_loc_velocity_charts_when_charts_disabled() {
     rows.extend(sample_loc_velocity_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_no_charts.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
     assert!(!chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
     assert!(!chart_xml.contains("Lines Added vs Removed by User per Bucket"));
@@ -935,7 +1130,13 @@ fn xlsx_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     });
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_velocity_one_bucket.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let chart_xml = all_chart_xml(&path);
     assert!(!chart_xml.contains("PRs Opened &amp; Merged by User per Bucket"));
     assert!(!chart_xml.contains("Lines Added vs Removed by User per Bucket"));
@@ -945,7 +1146,13 @@ fn xlsx_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     let headers = header_row(&mut workbook, "LOC Velocity");
     assert_eq!(
         headers,
-        vec!["User", "2026-08 PRs Opened", "2026-08 PRs Merged", "2026-08 Added", "2026-08 Removed"]
+        vec![
+            "User",
+            "2026-08 PRs Opened",
+            "2026-08 PRs Merged",
+            "2026-08 Added",
+            "2026-08 Removed"
+        ]
     );
     let labels = legend_block_labels(&mut workbook, "LOC Velocity");
     assert!(labels.iter().any(|l| l == "User"));
@@ -956,11 +1163,19 @@ fn xlsx_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
 fn xlsx_omits_churn_file_sheet_when_no_churn_rows() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_no_churn_sheet.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
-    assert!(!workbook
-        .sheet_names()
-        .contains(&"High-Churn Files".to_string()));
+    assert!(
+        !workbook
+            .sheet_names()
+            .contains(&"High-Churn Files".to_string())
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -973,11 +1188,19 @@ fn xlsx_churn_file_sheet_is_a_flat_ranked_list_with_zero_for_binary_file() {
     rows.extend(sample_churn_file_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_churn_sheet.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
-    assert!(workbook
-        .sheet_names()
-        .contains(&"High-Churn Files".to_string()));
+    assert!(
+        workbook
+            .sheet_names()
+            .contains(&"High-Churn Files".to_string())
+    );
 
     let headers = header_row(&mut workbook, "High-Churn Files");
     assert_eq!(
@@ -1022,7 +1245,13 @@ fn xlsx_churn_file_sheet_has_its_own_legend() {
     rows.extend(sample_churn_file_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_churn_legend.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "High-Churn Files");
     assert!(labels.iter().any(|l| l == "Churn %"));
@@ -1033,11 +1262,19 @@ fn xlsx_churn_file_sheet_has_its_own_legend() {
 fn xlsx_omits_weighted_loc_breakdown_sheet_when_no_breakdown_rows() {
     use calamine::Reader;
     let path = std::env::temp_dir().join("bb_loc_report_test_no_weighted_loc_breakdown_sheet.xlsx");
-    write_xlsx(&sample_rows(), path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &sample_rows(),
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let workbook = open_xlsx(&path);
-    assert!(!workbook
-        .sheet_names()
-        .contains(&"Weighted Change Breakdown".to_string()));
+    assert!(
+        !workbook
+            .sheet_names()
+            .contains(&"Weighted Change Breakdown".to_string())
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -1050,18 +1287,28 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_sheet.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
-    assert!(workbook
-        .sheet_names()
-        .contains(&"Weighted Change Breakdown".to_string()));
+    assert!(
+        workbook
+            .sheet_names()
+            .contains(&"Weighted Change Breakdown".to_string())
+    );
 
     // Orientation blurb occupies rows 0-8 (one blank row below it), then
     // two stacked tables -- "Merged PRs" (row 10 title, row 11 headers, one
     // scored PR, GRAND TOTAL), then "Closed PRs" (same shape, one blank
     // separator row above it). PR 202 scored "unavailable" (no
     // breakdown) -- must not appear in either table.
-    let range = workbook.worksheet_range("Weighted Change Breakdown").unwrap();
+    let range = workbook
+        .worksheet_range("Weighted Change Breakdown")
+        .unwrap();
     let sheet_rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
 
     assert_eq!(sheet_rows[0][0].to_string(), "How to read this table:");
@@ -1148,12 +1395,20 @@ fn xlsx_weighted_loc_breakdown_sheet_has_its_own_legend() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_legend.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), false, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
     let mut workbook = open_xlsx(&path);
     let labels = legend_block_labels(&mut workbook, "Weighted Change Breakdown");
-    assert!(labels
-        .iter()
-        .any(|l| l.contains("Formatting / Low / Medium-Low")));
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.contains("Formatting / Low / Medium-Low"))
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -1200,12 +1455,25 @@ fn xlsx_every_sheet_has_landscape_fit_to_width_page_setup() {
     rows.extend(sample_open_rows());
 
     let path = std::env::temp_dir().join("bb_loc_report_test_page_setup.xlsx");
-    write_xlsx(&rows, path.to_str().unwrap(), true, &EffortWeights::default()).unwrap();
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
 
     let file = std::fs::File::open(&path).unwrap();
     let mut archive = zip::ZipArchive::new(file).unwrap();
     let sheet_xml_names: Vec<String> = (0..archive.len())
-        .map(|i| archive.by_index(i).unwrap().name().unwrap_or_default().to_string())
+        .map(|i| {
+            archive
+                .by_index(i)
+                .unwrap()
+                .name()
+                .unwrap_or_default()
+                .to_string()
+        })
         .filter(|name| name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml"))
         .collect();
     assert!(!sheet_xml_names.is_empty());

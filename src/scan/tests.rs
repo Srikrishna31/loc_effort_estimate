@@ -39,8 +39,7 @@ fn dest_branch_filter_keeps_only_matching_destination() {
     uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
     let mut raw_uuid_idents = HashSet::new();
 
-    let dest_matcher =
-        ExcludeMatcher::new(&["main".to_string(), "release/*".to_string()]).unwrap();
+    let dest_matcher = ExcludeMatcher::new(&["main".to_string(), "release/*".to_string()]).unwrap();
 
     let matched = match_prs_in_repo(
         &client,
@@ -221,7 +220,10 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
     let mut server = Server::new();
     for repo in ["r1", "r2"] {
         let _probe = server
-            .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+            .mock(
+                "GET",
+                format!("/repositories/ws/{repo}/pullrequests").as_str(),
+            )
             .match_query(mockito::Matcher::UrlEncoded(
                 "q".into(),
                 "author.uuid=\"{alice}\"".into(),
@@ -231,7 +233,10 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
             .create();
         let pr_id = if repo == "r1" { 1 } else { 2 };
         let _list = server
-            .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+            .mock(
+                "GET",
+                format!("/repositories/ws/{repo}/pullrequests").as_str(),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_body(format!(
@@ -314,13 +319,18 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
     assert_eq!(alice_repos["r1"].merged.prs, 1);
     assert_eq!(alice_repos["r2"].merged.prs, 1);
 
-    let alice_prs = pr_details.get("{alice}").expect("alice must have pr_details");
+    let alice_prs = pr_details
+        .get("{alice}")
+        .expect("alice must have pr_details");
     assert_eq!(alice_prs["r1"].len(), 1);
     assert_eq!(alice_prs["r2"].len(), 1);
 
     // Both repos resolved the same uuid's display name the same way;
     // the merge must leave the correct final value, not panic/clobber.
-    assert_eq!(uuid_to_name.get("{alice}").map(String::as_str), Some("Alice"));
+    assert_eq!(
+        uuid_to_name.get("{alice}").map(String::as_str),
+        Some("Alice")
+    );
     assert!(!raw_uuid_idents.contains("{alice}"));
 }
 
@@ -423,7 +433,10 @@ fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
     let mut server = Server::new();
     for repo in ["r1", "r2"] {
         let _probe = server
-            .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+            .mock(
+                "GET",
+                format!("/repositories/ws/{repo}/pullrequests").as_str(),
+            )
             .match_query(mockito::Matcher::UrlEncoded(
                 "q".into(),
                 "author.uuid=\"{alice}\"".into(),
@@ -433,7 +446,10 @@ fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
             .create();
         let pr_id = if repo == "r1" { 1 } else { 2 };
         let _list = server
-            .mock("GET", format!("/repositories/ws/{repo}/pullrequests").as_str())
+            .mock(
+                "GET",
+                format!("/repositories/ws/{repo}/pullrequests").as_str(),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_body(format!(

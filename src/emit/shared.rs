@@ -713,12 +713,24 @@ pub(super) fn module_cell_u64(v: Option<u64>) -> String {
 /// `include_weighted_loc`) are present.
 pub(super) fn main_col_agg(header: &str) -> &'static str {
     match header {
-        "Lines Added" | "Lines Removed" | "Lines Net" | "Total Change"
-        | "Added (New Files)" | "Removed (New Files)" | "Added (Modified Files)"
-        | "Removed (Modified Files)" | "Added (Test)" | "Removed (Test)"
-        | "Added (Production)" | "Removed (Production)" | "Comment Lines Added"
-        | "Comment Lines Removed" | "Source Lines Added" | "Source Lines Removed"
-        | "Blank Lines Added" | "Blank Lines Removed" => "sum",
+        "Lines Added"
+        | "Lines Removed"
+        | "Lines Net"
+        | "Total Change"
+        | "Added (New Files)"
+        | "Removed (New Files)"
+        | "Added (Modified Files)"
+        | "Removed (Modified Files)"
+        | "Added (Test)"
+        | "Removed (Test)"
+        | "Added (Production)"
+        | "Removed (Production)"
+        | "Comment Lines Added"
+        | "Comment Lines Removed"
+        | "Source Lines Added"
+        | "Source Lines Removed"
+        | "Blank Lines Added"
+        | "Blank Lines Removed" => "sum",
         "Weighted Change Score Added" | "Weighted Change Score Removed" => "sum2",
         _ => "",
     }
@@ -770,18 +782,9 @@ mod tests {
     fn main_table_headers_adds_weighted_loc_columns_when_requested() {
         let headers = main_table_headers(true, true);
         assert_eq!(headers.len(), 28);
-        assert_eq!(
-            headers[headers.len() - 4],
-            "Weighted Change Score Added"
-        );
-        assert_eq!(
-            headers[headers.len() - 3],
-            "Weighted Change Score Removed"
-        );
-        assert_eq!(
-            headers[headers.len() - 2],
-            "Weighted Change Score Status"
-        );
+        assert_eq!(headers[headers.len() - 4], "Weighted Change Score Added");
+        assert_eq!(headers[headers.len() - 3], "Weighted Change Score Removed");
+        assert_eq!(headers[headers.len() - 2], "Weighted Change Score Status");
         assert_eq!(headers[headers.len() - 1], "Repo");
     }
 

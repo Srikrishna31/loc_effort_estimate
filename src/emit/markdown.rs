@@ -4,8 +4,8 @@
 //! right after it. No chart support (Markdown has no inline-image-free
 //! way to draw one).
 use super::legend::{
-    churn_legend_columns, delivered_legend_columns, module_legend_columns,
-    open_prs_legend_columns, report_legend_columns, weighted_loc_legend,
+    churn_legend_columns, delivered_legend_columns, module_legend_columns, open_prs_legend_columns,
+    report_legend_columns, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
@@ -250,7 +250,8 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         .zip(serials.iter())
         .filter(|(r, _)| is_report_row(r))
     {
-        let (cells, pr_url) = main_row_values(r, include_file_status, include_weighted_loc, *serial);
+        let (cells, pr_url) =
+            main_row_values(r, include_file_status, include_weighted_loc, *serial);
         let mut cell_strs: Vec<String> = cells.iter().map(|c| md_escape(c)).collect();
         // "Title / File" is cell index 2; when a PR URL exists, make the
         // title itself the clickable link straight through to Bitbucket,
@@ -338,7 +339,9 @@ mod tests {
         // bolded; Production/Test right after Delivered PRs, no New/Modified
         // Lines Added columns.
         assert!(
-            text.contains("| Krishna Addepalli | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.00 | 1 |")
+            text.contains(
+                "| Krishna Addepalli | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.00 | 1 |"
+            )
         );
         assert!(
             text.contains("| **GRAND TOTAL** | 2 | 120 | 30 | 150 | 45 | 105 | 195 | 75.00 | 1 |")

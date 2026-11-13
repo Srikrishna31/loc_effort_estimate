@@ -6,7 +6,9 @@ use crate::bitbucket::{BitbucketClient, PAGELEN};
 use crate::cache::Cache;
 use crate::comments::CommentStyleTable;
 use crate::dateutil::{parse_bb_ts, within_window};
-use crate::fetch::{fetch_churn_file_content, fetch_diffstats, fetch_line_stats, fetch_weighted_loc};
+use crate::fetch::{
+    fetch_churn_file_content, fetch_diffstats, fetch_line_stats, fetch_weighted_loc,
+};
 use crate::filters::ExcludeMatcher;
 use crate::pr_state::{MatchedPr, PrState};
 use crate::progress::{format_duration, progress, progress_done, status};

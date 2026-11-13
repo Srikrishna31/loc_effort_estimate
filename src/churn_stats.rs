@@ -166,12 +166,18 @@ mod tests {
 
         let rows = build_churn_file_rows(&pr_details, &uuid_to_name);
         assert_eq!(rows.len(), 2);
-        assert!(rows.iter().all(|r| matches!(r.row_type, RowType::ChurnFile)));
+        assert!(
+            rows.iter()
+                .all(|r| matches!(r.row_type, RowType::ChurnFile))
+        );
         // Descending by churn_pct: hotspot.py (100%) before existing.py (2%).
         assert_eq!(rows[0].file_path.as_deref(), Some("src/hotspot.py"));
         assert_eq!(rows[0].churn_pct, Some(100.0));
         assert_eq!(rows[0].pre_pr_lines, Some(100));
-        assert_eq!(rows[0].pr_url.as_deref(), Some("https://bitbucket.org/aevainc/eve/pull-requests/101"));
+        assert_eq!(
+            rows[0].pr_url.as_deref(),
+            Some("https://bitbucket.org/aevainc/eve/pull-requests/101")
+        );
         assert_eq!(rows[1].file_path.as_deref(), Some("src/existing.py"));
         assert_eq!(rows[1].churn_pct, Some(2.0));
         assert_eq!(rows[1].pre_pr_lines, Some(700));

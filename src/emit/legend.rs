@@ -375,7 +375,10 @@ pub(super) fn report_and_open_prs_legend_columns() -> Vec<(&'static str, &'stati
 /// Markdown/HTML still have no section of their own for it, mirroring
 /// the "Monthly Trends has no table" rule there.
 pub(super) fn loc_velocity_legend() -> Vec<String> {
-    legend_lines("Legend (LOC Velocity by User):", &loc_velocity_legend_columns())
+    legend_lines(
+        "Legend (LOC Velocity by User):",
+        &loc_velocity_legend_columns(),
+    )
 }
 
 pub(super) fn loc_velocity_legend_columns() -> Vec<(&'static str, &'static str)> {
@@ -601,7 +604,10 @@ pub(super) fn weighted_loc_coefficients_tables(
             headers: &["Complexity", "Multiplier"],
             rows: vec![
                 vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
-                vec!["Branching".to_string(), format!("{:.2}", w.complexity_branch)],
+                vec![
+                    "Branching".to_string(),
+                    format!("{:.2}", w.complexity_branch),
+                ],
                 vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
             ],
         },
@@ -614,7 +620,10 @@ pub(super) fn weighted_loc_coefficients_tables(
             ),
             headers: &["Factor", "Weight"],
             rows: vec![
-                vec!["Production".to_string(), format!("{:.2}", w.factor_production)],
+                vec![
+                    "Production".to_string(),
+                    format!("{:.2}", w.factor_production),
+                ],
                 vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
                 vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
                 vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
@@ -707,9 +716,9 @@ mod tests {
              investigation or design may be significantly underestimated by a later conversion \
              of these points to hours."
         ));
-        assert!(text.contains(
-            "Their absence from a diff must never be interpreted as zero effort."
-        ));
+        assert!(
+            text.contains("Their absence from a diff must never be interpreted as zero effort.")
+        );
     }
 
     #[test]
@@ -729,8 +738,10 @@ mod tests {
 
     #[test]
     fn report_legend_columns_documents_weighted_change_score() {
-        assert!(report_legend_columns()
-            .iter()
-            .any(|(label, _)| *label == "Weighted Change Score Added / Removed / Status"));
+        assert!(
+            report_legend_columns()
+                .iter()
+                .any(|(label, _)| *label == "Weighted Change Score Added / Removed / Status")
+        );
     }
 }

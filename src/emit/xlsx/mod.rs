@@ -13,10 +13,10 @@
 mod tests;
 
 use super::legend::{
-    churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
+    CoefficientsTable, churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, open_prs_legend_columns, report_legend_columns,
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation,
-    weighted_loc_coefficients_tables, weighted_loc_legend, CoefficientsTable,
+    weighted_loc_coefficients_tables, weighted_loc_legend,
 };
 use super::shared::{
     compute_serial_numbers, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
@@ -29,16 +29,16 @@ use super::xlsx_cells::{
     write_cell_opt_i64, write_cell_opt_str, write_cell_opt_u64, write_cell_str,
 };
 use super::xlsx_charts::{
-    write_delivered_charts, write_loc_report_charts, write_loc_velocity_charts,
-    write_monthly_trends_chart, CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW,
-    LOC_VELOCITY_CHART_ROW_STRIDE, MONTHLY_TRENDS_CHART_ROW,
+    CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW, LOC_VELOCITY_CHART_ROW_STRIDE,
+    MONTHLY_TRENDS_CHART_ROW, write_delivered_charts, write_loc_report_charts,
+    write_loc_velocity_charts, write_monthly_trends_chart,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
 use anyhow::Result;
 use rust_xlsxwriter::{
-    worksheet_range_absolute, Color, ConditionalFormat3ColorScale, ConditionalFormatDataBar,
-    Format, Note, Table, TableColumn, Url, Workbook, Worksheet,
+    Color, ConditionalFormat3ColorScale, ConditionalFormatDataBar, Format, Note, Table,
+    TableColumn, Url, Workbook, Worksheet, worksheet_range_absolute,
 };
 
 /// Sheet tab colors (`Worksheet::set_tab_color`), grouped by rough theme
@@ -101,8 +101,12 @@ pub(super) fn write_xlsx(
     // rows -> no entry" rule every sheet already follows for its own
     // content.
     let has_module_summary = !module_summary_rows(rows).is_empty();
-    let has_velocity = rows.iter().any(|r| matches!(r.row_type, RowType::LocVelocity));
-    let has_churn = rows.iter().any(|r| matches!(r.row_type, RowType::ChurnFile));
+    let has_velocity = rows
+        .iter()
+        .any(|r| matches!(r.row_type, RowType::LocVelocity));
+    let has_churn = rows
+        .iter()
+        .any(|r| matches!(r.row_type, RowType::ChurnFile));
     let has_weighted_breakdown = !weighted_loc_breakdown_rows_for_state(rows, "merged").is_empty()
         || !weighted_loc_breakdown_rows_for_state(rows, "closed").is_empty();
     let has_open = rows.iter().any(|r| {
@@ -406,7 +410,13 @@ pub(super) fn write_xlsx(
                 RowType::GrandTotal => Some(&grand_total_points_fmt),
                 _ => Some(&points_fmt),
             };
-            write_cell_opt_f64(worksheet, row, base + 20, r.weighted_points_added, weighted_fmt)?;
+            write_cell_opt_f64(
+                worksheet,
+                row,
+                base + 20,
+                r.weighted_points_added,
+                weighted_fmt,
+            )?;
             write_cell_opt_f64(
                 worksheet,
                 row,
@@ -498,7 +508,14 @@ pub(super) fn write_xlsx(
         let totals: Vec<(&str, u64, i64, i64)> = rows
             .iter()
             .filter(|r| matches!(r.row_type, RowType::Total))
-            .map(|r| (r.user.as_str(), r.prs.unwrap_or(0), r.lines_added, r.lines_removed))
+            .map(|r| {
+                (
+                    r.user.as_str(),
+                    r.prs.unwrap_or(0),
+                    r.lines_added,
+                    r.lines_removed,
+                )
+            })
             .collect();
         if !totals.is_empty() {
             let agg_col: u16 = 45;
@@ -529,7 +546,10 @@ pub(super) fn write_xlsx(
     if last_data_row >= 1 {
         workbook.define_name(
             "LocReportData",
-            &format!("={}", worksheet_range_absolute("LOC Report", 0, 0, last_data_row, repo_col)),
+            &format!(
+                "={}",
+                worksheet_range_absolute("LOC Report", 0, 0, last_data_row, repo_col)
+            ),
         )?;
     }
 
@@ -966,7 +986,11 @@ fn write_module_summary_sheet(
     let last_row = module_rows.len() as u32;
     let table_columns: Vec<TableColumn> = headers
         .iter()
-        .map(|h| TableColumn::new().set_header(*h).set_header_format(header_fmt.clone()))
+        .map(|h| {
+            TableColumn::new()
+                .set_header(*h)
+                .set_header_format(header_fmt.clone())
+        })
         .collect();
     let table = Table::new()
         .set_name("ModuleSummaryTable")
@@ -1105,10 +1129,30 @@ fn write_loc_velocity_sheet(
         sheet.write_with_format(0, agg_col, "Bucket", header_fmt)?;
         for (i, user) in users.iter().enumerate() {
             let i = i as u16;
-            sheet.write_with_format(0, pr_block_start + 2 * i, format!("{user} PRs Opened"), header_fmt)?;
-            sheet.write_with_format(0, pr_block_start + 2 * i + 1, format!("{user} PRs Merged"), header_fmt)?;
-            sheet.write_with_format(0, lines_block_start + 2 * i, format!("{user} Lines Added"), header_fmt)?;
-            sheet.write_with_format(0, lines_block_start + 2 * i + 1, format!("{user} Lines Removed"), header_fmt)?;
+            sheet.write_with_format(
+                0,
+                pr_block_start + 2 * i,
+                format!("{user} PRs Opened"),
+                header_fmt,
+            )?;
+            sheet.write_with_format(
+                0,
+                pr_block_start + 2 * i + 1,
+                format!("{user} PRs Merged"),
+                header_fmt,
+            )?;
+            sheet.write_with_format(
+                0,
+                lines_block_start + 2 * i,
+                format!("{user} Lines Added"),
+                header_fmt,
+            )?;
+            sheet.write_with_format(
+                0,
+                lines_block_start + 2 * i + 1,
+                format!("{user} Lines Removed"),
+                header_fmt,
+            )?;
         }
 
         for (row_idx, b) in buckets.iter().enumerate() {
@@ -1170,11 +1214,15 @@ fn write_loc_velocity_sheet(
         // One chart-pair row per user now (see `write_loc_velocity_charts`),
         // so the stack's bottom edge scales with team size instead of
         // sitting at a fixed two-chart row.
-        let last_chart_row =
-            (users.len() as u32).saturating_sub(1) * LOC_VELOCITY_CHART_ROW_STRIDE;
-        let legend_row =
-            (users.len() as u32 + 1 + 2).max(last_chart_row + CHART_ROW_HEIGHT + 2);
-        write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &loc_velocity_legend_columns())?;
+        let last_chart_row = (users.len() as u32).saturating_sub(1) * LOC_VELOCITY_CHART_ROW_STRIDE;
+        let legend_row = (users.len() as u32 + 1 + 2).max(last_chart_row + CHART_ROW_HEIGHT + 2);
+        write_xlsx_legend_block(
+            sheet,
+            legend_row,
+            0,
+            header_fmt,
+            &loc_velocity_legend_columns(),
+        )?;
     } else {
         let legend_col = 1 + (buckets.len() as u16) * 4 + 1;
         write_xlsx_legend_block(
@@ -1276,7 +1324,11 @@ fn write_churn_file_sheet(
     let last_row = churn_rows.len() as u32;
     let table_columns: Vec<TableColumn> = headers
         .iter()
-        .map(|h| TableColumn::new().set_header(*h).set_header_format(header_fmt.clone()))
+        .map(|h| {
+            TableColumn::new()
+                .set_header(*h)
+                .set_header_format(header_fmt.clone())
+        })
         .collect();
     let table = Table::new()
         .set_name("HighChurnFilesTable")
@@ -1522,7 +1574,13 @@ fn write_weighted_loc_breakdown_table(
         write_cell_opt_f64(sheet, row, 12, Some(b.new_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 15, Some(b.traceability_points), Some(&points_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            15,
+            Some(b.traceability_points),
+            Some(&points_fmt),
+        )?;
         write_cell_opt_f64(sheet, row, 16, Some(b.added_points), Some(&points_fmt))?;
         write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), Some(&points_fmt))?;
         write_cell_str(sheet, row, 18, &r.repo, None)?;
@@ -1763,7 +1821,13 @@ fn write_delivered_sheet(
         write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_removed, None)?;
         write_cell_opt_i64(sheet, next_row, 6, r.delivered_lines_net, None)?;
         write_cell_opt_i64(sheet, next_row, 7, r.delivered_lines_total_change, None)?;
-        write_cell_opt_f64(sheet, next_row, 8, avg_delivered_lines_per_pr, Some(&avg_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            next_row,
+            8,
+            avg_delivered_lines_per_pr,
+            Some(&avg_fmt),
+        )?;
         write_cell_opt_u64(sheet, next_row, 9, r.closed_prs, None)?;
         write_cell_opt_i64(sheet, next_row, 10, r.lines_added_new, None)?;
         write_cell_opt_i64(sheet, next_row, 11, r.lines_added_modified, None)?;
@@ -1936,11 +2000,20 @@ fn write_delivered_sheet(
     } else {
         next_row + 2
     };
-    write_xlsx_legend_block(sheet, legend_row, 0, header_fmt, &delivered_legend_columns())?;
+    write_xlsx_legend_block(
+        sheet,
+        legend_row,
+        0,
+        header_fmt,
+        &delivered_legend_columns(),
+    )?;
 
     workbook.define_name(
         "DeliveredData",
-        &format!("={}", worksheet_range_absolute("Delivered", 0, 0, next_row, 12)),
+        &format!(
+            "={}",
+            worksheet_range_absolute("Delivered", 0, 0, next_row, 12)
+        ),
     )?;
 
     Ok(())

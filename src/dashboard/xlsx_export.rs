@@ -117,7 +117,12 @@ mod tests {
         let range = calamine::Reader::worksheet_range(&mut workbook, "LOC Velocity").unwrap();
         let mut data_rows = range.rows();
 
-        let header: Vec<String> = data_rows.next().unwrap().iter().map(|c| c.to_string()).collect();
+        let header: Vec<String> = data_rows
+            .next()
+            .unwrap()
+            .iter()
+            .map(|c| c.to_string())
+            .collect();
         assert_eq!(
             header,
             vec![
@@ -129,9 +134,19 @@ mod tests {
             ]
         );
 
-        let alice: Vec<String> = data_rows.next().unwrap().iter().map(|c| c.to_string()).collect();
+        let alice: Vec<String> = data_rows
+            .next()
+            .unwrap()
+            .iter()
+            .map(|c| c.to_string())
+            .collect();
         assert_eq!(alice, vec!["Alice", "100", "10", "0", "0"]);
-        let bob: Vec<String> = data_rows.next().unwrap().iter().map(|c| c.to_string()).collect();
+        let bob: Vec<String> = data_rows
+            .next()
+            .unwrap()
+            .iter()
+            .map(|c| c.to_string())
+            .collect();
         assert_eq!(bob, vec!["Bob", "0", "0", "50", "5"]);
     }
 

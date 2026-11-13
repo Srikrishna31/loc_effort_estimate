@@ -286,9 +286,7 @@ mod tests {
         m.module_closed_lines_total_change = Some(8);
         rows.push(m);
         let text = render_csv(&rows).unwrap();
-        assert!(
-            text.lines().any(|l| l.starts_with("module,")
-                && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8,,,,,,,,,,,,,"))
-        );
+        assert!(text.lines().any(|l| l.starts_with("module,")
+            && l.ends_with(",Comms,3,4,2,3,40,5,35,45,1,1,7,1,6,8,,,,,,,,,,,,,")));
     }
 }

@@ -426,9 +426,14 @@ pub(super) fn write_loc_velocity_charts(
         prs_by_user
             .title()
             .set_name(&format!("PRs Opened & Merged by User per Bucket - {user}"));
-        prs_by_user.legend().set_position(ChartLegendPosition::Bottom);
+        prs_by_user
+            .legend()
+            .set_position(ChartLegendPosition::Bottom);
         prs_by_user.x_axis().set_name("Bucket");
-        prs_by_user.y_axis().set_name("PR Count").set_num_format("0");
+        prs_by_user
+            .y_axis()
+            .set_name("PR Count")
+            .set_num_format("0");
         sheet.insert_chart(row, chart_col, &prs_by_user)?;
 
         let mut lines_by_user = Chart::new(ChartType::Column);
@@ -442,11 +447,17 @@ pub(super) fn write_loc_velocity_charts(
             .add_series()
             .set_name("Removed")
             .set_categories(("LOC Velocity", 1, bucket_col, last_bucket_row, bucket_col))
-            .set_values(("LOC Velocity", 1, *removed_col, last_bucket_row, *removed_col))
+            .set_values((
+                "LOC Velocity",
+                1,
+                *removed_col,
+                last_bucket_row,
+                *removed_col,
+            ))
             .set_data_label(&lines_of_code_label);
-        lines_by_user
-            .title()
-            .set_name(&format!("Lines Added vs Removed by User per Bucket - {user}"));
+        lines_by_user.title().set_name(&format!(
+            "Lines Added vs Removed by User per Bucket - {user}"
+        ));
         lines_by_user
             .legend()
             .set_position(ChartLegendPosition::Bottom);
@@ -499,9 +510,14 @@ pub(super) fn write_loc_report_charts(
     prs_by_user
         .title()
         .set_name("PRs by User (Merged + Closed)");
-    prs_by_user.legend().set_position(ChartLegendPosition::Bottom);
+    prs_by_user
+        .legend()
+        .set_position(ChartLegendPosition::Bottom);
     prs_by_user.x_axis().set_name("User");
-    prs_by_user.y_axis().set_name("PR Count").set_num_format("0");
+    prs_by_user
+        .y_axis()
+        .set_name("PR Count")
+        .set_num_format("0");
     sheet.insert_chart(0, chart_col, &prs_by_user)?;
 
     let mut lines_of_code_label = ChartDataLabel::new();

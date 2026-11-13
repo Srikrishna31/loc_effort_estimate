@@ -464,7 +464,9 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
 
     let breakdown_section = &text[breakdown_idx..report_idx];
     // Orientation blurb is its own bulleted sub-section, before either table.
-    let orientation_idx = breakdown_section.find("<h4>How to read this table</h4>").unwrap();
+    let orientation_idx = breakdown_section
+        .find("<h4>How to read this table</h4>")
+        .unwrap();
     let merged_idx = breakdown_section.find("<h3>Merged PRs (1)</h3>").unwrap();
     assert!(orientation_idx < merged_idx);
     // Two separate tables, one row each, title text leading.
@@ -482,11 +484,15 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     ));
     assert!(!breakdown_section.contains("<th>PR State</th>"));
     // Repo trails the row, after Removed Points, not right after User.
-    assert!(breakdown_section.contains("<th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr>"));
+    assert!(
+        breakdown_section.contains("<th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr>")
+    );
     // Both tables end in their own GRAND TOTAL row, styled like the
     // main table's own, scoped to just that table's one scored PR.
     assert_eq!(
-        breakdown_section.matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>").count(),
+        breakdown_section
+            .matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>")
+            .count(),
         2
     );
     // These match the GRAND TOTAL row (blank Repo), not the PR's own
@@ -524,9 +530,9 @@ fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anch
     let mut last_heading_pos = nav_end;
     for title in expected_titles {
         let link_text = format!(">{title}</a>");
-        let nav_pos = nav.find(&link_text).unwrap_or_else(|| {
-            panic!("nav missing link text {link_text:?} in {nav:?}")
-        });
+        let nav_pos = nav
+            .find(&link_text)
+            .unwrap_or_else(|| panic!("nav missing link text {link_text:?} in {nav:?}"));
         assert!(
             nav_pos >= last_nav_pos,
             "nav link {title:?} out of document order"
@@ -562,7 +568,10 @@ fn html_omits_contents_nav_when_fewer_than_two_sections() {
     // the >=2 branch; `render_toc_html`'s own `toc.len() < 2` guard is
     // exercised directly below.
     assert_eq!(render_toc_html(&[]), "");
-    assert_eq!(render_toc_html(&[("only".to_string(), "Only Section".to_string())]), "");
+    assert_eq!(
+        render_toc_html(&[("only".to_string(), "Only Section".to_string())]),
+        ""
+    );
 
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains("<nav class=\"toc\" id=\"contents\">"));
@@ -576,7 +585,10 @@ fn html_renders_kpi_stat_card_strip_before_the_contents_nav() {
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     let kpi_idx = text.find("<div class=\"kpi-strip\">").unwrap();
     let nav_idx = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
-    assert!(kpi_idx < nav_idx, "KPI strip must render before the Contents nav");
+    assert!(
+        kpi_idx < nav_idx,
+        "KPI strip must render before the Contents nav"
+    );
 
     let strip = &text[kpi_idx..nav_idx];
     assert_eq!(strip.matches("<div class=\"kpi-card\">").count(), 6);
@@ -596,7 +608,11 @@ fn html_renders_kpi_stat_card_strip_before_the_contents_nav() {
     // Grand-total figures line up with the Delivered (Merged) Summary
     // table's own GRAND TOTAL row for the same fixture (two
     // contributors: Krishna Addepalli, Bhargav Nammi).
-    assert!(strip.contains("<div class=\"kpi-value\">2</div><div class=\"kpi-label\">Contributors</div>"));
+    assert!(
+        strip.contains(
+            "<div class=\"kpi-value\">2</div><div class=\"kpi-label\">Contributors</div>"
+        )
+    );
 }
 
 #[test]
@@ -617,7 +633,9 @@ fn html_renders_one_coefficients_sub_table_per_head() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    let coeff_idx = text.find(">Coefficients (Weighted Change Score)</h3>").unwrap();
+    let coeff_idx = text
+        .find(">Coefficients (Weighted Change Score)</h3>")
+        .unwrap();
     // `</details>` isn't unique anymore -- every top-level section is
     // its own `<details>` now (item 3), so find the next one *after*
     // `coeff_idx`, not the document's first.
@@ -635,16 +653,18 @@ fn html_renders_one_coefficients_sub_table_per_head() {
     ];
     assert_eq!(coeff_section.matches("<h4>").count(), heads.len());
     assert_eq!(
-        coeff_section.matches("<table class=\"coefficients\">").count(),
+        coeff_section
+            .matches("<table class=\"coefficients\">")
+            .count(),
         heads.len()
     );
 
     let mut last_pos = 0;
     for (label, row_count) in heads {
         let h4 = format!("<h4>{label}</h4>");
-        let h4_pos = coeff_section.find(&h4).unwrap_or_else(|| {
-            panic!("missing coefficients sub-table head {label:?}")
-        });
+        let h4_pos = coeff_section
+            .find(&h4)
+            .unwrap_or_else(|| panic!("missing coefficients sub-table head {label:?}"));
         assert!(h4_pos >= last_pos, "head {label:?} out of order");
         last_pos = h4_pos;
 
@@ -685,7 +705,9 @@ fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() 
     let mut rows = sample_rows();
     rows.extend(super::super::test_fixtures::sample_weighted_loc_breakdown_rows());
     let text = render_html(&rows, false, &overridden);
-    let coeff_idx = text.find(">Coefficients (Weighted Change Score)</h3>").unwrap();
+    let coeff_idx = text
+        .find(">Coefficients (Weighted Change Score)</h3>")
+        .unwrap();
     let coeff_end = coeff_idx + text[coeff_idx..].find("</details>").unwrap();
     let coeff_section = &text[coeff_idx..coeff_end];
 

@@ -471,13 +471,7 @@ async fn trends_html(
         Ok(rows) => rows,
         Err(e) => return internal_error("error computing loc trends", e),
     };
-    Html(render_trends_html(
-        &state.workspace,
-        &monthly,
-        &loc,
-        bucket,
-    ))
-    .into_response()
+    Html(render_trends_html(&state.workspace, &monthly, &loc, bucket)).into_response()
 }
 
 fn html_escape(s: &str) -> String {
@@ -622,8 +616,10 @@ fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
         html_escape(workspace)
     ));
     out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
-    out.push_str("<p><a href=\"/history\">View merged/closed history &rarr;</a> | \
-         <a href=\"/trends\">View monthly trends &rarr;</a></p>\n");
+    out.push_str(
+        "<p><a href=\"/history\">View merged/closed history &rarr;</a> | \
+         <a href=\"/trends\">View monthly trends &rarr;</a></p>\n",
+    );
     out.push_str(
         "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
          <span id=\"refresh-status\"></span></p>\n",

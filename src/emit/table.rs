@@ -882,15 +882,9 @@ mod tests {
         let text = render_table(&rows);
         assert!(text.contains("LOC VELOCITY BY USER"));
         assert!(text.contains("Legend (LOC Velocity by User):"));
-        assert!(text.contains(
-            "2026-08    PRs opened: 3    PRs merged: 2    lines +120-10"
-        ));
-        assert!(text.contains(
-            "2026-09    PRs opened: 0    PRs merged: 0    lines +0-0"
-        ));
-        assert!(text.contains(
-            "2026-09    PRs opened: 2    PRs merged: 2    lines +75-8"
-        ));
+        assert!(text.contains("2026-08    PRs opened: 3    PRs merged: 2    lines +120-10"));
+        assert!(text.contains("2026-09    PRs opened: 0    PRs merged: 0    lines +0-0"));
+        assert!(text.contains("2026-09    PRs opened: 2    PRs merged: 2    lines +75-8"));
 
         // Must not leak into the main Report section.
         let report_legend_idx = text.find("Legend:").unwrap();

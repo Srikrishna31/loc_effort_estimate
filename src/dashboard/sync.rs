@@ -215,7 +215,12 @@ mod tests {
     #[test]
     fn sync_rows_blocking_round_trips() {
         let (path, url) = temp_db_url("bb_loc_report_test_sync_rows_blocking.sqlite");
-        let rows = vec![pr_row("Bob", "eve", &pr_detail(7, PrState::Closed, 3, 1), false)];
+        let rows = vec![pr_row(
+            "Bob",
+            "eve",
+            &pr_detail(7, PrState::Closed, 3, 1),
+            false,
+        )];
 
         let count = sync_rows_blocking(&url, "aevainc", &rows).unwrap();
         assert_eq!(count, 1);

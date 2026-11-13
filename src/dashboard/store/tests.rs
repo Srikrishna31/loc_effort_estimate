@@ -604,5 +604,11 @@ async fn loc_trends_scopes_to_one_workspace() {
             .unwrap()
             .is_empty()
     );
-    assert_eq!(loc_trends(&pool, "ws-a", Bucket::Month).await.unwrap().len(), 1);
+    assert_eq!(
+        loc_trends(&pool, "ws-a", Bucket::Month)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 }

@@ -122,7 +122,14 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         }
     }
 
-    let mut rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false, false);
+    let mut rows = build_rows(
+        &uuid_to_name,
+        &results,
+        &mut pr_details,
+        false,
+        false,
+        false,
+    );
 
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
     let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();

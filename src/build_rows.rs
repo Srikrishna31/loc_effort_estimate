@@ -261,7 +261,14 @@ mod tests {
             .or_default()
             .insert("eve".to_string(), vec![pr_detail(2, 50, 5, 20, 2)]);
 
-        let rows = build_rows(&uuid_to_name, &results, &mut pr_details, false, false, false);
+        let rows = build_rows(
+            &uuid_to_name,
+            &results,
+            &mut pr_details,
+            false,
+            false,
+            false,
+        );
         let grand = rows.last().unwrap();
         assert!(matches!(grand.row_type, RowType::GrandTotal));
         assert_eq!(grand.lines_added_test, Some(50), "30 (Alice) + 20 (Bob)");

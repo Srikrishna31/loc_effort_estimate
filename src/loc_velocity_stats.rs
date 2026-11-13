@@ -153,10 +153,7 @@ pub(crate) fn build_loc_velocity_rows(
             for pr in prs {
                 if let Ok(created) = parse_bb_ts(&pr.created_on) {
                     let key = bucket_key(bucket, &created);
-                    cells
-                        .entry((key, name.clone()))
-                        .or_default()
-                        .prs_opened += 1;
+                    cells.entry((key, name.clone())).or_default().prs_opened += 1;
                 }
                 if pr.state == PrState::Merged
                     && let Ok(merged) = parse_bb_ts(&pr.merged_on)
@@ -177,10 +174,7 @@ pub(crate) fn build_loc_velocity_rows(
             for pr in prs {
                 if let Ok(created) = parse_bb_ts(&pr.created_on) {
                     let key = bucket_key(bucket, &created);
-                    cells
-                        .entry((key, name.clone()))
-                        .or_default()
-                        .prs_opened += 1;
+                    cells.entry((key, name.clone())).or_default().prs_opened += 1;
                 }
             }
         }
@@ -227,7 +221,14 @@ mod tests {
     use super::*;
     use crate::rows::RowType;
 
-    fn pr(id: u64, state: PrState, created_on: &str, merged_on: &str, added: i64, removed: i64) -> PrDetail {
+    fn pr(
+        id: u64,
+        state: PrState,
+        created_on: &str,
+        merged_on: &str,
+        added: i64,
+        removed: i64,
+    ) -> PrDetail {
         PrDetail {
             id,
             title: "x".to_string(),
@@ -256,7 +257,9 @@ mod tests {
     fn no_prs_yields_no_rows() {
         let pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
         let uuid_to_name = HashMap::new();
-        assert!(build_loc_velocity_rows(&pr_details, None, &uuid_to_name, Bucket::Month).is_empty());
+        assert!(
+            build_loc_velocity_rows(&pr_details, None, &uuid_to_name, Bucket::Month).is_empty()
+        );
     }
 
     #[test]
@@ -388,7 +391,12 @@ mod tests {
         let mut uuid_to_name = HashMap::new();
         uuid_to_name.insert("u1".to_string(), "Alice".to_string());
 
-        let rows = build_loc_velocity_rows(&pr_details, Some(&open_pr_details), &uuid_to_name, Bucket::Month);
+        let rows = build_loc_velocity_rows(
+            &pr_details,
+            Some(&open_pr_details),
+            &uuid_to_name,
+            Bucket::Month,
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].bucket.as_deref(), Some("2026-01"));
         assert_eq!(rows[0].bucket_prs_opened, Some(1));

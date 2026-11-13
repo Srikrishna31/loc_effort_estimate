@@ -42,11 +42,10 @@ async fn test_state_with_token(
 ) -> Arc<AppState> {
     let workspace = workspace.to_string();
     let base_url = base_url.to_string();
-    let client = tokio::task::spawn_blocking(move || {
-        BitbucketClient::for_tests("tok", &base_url).unwrap()
-    })
-    .await
-    .unwrap();
+    let client =
+        tokio::task::spawn_blocking(move || BitbucketClient::for_tests("tok", &base_url).unwrap())
+            .await
+            .unwrap();
     Arc::new(AppState {
         pool,
         config: test_config(&workspace),
@@ -185,8 +184,7 @@ async fn api_prs_offset_skips_rows_already_seen() {
 async fn api_prs_rejects_requests_without_the_configured_token() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
-    let state =
-        test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+    let state = test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
     let app = build_router(state);
 
     let response = app
@@ -205,8 +203,7 @@ async fn api_prs_rejects_requests_without_the_configured_token() {
 async fn api_prs_accepts_the_correct_bearer_token() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
-    let state =
-        test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+    let state = test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
     let app = build_router(state);
 
     let response = app
@@ -226,8 +223,7 @@ async fn api_prs_accepts_the_correct_bearer_token() {
 async fn api_prs_rejects_a_mismatched_bearer_token() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
-    let state =
-        test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
+    let state = test_state_with_token(pool, "aevainc", "http://127.0.0.1:1", Some("secret")).await;
     let app = build_router(state);
 
     let response = app
@@ -399,11 +395,7 @@ async fn history_state_param_narrows_to_one_state() {
     assert!(!html.contains("Open PR"));
 }
 
-fn patch_request(
-    uri: &str,
-    header: Option<(&str, &str)>,
-    body: &str,
-) -> Request<axum::body::Body> {
+fn patch_request(uri: &str, header: Option<(&str, &str)>, body: &str) -> Request<axum::body::Body> {
     let mut builder = Request::builder()
         .method("PATCH")
         .uri(uri)

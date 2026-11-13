@@ -266,8 +266,7 @@ mod tests {
 
         let since = to_utc_dt(Some("2026-01-01")).unwrap();
         let until = to_utc_dt(Some("2026-01-31")).unwrap();
-        let rows =
-            build_monthly_trend_rows(&pr_details, Some(&open_pr_details), since, until);
+        let rows = build_monthly_trend_rows(&pr_details, Some(&open_pr_details), since, until);
 
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].monthly_opened_prs, Some(1));

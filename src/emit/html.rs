@@ -17,11 +17,10 @@ use super::legend::{
 };
 use super::shared::{
     compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
-    main_col_agg, main_row_values, main_table_headers,
-    module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
-    module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
-    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
+    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows, main_col_agg,
+    main_row_values, main_table_headers, module_cell_i64, module_cell_u64, module_row_style_class,
+    module_summary_headers, module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate,
+    row_style_class, weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
@@ -189,7 +188,11 @@ fn inject_heading_anchors(body: &str) -> (String, Vec<(String, String)>) {
 
         let base_id = {
             let s = slugify(text);
-            if s.is_empty() { "section".to_string() } else { s }
+            if s.is_empty() {
+                "section".to_string()
+            } else {
+                s
+            }
         };
         let mut unique_id = base_id.clone();
         let mut n = 2;
@@ -485,11 +488,19 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
             .collect();
         let added: Vec<f64> = velocity_buckets
             .iter()
-            .map(|b| cell(b, user).and_then(|r| r.bucket_lines_added).unwrap_or(0) as f64)
+            .map(|b| {
+                cell(b, user)
+                    .and_then(|r| r.bucket_lines_added)
+                    .unwrap_or(0) as f64
+            })
             .collect();
         let removed: Vec<f64> = velocity_buckets
             .iter()
-            .map(|b| cell(b, user).and_then(|r| r.bucket_lines_removed).unwrap_or(0) as f64)
+            .map(|b| {
+                cell(b, user)
+                    .and_then(|r| r.bucket_lines_removed)
+                    .unwrap_or(0) as f64
+            })
             .collect();
 
         out.push_str(&svg_bar_chart(
@@ -521,7 +532,13 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
 /// consecutive dedup recovers the chronological bucket axis and the
 /// first bucket's slice recovers the user axis, without re-sorting
 /// either.
-fn loc_velocity_pivot(rows: &[Row]) -> (Vec<&str>, Vec<&str>, std::collections::HashMap<(&str, &str), &Row>) {
+fn loc_velocity_pivot(
+    rows: &[Row],
+) -> (
+    Vec<&str>,
+    Vec<&str>,
+    std::collections::HashMap<(&str, &str), &Row>,
+) {
     let velocity_rows: Vec<&Row> = rows
         .iter()
         .filter(|r| matches!(r.row_type, RowType::LocVelocity))
@@ -857,7 +874,10 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &["Complexity", "Multiplier"],
         &[
             vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
-            vec!["Branching".to_string(), format!("{:.2}", w.complexity_branch)],
+            vec![
+                "Branching".to_string(),
+                format!("{:.2}", w.complexity_branch),
+            ],
             vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
         ],
     ));
@@ -870,7 +890,10 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         ),
         &["Factor", "Weight"],
         &[
-            vec!["Production".to_string(), format!("{:.2}", w.factor_production)],
+            vec![
+                "Production".to_string(),
+                format!("{:.2}", w.factor_production),
+            ],
             vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
             vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
             vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
@@ -933,10 +956,7 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
 /// convention as `render_churn_html`. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this section.
-fn render_weighted_loc_breakdown_html(
-    rows: &[Row],
-    weights: &EffortWeights,
-) -> String {
+fn render_weighted_loc_breakdown_html(rows: &[Row], weights: &EffortWeights) -> String {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
     if merged_rows.is_empty() && closed_rows.is_empty() {
@@ -963,7 +983,9 @@ fn render_weighted_loc_breakdown_html(
         "Closed PRs",
         &closed_rows,
     ));
-    out.push_str(&html_legend_section(&weighted_loc_breakdown_legend_columns()));
+    out.push_str(&html_legend_section(
+        &weighted_loc_breakdown_legend_columns(),
+    ));
     out.push_str(&render_coefficients_html(weights));
     out.push_str("</details>\n");
     out
@@ -980,11 +1002,7 @@ fn render_weighted_loc_breakdown_html(
 /// Delivered sheet plus, when monthly trend data is present, "Opened vs
 /// Merged PRs by Month" (see `render_charts_html`) -- Monthly Trends has
 /// no table/heading of its own in HTML, chart-only and folded in here.
-pub(super) fn render_html(
-    rows: &[Row],
-    charts: bool,
-    weights: &EffortWeights,
-) -> String {
+pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -> String {
     // Built without the `webtemplates::HeadTemplate`/`<h1>` wrapper so `inject_heading_anchors`
     // only has to scan the section content itself; the wrapper (plus the
     // "Contents" nav built from what that scan finds) is assembled around
@@ -999,9 +1017,13 @@ pub(super) fn render_html(
     // "Avg Delivered Lines/PR" (index 8) recomputes as sum(col 4, "Delivered
     // Lines Added") / sum(col 1, "Delivered PRs") -- see `th_tag`'s doc
     // comment for the `avg:N:D` grammar.
-    const DELIVERED_SUMMARY_AGG: [&str; 10] =
-        ["", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "avg:4:1", "sum"];
-    for (h, agg) in delivered_summary_headers().iter().zip(DELIVERED_SUMMARY_AGG) {
+    const DELIVERED_SUMMARY_AGG: [&str; 10] = [
+        "", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "avg:4:1", "sum",
+    ];
+    for (h, agg) in delivered_summary_headers()
+        .iter()
+        .zip(DELIVERED_SUMMARY_AGG)
+    {
         out.push_str(&th_tag(h, agg));
     }
     out.push_str("</tr></thead>\n<tbody>\n");
@@ -1041,8 +1063,9 @@ pub(super) fn render_html(
         out.push_str(
             "<details open>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
         );
-        const MODULE_SUMMARY_AGG: [&str; 10] =
-            ["", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum"];
+        const MODULE_SUMMARY_AGG: [&str; 10] = [
+            "", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum",
+        ];
         for (h, agg) in module_summary_headers().iter().zip(MODULE_SUMMARY_AGG) {
             out.push_str(&th_tag(h, agg));
         }
@@ -1099,7 +1122,8 @@ pub(super) fn render_html(
             .map(|c| format!(" class=\"{c}\""))
             .unwrap_or_default();
         out.push_str(&format!("<tr{class_attr}>"));
-        let (cells, pr_url) = main_row_values(r, include_file_status, include_weighted_loc, *serial);
+        let (cells, pr_url) =
+            main_row_values(r, include_file_status, include_weighted_loc, *serial);
         for (i, c) in cells.iter().enumerate() {
             // "Title / File" is cell index 2; when a PR URL exists, make
             // the title itself the clickable link straight through to
@@ -1173,7 +1197,9 @@ pub(super) fn render_html(
     let (body_with_ids, toc) = inject_heading_anchors(&out);
 
     let mut doc = String::new();
-    doc.push_str(&crate::webtemplates::HeadTemplate::render_static("LOC Report"));
+    doc.push_str(&crate::webtemplates::HeadTemplate::render_static(
+        "LOC Report",
+    ));
     doc.push_str("<body>\n<h1>LOC Report</h1>\n");
     doc.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
     doc.push_str(&render_kpi_stats_html(rows));

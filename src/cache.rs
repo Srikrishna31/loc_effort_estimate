@@ -235,7 +235,6 @@ mod tests {
                 dest_commit_hash: "dst456".to_string(),
                 mode: ComparisonMode::DirectDiff,
             },
-            model_id: "test-model",
             algorithm_version: 1,
             config_fingerprint,
         }

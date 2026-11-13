@@ -45,7 +45,6 @@
 //!   negative) marks nesting evidence for the rest of this side as
 //!   unreliable -- `nesting_confidence: Unknown`, never a guessed
 //!   `Nested`.
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 

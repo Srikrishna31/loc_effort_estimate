@@ -23,13 +23,6 @@
 //! same convention, add a `Lang` variant, and add one match arm each to
 //! `lang_for_path` and to this module's `tokenize` dispatcher below --
 //! no existing language's file needs to change.
-//!
-//! `#![allow(dead_code)]`: nothing outside this module calls `tokenize`
-//! yet -- `diff_blocks.rs` (Phase 3) is the first consumer. Remove this
-//! once that lands; it covers the whole tree rather than every private
-//! helper individually because the entire tree is unreachable as one
-//! unit until then, not field-by-field like `types.rs`'s structs.
-#![allow(dead_code)]
 
 mod c_family;
 mod common;

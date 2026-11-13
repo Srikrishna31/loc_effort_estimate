@@ -376,9 +376,7 @@ impl EffortWeightsOverride {
             removed_content_weight: self
                 .removed_content_weight
                 .unwrap_or(base.removed_content_weight),
-            traceability_weight: self
-                .traceability_weight
-                .unwrap_or(base.traceability_weight),
+            traceability_weight: self.traceability_weight.unwrap_or(base.traceability_weight),
             traceability_tag_patterns: self
                 .traceability_tag_patterns
                 .unwrap_or(base.traceability_tag_patterns),
@@ -392,9 +390,9 @@ impl EffortWeightsOverride {
 /// `DirectDiff` today -- `MergeBase` is reserved for Phase 9's open
 /// question about switching the comparison baseline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[allow(dead_code)] // MergeBase: reserved for Phase 9, not produced anywhere yet
 pub(crate) enum ComparisonMode {
     DirectDiff,
+    #[allow(dead_code)] // reserved for Phase 9, not produced anywhere yet
     MergeBase,
 }
 
@@ -402,12 +400,8 @@ pub(crate) enum ComparisonMode {
 /// Assembled by orchestration code (Phase 10's `fetch_weighted_loc`); the
 /// scorer itself never performs I/O.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // assembled starting Phase 10; fields consumed from Phase 4 onward
 pub(crate) struct DiffAnalysisInput {
     pub diff_text: String,
-    pub workspace: String,
-    pub repo: String,
-    pub pr_id: u64,
     pub source_commit_hash: String,
     pub dest_commit_hash: String,
     pub comparison_mode: ComparisonMode,
@@ -423,7 +417,6 @@ pub(crate) struct DiffAnalysisInput {
 /// through `High` are ordered by `edit_fraction`; `Move`/`New` come from
 /// Stage 2 instead of an `edit_fraction` bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[allow(dead_code)] // populated starting Phase 4 (Formatting..High) and Phase 5 (Move/New)
 pub(crate) enum Bucket {
     Formatting,
     Low,
@@ -436,7 +429,6 @@ pub(crate) enum Bucket {
 
 /// Aggregate points/count for one `Bucket` across an entire PR.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 8's aggregation step
 pub(crate) struct CategoryTotals {
     pub points: f64,
     pub unit_count: u64,
@@ -452,7 +444,6 @@ pub(crate) struct CategoryTotals {
 /// doc comment and `docs/ideation_production_test_from_added_points.md`'s
 /// "Resolved direction".
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 7
 pub(crate) struct ArtifactTotals {
     pub production: f64,
     pub test: f64,
@@ -464,7 +455,6 @@ pub(crate) struct ArtifactTotals {
 /// Raw physical line counts, scoped to changed files only -- never to be
 /// conflated with repo-wide totals (design doc requirement).
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 9 (baseline counts) and Phase 10 (added/removed)
 pub(crate) struct RawCounts {
     /// `None` means the original line count is unknown for this file
     /// (e.g. snapshot fetch failed) -- never silently treated as zero.
@@ -478,7 +468,6 @@ pub(crate) struct RawCounts {
 /// assignment is explicitly not globally optimal -- `Ambiguous` flags a
 /// tie that was not forced to a pick).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[allow(dead_code)] // produced starting Phase 5
 pub(crate) enum MoveConfidence {
     Exact,
     Approximate,
@@ -488,7 +477,6 @@ pub(crate) enum MoveConfidence {
 /// The other side of a Stage 2 move/reuse match, when a `ChangeEvidence`
 /// entry's bucket is `Bucket::Move`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)] // produced starting Phase 5
 pub(crate) struct MovePairing {
     pub other_path: String,
     pub confidence: MoveConfidence,
@@ -498,7 +486,6 @@ pub(crate) struct MovePairing {
 /// requirement that a displayed score stay reconstructible from
 /// per-change detail, not just rollup totals.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)] // assembled alongside Phases 4-7, folded into WeightedLocSummary in Phase 8
 pub(crate) struct ChangeEvidence {
     pub path: String,
     pub line_range: (u64, u64),
@@ -514,7 +501,6 @@ pub(crate) struct ChangeEvidence {
 /// Per-file original/final-count availability across the whole PR --
 /// "unknown" is a distinct state from "zero", never collapsed together.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 9
 pub(crate) struct BaselineScope {
     pub files_with_known_original: u64,
     pub files_with_unknown_original: u64,
@@ -524,7 +510,6 @@ pub(crate) struct BaselineScope {
 /// summary, so a partial diff fetch never silently presents as a
 /// complete one.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 9/10
 pub(crate) struct InputCompleteness {
     pub diff_truncated: bool,
     pub diff_paginated: bool,
@@ -536,7 +521,6 @@ pub(crate) struct InputCompleteness {
 /// binary paths) or dropped by a documented min-span/budget rule --
 /// always counted, never silently vanished.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // generated_or_vendored_files/matching_limited_units populated alongside Phases 5/7
 pub(crate) struct ExcludedCounts {
     pub generated_or_vendored_files: u64,
     pub matching_limited_units: u64,
@@ -550,7 +534,6 @@ pub(crate) struct ExcludedCounts {
 /// against (Phase 0's `DirectDiff` finding lives in `comparison_mode`
 /// here).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)] // populated alongside Phase 10
 pub(crate) struct ComparisonIdentity {
     pub source_commit_hash: String,
     pub dest_commit_hash: String,
@@ -563,7 +546,6 @@ pub(crate) struct ComparisonIdentity {
 /// category/artifact breakdowns + raw counts + retained evidence +
 /// completeness/limitations + comparison/model provenance) is final.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)] // assembled incrementally through Phase 8, consumed by stats.rs in Phase 10
 pub(crate) struct WeightedLocSummary {
     /// Compatibility rollup: total points across added/modified content.
     pub added_points: f64,
@@ -602,24 +584,11 @@ pub(crate) struct WeightedLocSummary {
     /// logs, whenever scoring was less than fully exhaustive.
     pub limitations: Vec<String>,
     pub comparison: ComparisonIdentity,
-    /// Not round-tripped through the on-disk cache (`cache.rs`'s
-    /// `WeightedLocCacheEntry` stores `algorithm_version` alongside the
-    /// summary separately and only trusts a cache hit when it matches
-    /// this build's `ALGORITHM_VERSION`) -- a cache hit always restores
-    /// this from the current build's `MODEL_ID` constant rather than
-    /// whatever byte sequence happened to be on disk, since a `&'static
-    /// str` can't be deserialized into arbitrary data safely anyway.
-    #[serde(skip, default = "default_model_id")]
-    pub model_id: &'static str,
     pub algorithm_version: u32,
     /// Hash of the effective `EffortWeights` used, so a cached summary
     /// can be invalidated when config changes even if the diff didn't
     /// (Phase 10's cache key).
     pub config_fingerprint: u64,
-}
-
-fn default_model_id() -> &'static str {
-    super::MODEL_ID
 }
 
 /// Failure to score a PR's diff at all -- the caller (Phase 10's
@@ -628,13 +597,9 @@ fn default_model_id() -> &'static str {
 /// `Some(score: 0)`. Variants are illustrative and will grow as Phases
 /// 2-9 identify concrete failure modes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // returned starting Phase 8
 pub(crate) enum WeightedLocError {
     /// `diff_text` did not parse as a unified diff at all (Phase 3).
     UnparsableDiff { reason: String },
-    /// A block needing lexical context (`needs_context`) had no usable
-    /// original/final snapshot available (Phase 9).
-    MissingRequiredSnapshot { path: String },
 }
 
 impl std::fmt::Display for WeightedLocError {
@@ -642,9 +607,6 @@ impl std::fmt::Display for WeightedLocError {
         match self {
             Self::UnparsableDiff { reason } => {
                 write!(f, "diff did not parse as a unified diff: {reason}")
-            }
-            Self::MissingRequiredSnapshot { path } => {
-                write!(f, "required original/final snapshot missing for {path}")
             }
         }
     }

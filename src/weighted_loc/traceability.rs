@@ -24,11 +24,6 @@
 //! free text, which is a different problem from `globset`'s whole-path
 //! matching (no `\d`-style classes, and no substring search), so this
 //! module uses the `regex` crate instead of reusing `filters::ExcludeMatcher`.
-//!
-//! `#![allow(dead_code)]`: nothing outside this module calls these yet --
-//! Phase 8 (assembly) is the first consumer, same as Phase 6's
-//! `complexity.rs`.
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

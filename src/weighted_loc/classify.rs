@@ -27,13 +27,9 @@
 //! test). Keyword-in-string/comment exclusion for Phase 6's complexity
 //! scan therefore falls out for free: it only ever looks at spans this
 //! module tags `Source`.
-//!
-//! `#![allow(dead_code)]`: nothing outside this module calls these yet
-//! -- Phase 3's `diff_blocks.rs` and Phase 4 are the first consumers.
-#![allow(dead_code)]
 
 use super::{EffortWeights, Lang, Token, TokenKind};
-use crate::comments::{classify_line, CommentStyle, LineKind};
+use crate::comments::{CommentStyle, LineKind, classify_line};
 
 /// Confidence level for a detected Python docstring: see
 /// `python_docstring_confidence`.
@@ -55,10 +51,14 @@ pub(crate) enum ContentKind {
     /// recognized documentation tag (`@param`, `@brief`, `@return`,
     /// `\param`, `\brief`, `\return`) anywhere in the run. Plain
     /// `//`/`/* */` comments are `is_doxygen: false`.
-    Comment { is_doxygen: bool },
+    Comment {
+        is_doxygen: bool,
+    },
     /// A Python triple-quoted string literal -- see
     /// `python_docstring_confidence` for how `confidence` is decided.
-    DocString { confidence: DocConfidence },
+    DocString {
+        confidence: DocConfidence,
+    },
     /// The entry in-block-comment state for this line could not be
     /// established from the available context (e.g. a diff hunk opening
     /// mid multi-line comment with no preceding lines) -- never
@@ -83,7 +83,9 @@ pub(crate) struct LineClassification {
 }
 
 const DOXYGEN_PREFIXES: &[&str] = &["/**", "/*!", "///", "//!"];
-const DOXYGEN_TAGS: &[&str] = &["@param", "@brief", "@return", "\\param", "\\brief", "\\return"];
+const DOXYGEN_TAGS: &[&str] = &[
+    "@param", "@brief", "@return", "\\param", "\\brief", "\\return",
+];
 
 /// Classify a span of physical lines (e.g. one side of a diff hunk) of
 /// C/C++-style source under an explicit entry in-block-comment state:
@@ -212,6 +214,46 @@ fn tag_doxygen_runs(lines: &[&str], resolved: &[Option<LineKind>]) -> Vec<Conten
     out
 }
 
+/// Production scoring's entry point: `classify_c_style_span` plus, for
+/// `Lang::Python`, the Python-docstring overlay the module doc promises
+/// ("Confirmed-vs-uncertain Python docstring detection"). For any other
+/// `lang` this is identical to calling `classify_c_style_span` directly
+/// (`complexity.rs`'s `source_shape` still calls that one itself, since
+/// it needs the un-overlaid `Source`/`Comment` split to do its own,
+/// separate doc-token exclusion).
+///
+/// Every physical line covered by a `python_docstring_confidence` token
+/// has its `kind` overridden to `ContentKind::DocString`, clearing
+/// `inline_comment` (which only ever applies to a `Source` line, see
+/// `LineClassification`'s doc comment). `block_text` must be the same
+/// text `lines` was split from (`text.lines().collect()`), since
+/// `python_docstring_confidence`'s token `line_offset`s are indices into
+/// that same physical-line numbering.
+pub(crate) fn classify_span(
+    lines: &[&str],
+    style: &CommentStyle,
+    entry: Option<bool>,
+    lang: Lang,
+    block_text: &str,
+) -> Vec<LineClassification> {
+    let mut out = classify_c_style_span(lines, style, entry);
+    if lang == Lang::Python {
+        for (token, confidence) in python_docstring_confidence(block_text) {
+            let span = token.text.matches('\n').count();
+            let start = token.line_offset;
+            let end = (start + span).min(out.len().saturating_sub(1));
+            if start >= out.len() {
+                continue;
+            }
+            for line in &mut out[start..=end] {
+                line.kind = ContentKind::DocString { confidence };
+                line.inline_comment = None;
+            }
+        }
+    }
+    out
+}
+
 /// Scan `content` (a physical line already classified `Source` by
 /// `comments::classify_line`'s whole-line check) for the first
 /// occurrence of one of `style`'s comment-start markers that is not
@@ -318,7 +360,10 @@ pub(crate) fn content_factor(
             if is_test_path {
                 (weights.factor_test, Some(ArtifactCategory::Test))
             } else {
-                (weights.factor_production, Some(ArtifactCategory::Production))
+                (
+                    weights.factor_production,
+                    Some(ArtifactCategory::Production),
+                )
             }
         }
         ContentKind::Comment { is_doxygen: false } => {
@@ -412,7 +457,11 @@ mod tests {
     #[test]
     fn hunk_starting_mid_multiline_comment_with_insufficient_context_is_uncertain_not_guessed() {
         let style = c_style();
-        let lines = ["still inside the comment", "end of comment */", "int x = 1;"];
+        let lines = [
+            "still inside the comment",
+            "end of comment */",
+            "int x = 1;",
+        ];
         let result = classify_c_style_span(&lines, &style, None);
         assert_eq!(result[0].kind, ContentKind::Uncertain);
         assert_eq!(result[1].kind, ContentKind::Uncertain);
@@ -432,7 +481,10 @@ mod tests {
         // so --line-stats behavior is unchanged).
         assert_eq!(result[0].kind, ContentKind::Source);
         // Span-level data still records the trailing comment separately.
-        assert_eq!(result[0].inline_comment.as_deref(), Some("// trailing note"));
+        assert_eq!(
+            result[0].inline_comment.as_deref(),
+            Some("// trailing note")
+        );
     }
 
     #[test]
@@ -449,9 +501,11 @@ mod tests {
         let style = c_style();
         let doxygen_lines = ["/**", " * @brief does a thing", " */"];
         let doxygen_result = classify_c_style_span(&doxygen_lines, &style, Some(false));
-        assert!(doxygen_result
-            .iter()
-            .all(|l| l.kind == ContentKind::Comment { is_doxygen: true }));
+        assert!(
+            doxygen_result
+                .iter()
+                .all(|l| l.kind == ContentKind::Comment { is_doxygen: true })
+        );
 
         let plain_lines = ["// just an explanation"];
         let plain_result = classify_c_style_span(&plain_lines, &style, Some(false));
@@ -468,15 +522,19 @@ mod tests {
         let style = c_style();
         let triple_slash = ["/// Does a thing.", "/// Returns a value."];
         let result = classify_c_style_span(&triple_slash, &style, Some(false));
-        assert!(result
-            .iter()
-            .all(|l| l.kind == ContentKind::Comment { is_doxygen: true }));
+        assert!(
+            result
+                .iter()
+                .all(|l| l.kind == ContentKind::Comment { is_doxygen: true })
+        );
 
         let bang_style = ["//! Module-level docs."];
         let result = classify_c_style_span(&bang_style, &style, Some(false));
-        assert!(result
-            .iter()
-            .all(|l| l.kind == ContentKind::Comment { is_doxygen: true }));
+        assert!(
+            result
+                .iter()
+                .all(|l| l.kind == ContentKind::Comment { is_doxygen: true })
+        );
     }
 
     #[test]
@@ -557,11 +615,8 @@ mod tests {
 
     #[test]
     fn doxygen_comment_scores_factor_doc_not_factor_comment() {
-        let (factor, category) = content_factor(
-            ContentKind::Comment { is_doxygen: true },
-            false,
-            &weights(),
-        );
+        let (factor, category) =
+            content_factor(ContentKind::Comment { is_doxygen: true }, false, &weights());
         assert_eq!(factor, weights().factor_doc);
         assert_eq!(category, Some(ArtifactCategory::Doc));
     }
@@ -608,5 +663,66 @@ mod tests {
         let (factor, category) = content_factor(ContentKind::Uncertain, false, &weights());
         assert_eq!(factor, weights().factor_production);
         assert_eq!(category, Some(ArtifactCategory::Production));
+    }
+
+    fn python_style() -> CommentStyle {
+        CommentStyle {
+            line_prefixes: vec!["#".to_string()],
+            block_start: None,
+            block_end: None,
+        }
+    }
+
+    #[test]
+    fn classify_span_overlays_confirmed_module_docstring_for_python() {
+        let block = "\"\"\"Module doc.\"\"\"\nx = 1\n";
+        let lines: Vec<&str> = block.lines().collect();
+        let result = classify_span(&lines, &python_style(), Some(false), Lang::Python, block);
+        assert_eq!(
+            result[0].kind,
+            ContentKind::DocString {
+                confidence: DocConfidence::Confirmed
+            }
+        );
+        assert_eq!(result[0].inline_comment, None);
+        assert_eq!(result[1].kind, ContentKind::Source);
+    }
+
+    #[test]
+    fn classify_span_overlays_uncertain_docstring_for_python() {
+        let block = "def foo():\n    x = 1\n    \"\"\"not first\"\"\"\n";
+        let lines: Vec<&str> = block.lines().collect();
+        let result = classify_span(&lines, &python_style(), Some(false), Lang::Python, block);
+        assert_eq!(
+            result[2].kind,
+            ContentKind::DocString {
+                confidence: DocConfidence::Uncertain
+            }
+        );
+    }
+
+    #[test]
+    fn classify_span_covers_every_physical_line_of_a_multiline_docstring() {
+        let block = "\"\"\"Line one.\nLine two.\nLine three.\"\"\"\nx = 1\n";
+        let lines: Vec<&str> = block.lines().collect();
+        let result = classify_span(&lines, &python_style(), Some(false), Lang::Python, block);
+        for line in &result[0..3] {
+            assert_eq!(
+                line.kind,
+                ContentKind::DocString {
+                    confidence: DocConfidence::Confirmed
+                }
+            );
+        }
+        assert_eq!(result[3].kind, ContentKind::Source);
+    }
+
+    #[test]
+    fn classify_span_is_unchanged_from_classify_c_style_span_for_non_python_lang() {
+        let style = c_style();
+        let lines = ["// a comment", "int x = 1;"];
+        let direct = classify_c_style_span(&lines, &style, Some(false));
+        let via_span = classify_span(&lines, &style, Some(false), Lang::C, &lines.join("\n"));
+        assert_eq!(direct, via_span);
     }
 }

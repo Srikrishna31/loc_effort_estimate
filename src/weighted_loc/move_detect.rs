@@ -38,7 +38,6 @@
 //!   over the *same* edit_fraction already computed for the match. The
 //!   two sizes are disjoint subsets of the pair's substantive tokens, so
 //!   reused content is never also counted in the residual.
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

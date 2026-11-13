@@ -14,9 +14,9 @@ pub(super) use super::super::{
     CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts,
     FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawCounts,
     ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction,
-    classify_c_style_span, collect_leftover_spans, content_factor, detect_moves,
-    diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
-    score_complexity, tokenize,
+    classify_span, collect_leftover_spans, content_factor, detect_moves, diff_tag_occurrences,
+    lang_for_path, parse_replace_blocks, resolve_relocated, score_block, score_complexity,
+    tokenize,
 };
 pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
 pub(super) use crate::filters::ExcludeMatcher;

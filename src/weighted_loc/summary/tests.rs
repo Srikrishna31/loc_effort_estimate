@@ -12,9 +12,6 @@ fn diff(lines: &[&str]) -> String {
 fn input(diff_text: &str) -> DiffAnalysisInput {
     DiffAnalysisInput {
         diff_text: diff_text.to_string(),
-        workspace: "ws".to_string(),
-        repo: "repo".to_string(),
-        pr_id: 1,
         source_commit_hash: "abc123".to_string(),
         dest_commit_hash: "def456".to_string(),
         comparison_mode: ComparisonMode::DirectDiff,
@@ -915,4 +912,27 @@ fn traceability_only_block_still_reconciles_to_added_points() {
         by_artifact_total,
         summary.added_points,
     );
+}
+
+/// End-to-end wiring check for `classify_span`'s Python-docstring
+/// overlay: a new `.py` file whose only content is a module docstring
+/// must score `factor_doc`/`ArtifactCategory::Doc`, not fall through to
+/// `factor_production` as plain `Source` the way it silently did before
+/// `classify_span` existed (`classify_c_style_span` alone never
+/// produces `ContentKind::DocString`).
+#[test]
+fn new_python_file_module_docstring_scores_doc_pts_not_production() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = diff(&[
+        "diff --git a/mod.py b/mod.py",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/mod.py",
+        "@@ -0,0 +1,1 @@",
+        "+\"\"\"Module doc.\"\"\"",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+    assert!(summary.by_artifact.doc > 0.0);
+    assert_eq!(summary.by_artifact.production, 0.0);
 }

@@ -12,7 +12,7 @@ use crate::progress::{progress, progress_done, verbose};
 use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats, apply_weighted_loc};
 use crate::summarize::summarize_diffstat;
 use crate::weighted_loc::{
-    score_pr_diff, ComparisonMode, DiffAnalysisInput, InputCompleteness, WeightedLocConfig,
+    ComparisonMode, DiffAnalysisInput, InputCompleteness, WeightedLocConfig, score_pr_diff,
 };
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -426,7 +426,9 @@ pub(crate) fn fetch_weighted_loc(
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
         let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
-        if let Some(summary) = cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint) {
+        if let Some(summary) =
+            cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint)
+        {
             apply_weighted_loc(
                 results,
                 pr_details,
@@ -477,8 +479,14 @@ pub(crate) fn fetch_weighted_loc(
             .unwrap_or_default();
 
         let snapshot_start = Instant::now();
-        let original_snapshots =
-            fetch_weighted_loc_snapshots(client, workspace, repo, &mp.dest_commit_hash, &files, pool)?;
+        let original_snapshots = fetch_weighted_loc_snapshots(
+            client,
+            workspace,
+            repo,
+            &mp.dest_commit_hash,
+            &files,
+            pool,
+        )?;
         verbose(&format!(
             "  [{repo}] PR {} weighted-loc snapshots fetched in {:.2}s",
             mp.pr_id,
@@ -487,9 +495,6 @@ pub(crate) fn fetch_weighted_loc(
 
         let input = DiffAnalysisInput {
             diff_text,
-            workspace: workspace.to_string(),
-            repo: repo.to_string(),
-            pr_id: mp.pr_id,
             source_commit_hash: mp.source_commit_hash.clone(),
             dest_commit_hash: mp.dest_commit_hash.clone(),
             comparison_mode: ComparisonMode::DirectDiff,
@@ -581,13 +586,15 @@ mod tests {
         ];
         let pool = ThreadPool::new(2);
         let snapshots =
-            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
-                .unwrap();
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool).unwrap();
 
         modified_mock.assert();
         renamed_mock.assert();
         assert_eq!(snapshots.len(), 2);
-        assert_eq!(snapshots.get("src/a.py"), Some(&Some("one\ntwo\n".to_string())));
+        assert_eq!(
+            snapshots.get("src/a.py"),
+            Some(&Some("one\ntwo\n".to_string()))
+        );
         assert_eq!(
             snapshots.get("src/old_b.py"),
             Some(&Some("three\n".to_string()))
@@ -608,8 +615,7 @@ mod tests {
         let files = vec![file("src/gone.py", "modified", None)];
         let pool = ThreadPool::new(1);
         let snapshots =
-            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
-                .unwrap();
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool).unwrap();
 
         // Key present but value `None`: "attempted and failed", not "never
         // asked" -- see `DiffAnalysisInput::original_snapshots`'s doc.
@@ -623,8 +629,7 @@ mod tests {
         let files = vec![file("src/new.py", "added", None)];
         let pool = ThreadPool::new(1);
         let snapshots =
-            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool)
-                .unwrap();
+            fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool).unwrap();
         assert!(snapshots.is_empty());
     }
 }

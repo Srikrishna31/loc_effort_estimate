@@ -8,11 +8,6 @@
 //! insertion/deletion block's tokens are *leftovers only*, not scored
 //! here at all, since Stage 1 only ever classifies a nonempty
 //! old/new pair.
-//!
-//! `#![allow(dead_code)]`: nothing outside this module calls `score_block`
-//! yet -- Phase 5's move detection and Phase 10's assembly are the first
-//! consumers.
-#![allow(dead_code)]
 
 use similar::{capture_diff_slices, Algorithm, DiffOp};
 

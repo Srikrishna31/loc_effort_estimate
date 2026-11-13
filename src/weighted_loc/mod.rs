@@ -31,53 +31,39 @@ mod traceability;
 mod types;
 mod version;
 
-#[allow(unused_imports)] // re-exported for use starting Phase 10 (fetch_weighted_loc calls this)
 pub(crate) use summary::{hash_weights, score_pr_diff};
 
-#[allow(unused_imports)] // re-exported for use once later phases consume them
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
 
-#[allow(unused_imports)] // re-exported for use starting Phase 3 (diff_blocks tokenizes replace blocks)
-pub(crate) use tokenize::{lang_for_path, tokenize, Lang, Token, TokenKind};
+pub(crate) use tokenize::{Lang, Token, TokenKind, lang_for_path, tokenize};
 
-#[allow(unused_imports)] // re-exported for use starting Phase 3/4 (diff_blocks + content-factor scoring)
 pub(crate) use classify::{
-    classify_c_style_span, content_factor, python_docstring_confidence, ArtifactCategory,
-    ContentKind, DocConfidence, LineClassification,
+    ArtifactCategory, ContentKind, classify_c_style_span, classify_span, content_factor,
+    python_docstring_confidence,
 };
 
-#[allow(unused_imports)] // re-exported for use starting Phase 4 (Stage 1 token diff consumes blocks)
-pub(crate) use diff_blocks::{
-    parse_replace_blocks, FileBaseline, ParsedDiffBlocks, PureRenameFile, ReplaceBlock,
+pub(crate) use diff_blocks::{FileBaseline, PureRenameFile, ReplaceBlock, parse_replace_blocks};
+
+pub(crate) use edit_score::{
+    ChangeUnit, ScoredBlock, TokenId, bucket_for_edit_fraction, score_block,
 };
 
-#[allow(unused_imports)] // re-exported for use starting Phase 5 (move detection consumes leftovers)
-pub(crate) use edit_score::{bucket_for_edit_fraction, score_block, ChangeUnit, ScoredBlock, TokenId};
-
-#[allow(unused_imports)] // re-exported for use starting Phase 6+ (complexity/assembly consume move outcomes)
 pub(crate) use move_detect::{
-    collect_leftover_spans, detect_moves, LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome,
+    LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome, collect_leftover_spans, detect_moves,
 };
 
-#[allow(unused_imports)] // re-exported for use starting Phase 8 (assembly wires real units through this)
-pub(crate) use complexity::{
-    score_complexity, ComplexityResult, ComplexityShape, ComplexityStyleTable,
-    LanguageComplexityRules, NestingConfidence,
-};
+pub(crate) use complexity::{ComplexityStyleTable, score_complexity};
 
-#[allow(unused_imports)] // re-exported for use starting Phase 8 (assembly wires real occurrences through this)
 pub(crate) use traceability::{
-    diff_tag_occurrences, find_tag_occurrences, resolve_relocated, CompiledTagPatterns, TagMatch,
-    TraceabilityAction, TraceabilityOccurrence,
+    CompiledTagPatterns, TraceabilityAction, diff_tag_occurrences, resolve_relocated,
 };
 
-pub use types::{EffortWeights, EffortWeightsOverride};
-#[allow(unused_imports)] // re-exported for use starting Phase 4+ (assembled in Phase 10)
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
     ComparisonMode, DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence,
     MovePairing, RawCounts, WeightedLocError, WeightedLocSummary,
 };
+pub use types::{EffortWeights, EffortWeightsOverride};
 
 /// Bundled scan-time extras `--weighted-loc` needs beyond what `scan.rs`
 /// already threads through every repo scan (`comment_styles`,

@@ -9,9 +9,8 @@ use super::{
     ArtifactCategory, ArtifactTotals, Bucket, ChangeEvidence, CommentStyle, CommentStyleTable,
     CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludeMatcher,
     FileBaseline, Lang, MoveConfidence, MovePairing, PureRenameFile, ReplaceBlock,
-    ScoringAccumulator, TraceabilityAction, classify_c_style_span, content_factor,
-    diff_tag_occurrences, lang_for_path, resolve_relocated, score_complexity, substantive_count,
-    tokenize,
+    ScoringAccumulator, TraceabilityAction, classify_span, content_factor, diff_tag_occurrences,
+    lang_for_path, resolve_relocated, score_complexity, substantive_count, tokenize,
 };
 
 /// Step C: content-type (by_artifact) and traceability, over the same
@@ -24,6 +23,9 @@ use super::{
 /// partition `added_points` -- see `score_content_factors`'s doc
 /// comment and the grandparent module doc's "Content-factor line
 /// scoring" and "Traceability/comment double-charge" notes.
+// Params are the pipeline's shared read-only config tables/matchers
+// plus the one mutable accumulator -- a struct wrapper would just
+// relocate the count, not remove it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_content_type_and_traceability(
     scored_blocks: &[ReplaceBlock],
@@ -133,6 +135,9 @@ pub(crate) fn score_content_type_and_traceability(
 /// `fold_baseline_counts`'s "unknown is distinct from zero" rule;
 /// the caller's `files` list already folds that same file into
 /// `baseline_scope`/`completeness` regardless.
+// Params are the pipeline's shared read-only tables/matchers plus the
+// one mutable accumulator -- a struct wrapper would just relocate the
+// count, not remove it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_pure_renames(
     pure_renames: &[PureRenameFile],
@@ -220,6 +225,9 @@ pub(crate) fn score_pure_renames(
 /// Step D's whole-file credit only fires for a *pure* (no-hunk)
 /// rename, and Step B only pairs spans across two distinct files'
 /// blocks, not a single file's old/new path pair.
+// Params are the pipeline's shared read-only tables/matchers plus the
+// one mutable accumulator -- a struct wrapper would just relocate the
+// count, not remove it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_renamed_with_edits(
     scored_blocks: &[ReplaceBlock],
@@ -366,6 +374,10 @@ pub(crate) fn score_renamed_with_edits(
 /// too). By construction this guarantees `Production Pts + Test Pts +
 /// Comment Pts + Doc Pts == block_points` for every block (modulo float
 /// epsilon), hence `== Added Points` in aggregate.
+// Params are the line text/lang/style, the test-path and already-
+// excluded-lines inputs, and the weights/output-accumulator pair this
+// partition is computed over -- each one independently necessary, not
+// accidental bloat.
 #[allow(clippy::too_many_arguments)]
 fn score_content_factors(
     text: &str,
@@ -388,7 +400,7 @@ fn score_content_factors(
     // every point it considers confident (file start, or a
     // hunk-contiguous continuation).
     let entry = None::<bool>;
-    let classifications = classify_c_style_span(&lines, style, entry);
+    let classifications = classify_span(&lines, style, entry, lang, text);
 
     let tokens = tokenize(text, lang);
     let mut tokens_by_line: HashMap<usize, f64> = HashMap::new();

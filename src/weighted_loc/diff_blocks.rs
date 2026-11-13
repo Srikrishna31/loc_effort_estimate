@@ -10,10 +10,6 @@
 //! Reuses `comments::strip_diff_path_prefix` and `comments::classify_line`
 //! directly (not reimplemented) so path-stripping and comment-state
 //! transition rules stay identical to `--line-stats`'s.
-//!
-//! `#![allow(dead_code)]`: nothing outside this module calls these yet --
-//! Phase 4 is the first consumer.
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 

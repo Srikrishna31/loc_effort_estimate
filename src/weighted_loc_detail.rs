@@ -92,7 +92,6 @@ mod tests {
                 dest_commit_hash: "dst456".to_string(),
                 mode: ComparisonMode::DirectDiff,
             },
-            model_id: "test-model",
             algorithm_version: 1,
             config_fingerprint: 0,
         }
@@ -131,10 +130,7 @@ mod tests {
         let mut per_repo = HashMap::new();
         per_repo.insert(
             "repo-a".to_string(),
-            vec![
-                pr(201, Some(sample_weighted_loc_summary())),
-                pr(202, None),
-            ],
+            vec![pr(201, Some(sample_weighted_loc_summary())), pr(202, None)],
         );
         let mut pr_details = HashMap::new();
         pr_details.insert("uuid-1".to_string(), per_repo);

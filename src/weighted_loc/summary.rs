@@ -104,7 +104,6 @@
 //!   (the move weight), not full `traceability_weight` -- "scored via
 //!   bucket_move, not as a fresh Added" per the plan. `Added`/`Updated`/
 //!   `Removed` all score at `traceability_weight`.
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -112,7 +111,7 @@ use std::hash::{Hash, Hasher};
 
 use super::{
     ALGORITHM_VERSION, ArtifactTotals, BaselineScope, ComparisonIdentity, CompiledTagPatterns,
-    ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts, MODEL_ID, RawCounts,
+    ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts, RawCounts,
     WeightedLocError, WeightedLocSummary,
 };
 use crate::comments::CommentStyleTable;
@@ -131,6 +130,10 @@ use stages::{
 /// Score one PR's whole diff per the Phase 8 pipeline -- see the module
 /// doc. Pure/synchronous, no I/O: `input` already carries everything
 /// needed.
+// Each parameter is a distinct, independently-constructed collaborator
+// (parsed diff, 4 config tables, 2 matchers) -- not accidental bloat;
+// bundling them would just move the fields into one struct callers
+// still have to assemble piecewise.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_pr_diff(
     input: &DiffAnalysisInput,
@@ -244,7 +247,6 @@ pub(crate) fn score_pr_diff(
             dest_commit_hash: input.dest_commit_hash.clone(),
             mode: input.comparison_mode,
         },
-        model_id: MODEL_ID,
         algorithm_version: ALGORITHM_VERSION,
         config_fingerprint: hash_weights(weights),
     })
@@ -269,7 +271,6 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
             dest_commit_hash: input.dest_commit_hash.clone(),
             mode: input.comparison_mode,
         },
-        model_id: MODEL_ID,
         algorithm_version: ALGORITHM_VERSION,
         config_fingerprint: hash_weights(weights),
     }

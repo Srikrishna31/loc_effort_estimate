@@ -69,6 +69,10 @@ pub(crate) fn score_mixed_blocks(
 /// A pure<->pure move pairing is emitted exactly once, from the
 /// New-origin side -- returns that mapping (`pure_move_new_to_old`) for
 /// Step C to consume for its own traceability pass.
+// Params are the pipeline's shared read-only tables (blocks/spans/
+// outcomes/styles/weights) plus the one mutable accumulator -- splitting
+// them into a struct would just relocate the parameter count, not
+// reduce it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_pure_block_spans(
     scored_blocks: &[ReplaceBlock],
@@ -260,6 +264,10 @@ pub(crate) fn score_pure_block_spans(
 /// standalone rollup, and (Option A) it never feeds `block_added_points`
 /// either, so this content routes 0.0 to Production/Test just as it
 /// already contributes 0.0 to Added Points.
+// The 5 trailing `&mut` outputs are individual `ScoringAccumulator`
+// fields rather than the whole accumulator, keeping this leaf scorer's
+// effect on each field explicit at its one call site -- not accidental
+// parameter bloat.
 #[allow(clippy::too_many_arguments)]
 fn score_unmatched_pure_span(
     span: &LeftoverSpan,

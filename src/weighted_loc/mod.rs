@@ -64,6 +64,12 @@ pub(crate) use types::{
     MovePairing, RawCounts, WeightedLocError, WeightedLocSummary,
 };
 pub use types::{EffortWeights, EffortWeightsOverride};
+// `BucketWeights`/`ComplexityWeights`/`MoveDetectParams` are only named
+// from outside this module by tests (constructing a partial-override
+// `EffortWeights` literal); gate the re-export accordingly so a
+// non-test build doesn't warn about them as unused.
+#[cfg(test)]
+pub use types::{BucketWeights, ComplexityWeights, MoveDetectParams};
 
 /// Bundled scan-time extras `--weighted-loc` needs beyond what `scan.rs`
 /// already threads through every repo scan (`comment_styles`,
@@ -99,7 +105,8 @@ impl WeightedLocConfig {
     /// pattern is still caught even on a run that didn't pass
     /// `--weighted-loc` this time.
     pub(crate) fn new(enabled: bool, weights: EffortWeights) -> Result<Self, String> {
-        let tag_patterns = CompiledTagPatterns::new(&weights.traceability_tag_patterns)?;
+        let tag_patterns =
+            CompiledTagPatterns::new(&weights.traceability.traceability_tag_patterns)?;
         let config_fingerprint = hash_weights(&weights);
         Ok(Self {
             enabled,

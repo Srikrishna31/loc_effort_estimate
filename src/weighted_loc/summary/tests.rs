@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence};
+use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence, MoveDetectParams};
 use std::collections::HashMap as StdHashMap;
 
 fn diff(lines: &[&str]) -> String {
@@ -210,7 +210,7 @@ fn traceability_added_tag_counts_once_into_by_artifact() {
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     assert_eq!(
         summary.by_artifact.traceability,
-        weights.traceability_weight
+        weights.traceability.traceability_weight
     );
 }
 
@@ -227,7 +227,7 @@ fn config_fingerprint_changes_when_weights_change() {
     ]);
     let summary_a = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     let mut other_weights = weights.clone();
-    other_weights.bucket_new = 0.5;
+    other_weights.buckets.bucket_new = 0.5;
     let summary_b = score_pr_diff(
         &input(&d),
         &cs,
@@ -245,7 +245,10 @@ fn config_fingerprint_changes_when_weights_change() {
 fn matching_limited_budget_surfaces_in_limitations_and_excluded_counts() {
     let (cs, cx, tags, test_m, excl_m, _) = fixtures();
     let weights = EffortWeights {
-        move_candidate_budget: 1,
+        move_detect: MoveDetectParams {
+            move_candidate_budget: 1,
+            ..MoveDetectParams::default()
+        },
         ..EffortWeights::default()
     };
     // Two old/new pairs, both eligible for approximate matching but
@@ -605,7 +608,7 @@ fn removed_points_scales_with_removed_content_weight() {
     assert!(base.removed_points > 0.0);
 
     let mut doubled = weights.clone();
-    doubled.removed_content_weight = weights.removed_content_weight * 2.0;
+    doubled.content.removed_content_weight = weights.content.removed_content_weight * 2.0;
     let scaled = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &doubled).unwrap();
 
     assert!((scaled.removed_points - 2.0 * base.removed_points).abs() < 1e-9);
@@ -646,7 +649,7 @@ fn traceability_line_is_not_also_charged_as_comment_or_doc() {
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     assert_eq!(
         summary.by_artifact.traceability,
-        weights.traceability_weight
+        weights.traceability.traceability_weight
     );
     assert_eq!(summary.by_artifact.comment, 0.0);
     assert_eq!(summary.by_artifact.doc, 0.0);

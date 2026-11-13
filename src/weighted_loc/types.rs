@@ -7,21 +7,15 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Tunable weights/thresholds for every stage of the scoring model (bucket
-/// weights, move-detection thresholds, complexity multipliers, size unit,
-/// content-type factors, traceability). See
-/// `WEIGHTED_LOC_PLAN_UPDATED.md`'s "Discrete bucket weights" and
-/// complexity-multiplier tables for the values below; `Default` matches
-/// those tables exactly so an absent `effort_weights:` config section
-/// reproduces the documented design -- with one deliberate deviation:
-/// `bucket_move` (see its own doc) was retuned below `bucket_low` after
-/// the design doc's original 0.2 proved to outweigh a trivial edit,
-/// contradicting "moved/reused content is the cheapest kind of change".
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct EffortWeights {
-    // Stage 1 discrete bucket weights, keyed by `edit_fraction` (see
-    // `threshold_*` below for the bucket boundaries).
+/// Stage 1 discrete bucket weights, keyed by `edit_fraction`, plus the
+/// `threshold_*` boundaries separating them. See
+/// `WEIGHTED_LOC_PLAN_UPDATED.md`'s "Discrete bucket weights" table for the
+/// values below -- with one deliberate deviation: `bucket_move` (see its
+/// own doc) was retuned below `bucket_low` after the design doc's original
+/// 0.2 proved to outweigh a trivial edit, contradicting "moved/reused
+/// content is the cheapest kind of change".
+#[derive(Debug, Clone)]
+pub struct BucketWeights {
     pub bucket_formatting: f64,
     pub bucket_low: f64,
     pub bucket_medium_low: f64,
@@ -41,7 +35,61 @@ pub struct EffortWeights {
     pub threshold_low: f64,
     pub threshold_medium_low: f64,
     pub threshold_medium_high: f64,
-    // Stage 2 (Phase 5) whole-PR move detection.
+}
+
+impl Default for BucketWeights {
+    fn default() -> Self {
+        BucketWeights {
+            bucket_formatting: 0.0,
+            bucket_low: 0.15,
+            bucket_medium_low: 0.4,
+            bucket_medium_high: 0.7,
+            bucket_high: 1.0,
+            bucket_move: 0.1,
+            bucket_new: 1.0,
+            threshold_low: 0.2,
+            threshold_medium_low: 0.5,
+            threshold_medium_high: 0.8,
+        }
+    }
+}
+
+impl BucketWeights {
+    fn validate(&self) -> Result<(), String> {
+        let fraction_fields: [(&str, f64); 10] = [
+            ("bucket_formatting", self.bucket_formatting),
+            ("bucket_low", self.bucket_low),
+            ("bucket_medium_low", self.bucket_medium_low),
+            ("bucket_medium_high", self.bucket_medium_high),
+            ("bucket_high", self.bucket_high),
+            ("bucket_move", self.bucket_move),
+            ("bucket_new", self.bucket_new),
+            ("threshold_low", self.threshold_low),
+            ("threshold_medium_low", self.threshold_medium_low),
+            ("threshold_medium_high", self.threshold_medium_high),
+        ];
+        for (name, value) in fraction_fields {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(format!("{name}: must be finite and in [0, 1], got {value}"));
+            }
+        }
+
+        if !(self.threshold_low < self.threshold_medium_low
+            && self.threshold_medium_low < self.threshold_medium_high)
+        {
+            return Err(format!(
+                "threshold_low < threshold_medium_low < threshold_medium_high must hold, got {} / {} / {}",
+                self.threshold_low, self.threshold_medium_low, self.threshold_medium_high
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+/// Stage 2 (Phase 5) whole-PR move-detection parameters.
+#[derive(Debug, Clone)]
+pub struct MoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for an approximate-match
     /// candidate pair to be accepted as a move (exact-hash moves are
     /// always accepted at `edit_fraction = 0.0`, independent of this).
@@ -59,8 +107,40 @@ pub struct EffortWeights {
     /// empirical tuning in Phase 13's calibration pass, not a value with
     /// documented design-doc provenance like the others in this struct.
     pub move_candidate_budget: u64,
-    // Stage 3 (Phase 6) complexity multiplier, applied on top of a
-    // `ChangeUnit`'s bucket weight.
+}
+
+impl Default for MoveDetectParams {
+    fn default() -> Self {
+        MoveDetectParams {
+            move_match_threshold: 0.3,
+            move_min_tokens: 10,
+            move_min_distinct_tokens: 3,
+            move_candidate_budget: 50_000,
+        }
+    }
+}
+
+impl MoveDetectParams {
+    fn validate(&self) -> Result<(), String> {
+        if !self.move_match_threshold.is_finite()
+            || !(0.0..=1.0).contains(&self.move_match_threshold)
+        {
+            return Err(format!(
+                "move_match_threshold: must be finite and in [0, 1], got {}",
+                self.move_match_threshold
+            ));
+        }
+        if self.move_candidate_budget == 0 {
+            return Err("move_candidate_budget: must be > 0, got 0".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// Stage 3 (Phase 6) complexity multiplier, applied on top of a
+/// `ChangeUnit`'s bucket weight.
+#[derive(Debug, Clone)]
+pub struct ComplexityWeights {
     pub complexity_plain: f64,
     pub complexity_branch: f64,
     pub complexity_nested: f64,
@@ -69,15 +149,56 @@ pub struct EffortWeights {
     /// Substantive tokens per one "size unit" (a `ChangeUnit`'s
     /// `size_units` is its token count divided by this).
     pub tokens_per_unit: f64,
-    // Content-type factors (Phase 7). As of `ALGORITHM_VERSION` 4,
-    // Production/Test Pts are routed from a block's already-computed
-    // bucket-weighted points (see `summary.rs`'s `score_content_factors`
-    // doc comment), not multiplied by a separate factor, so
-    // `factor_production`/`factor_test` are currently **dead config**:
-    // still accepted/serialized for config-schema compatibility, but
-    // have no effect on any score. `factor_comment`/`factor_doc` remain
-    // live -- they now act as *relative* split-weights over a block's
-    // bucket-weighted points rather than an absolute per-line score.
+}
+
+impl Default for ComplexityWeights {
+    fn default() -> Self {
+        ComplexityWeights {
+            complexity_plain: 1.0,
+            complexity_branch: 1.3,
+            complexity_nested: 1.6,
+            complexity_cap: 1.6,
+            tokens_per_unit: 10.0,
+        }
+    }
+}
+
+impl ComplexityWeights {
+    fn validate(&self) -> Result<(), String> {
+        let nonnegative_fields: [(&str, f64); 4] = [
+            ("complexity_plain", self.complexity_plain),
+            ("complexity_branch", self.complexity_branch),
+            ("complexity_nested", self.complexity_nested),
+            ("complexity_cap", self.complexity_cap),
+        ];
+        for (name, value) in nonnegative_fields {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!("{name}: must be finite and >= 0, got {value}"));
+            }
+        }
+
+        if !self.tokens_per_unit.is_finite() || self.tokens_per_unit <= 0.0 {
+            return Err(format!(
+                "tokens_per_unit: must be finite and > 0, got {}",
+                self.tokens_per_unit
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+/// Content-type factors (Phase 7). As of `ALGORITHM_VERSION` 4,
+/// Production/Test Pts are routed from a block's already-computed
+/// bucket-weighted points (see `summary.rs`'s `score_content_factors` doc
+/// comment), not multiplied by a separate factor, so
+/// `factor_production`/`factor_test` are currently **dead config**: still
+/// accepted/serialized for config-schema compatibility, but have no effect
+/// on any score. `factor_comment`/`factor_doc` remain live -- they now act
+/// as *relative* split-weights over a block's bucket-weighted points
+/// rather than an absolute per-line score.
+#[derive(Debug, Clone)]
+pub struct ContentFactors {
     pub factor_production: f64,
     pub factor_test: f64,
     /// NOT 0.3 -- the design doc explicitly removes the old blanket
@@ -90,7 +211,43 @@ pub struct EffortWeights {
     /// anywhere (pure deletions), distinct from `bucket_new`'s new-side
     /// counterpart.
     pub removed_content_weight: f64,
-    // Traceability (Phase 7).
+}
+
+impl Default for ContentFactors {
+    fn default() -> Self {
+        ContentFactors {
+            factor_production: 1.0,
+            factor_test: 1.0,
+            factor_comment: 1.0,
+            factor_doc: 1.0,
+            factor_blank: 0.0,
+            removed_content_weight: 0.3,
+        }
+    }
+}
+
+impl ContentFactors {
+    fn validate(&self) -> Result<(), String> {
+        let nonnegative_fields: [(&str, f64); 6] = [
+            ("factor_production", self.factor_production),
+            ("factor_test", self.factor_test),
+            ("factor_comment", self.factor_comment),
+            ("factor_doc", self.factor_doc),
+            ("factor_blank", self.factor_blank),
+            ("removed_content_weight", self.removed_content_weight),
+        ];
+        for (name, value) in nonnegative_fields {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!("{name}: must be finite and >= 0, got {value}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Traceability (Phase 7).
+#[derive(Debug, Clone)]
+pub struct TraceabilityConfig {
     /// Points awarded per traceability-tag occurrence (e.g. a requirement
     /// ID comment), counted once even if the same tag reappears across a
     /// relocation vs. a genuinely new occurrence.
@@ -101,184 +258,81 @@ pub struct EffortWeights {
     pub traceability_tag_patterns: Vec<String>,
 }
 
-impl Default for EffortWeights {
+impl Default for TraceabilityConfig {
     fn default() -> Self {
-        EffortWeights {
-            bucket_formatting: 0.0,
-            bucket_low: 0.15,
-            bucket_medium_low: 0.4,
-            bucket_medium_high: 0.7,
-            bucket_high: 1.0,
-            bucket_move: 0.1,
-            bucket_new: 1.0,
-            threshold_low: 0.2,
-            threshold_medium_low: 0.5,
-            threshold_medium_high: 0.8,
-            move_match_threshold: 0.3,
-            move_min_tokens: 10,
-            move_min_distinct_tokens: 3,
-            move_candidate_budget: 50_000,
-            complexity_plain: 1.0,
-            complexity_branch: 1.3,
-            complexity_nested: 1.6,
-            complexity_cap: 1.6,
-            tokens_per_unit: 10.0,
-            factor_production: 1.0,
-            factor_test: 1.0,
-            factor_comment: 1.0,
-            factor_doc: 1.0,
-            factor_blank: 0.0,
-            removed_content_weight: 0.3,
+        TraceabilityConfig {
             traceability_weight: 1.0,
             traceability_tag_patterns: Vec::new(),
         }
     }
 }
 
-impl EffortWeights {
-    /// Full-struct validation: every field is finite, bucket/threshold
-    /// fields are fractions in `[0, 1]`, the three `threshold_*` fields
-    /// are strictly increasing, `tokens_per_unit` is positive, and
-    /// `move_candidate_budget` is nonzero. Called on the fully-merged
-    /// weights (defaults + any config override applied) so cross-field
-    /// checks like threshold ordering see the real, final values --
-    /// `EffortWeightsOverride::validate` below only checks fields the
-    /// config actually set, in isolation.
-    pub fn validate(&self) -> Result<(), String> {
-        let fraction_fields: [(&str, f64); 11] = [
-            ("bucket_formatting", self.bucket_formatting),
-            ("bucket_low", self.bucket_low),
-            ("bucket_medium_low", self.bucket_medium_low),
-            ("bucket_medium_high", self.bucket_medium_high),
-            ("bucket_high", self.bucket_high),
-            ("bucket_move", self.bucket_move),
-            ("bucket_new", self.bucket_new),
-            ("threshold_low", self.threshold_low),
-            ("threshold_medium_low", self.threshold_medium_low),
-            ("threshold_medium_high", self.threshold_medium_high),
-            ("move_match_threshold", self.move_match_threshold),
-        ];
-        for (name, value) in fraction_fields {
-            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                return Err(format!("{name}: must be finite and in [0, 1], got {value}"));
-            }
-        }
-
-        let nonnegative_fields: [(&str, f64); 11] = [
-            ("complexity_plain", self.complexity_plain),
-            ("complexity_branch", self.complexity_branch),
-            ("complexity_nested", self.complexity_nested),
-            ("complexity_cap", self.complexity_cap),
-            ("factor_production", self.factor_production),
-            ("factor_test", self.factor_test),
-            ("factor_comment", self.factor_comment),
-            ("factor_doc", self.factor_doc),
-            ("factor_blank", self.factor_blank),
-            ("removed_content_weight", self.removed_content_weight),
-            ("traceability_weight", self.traceability_weight),
-        ];
-        for (name, value) in nonnegative_fields {
-            if !value.is_finite() || value < 0.0 {
-                return Err(format!("{name}: must be finite and >= 0, got {value}"));
-            }
-        }
-
-        if !(self.threshold_low < self.threshold_medium_low
-            && self.threshold_medium_low < self.threshold_medium_high)
-        {
+impl TraceabilityConfig {
+    fn validate(&self) -> Result<(), String> {
+        if !self.traceability_weight.is_finite() || self.traceability_weight < 0.0 {
             return Err(format!(
-                "threshold_low < threshold_medium_low < threshold_medium_high must hold, got {} / {} / {}",
-                self.threshold_low, self.threshold_medium_low, self.threshold_medium_high
+                "traceability_weight: must be finite and >= 0, got {}",
+                self.traceability_weight
             ));
         }
-
-        if !self.tokens_per_unit.is_finite() || self.tokens_per_unit <= 0.0 {
-            return Err(format!(
-                "tokens_per_unit: must be finite and > 0, got {}",
-                self.tokens_per_unit
-            ));
-        }
-
-        if self.move_candidate_budget == 0 {
-            return Err("move_candidate_budget: must be > 0, got 0".to_string());
-        }
-
         Ok(())
     }
 }
 
-/// Partial `effort_weights:` config override, merged onto
-/// `EffortWeights::default()` -- mirrors `CommentStyleOverride`
-/// (`comments/styles.rs:43-50`): every field `Option<T>`, unknown config
-/// keys rejected rather than silently ignored, and a `validate()` that
-/// only looks at fields the config actually set.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EffortWeightsOverride {
-    #[serde(default)]
-    pub bucket_formatting: Option<f64>,
-    #[serde(default)]
-    pub bucket_low: Option<f64>,
-    #[serde(default)]
-    pub bucket_medium_low: Option<f64>,
-    #[serde(default)]
-    pub bucket_medium_high: Option<f64>,
-    #[serde(default)]
-    pub bucket_high: Option<f64>,
-    #[serde(default)]
-    pub bucket_move: Option<f64>,
-    #[serde(default)]
-    pub bucket_new: Option<f64>,
-    #[serde(default)]
-    pub threshold_low: Option<f64>,
-    #[serde(default)]
-    pub threshold_medium_low: Option<f64>,
-    #[serde(default)]
-    pub threshold_medium_high: Option<f64>,
-    #[serde(default)]
-    pub move_match_threshold: Option<f64>,
-    #[serde(default)]
-    pub move_min_tokens: Option<usize>,
-    #[serde(default)]
-    pub move_min_distinct_tokens: Option<usize>,
-    #[serde(default)]
-    pub move_candidate_budget: Option<u64>,
-    #[serde(default)]
-    pub complexity_plain: Option<f64>,
-    #[serde(default)]
-    pub complexity_branch: Option<f64>,
-    #[serde(default)]
-    pub complexity_nested: Option<f64>,
-    #[serde(default)]
-    pub complexity_cap: Option<f64>,
-    #[serde(default)]
-    pub tokens_per_unit: Option<f64>,
-    #[serde(default)]
-    pub factor_production: Option<f64>,
-    #[serde(default)]
-    pub factor_test: Option<f64>,
-    #[serde(default)]
-    pub factor_comment: Option<f64>,
-    #[serde(default)]
-    pub factor_doc: Option<f64>,
-    #[serde(default)]
-    pub factor_blank: Option<f64>,
-    #[serde(default)]
-    pub removed_content_weight: Option<f64>,
-    #[serde(default)]
-    pub traceability_weight: Option<f64>,
-    #[serde(default)]
-    pub traceability_tag_patterns: Option<Vec<String>>,
+/// Tunable weights/thresholds for every stage of the scoring model, grouped
+/// by the pipeline stage/concern each sub-struct belongs to (see each
+/// sub-struct's own doc). `Default` matches
+/// `WEIGHTED_LOC_PLAN_UPDATED.md`'s tables exactly, so an absent
+/// `effort_weights:` config section reproduces the documented design.
+/// Never deserialized directly -- only `EffortWeightsOverride` (below) is
+/// read from config, then merged onto `EffortWeights::default()` via
+/// `apply_to`.
+#[derive(Debug, Clone, Default)]
+pub struct EffortWeights {
+    pub buckets: BucketWeights,
+    pub move_detect: MoveDetectParams,
+    pub complexity: ComplexityWeights,
+    pub content: ContentFactors,
+    pub traceability: TraceabilityConfig,
 }
 
-impl EffortWeightsOverride {
-    /// Checks only the fields this override actually sets, each in
-    /// isolation (no cross-field ordering check -- that needs the merged
-    /// result, see `EffortWeights::validate`). Error messages name the
-    /// offending field, mirroring `comment_styles.{key}: ...`'s shape
-    /// (`config.rs:67`).
+impl EffortWeights {
+    /// Full-struct validation: every field is finite, bucket/threshold
+    /// fields are fractions in `[0, 1]`, the three `threshold_*` fields
+    /// are strictly increasing, `tokens_per_unit` is positive, and
+    /// `move_candidate_budget` is nonzero -- delegated to each sub-struct's
+    /// own `validate`. Called on the fully-merged weights (defaults + any
+    /// config override applied) so cross-field checks like threshold
+    /// ordering see the real, final values -- `EffortWeightsOverride::validate`
+    /// below only checks fields the config actually set, in isolation.
     pub fn validate(&self) -> Result<(), String> {
-        let fraction_fields: [(&str, Option<f64>); 11] = [
+        self.buckets.validate()?;
+        self.move_detect.validate()?;
+        self.complexity.validate()?;
+        self.content.validate()?;
+        self.traceability.validate()?;
+        Ok(())
+    }
+}
+
+/// Partial override of `BucketWeights`, every field `Option<T>`.
+#[derive(Debug, Clone, Default)]
+pub struct BucketWeightsOverride {
+    pub bucket_formatting: Option<f64>,
+    pub bucket_low: Option<f64>,
+    pub bucket_medium_low: Option<f64>,
+    pub bucket_medium_high: Option<f64>,
+    pub bucket_high: Option<f64>,
+    pub bucket_move: Option<f64>,
+    pub bucket_new: Option<f64>,
+    pub threshold_low: Option<f64>,
+    pub threshold_medium_low: Option<f64>,
+    pub threshold_medium_high: Option<f64>,
+}
+
+impl BucketWeightsOverride {
+    fn validate(&self) -> Result<(), String> {
+        let fraction_fields: [(&str, Option<f64>); 10] = [
             ("bucket_formatting", self.bucket_formatting),
             ("bucket_low", self.bucket_low),
             ("bucket_medium_low", self.bucket_medium_low),
@@ -289,7 +343,6 @@ impl EffortWeightsOverride {
             ("threshold_low", self.threshold_low),
             ("threshold_medium_low", self.threshold_medium_low),
             ("threshold_medium_high", self.threshold_medium_high),
-            ("move_match_threshold", self.move_match_threshold),
         ];
         for (name, value) in fraction_fields {
             if let Some(value) = value
@@ -298,19 +351,86 @@ impl EffortWeightsOverride {
                 return Err(format!("{name}: must be finite and in [0, 1], got {value}"));
             }
         }
+        Ok(())
+    }
 
-        let nonnegative_fields: [(&str, Option<f64>); 11] = [
+    fn apply_to(self, base: BucketWeights) -> BucketWeights {
+        BucketWeights {
+            bucket_formatting: self.bucket_formatting.unwrap_or(base.bucket_formatting),
+            bucket_low: self.bucket_low.unwrap_or(base.bucket_low),
+            bucket_medium_low: self.bucket_medium_low.unwrap_or(base.bucket_medium_low),
+            bucket_medium_high: self.bucket_medium_high.unwrap_or(base.bucket_medium_high),
+            bucket_high: self.bucket_high.unwrap_or(base.bucket_high),
+            bucket_move: self.bucket_move.unwrap_or(base.bucket_move),
+            bucket_new: self.bucket_new.unwrap_or(base.bucket_new),
+            threshold_low: self.threshold_low.unwrap_or(base.threshold_low),
+            threshold_medium_low: self
+                .threshold_medium_low
+                .unwrap_or(base.threshold_medium_low),
+            threshold_medium_high: self
+                .threshold_medium_high
+                .unwrap_or(base.threshold_medium_high),
+        }
+    }
+}
+
+/// Partial override of `MoveDetectParams`, every field `Option<T>`.
+#[derive(Debug, Clone, Default)]
+pub struct MoveDetectParamsOverride {
+    pub move_match_threshold: Option<f64>,
+    pub move_min_tokens: Option<usize>,
+    pub move_min_distinct_tokens: Option<usize>,
+    pub move_candidate_budget: Option<u64>,
+}
+
+impl MoveDetectParamsOverride {
+    fn validate(&self) -> Result<(), String> {
+        if let Some(value) = self.move_match_threshold
+            && (!value.is_finite() || !(0.0..=1.0).contains(&value))
+        {
+            return Err(format!(
+                "move_match_threshold: must be finite and in [0, 1], got {value}"
+            ));
+        }
+        if self.move_candidate_budget == Some(0) {
+            return Err("move_candidate_budget: must be > 0, got 0".to_string());
+        }
+        Ok(())
+    }
+
+    fn apply_to(self, base: MoveDetectParams) -> MoveDetectParams {
+        MoveDetectParams {
+            move_match_threshold: self
+                .move_match_threshold
+                .unwrap_or(base.move_match_threshold),
+            move_min_tokens: self.move_min_tokens.unwrap_or(base.move_min_tokens),
+            move_min_distinct_tokens: self
+                .move_min_distinct_tokens
+                .unwrap_or(base.move_min_distinct_tokens),
+            move_candidate_budget: self
+                .move_candidate_budget
+                .unwrap_or(base.move_candidate_budget),
+        }
+    }
+}
+
+/// Partial override of `ComplexityWeights`, every field `Option<T>`.
+#[derive(Debug, Clone, Default)]
+pub struct ComplexityWeightsOverride {
+    pub complexity_plain: Option<f64>,
+    pub complexity_branch: Option<f64>,
+    pub complexity_nested: Option<f64>,
+    pub complexity_cap: Option<f64>,
+    pub tokens_per_unit: Option<f64>,
+}
+
+impl ComplexityWeightsOverride {
+    fn validate(&self) -> Result<(), String> {
+        let nonnegative_fields: [(&str, Option<f64>); 4] = [
             ("complexity_plain", self.complexity_plain),
             ("complexity_branch", self.complexity_branch),
             ("complexity_nested", self.complexity_nested),
             ("complexity_cap", self.complexity_cap),
-            ("factor_production", self.factor_production),
-            ("factor_test", self.factor_test),
-            ("factor_comment", self.factor_comment),
-            ("factor_doc", self.factor_doc),
-            ("factor_blank", self.factor_blank),
-            ("removed_content_weight", self.removed_content_weight),
-            ("traceability_weight", self.traceability_weight),
         ];
         for (name, value) in nonnegative_fields {
             if let Some(value) = value
@@ -328,46 +448,53 @@ impl EffortWeightsOverride {
             ));
         }
 
-        if self.move_candidate_budget == Some(0) {
-            return Err("move_candidate_budget: must be > 0, got 0".to_string());
-        }
-
         Ok(())
     }
 
-    /// Merge this override onto `base`, replacing exactly the fields the
-    /// config set and leaving every other field untouched.
-    pub fn apply_to(self, base: EffortWeights) -> EffortWeights {
-        EffortWeights {
-            bucket_formatting: self.bucket_formatting.unwrap_or(base.bucket_formatting),
-            bucket_low: self.bucket_low.unwrap_or(base.bucket_low),
-            bucket_medium_low: self.bucket_medium_low.unwrap_or(base.bucket_medium_low),
-            bucket_medium_high: self.bucket_medium_high.unwrap_or(base.bucket_medium_high),
-            bucket_high: self.bucket_high.unwrap_or(base.bucket_high),
-            bucket_move: self.bucket_move.unwrap_or(base.bucket_move),
-            bucket_new: self.bucket_new.unwrap_or(base.bucket_new),
-            threshold_low: self.threshold_low.unwrap_or(base.threshold_low),
-            threshold_medium_low: self
-                .threshold_medium_low
-                .unwrap_or(base.threshold_medium_low),
-            threshold_medium_high: self
-                .threshold_medium_high
-                .unwrap_or(base.threshold_medium_high),
-            move_match_threshold: self
-                .move_match_threshold
-                .unwrap_or(base.move_match_threshold),
-            move_min_tokens: self.move_min_tokens.unwrap_or(base.move_min_tokens),
-            move_min_distinct_tokens: self
-                .move_min_distinct_tokens
-                .unwrap_or(base.move_min_distinct_tokens),
-            move_candidate_budget: self
-                .move_candidate_budget
-                .unwrap_or(base.move_candidate_budget),
+    fn apply_to(self, base: ComplexityWeights) -> ComplexityWeights {
+        ComplexityWeights {
             complexity_plain: self.complexity_plain.unwrap_or(base.complexity_plain),
             complexity_branch: self.complexity_branch.unwrap_or(base.complexity_branch),
             complexity_nested: self.complexity_nested.unwrap_or(base.complexity_nested),
             complexity_cap: self.complexity_cap.unwrap_or(base.complexity_cap),
             tokens_per_unit: self.tokens_per_unit.unwrap_or(base.tokens_per_unit),
+        }
+    }
+}
+
+/// Partial override of `ContentFactors`, every field `Option<T>`.
+#[derive(Debug, Clone, Default)]
+pub struct ContentFactorsOverride {
+    pub factor_production: Option<f64>,
+    pub factor_test: Option<f64>,
+    pub factor_comment: Option<f64>,
+    pub factor_doc: Option<f64>,
+    pub factor_blank: Option<f64>,
+    pub removed_content_weight: Option<f64>,
+}
+
+impl ContentFactorsOverride {
+    fn validate(&self) -> Result<(), String> {
+        let nonnegative_fields: [(&str, Option<f64>); 6] = [
+            ("factor_production", self.factor_production),
+            ("factor_test", self.factor_test),
+            ("factor_comment", self.factor_comment),
+            ("factor_doc", self.factor_doc),
+            ("factor_blank", self.factor_blank),
+            ("removed_content_weight", self.removed_content_weight),
+        ];
+        for (name, value) in nonnegative_fields {
+            if let Some(value) = value
+                && (!value.is_finite() || value < 0.0)
+            {
+                return Err(format!("{name}: must be finite and >= 0, got {value}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_to(self, base: ContentFactors) -> ContentFactors {
+        ContentFactors {
             factor_production: self.factor_production.unwrap_or(base.factor_production),
             factor_test: self.factor_test.unwrap_or(base.factor_test),
             factor_comment: self.factor_comment.unwrap_or(base.factor_comment),
@@ -376,10 +503,197 @@ impl EffortWeightsOverride {
             removed_content_weight: self
                 .removed_content_weight
                 .unwrap_or(base.removed_content_weight),
+        }
+    }
+}
+
+/// Partial override of `TraceabilityConfig`, every field `Option<T>`.
+#[derive(Debug, Clone, Default)]
+pub struct TraceabilityConfigOverride {
+    pub traceability_weight: Option<f64>,
+    pub traceability_tag_patterns: Option<Vec<String>>,
+}
+
+impl TraceabilityConfigOverride {
+    fn validate(&self) -> Result<(), String> {
+        if let Some(value) = self.traceability_weight
+            && (!value.is_finite() || value < 0.0)
+        {
+            return Err(format!(
+                "traceability_weight: must be finite and >= 0, got {value}"
+            ));
+        }
+        Ok(())
+    }
+
+    fn apply_to(self, base: TraceabilityConfig) -> TraceabilityConfig {
+        TraceabilityConfig {
             traceability_weight: self.traceability_weight.unwrap_or(base.traceability_weight),
             traceability_tag_patterns: self
                 .traceability_tag_patterns
                 .unwrap_or(base.traceability_tag_patterns),
+        }
+    }
+}
+
+/// Partial `effort_weights:` config override, merged onto
+/// `EffortWeights::default()` -- mirrors `CommentStyleOverride`
+/// (`comments/styles.rs:43-50`): every field `Option<T>`, unknown config
+/// keys rejected rather than silently ignored, and a `validate()` that
+/// only looks at fields the config actually set. Grouped into the same
+/// sub-structs as `EffortWeights` for Rust-side ergonomics, but the wire
+/// format (`RawEffortWeightsOverride` below) stays flat: serde's
+/// `deny_unknown_fields` does not propagate reliably through
+/// `#[serde(flatten)]` boundaries, so the actual deserialization happens
+/// against a flat shape and is then redistributed into these groups.
+#[derive(Debug, Clone, Default)]
+pub struct EffortWeightsOverride {
+    pub buckets: BucketWeightsOverride,
+    pub move_detect: MoveDetectParamsOverride,
+    pub complexity: ComplexityWeightsOverride,
+    pub content: ContentFactorsOverride,
+    pub traceability: TraceabilityConfigOverride,
+}
+
+/// Flat wire-format mirror of `EffortWeightsOverride`'s 27 fields -- see
+/// `EffortWeightsOverride`'s doc for why this stays flat instead of using
+/// `#[serde(flatten)]` directly on the public, grouped type.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEffortWeightsOverride {
+    #[serde(default)]
+    bucket_formatting: Option<f64>,
+    #[serde(default)]
+    bucket_low: Option<f64>,
+    #[serde(default)]
+    bucket_medium_low: Option<f64>,
+    #[serde(default)]
+    bucket_medium_high: Option<f64>,
+    #[serde(default)]
+    bucket_high: Option<f64>,
+    #[serde(default)]
+    bucket_move: Option<f64>,
+    #[serde(default)]
+    bucket_new: Option<f64>,
+    #[serde(default)]
+    threshold_low: Option<f64>,
+    #[serde(default)]
+    threshold_medium_low: Option<f64>,
+    #[serde(default)]
+    threshold_medium_high: Option<f64>,
+    #[serde(default)]
+    move_match_threshold: Option<f64>,
+    #[serde(default)]
+    move_min_tokens: Option<usize>,
+    #[serde(default)]
+    move_min_distinct_tokens: Option<usize>,
+    #[serde(default)]
+    move_candidate_budget: Option<u64>,
+    #[serde(default)]
+    complexity_plain: Option<f64>,
+    #[serde(default)]
+    complexity_branch: Option<f64>,
+    #[serde(default)]
+    complexity_nested: Option<f64>,
+    #[serde(default)]
+    complexity_cap: Option<f64>,
+    #[serde(default)]
+    tokens_per_unit: Option<f64>,
+    #[serde(default)]
+    factor_production: Option<f64>,
+    #[serde(default)]
+    factor_test: Option<f64>,
+    #[serde(default)]
+    factor_comment: Option<f64>,
+    #[serde(default)]
+    factor_doc: Option<f64>,
+    #[serde(default)]
+    factor_blank: Option<f64>,
+    #[serde(default)]
+    removed_content_weight: Option<f64>,
+    #[serde(default)]
+    traceability_weight: Option<f64>,
+    #[serde(default)]
+    traceability_tag_patterns: Option<Vec<String>>,
+}
+
+impl From<RawEffortWeightsOverride> for EffortWeightsOverride {
+    fn from(raw: RawEffortWeightsOverride) -> Self {
+        EffortWeightsOverride {
+            buckets: BucketWeightsOverride {
+                bucket_formatting: raw.bucket_formatting,
+                bucket_low: raw.bucket_low,
+                bucket_medium_low: raw.bucket_medium_low,
+                bucket_medium_high: raw.bucket_medium_high,
+                bucket_high: raw.bucket_high,
+                bucket_move: raw.bucket_move,
+                bucket_new: raw.bucket_new,
+                threshold_low: raw.threshold_low,
+                threshold_medium_low: raw.threshold_medium_low,
+                threshold_medium_high: raw.threshold_medium_high,
+            },
+            move_detect: MoveDetectParamsOverride {
+                move_match_threshold: raw.move_match_threshold,
+                move_min_tokens: raw.move_min_tokens,
+                move_min_distinct_tokens: raw.move_min_distinct_tokens,
+                move_candidate_budget: raw.move_candidate_budget,
+            },
+            complexity: ComplexityWeightsOverride {
+                complexity_plain: raw.complexity_plain,
+                complexity_branch: raw.complexity_branch,
+                complexity_nested: raw.complexity_nested,
+                complexity_cap: raw.complexity_cap,
+                tokens_per_unit: raw.tokens_per_unit,
+            },
+            content: ContentFactorsOverride {
+                factor_production: raw.factor_production,
+                factor_test: raw.factor_test,
+                factor_comment: raw.factor_comment,
+                factor_doc: raw.factor_doc,
+                factor_blank: raw.factor_blank,
+                removed_content_weight: raw.removed_content_weight,
+            },
+            traceability: TraceabilityConfigOverride {
+                traceability_weight: raw.traceability_weight,
+                traceability_tag_patterns: raw.traceability_tag_patterns,
+            },
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for EffortWeightsOverride {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        RawEffortWeightsOverride::deserialize(deserializer).map(EffortWeightsOverride::from)
+    }
+}
+
+impl EffortWeightsOverride {
+    /// Checks only the fields this override actually sets, each in
+    /// isolation (no cross-field ordering check -- that needs the merged
+    /// result, see `EffortWeights::validate`). Error messages name the
+    /// offending field, mirroring `comment_styles.{key}: ...`'s shape
+    /// (`config.rs:67`) -- delegated to each sub-struct's own `validate`.
+    pub fn validate(&self) -> Result<(), String> {
+        self.buckets.validate()?;
+        self.move_detect.validate()?;
+        self.complexity.validate()?;
+        self.content.validate()?;
+        self.traceability.validate()?;
+        Ok(())
+    }
+
+    /// Merge this override onto `base`, replacing exactly the fields the
+    /// config set and leaving every other field untouched.
+    pub fn apply_to(self, base: EffortWeights) -> EffortWeights {
+        EffortWeights {
+            buckets: self.buckets.apply_to(base.buckets),
+            move_detect: self.move_detect.apply_to(base.move_detect),
+            complexity: self.complexity.apply_to(base.complexity),
+            content: self.content.apply_to(base.content),
+            traceability: self.traceability.apply_to(base.traceability),
         }
     }
 }
@@ -627,7 +941,10 @@ mod tests {
     #[test]
     fn validate_rejects_out_of_range_bucket_weight() {
         let weights = EffortWeights {
-            bucket_low: 1.5,
+            buckets: BucketWeights {
+                bucket_low: 1.5,
+                ..BucketWeights::default()
+            },
             ..EffortWeights::default()
         };
         let err = weights.validate().unwrap_err();
@@ -637,7 +954,10 @@ mod tests {
     #[test]
     fn validate_rejects_non_finite_field() {
         let weights = EffortWeights {
-            tokens_per_unit: f64::NAN,
+            complexity: ComplexityWeights {
+                tokens_per_unit: f64::NAN,
+                ..ComplexityWeights::default()
+            },
             ..EffortWeights::default()
         };
         let err = weights.validate().unwrap_err();
@@ -647,7 +967,10 @@ mod tests {
     #[test]
     fn validate_rejects_unordered_thresholds() {
         let weights = EffortWeights {
-            threshold_medium_low: 0.1,
+            buckets: BucketWeights {
+                threshold_medium_low: 0.1,
+                ..BucketWeights::default()
+            },
             ..EffortWeights::default()
         };
         let err = weights.validate().unwrap_err();
@@ -657,7 +980,10 @@ mod tests {
     #[test]
     fn validate_rejects_zero_move_candidate_budget() {
         let weights = EffortWeights {
-            move_candidate_budget: 0,
+            move_detect: MoveDetectParams {
+                move_candidate_budget: 0,
+                ..MoveDetectParams::default()
+            },
             ..EffortWeights::default()
         };
         let err = weights.validate().unwrap_err();
@@ -673,7 +999,10 @@ mod tests {
     #[test]
     fn override_validate_rejects_out_of_range_set_field() {
         let over = EffortWeightsOverride {
-            bucket_high: Some(2.0),
+            buckets: BucketWeightsOverride {
+                bucket_high: Some(2.0),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let err = over.validate().unwrap_err();
@@ -683,21 +1012,32 @@ mod tests {
     #[test]
     fn apply_to_overrides_only_set_fields() {
         let over = EffortWeightsOverride {
-            bucket_low: Some(0.5),
+            buckets: BucketWeightsOverride {
+                bucket_low: Some(0.5),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let merged = over.apply_to(EffortWeights::default());
-        assert_eq!(merged.bucket_low, 0.5);
-        assert_eq!(merged.bucket_high, EffortWeights::default().bucket_high);
+        assert_eq!(merged.buckets.bucket_low, 0.5);
+        assert_eq!(
+            merged.buckets.bucket_high,
+            EffortWeights::default().buckets.bucket_high
+        );
     }
 
     #[test]
     fn apply_to_with_no_overrides_matches_default() {
         let merged = EffortWeightsOverride::default().apply_to(EffortWeights::default());
-        assert_eq!(merged.bucket_low, EffortWeights::default().bucket_low);
         assert_eq!(
-            merged.traceability_tag_patterns,
-            EffortWeights::default().traceability_tag_patterns
+            merged.buckets.bucket_low,
+            EffortWeights::default().buckets.bucket_low
+        );
+        assert_eq!(
+            merged.traceability.traceability_tag_patterns,
+            EffortWeights::default()
+                .traceability
+                .traceability_tag_patterns
         );
     }
 

@@ -192,11 +192,11 @@ pub(crate) fn collect_leftover_spans(blocks: &[ScoredFileBlock]) -> Vec<Leftover
 /// move on its own.
 fn is_too_small(tokens: &[Token], weights: &EffortWeights) -> bool {
     let (_, texts) = substantive_pairs(tokens);
-    if texts.len() < weights.move_min_tokens {
+    if texts.len() < weights.move_detect.move_min_tokens {
         return true;
     }
     let distinct: HashSet<&str> = texts.iter().copied().collect();
-    distinct.len() < weights.move_min_distinct_tokens
+    distinct.len() < weights.move_detect.move_min_distinct_tokens
 }
 
 /// Step 2 (exact-match index) key: the normalized (substantive-only)
@@ -345,7 +345,8 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
         let i = candidates.remove(0);
         consumed_old.insert(i);
         consumed_new.insert(j);
-        let reused = substantive_pairs(&spans[i].tokens).1.len() as f64 / weights.tokens_per_unit;
+        let reused =
+            substantive_pairs(&spans[i].tokens).1.len() as f64 / weights.complexity.tokens_per_unit;
         outcomes[i] = Some(SpanOutcome::Matched {
             other_index: j,
             confidence: MoveConfidence::Exact,
@@ -391,7 +392,7 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
             .push(j);
     }
 
-    let mut budget = weights.move_candidate_budget;
+    let mut budget = weights.move_detect.move_candidate_budget;
     let mut budget_exhausted = false;
     let mut candidates: Vec<Candidate> = Vec::new();
 
@@ -404,7 +405,7 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
                 }
                 budget -= 1;
                 let diff = diff_pair(&spans[i].tokens, &spans[j].tokens);
-                if diff.edit_fraction <= weights.move_match_threshold {
+                if diff.edit_fraction <= weights.move_detect.move_match_threshold {
                     candidates.push(Candidate {
                         old_idx: i,
                         new_idx: j,
@@ -440,13 +441,13 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
         consumed_old.insert(c.old_idx);
         consumed_new.insert(c.new_idx);
 
-        let reused = c.diff.equal_substantive as f64 / weights.tokens_per_unit;
+        let reused = c.diff.equal_substantive as f64 / weights.complexity.tokens_per_unit;
         let residual_size = c
             .diff
             .old_residual_indices
             .len()
             .max(c.diff.new_residual_indices.len()) as f64
-            / weights.tokens_per_unit;
+            / weights.complexity.tokens_per_unit;
         let bucket = bucket_for_edit_fraction(c.diff.edit_fraction, weights);
         let residual = ChangeUnit {
             category: Some(bucket),
@@ -501,6 +502,7 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
+    use crate::weighted_loc::MoveDetectParams;
 
     fn tok(text: &str) -> Token {
         Token {
@@ -618,7 +620,7 @@ mod tests {
             panic!("expected approximate match, got {:?}", outcomes[0]);
         };
         assert_eq!(*confidence, MoveConfidence::Approximate);
-        assert!(*edit_fraction > 0.0 && *edit_fraction <= weights.move_match_threshold);
+        assert!(*edit_fraction > 0.0 && *edit_fraction <= weights.move_detect.move_match_threshold);
         let residual = residual.as_ref().expect("approximate match has a residual");
         assert!(residual.edit_fraction.unwrap() > 0.0);
         assert_eq!(residual.old_tokens_leftover.len(), 1);
@@ -626,7 +628,8 @@ mod tests {
         // No double counting: the reused portion's token count plus the
         // residual's own (disjoint) old-side leftover count accounts for
         // every old-span token exactly once -- not more, not less.
-        let reused_tokens = (*reused_size_units * weights.tokens_per_unit).round() as usize;
+        let reused_tokens =
+            (*reused_size_units * weights.complexity.tokens_per_unit).round() as usize;
         assert_eq!(reused_tokens + residual.old_tokens_leftover.len(), old_words.len());
     }
 
@@ -739,7 +742,10 @@ mod tests {
             new_span("b.c", 3, &new2),
         ];
         let weights = EffortWeights {
-            move_candidate_budget: 1,
+            move_detect: MoveDetectParams {
+                move_candidate_budget: 1,
+                ..MoveDetectParams::default()
+            },
             ..EffortWeights::default()
         };
         let outcomes = detect_moves(&spans, &weights);

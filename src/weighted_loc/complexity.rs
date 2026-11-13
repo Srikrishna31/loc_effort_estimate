@@ -210,11 +210,11 @@ pub(crate) fn score_complexity(
     };
 
     let base = match shape {
-        ComplexityShape::Plain => weights.complexity_plain,
-        ComplexityShape::Branch => weights.complexity_branch,
-        ComplexityShape::Nested => weights.complexity_nested,
+        ComplexityShape::Plain => weights.complexity.complexity_plain,
+        ComplexityShape::Branch => weights.complexity.complexity_branch,
+        ComplexityShape::Nested => weights.complexity.complexity_nested,
     };
-    let multiplier = base.min(weights.complexity_cap);
+    let multiplier = base.min(weights.complexity.complexity_cap);
 
     ComplexityResult {
         shape,
@@ -370,6 +370,7 @@ fn shape_for_tokens(
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    use crate::weighted_loc::ComplexityWeights;
 
     fn c_rules(table: &ComplexityStyleTable) -> LanguageComplexityRules {
         table.shape_for_path("f.c").unwrap().clone()
@@ -566,8 +567,11 @@ mod tests {
         let table = ComplexityStyleTable::built_in();
         let rules = c_rules(&table);
         let weights = EffortWeights {
-            complexity_nested: 2.0,
-            complexity_cap: 1.6,
+            complexity: ComplexityWeights {
+                complexity_nested: 2.0,
+                complexity_cap: 1.6,
+                ..ComplexityWeights::default()
+            },
             ..EffortWeights::default()
         };
         let result = score_complexity(

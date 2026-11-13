@@ -511,7 +511,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Comment / Doc / Traceability Pts",
-            "Comment/Doc Pts are carved out of the same change unit's Added Points as Production/Test Pts above, using `factor_comment`/`factor_doc` as a relative split-weight (not a flat per-line score) over the unit's raw content mix -- see coefficients below. Traceability Pts is the one genuinely independent column here: it counts only tag occurrences found in this PR's own edited diff (added/removed/updated tags, scored at `traceability_weight`; a relocated tag scores at the Move bucket weight instead) -- never the rest of the file, and never summed into Added/Removed Points. A line carrying a counted tag is excluded from that same pass's Comment/Doc Pts, so it is never charged twice. Traceability Pts is 0 unless your config sets `effort_weights.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
+            "Comment/Doc Pts are carved out of the same change unit's Added Points as Production/Test Pts above, using `factor_comment`/`factor_doc` as a relative split-weight (not a flat per-line score) over the unit's raw content mix -- see coefficients below. Traceability Pts is the one genuinely independent column here: it counts only tag occurrences found in this PR's own edited diff (added/removed/updated tags, scored at `traceability_weight`; a relocated tag scores at the Move bucket weight instead) -- never the rest of the file, and never summed into Added/Removed Points. A line carrying a counted tag is excluded from that same pass's Comment/Doc Pts, so it is never charged twice. Traceability Pts is 0 unless your config sets `effort_weights.traceability.traceability_tag_patterns` -- empty by default, which disables traceability scoring entirely (not \"no matches found\").",
         ),
         (
             "Added Points",
@@ -560,37 +560,37 @@ pub(super) fn weighted_loc_coefficients_tables(
             rows: vec![
                 vec![
                     "Formatting".to_string(),
-                    format!("{:.2}", w.bucket_formatting),
+                    format!("{:.2}", w.buckets.bucket_formatting),
                     "Whitespace/reflow only".to_string(),
                 ],
                 vec![
                     "Low".to_string(),
-                    format!("{:.2}", w.bucket_low),
-                    format!("edit_fraction < {:.0}%", w.threshold_low * 100.0),
+                    format!("{:.2}", w.buckets.bucket_low),
+                    format!("edit_fraction < {:.0}%", w.buckets.threshold_low * 100.0),
                 ],
                 vec![
                     "Medium-Low".to_string(),
-                    format!("{:.2}", w.bucket_medium_low),
-                    format!("edit_fraction < {:.0}%", w.threshold_medium_low * 100.0),
+                    format!("{:.2}", w.buckets.bucket_medium_low),
+                    format!("edit_fraction < {:.0}%", w.buckets.threshold_medium_low * 100.0),
                 ],
                 vec![
                     "Medium-High".to_string(),
-                    format!("{:.2}", w.bucket_medium_high),
-                    format!("edit_fraction < {:.0}%", w.threshold_medium_high * 100.0),
+                    format!("{:.2}", w.buckets.bucket_medium_high),
+                    format!("edit_fraction < {:.0}%", w.buckets.threshold_medium_high * 100.0),
                 ],
                 vec![
                     "High".to_string(),
-                    format!("{:.2}", w.bucket_high),
-                    format!("edit_fraction >= {:.0}%", w.threshold_medium_high * 100.0),
+                    format!("{:.2}", w.buckets.bucket_high),
+                    format!("edit_fraction >= {:.0}%", w.buckets.threshold_medium_high * 100.0),
                 ],
                 vec![
                     "Move".to_string(),
-                    format!("{:.2}", w.bucket_move),
+                    format!("{:.2}", w.buckets.bucket_move),
                     "Whole-file move/rename, reused content".to_string(),
                 ],
                 vec![
                     "New".to_string(),
-                    format!("{:.2}", w.bucket_new),
+                    format!("{:.2}", w.buckets.bucket_new),
                     "No match anywhere".to_string(),
                 ],
             ],
@@ -599,16 +599,16 @@ pub(super) fn weighted_loc_coefficients_tables(
             title: "Complexity Multiplier",
             lead_in: Some(format!(
                 "Stacks on the bucket weight above; result capped at {:.2}.",
-                w.complexity_cap
+                w.complexity.complexity_cap
             )),
             headers: &["Complexity", "Multiplier"],
             rows: vec![
-                vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
+                vec!["Plain".to_string(), format!("{:.2}", w.complexity.complexity_plain)],
                 vec![
                     "Branching".to_string(),
-                    format!("{:.2}", w.complexity_branch),
+                    format!("{:.2}", w.complexity.complexity_branch),
                 ],
-                vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
+                vec!["Nested".to_string(), format!("{:.2}", w.complexity.complexity_nested)],
             ],
         },
         CoefficientsTable {
@@ -622,12 +622,12 @@ pub(super) fn weighted_loc_coefficients_tables(
             rows: vec![
                 vec![
                     "Production".to_string(),
-                    format!("{:.2}", w.factor_production),
+                    format!("{:.2}", w.content.factor_production),
                 ],
-                vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
-                vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
-                vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
-                vec!["Blank".to_string(), format!("{:.2}", w.factor_blank)],
+                vec!["Test".to_string(), format!("{:.2}", w.content.factor_test)],
+                vec!["Comment".to_string(), format!("{:.2}", w.content.factor_comment)],
+                vec!["Doc".to_string(), format!("{:.2}", w.content.factor_doc)],
+                vec!["Blank".to_string(), format!("{:.2}", w.content.factor_blank)],
             ],
         },
         CoefficientsTable {
@@ -636,7 +636,7 @@ pub(super) fn weighted_loc_coefficients_tables(
             headers: &["Coefficient", "Weight", "Applies To"],
             rows: vec![vec![
                 "removed_content_weight (flat)".to_string(),
-                format!("{:.2}", w.removed_content_weight),
+                format!("{:.2}", w.content.removed_content_weight),
                 "Content deleted with nothing reused/moved elsewhere -- never split by bucket \
                  or content-type."
                     .to_string(),
@@ -648,8 +648,8 @@ pub(super) fn weighted_loc_coefficients_tables(
             headers: &["Coefficient", "Weight", "Applies To"],
             rows: vec![vec![
                 "traceability_weight (per tagged occurrence)".to_string(),
-                format!("{:.2}", w.traceability_weight),
-                "Off by default -- empty effort_weights.traceability_tag_patterns unless your \
+                format!("{:.2}", w.traceability.traceability_weight),
+                "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your \
                  config sets it."
                     .to_string(),
             ]],
@@ -660,7 +660,7 @@ pub(super) fn weighted_loc_coefficients_tables(
             headers: &["Coefficient", "Value", "Meaning"],
             rows: vec![vec![
                 "tokens_per_unit".to_string(),
-                format!("{:.2}", w.tokens_per_unit),
+                format!("{:.2}", w.complexity.tokens_per_unit),
                 "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 \
                  size unit, the quantity every weight/factor above multiplies."
                     .to_string(),

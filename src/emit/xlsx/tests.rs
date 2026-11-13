@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::super::test_fixtures::{sample_open_rows, sample_rows};
 use super::write_xlsx;
-use crate::weighted_loc::EffortWeights;
+use crate::weighted_loc::{BucketWeights, ComplexityWeights, EffortWeights};
 
 #[test]
 fn xlsx_writes_valid_file() {
@@ -1426,8 +1426,14 @@ fn xlsx_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() 
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let overridden = EffortWeights {
-        complexity_branch: 2.5,
-        bucket_low: 0.42,
+        complexity: ComplexityWeights {
+            complexity_branch: 2.5,
+            ..ComplexityWeights::default()
+        },
+        buckets: BucketWeights {
+            bucket_low: 0.42,
+            ..BucketWeights::default()
+        },
         ..EffortWeights::default()
     };
 

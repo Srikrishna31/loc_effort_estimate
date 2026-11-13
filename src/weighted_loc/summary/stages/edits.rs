@@ -149,7 +149,8 @@ pub(crate) fn score_pure_block_spans(
                     weights,
                 );
 
-                let move_points = reused_size_units * weights.bucket_move * complexity.multiplier;
+                let move_points =
+                    reused_size_units * weights.buckets.bucket_move * complexity.multiplier;
                 acc.added_points += move_points;
                 *acc.block_added_points.entry(block_id).or_insert(0.0) += move_points;
                 {
@@ -280,7 +281,7 @@ fn score_unmatched_pure_span(
     block_added_points: &mut HashMap<usize, f64>,
     evidence: &mut Vec<ChangeEvidence>,
 ) {
-    let size_units = substantive_count(&span.tokens) / weights.tokens_per_unit;
+    let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
     let lang = lang_for_path(&block.file_path);
     let rules = complexity_styles.shape_for_path(&block.file_path);
 
@@ -294,7 +295,7 @@ fn score_unmatched_pure_span(
                 block.needs_context,
                 weights,
             );
-            let points = size_units * weights.bucket_new * complexity.multiplier;
+            let points = size_units * weights.buckets.bucket_new * complexity.multiplier;
             *added_points += points;
             *block_added_points.entry(span.block_id).or_insert(0.0) += points;
             {
@@ -321,20 +322,21 @@ fn score_unmatched_pure_span(
                 block.needs_context,
                 weights,
             );
-            *removed_points += size_units * weights.removed_content_weight * complexity.multiplier;
+            *removed_points +=
+                size_units * weights.content.removed_content_weight * complexity.multiplier;
         }
     }
 }
 
 fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
     match bucket {
-        Bucket::Formatting => weights.bucket_formatting,
-        Bucket::Low => weights.bucket_low,
-        Bucket::MediumLow => weights.bucket_medium_low,
-        Bucket::MediumHigh => weights.bucket_medium_high,
-        Bucket::High => weights.bucket_high,
-        Bucket::Move => weights.bucket_move,
-        Bucket::New => weights.bucket_new,
+        Bucket::Formatting => weights.buckets.bucket_formatting,
+        Bucket::Low => weights.buckets.bucket_low,
+        Bucket::MediumLow => weights.buckets.bucket_medium_low,
+        Bucket::MediumHigh => weights.buckets.bucket_medium_high,
+        Bucket::High => weights.buckets.bucket_high,
+        Bucket::Move => weights.buckets.bucket_move,
+        Bucket::New => weights.buckets.bucket_new,
     }
 }
 

@@ -214,7 +214,8 @@ fn score_in_place(
         (bucket_for_edit_fraction(edit_fraction, weights), false)
     };
 
-    let size_units = old_scored.len().max(new_scored.len()) as f64 / weights.tokens_per_unit;
+    let size_units =
+        old_scored.len().max(new_scored.len()) as f64 / weights.complexity.tokens_per_unit;
 
     ChangeUnit {
         category: Some(category),
@@ -240,11 +241,11 @@ fn score_in_place(
 /// move match (same edit-fraction formula, same thresholds -- no reason
 /// to duplicate the chain there).
 pub(crate) fn bucket_for_edit_fraction(edit_fraction: f64, weights: &EffortWeights) -> Bucket {
-    if edit_fraction <= weights.threshold_low {
+    if edit_fraction <= weights.buckets.threshold_low {
         Bucket::Low
-    } else if edit_fraction <= weights.threshold_medium_low {
+    } else if edit_fraction <= weights.buckets.threshold_medium_low {
         Bucket::MediumLow
-    } else if edit_fraction <= weights.threshold_medium_high {
+    } else if edit_fraction <= weights.buckets.threshold_medium_high {
         Bucket::MediumHigh
     } else {
         Bucket::High

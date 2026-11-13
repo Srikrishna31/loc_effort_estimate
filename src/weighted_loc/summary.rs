@@ -284,36 +284,42 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
 pub(crate) fn hash_weights(weights: &EffortWeights) -> u64 {
     let mut hasher = DefaultHasher::new();
     let floats = [
-        weights.bucket_formatting,
-        weights.bucket_low,
-        weights.bucket_medium_low,
-        weights.bucket_medium_high,
-        weights.bucket_high,
-        weights.bucket_move,
-        weights.bucket_new,
-        weights.threshold_low,
-        weights.threshold_medium_low,
-        weights.threshold_medium_high,
-        weights.move_match_threshold,
-        weights.complexity_plain,
-        weights.complexity_branch,
-        weights.complexity_nested,
-        weights.complexity_cap,
-        weights.tokens_per_unit,
-        weights.factor_production,
-        weights.factor_test,
-        weights.factor_comment,
-        weights.factor_doc,
-        weights.factor_blank,
-        weights.removed_content_weight,
-        weights.traceability_weight,
+        weights.buckets.bucket_formatting,
+        weights.buckets.bucket_low,
+        weights.buckets.bucket_medium_low,
+        weights.buckets.bucket_medium_high,
+        weights.buckets.bucket_high,
+        weights.buckets.bucket_move,
+        weights.buckets.bucket_new,
+        weights.buckets.threshold_low,
+        weights.buckets.threshold_medium_low,
+        weights.buckets.threshold_medium_high,
+        weights.move_detect.move_match_threshold,
+        weights.complexity.complexity_plain,
+        weights.complexity.complexity_branch,
+        weights.complexity.complexity_nested,
+        weights.complexity.complexity_cap,
+        weights.complexity.tokens_per_unit,
+        weights.content.factor_production,
+        weights.content.factor_test,
+        weights.content.factor_comment,
+        weights.content.factor_doc,
+        weights.content.factor_blank,
+        weights.content.removed_content_weight,
+        weights.traceability.traceability_weight,
     ];
     for value in floats {
         value.to_bits().hash(&mut hasher);
     }
-    weights.move_min_tokens.hash(&mut hasher);
-    weights.move_min_distinct_tokens.hash(&mut hasher);
-    weights.move_candidate_budget.hash(&mut hasher);
-    weights.traceability_tag_patterns.hash(&mut hasher);
+    weights.move_detect.move_min_tokens.hash(&mut hasher);
+    weights
+        .move_detect
+        .move_min_distinct_tokens
+        .hash(&mut hasher);
+    weights.move_detect.move_candidate_budget.hash(&mut hasher);
+    weights
+        .traceability
+        .traceability_tag_patterns
+        .hash(&mut hasher);
     hasher.finish()
 }

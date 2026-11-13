@@ -70,15 +70,15 @@ pub(crate) fn score_content_type_and_traceability(
                 match occ.action {
                     TraceabilityAction::Added | TraceabilityAction::Updated => {
                         new_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.traceability_weight;
+                        acc.by_artifact.traceability += weights.traceability.traceability_weight;
                     }
                     TraceabilityAction::Removed => {
                         old_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.traceability_weight;
+                        acc.by_artifact.traceability += weights.traceability.traceability_weight;
                     }
                     TraceabilityAction::Relocated => {
                         new_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.bucket_move;
+                        acc.by_artifact.traceability += weights.buckets.bucket_move;
                     }
                 }
             }
@@ -162,8 +162,9 @@ pub(crate) fn score_pure_renames(
         // there is no partial-hunk ambiguity here -- `needs_context` is
         // always `false`, unlike a `ReplaceBlock` built from a diff hunk.
         let complexity = score_complexity(text, text, lang, rules, false, weights);
-        let size_units = substantive_count(&tokenize(text, lang)) / weights.tokens_per_unit;
-        let move_points = size_units * weights.bucket_move * complexity.multiplier;
+        let size_units =
+            substantive_count(&tokenize(text, lang)) / weights.complexity.tokens_per_unit;
+        let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
         acc.added_points += move_points;
         {
             let totals = acc.by_category.entry(Bucket::Move).or_default();
@@ -303,9 +304,9 @@ pub(crate) fn score_renamed_with_edits(
         // uses `false`).
         let complexity =
             score_complexity(&untouched_text, &untouched_text, lang, rules, true, weights);
-        let size_units =
-            substantive_count(&tokenize(&untouched_text, lang)) / weights.tokens_per_unit;
-        let move_points = size_units * weights.bucket_move * complexity.multiplier;
+        let size_units = substantive_count(&tokenize(&untouched_text, lang))
+            / weights.complexity.tokens_per_unit;
+        let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
         acc.added_points += move_points;
         {
             let totals = acc.by_category.entry(Bucket::Move).or_default();

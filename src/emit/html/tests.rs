@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::super::test_fixtures::sample_rows;
 use super::*;
+use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 
 #[test]
 fn html_has_three_tables_with_expected_content() {
@@ -698,8 +699,14 @@ fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() 
     // `effort_weights:` config override), not always
     // `EffortWeights::default()` regardless of what produced the report.
     let overridden = EffortWeights {
-        complexity_branch: 2.5,
-        bucket_low: 0.42,
+        complexity: ComplexityWeights {
+            complexity_branch: 2.5,
+            ..ComplexityWeights::default()
+        },
+        buckets: BucketWeights {
+            bucket_low: 0.42,
+            ..BucketWeights::default()
+        },
         ..EffortWeights::default()
     };
     let mut rows = sample_rows();

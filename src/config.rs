@@ -303,9 +303,9 @@ mod tests {
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
         let over = config.effort_weights.unwrap();
-        assert_eq!(over.bucket_low, Some(0.25));
-        assert_eq!(over.tokens_per_unit, Some(8.0));
-        assert_eq!(over.bucket_high, None);
+        assert_eq!(over.buckets.bucket_low, Some(0.25));
+        assert_eq!(over.complexity.tokens_per_unit, Some(8.0));
+        assert_eq!(over.buckets.bucket_high, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -348,6 +348,7 @@ mod tests {
         let config = load_config("report_settings.yaml").unwrap();
         let over = config.effort_weights.expect("effort_weights present");
         let patterns = over
+            .traceability
             .traceability_tag_patterns
             .expect("traceability_tag_patterns present");
         assert_eq!(

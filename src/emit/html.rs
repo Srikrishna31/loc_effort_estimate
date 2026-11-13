@@ -829,37 +829,46 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &[
             vec![
                 "Formatting".to_string(),
-                format!("{:.2}", w.bucket_formatting),
+                format!("{:.2}", w.buckets.bucket_formatting),
                 "Whitespace/reflow only".to_string(),
             ],
             vec![
                 "Low".to_string(),
-                format!("{:.2}", w.bucket_low),
-                format!("edit_fraction < {:.0}%", w.threshold_low * 100.0),
+                format!("{:.2}", w.buckets.bucket_low),
+                format!("edit_fraction < {:.0}%", w.buckets.threshold_low * 100.0),
             ],
             vec![
                 "Medium-Low".to_string(),
-                format!("{:.2}", w.bucket_medium_low),
-                format!("edit_fraction < {:.0}%", w.threshold_medium_low * 100.0),
+                format!("{:.2}", w.buckets.bucket_medium_low),
+                format!(
+                    "edit_fraction < {:.0}%",
+                    w.buckets.threshold_medium_low * 100.0
+                ),
             ],
             vec![
                 "Medium-High".to_string(),
-                format!("{:.2}", w.bucket_medium_high),
-                format!("edit_fraction < {:.0}%", w.threshold_medium_high * 100.0),
+                format!("{:.2}", w.buckets.bucket_medium_high),
+                format!(
+                    "edit_fraction < {:.0}%",
+                    w.buckets.threshold_medium_high * 100.0
+                ),
             ],
             vec![
                 "High".to_string(),
-                format!("{:.2}", w.bucket_high),
-                format!("edit_fraction >= {:.0}%", w.threshold_medium_high * 100.0),
+                format!("{:.2}", w.buckets.bucket_high),
+                format!(
+                    "edit_fraction >= {:.0}%",
+                    w.buckets.threshold_medium_high * 100.0
+                ),
             ],
             vec![
                 "Move".to_string(),
-                format!("{:.2}", w.bucket_move),
+                format!("{:.2}", w.buckets.bucket_move),
                 "Whole-file move/rename, reused content".to_string(),
             ],
             vec![
                 "New".to_string(),
-                format!("{:.2}", w.bucket_new),
+                format!("{:.2}", w.buckets.bucket_new),
                 "No match anywhere".to_string(),
             ],
         ],
@@ -869,16 +878,22 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         "Complexity Multiplier",
         Some(&format!(
             "Stacks on the bucket weight above; result capped at {:.2}.",
-            w.complexity_cap
+            w.complexity.complexity_cap
         )),
         &["Complexity", "Multiplier"],
         &[
-            vec!["Plain".to_string(), format!("{:.2}", w.complexity_plain)],
+            vec![
+                "Plain".to_string(),
+                format!("{:.2}", w.complexity.complexity_plain),
+            ],
             vec![
                 "Branching".to_string(),
-                format!("{:.2}", w.complexity_branch),
+                format!("{:.2}", w.complexity.complexity_branch),
             ],
-            vec!["Nested".to_string(), format!("{:.2}", w.complexity_nested)],
+            vec![
+                "Nested".to_string(),
+                format!("{:.2}", w.complexity.complexity_nested),
+            ],
         ],
     ));
 
@@ -892,12 +907,18 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &[
             vec![
                 "Production".to_string(),
-                format!("{:.2}", w.factor_production),
+                format!("{:.2}", w.content.factor_production),
             ],
-            vec!["Test".to_string(), format!("{:.2}", w.factor_test)],
-            vec!["Comment".to_string(), format!("{:.2}", w.factor_comment)],
-            vec!["Doc".to_string(), format!("{:.2}", w.factor_doc)],
-            vec!["Blank".to_string(), format!("{:.2}", w.factor_blank)],
+            vec!["Test".to_string(), format!("{:.2}", w.content.factor_test)],
+            vec![
+                "Comment".to_string(),
+                format!("{:.2}", w.content.factor_comment),
+            ],
+            vec!["Doc".to_string(), format!("{:.2}", w.content.factor_doc)],
+            vec![
+                "Blank".to_string(),
+                format!("{:.2}", w.content.factor_blank),
+            ],
         ],
     ));
 
@@ -907,7 +928,7 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &["Coefficient", "Weight", "Applies To"],
         &[vec![
             "removed_content_weight (flat)".to_string(),
-            format!("{:.2}", w.removed_content_weight),
+            format!("{:.2}", w.content.removed_content_weight),
             "Content deleted with nothing reused/moved elsewhere -- never split by bucket or \
              content-type."
                 .to_string(),
@@ -920,8 +941,8 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &["Coefficient", "Weight", "Applies To"],
         &[vec![
             "traceability_weight (per tagged occurrence)".to_string(),
-            format!("{:.2}", w.traceability_weight),
-            "Off by default -- empty effort_weights.traceability_tag_patterns unless your \
+            format!("{:.2}", w.traceability.traceability_weight),
+            "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your \
              config sets it."
                 .to_string(),
         ]],
@@ -933,7 +954,7 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
         &["Coefficient", "Value", "Meaning"],
         &[vec![
             "tokens_per_unit".to_string(),
-            format!("{:.2}", w.tokens_per_unit),
+            format!("{:.2}", w.complexity.tokens_per_unit),
             "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size \
              unit, the quantity every weight/factor above multiplies."
                 .to_string(),

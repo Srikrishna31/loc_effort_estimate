@@ -351,28 +351,29 @@ pub(crate) fn content_factor(
     weights: &EffortWeights,
 ) -> (f64, Option<ArtifactCategory>) {
     match kind {
-        ContentKind::Blank => (weights.factor_blank, None),
+        ContentKind::Blank => (weights.content.factor_blank, None),
         ContentKind::Source
         | ContentKind::Uncertain
         | ContentKind::DocString {
             confidence: DocConfidence::Uncertain,
         } => {
             if is_test_path {
-                (weights.factor_test, Some(ArtifactCategory::Test))
+                (weights.content.factor_test, Some(ArtifactCategory::Test))
             } else {
                 (
-                    weights.factor_production,
+                    weights.content.factor_production,
                     Some(ArtifactCategory::Production),
                 )
             }
         }
-        ContentKind::Comment { is_doxygen: false } => {
-            (weights.factor_comment, Some(ArtifactCategory::Comment))
-        }
+        ContentKind::Comment { is_doxygen: false } => (
+            weights.content.factor_comment,
+            Some(ArtifactCategory::Comment),
+        ),
         ContentKind::Comment { is_doxygen: true }
         | ContentKind::DocString {
             confidence: DocConfidence::Confirmed,
-        } => (weights.factor_doc, Some(ArtifactCategory::Doc)),
+        } => (weights.content.factor_doc, Some(ArtifactCategory::Doc)),
     }
 }
 
@@ -584,21 +585,21 @@ mod tests {
     #[test]
     fn blank_scores_factor_blank_with_no_artifact_category() {
         let (factor, category) = content_factor(ContentKind::Blank, false, &weights());
-        assert_eq!(factor, weights().factor_blank);
+        assert_eq!(factor, weights().content.factor_blank);
         assert_eq!(category, None);
     }
 
     #[test]
     fn source_in_production_path_scores_production() {
         let (factor, category) = content_factor(ContentKind::Source, false, &weights());
-        assert_eq!(factor, weights().factor_production);
+        assert_eq!(factor, weights().content.factor_production);
         assert_eq!(category, Some(ArtifactCategory::Production));
     }
 
     #[test]
     fn source_in_test_path_scores_test_not_production() {
         let (factor, category) = content_factor(ContentKind::Source, true, &weights());
-        assert_eq!(factor, weights().factor_test);
+        assert_eq!(factor, weights().content.factor_test);
         assert_eq!(category, Some(ArtifactCategory::Test));
     }
 
@@ -609,7 +610,7 @@ mod tests {
             false,
             &weights(),
         );
-        assert_eq!(factor, weights().factor_comment);
+        assert_eq!(factor, weights().content.factor_comment);
         assert_eq!(category, Some(ArtifactCategory::Comment));
     }
 
@@ -617,7 +618,7 @@ mod tests {
     fn doxygen_comment_scores_factor_doc_not_factor_comment() {
         let (factor, category) =
             content_factor(ContentKind::Comment { is_doxygen: true }, false, &weights());
-        assert_eq!(factor, weights().factor_doc);
+        assert_eq!(factor, weights().content.factor_doc);
         assert_eq!(category, Some(ArtifactCategory::Doc));
     }
 
@@ -630,7 +631,7 @@ mod tests {
             false,
             &weights(),
         );
-        assert_eq!(factor, weights().factor_doc);
+        assert_eq!(factor, weights().content.factor_doc);
         assert_eq!(category, Some(ArtifactCategory::Doc));
     }
 
@@ -643,7 +644,7 @@ mod tests {
             false,
             &weights(),
         );
-        assert_eq!(factor, weights().factor_production);
+        assert_eq!(factor, weights().content.factor_production);
         assert_eq!(category, Some(ArtifactCategory::Production));
 
         // Also respects the test-path override, same as plain `Source`.
@@ -654,14 +655,14 @@ mod tests {
             true,
             &weights(),
         );
-        assert_eq!(factor, weights().factor_test);
+        assert_eq!(factor, weights().content.factor_test);
         assert_eq!(category, Some(ArtifactCategory::Test));
     }
 
     #[test]
     fn uncertain_entry_state_scores_as_source_never_as_comment() {
         let (factor, category) = content_factor(ContentKind::Uncertain, false, &weights());
-        assert_eq!(factor, weights().factor_production);
+        assert_eq!(factor, weights().content.factor_production);
         assert_eq!(category, Some(ArtifactCategory::Production));
     }
 

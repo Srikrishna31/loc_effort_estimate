@@ -2,7 +2,9 @@
 //! within a PR (--file-details), or a subtotal/total/grand_total summary.
 use crate::bitbucket::DiffstatFile;
 use crate::pr_state::PrState;
-use crate::rows::{Row, RowType, WeightedLocBreakdown};
+use crate::rows::{
+    ArtifactBucketPoints, NoveltyBucketPoints, Row, RowType, WeightedLocBreakdown, WlbRollup,
+};
 use crate::stats::{PrDetail, Stats};
 use crate::weighted_loc::{Bucket, CategoryTotals, WeightedLocSummary};
 use std::collections::HashMap;
@@ -16,22 +18,28 @@ fn category_points(by_category: &HashMap<Bucket, CategoryTotals>, bucket: Bucket
 
 fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown {
     WeightedLocBreakdown {
-        added_points: summary.added_points,
-        removed_points: summary.removed_points,
-        formatting_points: category_points(&summary.by_category, Bucket::Formatting),
-        low_points: category_points(&summary.by_category, Bucket::Low),
-        medium_low_points: category_points(&summary.by_category, Bucket::MediumLow),
-        medium_high_points: category_points(&summary.by_category, Bucket::MediumHigh),
-        high_points: category_points(&summary.by_category, Bucket::High),
-        move_points: category_points(&summary.by_category, Bucket::Move),
-        new_points: category_points(&summary.by_category, Bucket::New),
-        production_points: summary.by_artifact.production,
-        test_points: summary.by_artifact.test,
-        comment_points: summary.by_artifact.comment,
-        doc_points: summary.by_artifact.doc,
-        traceability_points: summary.by_artifact.traceability,
-        moved_lines: summary.moved_lines,
-        pr_touched_lines: summary.pr_touched_lines,
+        rollup: WlbRollup {
+            added_points: summary.result.added_points,
+            removed_points: summary.result.removed_points,
+        },
+        novelty: NoveltyBucketPoints {
+            formatting_points: category_points(&summary.result.by_category, Bucket::Formatting),
+            low_points: category_points(&summary.result.by_category, Bucket::Low),
+            medium_low_points: category_points(&summary.result.by_category, Bucket::MediumLow),
+            medium_high_points: category_points(&summary.result.by_category, Bucket::MediumHigh),
+            high_points: category_points(&summary.result.by_category, Bucket::High),
+            move_points: category_points(&summary.result.by_category, Bucket::Move),
+            new_points: category_points(&summary.result.by_category, Bucket::New),
+        },
+        artifact: ArtifactBucketPoints {
+            production_points: summary.result.by_artifact.production,
+            test_points: summary.result.by_artifact.test,
+            comment_points: summary.result.by_artifact.comment,
+            doc_points: summary.result.by_artifact.doc,
+            traceability_points: summary.result.by_artifact.traceability,
+        },
+        moved_lines: summary.metadata.moved_lines,
+        pr_touched_lines: summary.metadata.pr_touched_lines,
     }
 }
 
@@ -42,9 +50,13 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_request
         (false, _) => None,
         (true, None) => Some("unavailable".to_string()),
         (true, Some(s)) => Some(
-            if s.completeness.fetch_failed
-                || s.completeness.diff_truncated
-                || !s.completeness.snapshot_fetch_failed_paths.is_empty()
+            if s.metadata.completeness.fetch_failed
+                || s.metadata.completeness.diff_truncated
+                || !s
+                    .metadata
+                    .completeness
+                    .snapshot_fetch_failed_paths
+                    .is_empty()
             {
                 "partial".to_string()
             } else {
@@ -119,8 +131,8 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_request
         bucket_prs_merged: None,
         pre_pr_lines: None,
         churn_pct: None,
-        weighted_points_added: wl.map(|s| s.added_points),
-        weighted_points_removed: wl.map(|s| s.removed_points),
+        weighted_points_added: wl.map(|s| s.result.added_points),
+        weighted_points_removed: wl.map(|s| s.result.removed_points),
         weighted_loc_breakdown: wl.map(weighted_loc_breakdown),
         weighted_loc_status,
     }

@@ -4,7 +4,9 @@
 //! exercised consistently across table/csv/markdown/html/xlsx tests.
 #![cfg(test)]
 
-use crate::rows::{Row, RowType, WeightedLocBreakdown};
+use crate::rows::{
+    ArtifactBucketPoints, NoveltyBucketPoints, Row, RowType, WeightedLocBreakdown, WlbRollup,
+};
 
 pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
     Row {
@@ -458,20 +460,26 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
             weighted_points_added: Some(12.5),
             weighted_points_removed: Some(2.5),
             weighted_loc_breakdown: Some(WeightedLocBreakdown {
-                added_points: 12.5,
-                removed_points: 2.5,
-                formatting_points: 0.5,
-                low_points: 1.0,
-                medium_low_points: 2.0,
-                medium_high_points: 3.0,
-                high_points: 4.0,
-                move_points: 1.5,
-                new_points: 0.5,
-                production_points: 10.0,
-                test_points: 2.0,
-                comment_points: 0.3,
-                doc_points: 0.1,
-                traceability_points: 0.1,
+                rollup: WlbRollup {
+                    added_points: 12.5,
+                    removed_points: 2.5,
+                },
+                novelty: NoveltyBucketPoints {
+                    formatting_points: 0.5,
+                    low_points: 1.0,
+                    medium_low_points: 2.0,
+                    medium_high_points: 3.0,
+                    high_points: 4.0,
+                    move_points: 1.5,
+                    new_points: 0.5,
+                },
+                artifact: ArtifactBucketPoints {
+                    production_points: 10.0,
+                    test_points: 2.0,
+                    comment_points: 0.3,
+                    doc_points: 0.1,
+                    traceability_points: 0.1,
+                },
                 moved_lines: 8,
                 pr_touched_lines: 40,
             }),
@@ -505,20 +513,26 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
             weighted_points_added: Some(6.0),
             weighted_points_removed: Some(1.0),
             weighted_loc_breakdown: Some(WeightedLocBreakdown {
-                added_points: 6.0,
-                removed_points: 1.0,
-                formatting_points: 0.2,
-                low_points: 0.5,
-                medium_low_points: 1.0,
-                medium_high_points: 1.5,
-                high_points: 2.0,
-                move_points: 0.5,
-                new_points: 0.3,
-                production_points: 5.0,
-                test_points: 1.0,
-                comment_points: 0.1,
-                doc_points: 0.05,
-                traceability_points: 0.05,
+                rollup: WlbRollup {
+                    added_points: 6.0,
+                    removed_points: 1.0,
+                },
+                novelty: NoveltyBucketPoints {
+                    formatting_points: 0.2,
+                    low_points: 0.5,
+                    medium_low_points: 1.0,
+                    medium_high_points: 1.5,
+                    high_points: 2.0,
+                    move_points: 0.5,
+                    new_points: 0.3,
+                },
+                artifact: ArtifactBucketPoints {
+                    production_points: 5.0,
+                    test_points: 1.0,
+                    comment_points: 0.1,
+                    doc_points: 0.05,
+                    traceability_points: 0.05,
+                },
                 moved_lines: 2,
                 pr_touched_lines: 20,
             }),

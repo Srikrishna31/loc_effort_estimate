@@ -61,7 +61,8 @@ pub(crate) use traceability::{
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
     ComparisonMode, DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence,
-    MovePairing, RawCounts, WeightedLocError, WeightedLocSummary,
+    MovePairing, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError,
+    WeightedLocSummary,
 };
 pub use types::{EffortWeights, EffortWeightsOverride};
 // `BucketWeights`/`ComplexityWeights`/`MoveDetectParams` are only named

@@ -70,30 +70,36 @@ mod tests {
     use super::*;
     use crate::weighted_loc::{
         BaselineScope, ComparisonIdentity, ComparisonMode, ExcludedCounts, InputCompleteness,
-        RawCounts,
+        RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
     };
 
     fn sample_weighted_loc_summary() -> WeightedLocSummary {
         WeightedLocSummary {
-            added_points: 12.5,
-            removed_points: 1.0,
-            by_category: HashMap::new(),
-            by_artifact: Default::default(),
-            raw_counts: RawCounts::default(),
-            moved_lines: 0,
-            pr_touched_lines: 0,
-            evidence: Vec::new(),
-            baseline_scope: BaselineScope::default(),
-            completeness: InputCompleteness::default(),
-            excluded_counts: ExcludedCounts::default(),
-            limitations: Vec::new(),
-            comparison: ComparisonIdentity {
-                source_commit_hash: "src123".to_string(),
-                dest_commit_hash: "dst456".to_string(),
-                mode: ComparisonMode::DirectDiff,
+            result: ScoringResult {
+                added_points: 12.5,
+                removed_points: 1.0,
+                by_category: HashMap::new(),
+                by_artifact: Default::default(),
             },
-            algorithm_version: 1,
-            config_fingerprint: 0,
+            provenance: ScoringProvenance {
+                evidence: Vec::new(),
+                comparison: ComparisonIdentity {
+                    source_commit_hash: "src123".to_string(),
+                    dest_commit_hash: "dst456".to_string(),
+                    mode: ComparisonMode::DirectDiff,
+                },
+                algorithm_version: 1,
+                config_fingerprint: 0,
+            },
+            metadata: ScoringMetadata {
+                raw_counts: RawCounts::default(),
+                moved_lines: 0,
+                pr_touched_lines: 0,
+                baseline_scope: BaselineScope::default(),
+                completeness: InputCompleteness::default(),
+                excluded_counts: ExcludedCounts::default(),
+                limitations: Vec::new(),
+            },
         }
     }
 

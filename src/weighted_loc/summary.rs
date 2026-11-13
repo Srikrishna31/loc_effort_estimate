@@ -112,7 +112,7 @@ use std::hash::{Hash, Hasher};
 use super::{
     ALGORITHM_VERSION, ArtifactTotals, BaselineScope, ComparisonIdentity, CompiledTagPatterns,
     ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts, RawCounts,
-    WeightedLocError, WeightedLocSummary,
+    ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
 };
 use crate::comments::CommentStyleTable;
 use crate::filters::ExcludeMatcher;
@@ -230,49 +230,61 @@ pub(crate) fn score_pr_diff(
         .extend(newly_failed_snapshot_paths);
 
     Ok(WeightedLocSummary {
-        added_points: acc.added_points,
-        removed_points: acc.removed_points,
-        by_category: acc.by_category,
-        by_artifact: acc.by_artifact,
-        raw_counts,
-        moved_lines: acc.moved_lines,
-        pr_touched_lines: acc.pr_touched_lines,
-        evidence: acc.evidence,
-        baseline_scope,
-        completeness,
-        excluded_counts,
-        limitations,
-        comparison: ComparisonIdentity {
-            source_commit_hash: input.source_commit_hash.clone(),
-            dest_commit_hash: input.dest_commit_hash.clone(),
-            mode: input.comparison_mode,
+        result: ScoringResult {
+            added_points: acc.added_points,
+            removed_points: acc.removed_points,
+            by_category: acc.by_category,
+            by_artifact: acc.by_artifact,
         },
-        algorithm_version: ALGORITHM_VERSION,
-        config_fingerprint: hash_weights(weights),
+        provenance: ScoringProvenance {
+            evidence: acc.evidence,
+            comparison: ComparisonIdentity {
+                source_commit_hash: input.source_commit_hash.clone(),
+                dest_commit_hash: input.dest_commit_hash.clone(),
+                mode: input.comparison_mode,
+            },
+            algorithm_version: ALGORITHM_VERSION,
+            config_fingerprint: hash_weights(weights),
+        },
+        metadata: ScoringMetadata {
+            raw_counts,
+            moved_lines: acc.moved_lines,
+            pr_touched_lines: acc.pr_touched_lines,
+            baseline_scope,
+            completeness,
+            excluded_counts,
+            limitations,
+        },
     })
 }
 
 fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> WeightedLocSummary {
     WeightedLocSummary {
-        added_points: 0.0,
-        removed_points: 0.0,
-        by_category: HashMap::new(),
-        by_artifact: ArtifactTotals::default(),
-        raw_counts: RawCounts::default(),
-        moved_lines: 0,
-        pr_touched_lines: 0,
-        evidence: Vec::new(),
-        baseline_scope: BaselineScope::default(),
-        completeness: input.completeness.clone(),
-        excluded_counts: ExcludedCounts::default(),
-        limitations: Vec::new(),
-        comparison: ComparisonIdentity {
-            source_commit_hash: input.source_commit_hash.clone(),
-            dest_commit_hash: input.dest_commit_hash.clone(),
-            mode: input.comparison_mode,
+        result: ScoringResult {
+            added_points: 0.0,
+            removed_points: 0.0,
+            by_category: HashMap::new(),
+            by_artifact: ArtifactTotals::default(),
         },
-        algorithm_version: ALGORITHM_VERSION,
-        config_fingerprint: hash_weights(weights),
+        provenance: ScoringProvenance {
+            evidence: Vec::new(),
+            comparison: ComparisonIdentity {
+                source_commit_hash: input.source_commit_hash.clone(),
+                dest_commit_hash: input.dest_commit_hash.clone(),
+                mode: input.comparison_mode,
+            },
+            algorithm_version: ALGORITHM_VERSION,
+            config_fingerprint: hash_weights(weights),
+        },
+        metadata: ScoringMetadata {
+            raw_counts: RawCounts::default(),
+            moved_lines: 0,
+            pr_touched_lines: 0,
+            baseline_scope: BaselineScope::default(),
+            completeness: input.completeness.clone(),
+            excluded_counts: ExcludedCounts::default(),
+            limitations: Vec::new(),
+        },
     }
 }
 

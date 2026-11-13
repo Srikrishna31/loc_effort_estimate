@@ -293,6 +293,42 @@ pub struct Row {
     pub weighted_loc_breakdown: Option<WeightedLocBreakdown>,
 }
 
+/// `WeightedLocBreakdown`'s added/removed rollup -- duplicates the same
+/// two figures already on `Row` itself (see `WeightedLocBreakdown`'s own
+/// doc), split out so it composes like every other sub-struct here.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct WlbRollup {
+    pub added_points: f64,
+    pub removed_points: f64,
+}
+
+/// Points attributed to each Stage 1 novelty bucket (see
+/// `weighted_loc::Bucket`); zero when that bucket had no matching
+/// content in this PR, never missing/`None` -- the bucket set is fixed,
+/// not data-dependent.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct NoveltyBucketPoints {
+    pub formatting_points: f64,
+    pub low_points: f64,
+    pub medium_low_points: f64,
+    pub medium_high_points: f64,
+    pub high_points: f64,
+    pub move_points: f64,
+    pub new_points: f64,
+}
+
+/// Points attributed to each content-factor artifact category (see
+/// `weighted_loc::ArtifactCategory`/`ArtifactTotals`); likewise
+/// zero-filled, never missing.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct ArtifactBucketPoints {
+    pub production_points: f64,
+    pub test_points: f64,
+    pub comment_points: f64,
+    pub doc_points: f64,
+    pub traceability_points: f64,
+}
+
 /// Per-PR category/artifact breakdown behind a `Pr` row's
 /// `weighted_points_added`/`weighted_points_removed` rollup (see
 /// `Row::weighted_loc_breakdown`) -- a flattened, publicly-serializable
@@ -302,30 +338,18 @@ pub struct Row {
 /// `removed_points` duplicate the same two rollup figures already on
 /// `Row` itself, so this sheet/section is self-contained without having
 /// to cross-reference the main Report table -- useful for the Phase 13
-/// calibration pilot's manual-inspection workflow.
+/// calibration pilot's manual-inspection workflow. Split into
+/// `WlbRollup`/`NoveltyBucketPoints`/`ArtifactBucketPoints`, all
+/// `#[serde(flatten)]`'d so the JSON/CSV/XLSX column shape stays
+/// unchanged.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct WeightedLocBreakdown {
-    pub added_points: f64,
-    pub removed_points: f64,
-    /// Points attributed to each Stage 1 novelty bucket (see
-    /// `weighted_loc::Bucket`); zero when that bucket had no matching
-    /// content in this PR, never missing/`None` -- the bucket set is
-    /// fixed, not data-dependent.
-    pub formatting_points: f64,
-    pub low_points: f64,
-    pub medium_low_points: f64,
-    pub medium_high_points: f64,
-    pub high_points: f64,
-    pub move_points: f64,
-    pub new_points: f64,
-    /// Points attributed to each content-factor artifact category (see
-    /// `weighted_loc::ArtifactCategory`/`ArtifactTotals`); likewise
-    /// zero-filled, never missing.
-    pub production_points: f64,
-    pub test_points: f64,
-    pub comment_points: f64,
-    pub doc_points: f64,
-    pub traceability_points: f64,
+    #[serde(flatten)]
+    pub rollup: WlbRollup,
+    #[serde(flatten)]
+    pub novelty: NoveltyBucketPoints,
+    #[serde(flatten)]
+    pub artifact: ArtifactBucketPoints,
     /// Raw (unweighted) move-magnitude figures, independent of
     /// `move_points`'s `bucket_move`/complexity weighting -- see
     /// `weighted_loc::types::WeightedLocSummary`'s `moved_lines`/

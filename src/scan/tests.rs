@@ -571,7 +571,7 @@ fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
         let serial_summary = serial_prs[0].weighted_loc.as_ref().unwrap();
 
         assert_eq!(
-            concurrent_summary.added_points, serial_summary.added_points,
+            concurrent_summary.result.added_points, serial_summary.result.added_points,
             "[{repo}] scored points must be identical regardless of repo_concurrency"
         );
     }

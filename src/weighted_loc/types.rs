@@ -854,13 +854,11 @@ pub(crate) struct ComparisonIdentity {
     pub mode: ComparisonMode,
 }
 
-/// Full scoring result for one PR's diff -- field names are illustrative
-/// per `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 8 and may be refined
-/// as each producing phase lands, but the shape (compatibility rollups +
-/// category/artifact breakdowns + raw counts + retained evidence +
-/// completeness/limitations + comparison/model provenance) is final.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct WeightedLocSummary {
+/// Compatibility rollups + category/artifact breakdowns -- the headline
+/// scoring numbers a caller sums/compares across PRs (`stats.rs`,
+/// `row_builders.rs`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ScoringResult {
     /// Compatibility rollup: total points across added/modified content.
     pub added_points: f64,
     /// Compatibility rollup: total points across independently-removed
@@ -868,6 +866,29 @@ pub(crate) struct WeightedLocSummary {
     pub removed_points: f64,
     pub by_category: HashMap<Bucket, CategoryTotals>,
     pub by_artifact: ArtifactTotals,
+}
+
+/// Retained per-change evidence + the comparison/model identity a
+/// `WeightedLocSummary` was computed against -- what a reader needs to
+/// verify *how* a score was produced, as distinct from the score itself
+/// (`ScoringResult`) or its completeness caveats (`ScoringMetadata`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ScoringProvenance {
+    pub evidence: Vec<ChangeEvidence>,
+    pub comparison: ComparisonIdentity,
+    pub algorithm_version: u32,
+    /// Hash of the effective `EffortWeights` used, so a cached summary
+    /// can be invalidated when config changes even if the diff didn't
+    /// (Phase 10's cache key).
+    pub config_fingerprint: u64,
+}
+
+/// Raw counts, move-volume figures, and completeness/limitation caveats
+/// -- everything about a `WeightedLocSummary` that isn't itself a score
+/// (`ScoringResult`) or that score's supporting evidence
+/// (`ScoringProvenance`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ScoringMetadata {
     pub raw_counts: RawCounts,
     /// Raw (unweighted) line count behind every `Bucket::Move` evidence
     /// row this PR produced -- a cross-file matched block's full line
@@ -889,7 +910,6 @@ pub(crate) struct WeightedLocSummary {
     /// divide by it.
     #[serde(default)]
     pub pr_touched_lines: u64,
-    pub evidence: Vec<ChangeEvidence>,
     pub baseline_scope: BaselineScope,
     pub completeness: InputCompleteness,
     pub excluded_counts: ExcludedCounts,
@@ -897,12 +917,26 @@ pub(crate) struct WeightedLocSummary {
     /// budget exceeded for 3 files") -- must surface here, not just in
     /// logs, whenever scoring was less than fully exhaustive.
     pub limitations: Vec<String>,
-    pub comparison: ComparisonIdentity,
-    pub algorithm_version: u32,
-    /// Hash of the effective `EffortWeights` used, so a cached summary
-    /// can be invalidated when config changes even if the diff didn't
-    /// (Phase 10's cache key).
-    pub config_fingerprint: u64,
+}
+
+/// Full scoring result for one PR's diff -- field names are illustrative
+/// per `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 8 and may be refined
+/// as each producing phase lands, but the shape (compatibility rollups +
+/// category/artifact breakdowns + raw counts + retained evidence +
+/// completeness/limitations + comparison/model provenance) is final.
+/// Split into `ScoringResult`/`ScoringProvenance`/`ScoringMetadata` for
+/// composability; `#[serde(flatten)]` on all three keeps the on-disk
+/// cache JSON (`cache.rs`'s `WeightedLocCacheEntry`) and
+/// `--weighted-loc-detail` sidecar shape byte-for-byte identical to the
+/// pre-split flat struct, so an existing cache file still deserializes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct WeightedLocSummary {
+    #[serde(flatten)]
+    pub result: ScoringResult,
+    #[serde(flatten)]
+    pub provenance: ScoringProvenance,
+    #[serde(flatten)]
+    pub metadata: ScoringMetadata,
 }
 
 /// Failure to score a PR's diff at all -- the caller (Phase 10's

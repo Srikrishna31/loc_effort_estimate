@@ -86,20 +86,20 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         let Some(b) = r.weighted_loc_breakdown else {
             continue;
         };
-        total.added_points += b.added_points;
-        total.removed_points += b.removed_points;
-        total.formatting_points += b.formatting_points;
-        total.low_points += b.low_points;
-        total.medium_low_points += b.medium_low_points;
-        total.medium_high_points += b.medium_high_points;
-        total.high_points += b.high_points;
-        total.move_points += b.move_points;
-        total.new_points += b.new_points;
-        total.production_points += b.production_points;
-        total.test_points += b.test_points;
-        total.comment_points += b.comment_points;
-        total.doc_points += b.doc_points;
-        total.traceability_points += b.traceability_points;
+        total.rollup.added_points += b.rollup.added_points;
+        total.rollup.removed_points += b.rollup.removed_points;
+        total.novelty.formatting_points += b.novelty.formatting_points;
+        total.novelty.low_points += b.novelty.low_points;
+        total.novelty.medium_low_points += b.novelty.medium_low_points;
+        total.novelty.medium_high_points += b.novelty.medium_high_points;
+        total.novelty.high_points += b.novelty.high_points;
+        total.novelty.move_points += b.novelty.move_points;
+        total.novelty.new_points += b.novelty.new_points;
+        total.artifact.production_points += b.artifact.production_points;
+        total.artifact.test_points += b.artifact.test_points;
+        total.artifact.comment_points += b.artifact.comment_points;
+        total.artifact.doc_points += b.artifact.doc_points;
+        total.artifact.traceability_points += b.artifact.traceability_points;
         total.moved_lines += b.moved_lines;
         total.pr_touched_lines += b.pr_touched_lines;
     }

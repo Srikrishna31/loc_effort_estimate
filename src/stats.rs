@@ -211,8 +211,8 @@ pub(crate) fn apply_weighted_loc(
         .entry(repo.to_string())
         .or_default();
     let stats = stats_bucket_for(repo_stats, state);
-    stats.weighted_points_added += summary.added_points;
-    stats.weighted_points_removed += summary.removed_points;
+    stats.weighted_points_added += summary.result.added_points;
+    stats.weighted_points_removed += summary.result.removed_points;
 
     if let Some(pr) = pr_details
         .get_mut(author_uuid)

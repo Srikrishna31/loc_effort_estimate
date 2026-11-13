@@ -1561,28 +1561,100 @@ fn write_weighted_loc_breakdown_table(
             }
         }
         write_cell_str(sheet, row, 1, &r.user, None)?;
-        write_cell_opt_f64(sheet, row, 2, Some(b.production_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 3, Some(b.test_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 4, Some(b.formatting_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 5, Some(b.low_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 6, Some(b.medium_low_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 7, Some(b.medium_high_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 8, Some(b.high_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 9, Some(b.move_points), Some(&points_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            2,
+            Some(b.artifact.production_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            3,
+            Some(b.artifact.test_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            4,
+            Some(b.novelty.formatting_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(sheet, row, 5, Some(b.novelty.low_points), Some(&points_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            6,
+            Some(b.novelty.medium_low_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            7,
+            Some(b.novelty.medium_high_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            8,
+            Some(b.novelty.high_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            9,
+            Some(b.novelty.move_points),
+            Some(&points_fmt),
+        )?;
         write_cell_opt_u64(sheet, row, 10, Some(b.moved_lines), None)?;
         write_cell_opt_f64(sheet, row, 11, Some(b.move_pct()), Some(&pct_fmt))?;
-        write_cell_opt_f64(sheet, row, 12, Some(b.new_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 13, Some(b.comment_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 14, Some(b.doc_points), Some(&points_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            12,
+            Some(b.novelty.new_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            13,
+            Some(b.artifact.comment_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            14,
+            Some(b.artifact.doc_points),
+            Some(&points_fmt),
+        )?;
         write_cell_opt_f64(
             sheet,
             row,
             15,
-            Some(b.traceability_points),
+            Some(b.artifact.traceability_points),
             Some(&points_fmt),
         )?;
-        write_cell_opt_f64(sheet, row, 16, Some(b.added_points), Some(&points_fmt))?;
-        write_cell_opt_f64(sheet, row, 17, Some(b.removed_points), Some(&points_fmt))?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            16,
+            Some(b.rollup.added_points),
+            Some(&points_fmt),
+        )?;
+        write_cell_opt_f64(
+            sheet,
+            row,
+            17,
+            Some(b.rollup.removed_points),
+            Some(&points_fmt),
+        )?;
         write_cell_str(sheet, row, 18, &r.repo, None)?;
     }
 
@@ -1616,56 +1688,56 @@ fn write_weighted_loc_breakdown_table(
         sheet,
         grand_total_row,
         2,
-        Some(g.production_points),
+        Some(g.artifact.production_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         3,
-        Some(g.test_points),
+        Some(g.artifact.test_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         4,
-        Some(g.formatting_points),
+        Some(g.novelty.formatting_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         5,
-        Some(g.low_points),
+        Some(g.novelty.low_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         6,
-        Some(g.medium_low_points),
+        Some(g.novelty.medium_low_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         7,
-        Some(g.medium_high_points),
+        Some(g.novelty.medium_high_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         8,
-        Some(g.high_points),
+        Some(g.novelty.high_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         9,
-        Some(g.move_points),
+        Some(g.novelty.move_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_u64(
@@ -1686,42 +1758,42 @@ fn write_weighted_loc_breakdown_table(
         sheet,
         grand_total_row,
         12,
-        Some(g.new_points),
+        Some(g.novelty.new_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         13,
-        Some(g.comment_points),
+        Some(g.artifact.comment_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         14,
-        Some(g.doc_points),
+        Some(g.artifact.doc_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         15,
-        Some(g.traceability_points),
+        Some(g.artifact.traceability_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         16,
-        Some(g.added_points),
+        Some(g.rollup.added_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
         17,
-        Some(g.removed_points),
+        Some(g.rollup.removed_points),
         Some(grand_total_fmt),
     )?;
     write_cell_str(sheet, grand_total_row, 18, "", Some(grand_total_fmt))?;

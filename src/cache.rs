@@ -213,30 +213,36 @@ mod tests {
     use super::*;
     use crate::weighted_loc::{
         BaselineScope, ComparisonIdentity, ComparisonMode, ExcludedCounts, InputCompleteness,
-        RawCounts,
+        RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
     };
 
     fn sample_weighted_loc_summary(config_fingerprint: u64) -> WeightedLocSummary {
         WeightedLocSummary {
-            added_points: 10.0,
-            removed_points: 0.0,
-            by_category: HashMap::new(),
-            by_artifact: Default::default(),
-            raw_counts: RawCounts::default(),
-            moved_lines: 0,
-            pr_touched_lines: 0,
-            evidence: Vec::new(),
-            baseline_scope: BaselineScope::default(),
-            completeness: InputCompleteness::default(),
-            excluded_counts: ExcludedCounts::default(),
-            limitations: Vec::new(),
-            comparison: ComparisonIdentity {
-                source_commit_hash: "src123".to_string(),
-                dest_commit_hash: "dst456".to_string(),
-                mode: ComparisonMode::DirectDiff,
+            result: ScoringResult {
+                added_points: 10.0,
+                removed_points: 0.0,
+                by_category: HashMap::new(),
+                by_artifact: Default::default(),
             },
-            algorithm_version: 1,
-            config_fingerprint,
+            provenance: ScoringProvenance {
+                evidence: Vec::new(),
+                comparison: ComparisonIdentity {
+                    source_commit_hash: "src123".to_string(),
+                    dest_commit_hash: "dst456".to_string(),
+                    mode: ComparisonMode::DirectDiff,
+                },
+                algorithm_version: 1,
+                config_fingerprint,
+            },
+            metadata: ScoringMetadata {
+                raw_counts: RawCounts::default(),
+                moved_lines: 0,
+                pr_touched_lines: 0,
+                baseline_scope: BaselineScope::default(),
+                completeness: InputCompleteness::default(),
+                excluded_counts: ExcludedCounts::default(),
+                limitations: Vec::new(),
+            },
         }
     }
 
@@ -418,6 +424,6 @@ mod tests {
         );
         let hit = cached_weighted_loc(&cache, "ws/repo/3", 42);
         assert!(hit.is_some());
-        assert_eq!(hit.unwrap().config_fingerprint, 42);
+        assert_eq!(hit.unwrap().provenance.config_fingerprint, 42);
     }
 }

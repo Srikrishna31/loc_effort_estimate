@@ -42,10 +42,10 @@ fn fixtures() -> (
 fn empty_diff_text_returns_empty_summary_not_error() {
     let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
     let summary = score_pr_diff(&input(""), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.added_points, 0.0);
-    assert_eq!(summary.removed_points, 0.0);
-    assert!(summary.by_category.is_empty());
-    assert!(summary.evidence.is_empty());
+    assert_eq!(summary.result.added_points, 0.0);
+    assert_eq!(summary.result.removed_points, 0.0);
+    assert!(summary.result.by_category.is_empty());
+    assert!(summary.provenance.evidence.is_empty());
 }
 
 #[test]
@@ -84,9 +84,12 @@ fn excluded_file_is_dropped_and_counted_not_scored() {
         " int b;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.excluded_counts.generated_or_vendored_files, 1);
-    assert_eq!(summary.added_points, 0.0);
-    assert!(summary.evidence.is_empty());
+    assert_eq!(
+        summary.metadata.excluded_counts.generated_or_vendored_files,
+        1
+    );
+    assert_eq!(summary.result.added_points, 0.0);
+    assert!(summary.provenance.evidence.is_empty());
 }
 
 #[test]
@@ -102,13 +105,14 @@ fn mixed_edit_block_scores_into_a_bucket_with_evidence() {
         " int b;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.evidence.len(), 1);
-    assert!(summary.added_points > 0.0);
-    assert_eq!(summary.removed_points, 0.0);
+    assert_eq!(summary.provenance.evidence.len(), 1);
+    assert!(summary.result.added_points > 0.0);
+    assert_eq!(summary.result.removed_points, 0.0);
     assert!(
         summary
+            .result
             .by_category
-            .contains_key(&summary.evidence[0].bucket)
+            .contains_key(&summary.provenance.evidence[0].bucket)
     );
 }
 
@@ -124,10 +128,10 @@ fn pure_insertion_scores_as_new_bucket_with_evidence() {
         "+int totally_new_function_body_marker = 99;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.evidence.len(), 1);
-    assert_eq!(summary.evidence[0].bucket, Bucket::New);
-    assert!(summary.added_points > 0.0);
-    assert_eq!(summary.removed_points, 0.0);
+    assert_eq!(summary.provenance.evidence.len(), 1);
+    assert_eq!(summary.provenance.evidence[0].bucket, Bucket::New);
+    assert!(summary.result.added_points > 0.0);
+    assert_eq!(summary.result.removed_points, 0.0);
 }
 
 #[test]
@@ -142,9 +146,9 @@ fn pure_deletion_scores_as_removed_points_with_no_evidence_row() {
         " int b;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert!(summary.evidence.is_empty());
-    assert_eq!(summary.added_points, 0.0);
-    assert!(summary.removed_points > 0.0);
+    assert!(summary.provenance.evidence.is_empty());
+    assert_eq!(summary.result.added_points, 0.0);
+    assert!(summary.result.removed_points > 0.0);
 }
 
 #[test]
@@ -169,6 +173,7 @@ fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     let move_rows: Vec<_> = summary
+        .provenance
         .evidence
         .iter()
         .filter(|e| e.bucket == Bucket::Move)
@@ -180,13 +185,16 @@ fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
         .expect("move has pairing");
     assert_eq!(pairing.other_path, "a.c");
     assert_eq!(move_rows[0].path, "b.c");
-    assert!(summary.removed_points == 0.0 || summary.removed_points < summary.added_points);
+    assert!(
+        summary.result.removed_points == 0.0
+            || summary.result.removed_points < summary.result.added_points
+    );
     // Raw magnitude: one line matched/reused (the moved function
     // body on its new-side span); pr_touched_lines counts both the
     // a.c deletion and the b.c insertion -- see `types.rs`'s
     // `moved_lines`/`pr_touched_lines` doc.
-    assert_eq!(summary.moved_lines, 1);
-    assert_eq!(summary.pr_touched_lines, 2);
+    assert_eq!(summary.metadata.moved_lines, 1);
+    assert_eq!(summary.metadata.pr_touched_lines, 2);
 }
 
 #[test]
@@ -209,7 +217,7 @@ fn traceability_added_tag_counts_once_into_by_artifact() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     assert_eq!(
-        summary.by_artifact.traceability,
+        summary.result.by_artifact.traceability,
         weights.traceability.traceability_weight
     );
 }
@@ -238,7 +246,10 @@ fn config_fingerprint_changes_when_weights_change() {
         &other_weights,
     )
     .unwrap();
-    assert_ne!(summary_a.config_fingerprint, summary_b.config_fingerprint);
+    assert_ne!(
+        summary_a.provenance.config_fingerprint,
+        summary_b.provenance.config_fingerprint
+    );
 }
 
 #[test]
@@ -272,8 +283,8 @@ fn matching_limited_budget_surfaces_in_limitations_and_excluded_counts() {
         "+int compute_gamma(int x, int y) { return x * y; }",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    if summary.excluded_counts.matching_limited_units > 0 {
-        assert!(!summary.limitations.is_empty());
+    if summary.metadata.excluded_counts.matching_limited_units > 0 {
+        assert!(!summary.metadata.limitations.is_empty());
     }
 }
 
@@ -290,9 +301,12 @@ fn new_file_contributes_a_known_zero_original_count() {
         "+    return 1",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.raw_counts.original_lines, Some(0));
-    assert_eq!(summary.baseline_scope.files_with_known_original, 1);
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    assert_eq!(summary.metadata.raw_counts.original_lines, Some(0));
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 1);
+    assert_eq!(
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        0
+    );
 }
 
 #[test]
@@ -308,7 +322,7 @@ fn deleted_file_contributes_a_known_zero_final_count() {
         "-    return 1",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.raw_counts.final_lines, Some(0));
+    assert_eq!(summary.metadata.raw_counts.final_lines, Some(0));
 }
 
 #[test]
@@ -324,12 +338,21 @@ fn modified_file_without_a_snapshot_has_unknown_original() {
         " int b;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.raw_counts.original_lines, None);
-    assert_eq!(summary.baseline_scope.files_with_known_original, 0);
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
+    assert_eq!(summary.metadata.raw_counts.original_lines, None);
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 0);
+    assert_eq!(
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        1
+    );
     // No fetch was ever attempted for this test input -- "unknown" is
     // not the same thing as "a recorded failure".
-    assert!(summary.completeness.snapshot_fetch_failed_paths.is_empty());
+    assert!(
+        summary
+            .metadata
+            .completeness
+            .snapshot_fetch_failed_paths
+            .is_empty()
+    );
 }
 
 #[test]
@@ -348,9 +371,12 @@ fn modified_file_with_a_snapshot_sums_into_original_lines() {
     in_.original_snapshots
         .insert("f.c".to_string(), Some("line1\nline2\nline3\n".to_string()));
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.raw_counts.original_lines, Some(3));
-    assert_eq!(summary.baseline_scope.files_with_known_original, 1);
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    assert_eq!(summary.metadata.raw_counts.original_lines, Some(3));
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 1);
+    assert_eq!(
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        0
+    );
 }
 
 #[test]
@@ -369,6 +395,7 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
     );
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     let move_rows: Vec<_> = summary
+        .provenance
         .evidence
         .iter()
         .filter(|e| e.bucket == Bucket::Move)
@@ -381,16 +408,16 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
         .expect("move has pairing");
     assert_eq!(pairing.other_path, "old.c");
     assert_eq!(pairing.confidence, MoveConfidence::Exact);
-    assert!(summary.added_points > 0.0);
-    assert!(summary.by_category.contains_key(&Bucket::Move));
+    assert!(summary.result.added_points > 0.0);
+    assert!(summary.result.by_category.contains_key(&Bucket::Move));
     // Also folded into baseline counts, same as any other non-new/
     // non-deleted file (see the `files.extend` comment in
     // `score_pr_diff`).
-    assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 1);
     // Whole-file raw line count (one line of text, no trailing blank
     // beyond the final "\n") -- see `types.rs`'s `moved_lines` doc.
-    assert_eq!(summary.moved_lines, 1);
-    assert_eq!(summary.pr_touched_lines, 1);
+    assert_eq!(summary.metadata.moved_lines, 1);
+    assert_eq!(summary.metadata.pr_touched_lines, 1);
 }
 
 #[test]
@@ -444,9 +471,9 @@ fn rename_with_a_trivial_edit_credits_the_untouched_majority_as_move() {
 
     // 19 lines moved (untouched majority, Step D2) + the 1 edited
     // import line (Step C) = all 20 lines of the file accounted for.
-    assert_eq!(summary.moved_lines, 19);
-    assert_eq!(summary.pr_touched_lines, 20);
-    assert!(summary.by_category.contains_key(&Bucket::Move));
+    assert_eq!(summary.metadata.moved_lines, 19);
+    assert_eq!(summary.metadata.pr_touched_lines, 20);
+    assert!(summary.result.by_category.contains_key(&Bucket::Move));
 }
 
 #[test]
@@ -459,9 +486,12 @@ fn pure_rename_without_snapshot_scores_zero_but_counts_as_unknown_baseline() {
         "rename to new.c",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.added_points, 0.0);
-    assert!(summary.evidence.is_empty());
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
+    assert_eq!(summary.result.added_points, 0.0);
+    assert!(summary.provenance.evidence.is_empty());
+    assert_eq!(
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        1
+    );
 }
 
 #[test]
@@ -484,9 +514,12 @@ fn pure_rename_matching_exclude_pattern_is_dropped_and_counted() {
     in_.original_snapshots
         .insert("old.c".to_string(), Some("int a = 1;\n".to_string()));
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.added_points, 0.0);
-    assert!(summary.evidence.is_empty());
-    assert_eq!(summary.excluded_counts.generated_or_vendored_files, 1);
+    assert_eq!(summary.result.added_points, 0.0);
+    assert!(summary.provenance.evidence.is_empty());
+    assert_eq!(
+        summary.metadata.excluded_counts.generated_or_vendored_files,
+        1
+    );
 }
 
 #[test]
@@ -504,8 +537,8 @@ fn renamed_file_snapshot_is_looked_up_by_old_path() {
     in_.original_snapshots
         .insert("old.c".to_string(), Some("x\ny\n".to_string()));
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.raw_counts.original_lines, Some(2));
-    assert_eq!(summary.baseline_scope.files_with_known_original, 1);
+    assert_eq!(summary.metadata.raw_counts.original_lines, Some(2));
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 1);
 }
 
 #[test]
@@ -523,9 +556,12 @@ fn a_failed_snapshot_fetch_is_recorded_in_completeness() {
     let mut in_ = input(&d);
     in_.original_snapshots.insert("f.c".to_string(), None);
     let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 1);
     assert_eq!(
-        summary.completeness.snapshot_fetch_failed_paths,
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        1
+    );
+    assert_eq!(
+        summary.metadata.completeness.snapshot_fetch_failed_paths,
         vec!["f.c".to_string()]
     );
 }
@@ -550,8 +586,11 @@ fn excluded_file_never_counted_in_baseline_scope() {
         " int b;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.baseline_scope.files_with_known_original, 0);
-    assert_eq!(summary.baseline_scope.files_with_unknown_original, 0);
+    assert_eq!(summary.metadata.baseline_scope.files_with_known_original, 0);
+    assert_eq!(
+        summary.metadata.baseline_scope.files_with_unknown_original,
+        0
+    );
 }
 
 /// Confirms the token-level classification from
@@ -579,12 +618,12 @@ fn type_suffix_edit_scores_as_low_change_end_to_end() {
         " int unrelated_anchor;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert_eq!(summary.evidence.len(), 1);
-    let bucket = summary.evidence[0].bucket;
+    assert_eq!(summary.provenance.evidence.len(), 1);
+    let bucket = summary.provenance.evidence[0].bucket;
     assert_ne!(bucket, Bucket::High);
     assert_ne!(bucket, Bucket::New);
     assert_eq!(bucket, Bucket::Low);
-    assert!(summary.added_points > 0.0);
+    assert!(summary.result.added_points > 0.0);
 }
 
 /// `removed_content_weight` is the only weight that scales a pure
@@ -605,13 +644,13 @@ fn removed_points_scales_with_removed_content_weight() {
         " int b;",
     ]);
     let base = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert!(base.removed_points > 0.0);
+    assert!(base.result.removed_points > 0.0);
 
     let mut doubled = weights.clone();
     doubled.content.removed_content_weight = weights.content.removed_content_weight * 2.0;
     let scaled = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &doubled).unwrap();
 
-    assert!((scaled.removed_points - 2.0 * base.removed_points).abs() < 1e-9);
+    assert!((scaled.result.removed_points - 2.0 * base.result.removed_points).abs() < 1e-9);
 }
 
 /// The module doc's "Traceability/comment double-charge" note: a
@@ -648,13 +687,13 @@ fn traceability_line_is_not_also_charged_as_comment_or_doc() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
     assert_eq!(
-        summary.by_artifact.traceability,
+        summary.result.by_artifact.traceability,
         weights.traceability.traceability_weight
     );
-    assert_eq!(summary.by_artifact.comment, 0.0);
-    assert_eq!(summary.by_artifact.doc, 0.0);
+    assert_eq!(summary.result.by_artifact.comment, 0.0);
+    assert_eq!(summary.result.by_artifact.doc, 0.0);
     assert!(
-        (summary.by_artifact.production - summary.added_points).abs() < 1e-9,
+        (summary.result.by_artifact.production - summary.result.added_points).abs() < 1e-9,
         "the tagged line's own share of block_points has nowhere else to go but \
          Production (no comment/doc content left in this single-line block), so it \
          must equal this block's Added Points exactly, not 0.0"
@@ -686,9 +725,9 @@ fn by_category_rollup_reproduces_added_points_total() {
         "+int totally_new_function_body_marker = 99;",
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert!(summary.by_category.len() >= 2);
-    let category_sum: f64 = summary.by_category.values().map(|t| t.points).sum();
-    assert!((category_sum - summary.added_points).abs() < 1e-9);
+    assert!(summary.result.by_category.len() >= 2);
+    let category_sum: f64 = summary.result.by_category.values().map(|t| t.points).sum();
+    assert!((category_sum - summary.result.added_points).abs() < 1e-9);
 }
 
 /// Two files scored in one PR: the test-path file's content lands
@@ -748,15 +787,21 @@ fn mixed_test_and_production_files_score_independently_with_no_double_count() {
     )
     .unwrap();
 
-    assert!(combined.by_artifact.production > 0.0);
-    assert!(combined.by_artifact.test > 0.0);
+    assert!(combined.result.by_artifact.production > 0.0);
+    assert!(combined.result.by_artifact.test > 0.0);
     assert_eq!(
-        combined.by_artifact.production,
-        prod_only.by_artifact.production
+        combined.result.by_artifact.production,
+        prod_only.result.by_artifact.production
     );
-    assert_eq!(combined.by_artifact.test, test_only.by_artifact.test);
+    assert_eq!(
+        combined.result.by_artifact.test,
+        test_only.result.by_artifact.test
+    );
     assert!(
-        (combined.added_points - (prod_only.added_points + test_only.added_points)).abs() < 1e-9
+        (combined.result.added_points
+            - (prod_only.result.added_points + test_only.result.added_points))
+            .abs()
+            < 1e-9
     );
 }
 
@@ -799,22 +844,22 @@ fn production_test_comment_doc_pts_sum_to_added_points() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
 
-    let by_artifact_total = summary.by_artifact.production
-        + summary.by_artifact.test
-        + summary.by_artifact.comment
-        + summary.by_artifact.doc;
+    let by_artifact_total = summary.result.by_artifact.production
+        + summary.result.by_artifact.test
+        + summary.result.by_artifact.comment
+        + summary.result.by_artifact.doc;
     assert!(
-        (by_artifact_total - summary.added_points).abs() < 1e-9,
+        (by_artifact_total - summary.result.added_points).abs() < 1e-9,
         "Production {} + Test {} + Comment {} + Doc {} = {} should equal Added Points {}",
-        summary.by_artifact.production,
-        summary.by_artifact.test,
-        summary.by_artifact.comment,
-        summary.by_artifact.doc,
+        summary.result.by_artifact.production,
+        summary.result.by_artifact.test,
+        summary.result.by_artifact.comment,
+        summary.result.by_artifact.doc,
         by_artifact_total,
-        summary.added_points,
+        summary.result.added_points,
     );
-    assert!(summary.by_artifact.production > 0.0);
-    assert!(summary.by_artifact.test > 0.0);
+    assert!(summary.result.by_artifact.production > 0.0);
+    assert!(summary.result.by_artifact.test > 0.0);
 }
 
 /// The original motivating complaint: a moved production/test file's
@@ -847,11 +892,11 @@ fn moved_production_file_shows_discounted_production_pts() {
     // No comments/docs in this file, so Production Pts should equal
     // Added Points (and both equal the single Move Pts evidence row)
     // exactly -- the whole point of the routing.
-    assert!(summary.by_artifact.production > 0.0);
-    assert_eq!(summary.by_artifact.test, 0.0);
-    assert_eq!(summary.by_artifact.comment, 0.0);
-    assert_eq!(summary.by_artifact.doc, 0.0);
-    assert!((summary.by_artifact.production - summary.added_points).abs() < 1e-9);
+    assert!(summary.result.by_artifact.production > 0.0);
+    assert_eq!(summary.result.by_artifact.test, 0.0);
+    assert_eq!(summary.result.by_artifact.comment, 0.0);
+    assert_eq!(summary.result.by_artifact.doc, 0.0);
+    assert!((summary.result.by_artifact.production - summary.result.added_points).abs() < 1e-9);
 
     // Cross-check against an ordinary (non-moved) edit of equivalent
     // raw size: per-token, the moved file's Production Pts must be
@@ -867,7 +912,7 @@ fn moved_production_file_shows_discounted_production_pts() {
     ]);
     let edit_summary =
         score_pr_diff(&input(&edit_d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
-    assert!(edit_summary.by_artifact.production > summary.by_artifact.production);
+    assert!(edit_summary.result.by_artifact.production > summary.result.by_artifact.production);
 }
 
 /// REPRO: a block whose only changed line is a traceability
@@ -897,23 +942,23 @@ fn traceability_only_block_still_reconciles_to_added_points() {
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
 
     assert!(
-        summary.added_points > 0.0,
+        summary.result.added_points > 0.0,
         "a brand-new line must score Added Points"
     );
-    let by_artifact_total = summary.by_artifact.production
-        + summary.by_artifact.test
-        + summary.by_artifact.comment
-        + summary.by_artifact.doc;
+    let by_artifact_total = summary.result.by_artifact.production
+        + summary.result.by_artifact.test
+        + summary.result.by_artifact.comment
+        + summary.result.by_artifact.doc;
     assert!(
-        (by_artifact_total - summary.added_points).abs() < 1e-9,
+        (by_artifact_total - summary.result.added_points).abs() < 1e-9,
         "Production {} + Test {} + Comment {} + Doc {} = {} should equal Added Points {} \
          even when the block's only line was excluded as a traceability occurrence",
-        summary.by_artifact.production,
-        summary.by_artifact.test,
-        summary.by_artifact.comment,
-        summary.by_artifact.doc,
+        summary.result.by_artifact.production,
+        summary.result.by_artifact.test,
+        summary.result.by_artifact.comment,
+        summary.result.by_artifact.doc,
         by_artifact_total,
-        summary.added_points,
+        summary.result.added_points,
     );
 }
 
@@ -936,6 +981,6 @@ fn new_python_file_module_docstring_scores_doc_pts_not_production() {
     ]);
     let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
 
-    assert!(summary.by_artifact.doc > 0.0);
-    assert_eq!(summary.by_artifact.production, 0.0);
+    assert!(summary.result.by_artifact.doc > 0.0);
+    assert_eq!(summary.result.by_artifact.production, 0.0);
 }

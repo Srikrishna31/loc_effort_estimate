@@ -9,17 +9,27 @@ pub(crate) use styles::CommentStyle;
 pub use styles::CommentStyleOverride;
 pub(crate) use styles::CommentStyleTable;
 
-/// Per-file comment/source/blank added/removed counts (--line-stats),
-/// mirroring the Python script's `parse_unified_diff_line_stats` entries.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LineStatsFile {
-    pub path: String,
+/// Comment/source/blank added/removed counts, shared by `LineStatsFile`
+/// (one file's counts) and `LineStatsSummary` (the total across files).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineCounts {
     pub comment_added: i64,
     pub comment_removed: i64,
     pub source_added: i64,
     pub source_removed: i64,
     pub blank_added: i64,
     pub blank_removed: i64,
+}
+
+/// Per-file comment/source/blank added/removed counts (--line-stats),
+/// mirroring the Python script's `parse_unified_diff_line_stats` entries.
+/// `counts` is `#[serde(flatten)]`ed so the on-disk cache's JSON shape is
+/// unchanged from before this field was split out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineStatsFile {
+    pub path: String,
+    #[serde(flatten)]
+    pub counts: LineCounts,
 }
 
 /// Promoted to `pub(crate)` so `weighted_loc::classify` can reuse this
@@ -174,18 +184,18 @@ pub(crate) fn parse_unified_diff_line_stats(
                 let (kind, next_block) = classify_line(content, new_style, new_in_block);
                 new_in_block = next_block;
                 match kind {
-                    LineKind::Comment => cur.comment_added += 1,
-                    LineKind::Source => cur.source_added += 1,
-                    LineKind::Blank => cur.blank_added += 1,
+                    LineKind::Comment => cur.counts.comment_added += 1,
+                    LineKind::Source => cur.counts.source_added += 1,
+                    LineKind::Blank => cur.counts.blank_added += 1,
                 }
             }
             '-' => {
                 let (kind, next_block) = classify_line(content, old_style, old_in_block);
                 old_in_block = next_block;
                 match kind {
-                    LineKind::Comment => cur.comment_removed += 1,
-                    LineKind::Source => cur.source_removed += 1,
-                    LineKind::Blank => cur.blank_removed += 1,
+                    LineKind::Comment => cur.counts.comment_removed += 1,
+                    LineKind::Source => cur.counts.source_removed += 1,
+                    LineKind::Blank => cur.counts.blank_removed += 1,
                 }
             }
             _ => {
@@ -201,26 +211,19 @@ pub(crate) fn parse_unified_diff_line_stats(
 }
 
 /// Totals after applying exclusion patterns (matching `summarize_diffstat`'s),
-/// across all kept files' comment/source/blank added/removed counts.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LineStatsSummary {
-    pub comment_added: i64,
-    pub comment_removed: i64,
-    pub source_added: i64,
-    pub source_removed: i64,
-    pub blank_added: i64,
-    pub blank_removed: i64,
-}
+/// across all kept files' comment/source/blank added/removed counts. Never
+/// serialized, so this is a plain alias rather than its own struct.
+pub type LineStatsSummary = LineCounts;
 
 pub fn summarize_line_stats(files: &[LineStatsFile], matcher: &ExcludeMatcher) -> LineStatsSummary {
     let mut totals = LineStatsSummary::default();
     for f in files.iter().filter(|f| !matcher.is_excluded(&f.path)) {
-        totals.comment_added += f.comment_added;
-        totals.comment_removed += f.comment_removed;
-        totals.source_added += f.source_added;
-        totals.source_removed += f.source_removed;
-        totals.blank_added += f.blank_added;
-        totals.blank_removed += f.blank_removed;
+        totals.comment_added += f.counts.comment_added;
+        totals.comment_removed += f.counts.comment_removed;
+        totals.source_added += f.counts.source_added;
+        totals.source_removed += f.counts.source_removed;
+        totals.blank_added += f.counts.blank_added;
+        totals.blank_removed += f.counts.blank_removed;
     }
     totals
 }
@@ -239,11 +242,11 @@ mod tests {
         let styles = CommentStyleTable::built_in();
         let files = parse_unified_diff_line_stats(DIFF, &styles);
         assert_eq!(files[0].path, "src/foo.py");
-        assert_eq!(files[0].comment_removed, 1);
-        assert_eq!(files[0].source_removed, 1);
-        assert_eq!(files[0].comment_added, 2);
-        assert_eq!(files[0].blank_added, 1);
-        assert_eq!(files[0].source_added, 2);
+        assert_eq!(files[0].counts.comment_removed, 1);
+        assert_eq!(files[0].counts.source_removed, 1);
+        assert_eq!(files[0].counts.comment_added, 2);
+        assert_eq!(files[0].counts.blank_added, 1);
+        assert_eq!(files[0].counts.source_added, 2);
     }
 
     #[test]
@@ -251,8 +254,8 @@ mod tests {
         let styles = CommentStyleTable::built_in();
         let files = parse_unified_diff_line_stats(DIFF, &styles);
         assert_eq!(files[1].path, "src/bar.js");
-        assert_eq!(files[1].comment_added, 3);
-        assert_eq!(files[1].source_added, 2);
+        assert_eq!(files[1].counts.comment_added, 3);
+        assert_eq!(files[1].counts.source_added, 2);
     }
 
     #[test]
@@ -272,9 +275,9 @@ mod tests {
         let diff = "diff --git a/data.unknownext b/data.unknownext\n--- a/data.unknownext\n+++ b/data.unknownext\n@@ -0,0 +1,2 @@\n+// not actually a comment here\n+\n";
         let styles = CommentStyleTable::built_in();
         let files = parse_unified_diff_line_stats(diff, &styles);
-        assert_eq!(files[0].source_added, 1);
-        assert_eq!(files[0].comment_added, 0);
-        assert_eq!(files[0].blank_added, 1);
+        assert_eq!(files[0].counts.source_added, 1);
+        assert_eq!(files[0].counts.comment_added, 0);
+        assert_eq!(files[0].counts.blank_added, 1);
     }
 
     #[test]
@@ -303,7 +306,7 @@ mod tests {
         let styles = CommentStyleTable::with_overrides(&overrides);
         let diff = "diff --git a/data.myext b/data.myext\n--- a/data.myext\n+++ b/data.myext\n@@ -0,0 +1,2 @@\n+%% a comment\n+not a comment\n";
         let files = parse_unified_diff_line_stats(diff, &styles);
-        assert_eq!(files[0].comment_added, 1);
-        assert_eq!(files[0].source_added, 1);
+        assert_eq!(files[0].counts.comment_added, 1);
+        assert_eq!(files[0].counts.source_added, 1);
     }
 }

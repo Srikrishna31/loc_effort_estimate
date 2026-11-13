@@ -1,4 +1,6 @@
 use crate::bitbucket::DiffstatFile;
+#[cfg(test)]
+use crate::comments::LineCounts;
 use crate::comments::LineStatsFile;
 use crate::weighted_loc::WeightedLocSummary;
 use anyhow::Result;
@@ -306,12 +308,14 @@ mod tests {
     fn line_stats_file(path: &str) -> LineStatsFile {
         LineStatsFile {
             path: path.to_string(),
-            comment_added: 2,
-            comment_removed: 0,
-            source_added: 5,
-            source_removed: 1,
-            blank_added: 1,
-            blank_removed: 0,
+            counts: LineCounts {
+                comment_added: 2,
+                comment_removed: 0,
+                source_added: 5,
+                source_removed: 1,
+                blank_added: 1,
+                blank_removed: 0,
+            },
         }
     }
 
@@ -335,11 +339,21 @@ mod tests {
         let ls = cached_line_stats(&cache, "ws/repo/1").unwrap();
         assert_eq!(ls.len(), 1);
         assert_eq!(ls[0].path, "a.rs");
-        assert_eq!(ls[0].comment_added, 2);
+        assert_eq!(ls[0].counts.comment_added, 2);
 
         // diffstat files must still be intact after attaching line_stats
         let files = cached_files(&cache, "ws/repo/1").unwrap();
         assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn line_stats_file_json_shape_is_flat_not_nested_under_counts() {
+        // LineStatsFile.counts is #[serde(flatten)]ed specifically so the
+        // on-disk cache format doesn't change shape just because the Rust
+        // struct gained an internal LineCounts sub-struct.
+        let json = serde_json::to_string(&line_stats_file("a.rs")).unwrap();
+        assert!(json.contains("\"comment_added\":2"), "{json}");
+        assert!(!json.contains("\"counts\""), "{json}");
     }
 
     #[test]

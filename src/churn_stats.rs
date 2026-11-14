@@ -85,9 +85,9 @@ pub(crate) fn build_churn_file_rows(
     }
 
     out.sort_by(|a, b| {
-        b.churn_pct
-            .partial_cmp(&a.churn_pct)
-            .unwrap_or(Ordering::Equal)
+        let a_pct = a.churn.as_ref().and_then(|c| c.churn_pct);
+        let b_pct = b.churn.as_ref().and_then(|c| c.churn_pct);
+        b_pct.partial_cmp(&a_pct).unwrap_or(Ordering::Equal)
     });
     out
 }
@@ -167,19 +167,31 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert!(
             rows.iter()
-                .all(|r| matches!(r.row_type, RowType::ChurnFile))
+                .all(|r| matches!(r.identity.row_type, RowType::ChurnFile))
         );
         // Descending by churn_pct: hotspot.py (100%) before existing.py (2%).
-        assert_eq!(rows[0].file_path.as_deref(), Some("src/hotspot.py"));
-        assert_eq!(rows[0].churn_pct, Some(100.0));
-        assert_eq!(rows[0].pre_pr_lines, Some(100));
         assert_eq!(
-            rows[0].pr_url.as_deref(),
+            rows[0].file.as_ref().map(|f| f.path.as_str()),
+            Some("src/hotspot.py")
+        );
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), Some(100.0));
+        assert_eq!(
+            rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines),
+            Some(100)
+        );
+        assert_eq!(
+            rows[0].identity.pr_url.as_deref(),
             Some("https://bitbucket.org/aevainc/eve/pull-requests/101")
         );
-        assert_eq!(rows[1].file_path.as_deref(), Some("src/existing.py"));
-        assert_eq!(rows[1].churn_pct, Some(2.0));
-        assert_eq!(rows[1].pre_pr_lines, Some(700));
+        assert_eq!(
+            rows[1].file.as_ref().map(|f| f.path.as_str()),
+            Some("src/existing.py")
+        );
+        assert_eq!(rows[1].churn.as_ref().and_then(|c| c.churn_pct), Some(2.0));
+        assert_eq!(
+            rows[1].churn.as_ref().and_then(|c| c.pre_pr_lines),
+            Some(700)
+        );
     }
 
     #[test]
@@ -195,8 +207,8 @@ mod tests {
         );
         let rows = build_churn_file_rows(&pr_details, &HashMap::new());
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].pre_pr_lines, Some(0));
-        assert_eq!(rows[0].churn_pct, Some(0.0));
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), Some(0));
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), Some(0.0));
     }
 
     #[test]
@@ -212,8 +224,8 @@ mod tests {
         );
         let rows = build_churn_file_rows(&pr_details, &HashMap::new());
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].pre_pr_lines, Some(0));
-        assert_eq!(rows[0].churn_pct, Some(100.0));
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), Some(0));
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), Some(100.0));
     }
 
     #[test]
@@ -229,8 +241,8 @@ mod tests {
         );
         let rows = build_churn_file_rows(&pr_details, &HashMap::new());
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].pre_pr_lines, None);
-        assert_eq!(rows[0].churn_pct, None);
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), None);
+        assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), None);
     }
 
     #[test]
@@ -249,8 +261,14 @@ mod tests {
         );
         let rows = build_churn_file_rows(&pr_details, &HashMap::new());
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].file_path.as_deref(), Some("src/hotspot.py"));
-        assert_eq!(rows[1].file_path.as_deref(), Some("src/never_fetched.py"));
-        assert_eq!(rows[1].churn_pct, None);
+        assert_eq!(
+            rows[0].file.as_ref().map(|f| f.path.as_str()),
+            Some("src/hotspot.py")
+        );
+        assert_eq!(
+            rows[1].file.as_ref().map(|f| f.path.as_str()),
+            Some("src/never_fetched.py")
+        );
+        assert_eq!(rows[1].churn.as_ref().and_then(|c| c.churn_pct), None);
     }
 }

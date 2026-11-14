@@ -24,20 +24,20 @@ use super::store::{self, PrRecord};
 /// "closed" (`PrState::as_str()`); an `OpenPr` row's is always "open".
 fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
     rows.iter()
-        .filter(|r| matches!(r.row_type, RowType::Pr | RowType::OpenPr))
+        .filter(|r| matches!(r.identity.row_type, RowType::Pr | RowType::OpenPr))
         .filter_map(|r| {
-            let pr_id = r.pr_id?;
+            let pr_id = r.identity.pr_id?;
             Some(PrRecord {
-                repo: r.repo.clone(),
+                repo: r.identity.repo.clone(),
                 pr_id: pr_id as i64,
-                user_name: r.user.clone(),
-                title: r.title.clone().unwrap_or_default(),
-                created_on: r.created_on.clone().unwrap_or_default(),
-                pr_state: r.pr_state.clone().unwrap_or_default(),
-                updated_on: r.merged_on.clone().unwrap_or_default(),
-                pr_url: r.pr_url.clone().unwrap_or_default(),
-                lines_added: r.lines_added,
-                lines_removed: r.lines_removed,
+                user_name: r.identity.user.clone(),
+                title: r.identity.title.clone().unwrap_or_default(),
+                created_on: r.identity.created_on.clone().unwrap_or_default(),
+                pr_state: r.identity.pr_state.clone().unwrap_or_default(),
+                updated_on: r.identity.merged_on.clone().unwrap_or_default(),
+                pr_url: r.identity.pr_url.clone().unwrap_or_default(),
+                lines_added: r.counts.total.added,
+                lines_removed: r.counts.total.removed,
                 scanned_at: scanned_at.to_string(),
             })
         })
@@ -168,7 +168,7 @@ mod tests {
         // guards the filter_map's None-skip path explicitly rather than
         // relying on that invariant holding forever.
         let mut row = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 1, 0), false);
-        row.pr_id = None;
+        row.identity.pr_id = None;
         let records = rows_to_pr_records(&[row], "2026-01-02T00:00:00Z");
         assert!(records.is_empty());
     }

@@ -170,14 +170,17 @@ mod tests {
         let until = to_utc_dt(Some("2026-03-31")).unwrap();
         let rows = build_monthly_trend_rows(&pr_details, None, since, until);
 
-        let months: Vec<&str> = rows.iter().filter_map(|r| r.month.as_deref()).collect();
+        let months: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.monthly_trend.as_ref().map(|m| m.month.as_str()))
+            .collect();
         assert_eq!(months, vec!["2026-01", "2026-02", "2026-03"]);
-        assert_eq!(rows[0].monthly_opened_prs, Some(1));
-        assert_eq!(rows[0].monthly_merged_prs, Some(1));
-        assert_eq!(rows[1].monthly_opened_prs, Some(0));
-        assert_eq!(rows[1].monthly_merged_prs, Some(0));
-        assert_eq!(rows[2].monthly_opened_prs, Some(0));
-        assert_eq!(rows[2].monthly_merged_prs, Some(0));
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().opened_prs, 1);
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().merged_prs, 1);
+        assert_eq!(rows[1].monthly_trend.as_ref().unwrap().opened_prs, 0);
+        assert_eq!(rows[1].monthly_trend.as_ref().unwrap().merged_prs, 0);
+        assert_eq!(rows[2].monthly_trend.as_ref().unwrap().opened_prs, 0);
+        assert_eq!(rows[2].monthly_trend.as_ref().unwrap().merged_prs, 0);
     }
 
     #[test]
@@ -209,12 +212,12 @@ mod tests {
         let rows = build_monthly_trend_rows(&pr_details, None, since, until);
 
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].month.as_deref(), Some("2026-01"));
-        assert_eq!(rows[0].monthly_opened_prs, Some(2));
-        assert_eq!(rows[0].monthly_merged_prs, Some(0));
-        assert_eq!(rows[1].month.as_deref(), Some("2026-02"));
-        assert_eq!(rows[1].monthly_opened_prs, Some(0));
-        assert_eq!(rows[1].monthly_merged_prs, Some(1));
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().month, "2026-01");
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().opened_prs, 2);
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().merged_prs, 0);
+        assert_eq!(rows[1].monthly_trend.as_ref().unwrap().month, "2026-02");
+        assert_eq!(rows[1].monthly_trend.as_ref().unwrap().opened_prs, 0);
+        assert_eq!(rows[1].monthly_trend.as_ref().unwrap().merged_prs, 1);
     }
 
     #[test]
@@ -231,7 +234,10 @@ mod tests {
         );
 
         let rows = build_monthly_trend_rows(&pr_details, None, None, None);
-        let months: Vec<&str> = rows.iter().filter_map(|r| r.month.as_deref()).collect();
+        let months: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.monthly_trend.as_ref().map(|m| m.month.as_str()))
+            .collect();
         assert_eq!(months, vec!["2026-01", "2026-02", "2026-03"]);
     }
 
@@ -265,7 +271,7 @@ mod tests {
         let rows = build_monthly_trend_rows(&pr_details, Some(&open_pr_details), since, until);
 
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].monthly_opened_prs, Some(1));
-        assert_eq!(rows[0].monthly_merged_prs, Some(0));
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().opened_prs, 1);
+        assert_eq!(rows[0].monthly_trend.as_ref().unwrap().merged_prs, 0);
     }
 }

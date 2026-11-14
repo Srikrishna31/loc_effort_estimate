@@ -119,7 +119,10 @@ pub(crate) fn build_module_rows(
     // `rows` at all yet (it was never inserted into `order`, since that
     // only grows as files are classified) -- pre-seed it as a trailing
     // "no activity" row, in config order, after every real row.
-    let seen: HashSet<String> = rows.iter().filter_map(|r| r.module.clone()).collect();
+    let seen: HashSet<String> = rows
+        .iter()
+        .filter_map(|r| r.module.as_ref().map(|m| m.module.clone()))
+        .collect();
     for matcher in matchers {
         if !seen.contains(matcher.name()) {
             rows.push(module_row_no_activity(matcher.name()));
@@ -206,29 +209,30 @@ mod tests {
         let rows = build_module_rows(&pr_details, &matchers);
         assert_eq!(rows.len(), 1);
         let r = &rows[0];
-        assert!(matches!(r.row_type, RowType::Module));
-        assert_eq!(r.module.as_deref(), Some("Comms"));
+        assert!(matches!(r.identity.row_type, RowType::Module));
+        let m = r.module.as_ref().unwrap();
+        assert_eq!(m.module, "Comms");
         // Total ("worked on") now includes the closed PR #2 too.
-        assert_eq!(r.module_prs, Some(3), "closed PR #2 must now be counted");
-        assert_eq!(r.module_file_count, Some(3));
-        assert_eq!(r.lines_added, 114);
-        assert_eq!(r.lines_removed, 102);
-        assert_eq!(r.lines_net, 12);
-        assert_eq!(r.lines_total_change, 216);
+        assert_eq!(m.prs, 3, "closed PR #2 must now be counted");
+        assert_eq!(m.file_count, 3);
+        assert_eq!(r.counts.total.added, 114);
+        assert_eq!(r.counts.total.removed, 102);
+        assert_eq!(r.counts.total.net, 12);
+        assert_eq!(r.counts.total.total_change, 216);
         // Delivered reflects only the two merged PRs (#1, #3).
-        assert_eq!(r.module_delivered_prs, Some(2));
-        assert_eq!(r.module_delivered_file_count, Some(2));
-        assert_eq!(r.module_delivered_lines_added, Some(15));
-        assert_eq!(r.module_delivered_lines_removed, Some(3));
-        assert_eq!(r.module_delivered_lines_net, Some(12));
-        assert_eq!(r.module_delivered_lines_total_change, Some(18));
+        assert_eq!(m.delivered.prs, 2);
+        assert_eq!(m.delivered.file_count, 2);
+        assert_eq!(m.delivered.lines.added, 15);
+        assert_eq!(m.delivered.lines.removed, 3);
+        assert_eq!(m.delivered.lines.net, 12);
+        assert_eq!(m.delivered.lines.total_change, 18);
         // Closed reflects only PR #2.
-        assert_eq!(r.module_closed_prs, Some(1));
-        assert_eq!(r.module_closed_file_count, Some(1));
-        assert_eq!(r.module_closed_lines_added, Some(99));
-        assert_eq!(r.module_closed_lines_removed, Some(99));
-        assert_eq!(r.module_closed_lines_net, Some(0));
-        assert_eq!(r.module_closed_lines_total_change, Some(198));
+        assert_eq!(m.closed.prs, 1);
+        assert_eq!(m.closed.file_count, 1);
+        assert_eq!(m.closed.lines.added, 99);
+        assert_eq!(m.closed.lines.removed, 99);
+        assert_eq!(m.closed.lines.net, 0);
+        assert_eq!(m.closed.lines.total_change, 198);
     }
 
     #[test]
@@ -251,24 +255,25 @@ mod tests {
         let rows = build_module_rows(&pr_details, &matchers);
         assert_eq!(rows.len(), 1);
         let r = &rows[0];
-        assert_eq!(r.module_delivered_prs, Some(1));
-        assert_eq!(r.module_delivered_file_count, Some(1));
-        assert_eq!(r.module_delivered_lines_added, Some(20));
-        assert_eq!(r.module_delivered_lines_removed, Some(5));
-        assert_eq!(r.module_delivered_lines_net, Some(15));
-        assert_eq!(r.module_delivered_lines_total_change, Some(25));
-        assert_eq!(r.module_closed_prs, Some(1));
-        assert_eq!(r.module_closed_file_count, Some(1));
-        assert_eq!(r.module_closed_lines_added, Some(7));
-        assert_eq!(r.module_closed_lines_removed, Some(1));
-        assert_eq!(r.module_closed_lines_net, Some(6));
-        assert_eq!(r.module_closed_lines_total_change, Some(8));
-        assert_eq!(r.module_prs, Some(2));
-        assert_eq!(r.module_file_count, Some(2));
-        assert_eq!(r.lines_added, 27);
-        assert_eq!(r.lines_removed, 6);
-        assert_eq!(r.lines_net, 21);
-        assert_eq!(r.lines_total_change, 33);
+        let m = r.module.as_ref().unwrap();
+        assert_eq!(m.delivered.prs, 1);
+        assert_eq!(m.delivered.file_count, 1);
+        assert_eq!(m.delivered.lines.added, 20);
+        assert_eq!(m.delivered.lines.removed, 5);
+        assert_eq!(m.delivered.lines.net, 15);
+        assert_eq!(m.delivered.lines.total_change, 25);
+        assert_eq!(m.closed.prs, 1);
+        assert_eq!(m.closed.file_count, 1);
+        assert_eq!(m.closed.lines.added, 7);
+        assert_eq!(m.closed.lines.removed, 1);
+        assert_eq!(m.closed.lines.net, 6);
+        assert_eq!(m.closed.lines.total_change, 8);
+        assert_eq!(m.prs, 2);
+        assert_eq!(m.file_count, 2);
+        assert_eq!(r.counts.total.added, 27);
+        assert_eq!(r.counts.total.removed, 6);
+        assert_eq!(r.counts.total.net, 21);
+        assert_eq!(r.counts.total.total_change, 33);
     }
 
     #[test]
@@ -289,11 +294,17 @@ mod tests {
         // "(other)" (real activity) plus a pre-seeded "no activity" row for
         // the configured "Comms" module, which matched zero files here.
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].module.as_deref(), Some("(other)"));
-        assert_eq!(rows[0].lines_added, 7);
-        assert!(!rows[0].module_no_activity);
-        assert_eq!(rows[1].module.as_deref(), Some("Comms"));
-        assert!(rows[1].module_no_activity);
+        assert_eq!(
+            rows[0].module.as_ref().map(|m| m.module.as_str()),
+            Some("(other)")
+        );
+        assert_eq!(rows[0].counts.total.added, 7);
+        assert!(!rows[0].module.as_ref().unwrap().no_activity);
+        assert_eq!(
+            rows[1].module.as_ref().map(|m| m.module.as_str()),
+            Some("Comms")
+        );
+        assert!(rows[1].module.as_ref().unwrap().no_activity);
     }
 
     #[test]
@@ -324,7 +335,10 @@ mod tests {
         );
 
         let rows = build_module_rows(&pr_details, &matchers);
-        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        let names: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.module.as_ref().map(|m| m.module.as_str()))
+            .collect();
         assert_eq!(names, vec!["Diagnostics", "Comms", "(other)"]);
     }
 
@@ -347,8 +361,9 @@ mod tests {
         );
 
         let rows = build_module_rows(&pr_details, &matchers);
-        assert_eq!(rows[0].module_prs, Some(1));
-        assert_eq!(rows[0].module_file_count, Some(2));
+        let m = rows[0].module.as_ref().unwrap();
+        assert_eq!(m.prs, 1);
+        assert_eq!(m.file_count, 2);
     }
 
     #[test]
@@ -372,16 +387,19 @@ mod tests {
         );
 
         let rows = build_module_rows(&pr_details, &matchers);
-        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        let names: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.module.as_ref().map(|m| m.module.as_str()))
+            .collect();
         assert_eq!(names, vec!["Comms", "Util"]);
-        let util = &rows[1];
-        assert!(util.module_no_activity);
-        assert_eq!(util.module_prs, None);
-        assert_eq!(util.module_file_count, None);
-        assert_eq!(util.module_delivered_prs, None);
-        assert_eq!(util.module_delivered_lines_added, None);
-        assert_eq!(util.module_closed_prs, None);
-        assert!(!rows[0].module_no_activity);
+        let util = rows[1].module.as_ref().unwrap();
+        assert!(util.no_activity);
+        assert_eq!(util.prs, 0);
+        assert_eq!(util.file_count, 0);
+        assert_eq!(util.delivered.prs, 0);
+        assert_eq!(util.delivered.lines.added, 0);
+        assert_eq!(util.closed.prs, 0);
+        assert!(!rows[0].module.as_ref().unwrap().no_activity);
     }
 
     #[test]
@@ -405,7 +423,10 @@ mod tests {
         );
 
         let rows = build_module_rows(&pr_details, &matchers);
-        let names: Vec<&str> = rows.iter().filter_map(|r| r.module.as_deref()).collect();
+        let names: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.module.as_ref().map(|m| m.module.as_str()))
+            .collect();
         // "src/misc/util.c" matches neither configured rule, so it falls
         // into "(other)"; both "Comms" and "Util" matched zero files and
         // are pre-seeded as trailing no-activity rows, in config order.
@@ -428,6 +449,6 @@ mod tests {
 
         let rows = build_module_rows(&pr_details, &matchers);
         assert_eq!(rows.len(), 1);
-        assert!(!rows[0].module_no_activity);
+        assert!(!rows[0].module.as_ref().unwrap().no_activity);
     }
 }

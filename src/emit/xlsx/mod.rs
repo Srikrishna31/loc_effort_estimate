@@ -103,15 +103,15 @@ pub(super) fn write_xlsx(
     let has_module_summary = !module_summary_rows(rows).is_empty();
     let has_velocity = rows
         .iter()
-        .any(|r| matches!(r.row_type, RowType::LocVelocity));
+        .any(|r| matches!(r.identity.row_type, RowType::LocVelocity));
     let has_churn = rows
         .iter()
-        .any(|r| matches!(r.row_type, RowType::ChurnFile));
+        .any(|r| matches!(r.identity.row_type, RowType::ChurnFile));
     let has_weighted_breakdown = !weighted_loc_breakdown_rows_for_state(rows, "merged").is_empty()
         || !weighted_loc_breakdown_rows_for_state(rows, "closed").is_empty();
     let has_open = rows.iter().any(|r| {
         matches!(
-            r.row_type,
+            r.identity.row_type,
             RowType::OpenPr
                 | RowType::OpenFile
                 | RowType::OpenSubtotal
@@ -283,7 +283,7 @@ pub(super) fn write_xlsx(
     let mut last_repo: Option<&str> = None;
     for (idx, r) in rows.iter().enumerate() {
         if matches!(
-            r.row_type,
+            r.identity.row_type,
             RowType::Module
                 | RowType::OpenPr
                 | RowType::OpenFile
@@ -299,14 +299,14 @@ pub(super) fn write_xlsx(
         let row = next_sheet_row;
         next_sheet_row += 1;
 
-        match r.row_type {
+        match r.identity.row_type {
             RowType::Pr | RowType::File => {
                 if user_group_start.is_none() {
                     user_group_start = Some(row);
                 }
-                if last_repo != Some(r.repo.as_str()) {
+                if last_repo != Some(r.identity.repo.as_str()) {
                     repo_group_start = Some(row);
-                    last_repo = Some(r.repo.as_str());
+                    last_repo = Some(r.identity.repo.as_str());
                 }
             }
             RowType::Subtotal => {
@@ -328,19 +328,19 @@ pub(super) fn write_xlsx(
             _ => {}
         }
 
-        let merged = if matches!(r.row_type, RowType::Pr) {
-            r.merged_on.as_deref().unwrap_or("")
+        let merged = if matches!(r.identity.row_type, RowType::Pr) {
+            r.identity.merged_on.as_deref().unwrap_or("")
         } else {
             ""
         };
         let merged = &merged[..merged.len().min(10)];
-        let title_or_file = if matches!(r.row_type, RowType::File) {
-            r.file_path.as_deref()
+        let title_or_file = if matches!(r.identity.row_type, RowType::File) {
+            r.file.as_ref().map(|f| f.path.as_str())
         } else {
-            r.title.as_deref()
+            r.identity.title.as_deref()
         };
 
-        let fmt = match r.row_type {
+        let fmt = match r.identity.row_type {
             RowType::Subtotal => Some(&subtotal_fmt),
             RowType::Total => Some(&total_fmt),
             RowType::GrandTotal => Some(&grand_total_fmt),
@@ -360,12 +360,15 @@ pub(super) fn write_xlsx(
             }
         };
 
+        let breakdown = r.counts.breakdown.as_ref();
+        let line_stats = r.counts.line_stats.as_ref();
+
         write_cell_opt_u64(worksheet, row, 0, serials[idx], fmt)?;
-        write_cell_str(worksheet, row, 1, &r.user, fmt)?;
+        write_cell_str(worksheet, row, 1, &r.identity.user, fmt)?;
         // "Title / File" (column 2) is itself the clickable hyperlink
         // straight through to Bitbucket when a PR URL exists, rather than
         // a separate trailing "PR Link"/"PR #" column.
-        match r.pr_url.as_deref() {
+        match r.identity.pr_url.as_deref() {
             Some(url) => {
                 let link = Url::new(url).set_text(title_or_file.unwrap_or(""));
                 worksheet.write_url_with_format(row, 2, link, &link_fmt)?;
@@ -379,60 +382,151 @@ pub(super) fn write_xlsx(
                 worksheet,
                 row,
                 file_status_col,
-                r.file_status.as_deref(),
+                r.file.as_ref().map(|f| f.status.as_str()),
                 fmt,
             )?;
         }
         write_cell_str(worksheet, row, base, merged, fmt)?;
-        write_cell_opt_str(worksheet, row, base + 1, r.pr_state.as_deref(), fmt)?;
-        write_cell_i64(worksheet, row, base + 2, r.lines_added, fmt)?;
-        write_cell_i64(worksheet, row, base + 3, r.lines_removed, fmt)?;
-        write_cell_i64(worksheet, row, base + 4, r.lines_net, fmt)?;
-        write_cell_i64(worksheet, row, base + 5, r.lines_total_change, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 6, r.lines_added_new, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 7, r.lines_removed_new, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 8, r.lines_added_modified, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 9, r.lines_removed_modified, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 10, r.lines_added_test, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 11, r.lines_removed_test, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 12, r.lines_added_production, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 13, r.lines_removed_production, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 14, r.comment_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 15, r.comment_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 16, r.source_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 17, r.source_lines_removed, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 18, r.blank_lines_added, fmt)?;
-        write_cell_opt_i64(worksheet, row, base + 19, r.blank_lines_removed, fmt)?;
+        write_cell_opt_str(
+            worksheet,
+            row,
+            base + 1,
+            r.identity.pr_state.as_deref(),
+            fmt,
+        )?;
+        write_cell_i64(worksheet, row, base + 2, r.counts.total.added, fmt)?;
+        write_cell_i64(worksheet, row, base + 3, r.counts.total.removed, fmt)?;
+        write_cell_i64(worksheet, row, base + 4, r.counts.total.net, fmt)?;
+        write_cell_i64(worksheet, row, base + 5, r.counts.total.total_change, fmt)?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 6,
+            breakdown.map(|b| b.new.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 7,
+            breakdown.map(|b| b.new.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 8,
+            breakdown.map(|b| b.modified.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 9,
+            breakdown.map(|b| b.modified.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 10,
+            breakdown.map(|b| b.test.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 11,
+            breakdown.map(|b| b.test.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 12,
+            breakdown.map(|b| b.production.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 13,
+            breakdown.map(|b| b.production.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 14,
+            line_stats.map(|l| l.comment_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 15,
+            line_stats.map(|l| l.comment_removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 16,
+            line_stats.map(|l| l.source_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 17,
+            line_stats.map(|l| l.source_removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 18,
+            line_stats.map(|l| l.blank_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            worksheet,
+            row,
+            base + 19,
+            line_stats.map(|l| l.blank_removed),
+            fmt,
+        )?;
         if include_weighted_loc {
-            let weighted_fmt = match r.row_type {
+            let weighted_fmt = match r.identity.row_type {
                 RowType::Subtotal => Some(&subtotal_points_fmt),
                 RowType::Total => Some(&total_points_fmt),
                 RowType::GrandTotal => Some(&grand_total_points_fmt),
                 _ => Some(&points_fmt),
             };
+            let weighted_loc = r.weighted_loc.as_ref();
             write_cell_opt_f64(
                 worksheet,
                 row,
                 base + 20,
-                r.weighted_points_added,
+                weighted_loc.and_then(|w| w.points_added),
                 weighted_fmt,
             )?;
             write_cell_opt_f64(
                 worksheet,
                 row,
                 base + 21,
-                r.weighted_points_removed,
+                weighted_loc.and_then(|w| w.points_removed),
                 weighted_fmt,
             )?;
             write_cell_opt_str(
                 worksheet,
                 row,
                 base + 22,
-                r.weighted_loc_status.as_deref(),
+                weighted_loc.map(|w| w.status.as_str()),
                 fmt,
             )?;
         }
-        write_cell_str(worksheet, row, repo_col, &r.repo, fmt)?;
+        write_cell_str(worksheet, row, repo_col, &r.identity.repo, fmt)?;
     }
 
     // Filter dropdowns on the header row -- this table mixes PR/File
@@ -507,13 +601,13 @@ pub(super) fn write_xlsx(
     if charts {
         let totals: Vec<(&str, u64, i64, i64)> = rows
             .iter()
-            .filter(|r| matches!(r.row_type, RowType::Total))
+            .filter(|r| matches!(r.identity.row_type, RowType::Total))
             .map(|r| {
                 (
-                    r.user.as_str(),
-                    r.prs.unwrap_or(0),
-                    r.lines_added,
-                    r.lines_removed,
+                    r.identity.user.as_str(),
+                    r.identity.prs.unwrap_or(0),
+                    r.counts.total.added,
+                    r.counts.total.removed,
                 )
             })
             .collect();
@@ -620,7 +714,7 @@ fn write_open_prs_sheet(
         .iter()
         .filter(|r| {
             matches!(
-                r.row_type,
+                r.identity.row_type,
                 RowType::OpenPr
                     | RowType::OpenFile
                     | RowType::OpenSubtotal
@@ -657,7 +751,7 @@ fn write_open_prs_sheet(
     let mut last_repo: Option<&str> = None;
     for (idx, r) in rows.iter().enumerate() {
         if !matches!(
-            r.row_type,
+            r.identity.row_type,
             RowType::OpenPr
                 | RowType::OpenFile
                 | RowType::OpenSubtotal
@@ -669,14 +763,14 @@ fn write_open_prs_sheet(
         let row = next_sheet_row;
         next_sheet_row += 1;
 
-        match r.row_type {
+        match r.identity.row_type {
             RowType::OpenPr | RowType::OpenFile => {
                 if user_group_start.is_none() {
                     user_group_start = Some(row);
                 }
-                if last_repo != Some(r.repo.as_str()) {
+                if last_repo != Some(r.identity.repo.as_str()) {
                     repo_group_start = Some(row);
-                    last_repo = Some(r.repo.as_str());
+                    last_repo = Some(r.identity.repo.as_str());
                 }
             }
             RowType::OpenSubtotal => {
@@ -698,19 +792,19 @@ fn write_open_prs_sheet(
             _ => {}
         }
 
-        let merged = if matches!(r.row_type, RowType::OpenPr) {
-            r.merged_on.as_deref().unwrap_or("")
+        let merged = if matches!(r.identity.row_type, RowType::OpenPr) {
+            r.identity.merged_on.as_deref().unwrap_or("")
         } else {
             ""
         };
         let merged = &merged[..merged.len().min(10)];
-        let title_or_file = if matches!(r.row_type, RowType::OpenFile) {
-            r.file_path.as_deref()
+        let title_or_file = if matches!(r.identity.row_type, RowType::OpenFile) {
+            r.file.as_ref().map(|f| f.path.as_str())
         } else {
-            r.title.as_deref()
+            r.identity.title.as_deref()
         };
 
-        let fmt = match r.row_type {
+        let fmt = match r.identity.row_type {
             RowType::OpenSubtotal => Some(subtotal_fmt),
             RowType::OpenTotal => Some(total_fmt),
             RowType::OpenGrandTotal => Some(grand_total_fmt),
@@ -719,9 +813,12 @@ fn write_open_prs_sheet(
             _ => unreachable!("filtered to open row types above"),
         };
 
+        let breakdown = r.counts.breakdown.as_ref();
+        let line_stats = r.counts.line_stats.as_ref();
+
         write_cell_opt_u64(sheet, row, 0, serials[idx], fmt)?;
-        write_cell_str(sheet, row, 1, &r.user, fmt)?;
-        match r.pr_url.as_deref() {
+        write_cell_str(sheet, row, 1, &r.identity.user, fmt)?;
+        match r.identity.pr_url.as_deref() {
             Some(url) => {
                 let link = Url::new(url).set_text(title_or_file.unwrap_or(""));
                 sheet.write_url_with_format(row, 2, link, link_fmt)?;
@@ -731,29 +828,101 @@ fn write_open_prs_sheet(
             }
         }
         if include_file_status {
-            write_cell_opt_str(sheet, row, file_status_col, r.file_status.as_deref(), fmt)?;
+            write_cell_opt_str(
+                sheet,
+                row,
+                file_status_col,
+                r.file.as_ref().map(|f| f.status.as_str()),
+                fmt,
+            )?;
         }
         write_cell_str(sheet, row, base, merged, fmt)?;
-        write_cell_opt_str(sheet, row, base + 1, r.pr_state.as_deref(), fmt)?;
-        write_cell_i64(sheet, row, base + 2, r.lines_added, fmt)?;
-        write_cell_i64(sheet, row, base + 3, r.lines_removed, fmt)?;
-        write_cell_i64(sheet, row, base + 4, r.lines_net, fmt)?;
-        write_cell_i64(sheet, row, base + 5, r.lines_total_change, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 6, r.lines_added_new, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 7, r.lines_removed_new, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 8, r.lines_added_modified, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 9, r.lines_removed_modified, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 10, r.lines_added_test, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 11, r.lines_removed_test, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 12, r.lines_added_production, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 13, r.lines_removed_production, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 14, r.comment_lines_added, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 15, r.comment_lines_removed, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 16, r.source_lines_added, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 17, r.source_lines_removed, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 18, r.blank_lines_added, fmt)?;
-        write_cell_opt_i64(sheet, row, base + 19, r.blank_lines_removed, fmt)?;
-        write_cell_str(sheet, row, base + 20, &r.repo, fmt)?;
+        write_cell_opt_str(sheet, row, base + 1, r.identity.pr_state.as_deref(), fmt)?;
+        write_cell_i64(sheet, row, base + 2, r.counts.total.added, fmt)?;
+        write_cell_i64(sheet, row, base + 3, r.counts.total.removed, fmt)?;
+        write_cell_i64(sheet, row, base + 4, r.counts.total.net, fmt)?;
+        write_cell_i64(sheet, row, base + 5, r.counts.total.total_change, fmt)?;
+        write_cell_opt_i64(sheet, row, base + 6, breakdown.map(|b| b.new.added), fmt)?;
+        write_cell_opt_i64(sheet, row, base + 7, breakdown.map(|b| b.new.removed), fmt)?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 8,
+            breakdown.map(|b| b.modified.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 9,
+            breakdown.map(|b| b.modified.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(sheet, row, base + 10, breakdown.map(|b| b.test.added), fmt)?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 11,
+            breakdown.map(|b| b.test.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 12,
+            breakdown.map(|b| b.production.added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 13,
+            breakdown.map(|b| b.production.removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 14,
+            line_stats.map(|l| l.comment_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 15,
+            line_stats.map(|l| l.comment_removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 16,
+            line_stats.map(|l| l.source_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 17,
+            line_stats.map(|l| l.source_removed),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 18,
+            line_stats.map(|l| l.blank_added),
+            fmt,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            row,
+            base + 19,
+            line_stats.map(|l| l.blank_removed),
+            fmt,
+        )?;
+        write_cell_str(sheet, row, base + 20, &r.identity.repo, fmt)?;
     }
 
     let last_data_row = next_sheet_row.saturating_sub(1);
@@ -1027,7 +1196,7 @@ fn write_loc_velocity_sheet(
 ) -> Result<()> {
     let velocity_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .filter(|r| matches!(r.identity.row_type, RowType::LocVelocity))
         .collect();
     if velocity_rows.is_empty() {
         return Ok(());
@@ -1047,18 +1216,24 @@ fn write_loc_velocity_sheet(
     // (same technique `dashboard::xlsx_export` uses).
     let mut buckets: Vec<&str> = Vec::new();
     for r in &velocity_rows {
-        if buckets.last().copied() != r.bucket.as_deref() {
-            if let Some(b) = r.bucket.as_deref() {
+        let bucket = r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str());
+        if buckets.last().copied() != bucket {
+            if let Some(b) = bucket {
                 buckets.push(b);
             }
         }
     }
     let users: Vec<&str> = match velocity_rows.first() {
-        Some(first) => velocity_rows
-            .iter()
-            .take_while(|r| r.bucket == first.bucket)
-            .map(|r| r.user.as_str())
-            .collect(),
+        Some(first) => {
+            let first_bucket = first.loc_velocity.as_ref().map(|lv| lv.bucket.as_str());
+            velocity_rows
+                .iter()
+                .take_while(|r| {
+                    r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == first_bucket
+                })
+                .map(|r| r.identity.user.as_str())
+                .collect()
+        }
         None => Vec::new(),
     };
 
@@ -1073,7 +1248,11 @@ fn write_loc_velocity_sheet(
 
     let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
         .iter()
-        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .filter_map(|r| {
+            r.loc_velocity
+                .as_ref()
+                .map(|lv| ((lv.bucket.as_str(), r.identity.user.as_str()), *r))
+        })
         .collect();
 
     for (row_idx, user) in users.iter().enumerate() {
@@ -1085,10 +1264,16 @@ fn write_loc_velocity_sheet(
                 .get(&(*b, *user))
                 .map(|r| {
                     (
-                        r.bucket_prs_opened.unwrap_or(0),
-                        r.bucket_prs_merged.unwrap_or(0),
-                        r.bucket_lines_added.unwrap_or(0),
-                        r.bucket_lines_removed.unwrap_or(0),
+                        r.loc_velocity.as_ref().map(|lv| lv.prs_opened).unwrap_or(0),
+                        r.loc_velocity.as_ref().map(|lv| lv.prs_merged).unwrap_or(0),
+                        r.loc_velocity
+                            .as_ref()
+                            .map(|lv| lv.lines_added)
+                            .unwrap_or(0),
+                        r.loc_velocity
+                            .as_ref()
+                            .map(|lv| lv.lines_removed)
+                            .unwrap_or(0),
                     )
                 })
                 .unwrap_or((0, 0, 0, 0));
@@ -1164,10 +1349,16 @@ fn write_loc_velocity_sheet(
                     .get(&(*b, *user))
                     .map(|r| {
                         (
-                            r.bucket_prs_opened.unwrap_or(0),
-                            r.bucket_prs_merged.unwrap_or(0),
-                            r.bucket_lines_added.unwrap_or(0),
-                            r.bucket_lines_removed.unwrap_or(0),
+                            r.loc_velocity.as_ref().map(|lv| lv.prs_opened).unwrap_or(0),
+                            r.loc_velocity.as_ref().map(|lv| lv.prs_merged).unwrap_or(0),
+                            r.loc_velocity
+                                .as_ref()
+                                .map(|lv| lv.lines_added)
+                                .unwrap_or(0),
+                            r.loc_velocity
+                                .as_ref()
+                                .map(|lv| lv.lines_removed)
+                                .unwrap_or(0),
                         )
                     })
                     .unwrap_or((0, 0, 0, 0));
@@ -1254,7 +1445,7 @@ fn write_churn_file_sheet(
 ) -> Result<()> {
     let churn_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .filter(|r| matches!(r.identity.row_type, RowType::ChurnFile))
         .collect();
     if churn_rows.is_empty() {
         return Ok(());
@@ -1290,24 +1481,32 @@ fn write_churn_file_sheet(
         // "File" (column 0) is itself the clickable hyperlink straight
         // through to the PR that touched it, same "cell is the link"
         // convention as the "LOC Report" sheet's "Title / File" column.
-        match r.pr_url.as_deref() {
+        let file_path = r.file.as_ref().map(|f| f.path.as_str());
+        match r.identity.pr_url.as_deref() {
             Some(url) => {
-                let link = Url::new(url).set_text(r.file_path.as_deref().unwrap_or(""));
+                let link = Url::new(url).set_text(file_path.unwrap_or(""));
                 sheet.write_url_with_format(row, 0, link, link_fmt)?;
             }
             None => {
-                write_cell_opt_str(sheet, row, 0, r.file_path.as_deref(), None)?;
+                write_cell_opt_str(sheet, row, 0, file_path, None)?;
             }
         }
-        write_cell_opt_f64(sheet, row, 1, r.churn_pct, Some(&churn_pct_fmt))?;
-        write_cell_opt_i64(sheet, row, 2, r.pre_pr_lines, None)?;
-        write_cell_i64(sheet, row, 3, r.lines_added, None)?;
-        write_cell_i64(sheet, row, 4, r.lines_removed, None)?;
-        write_cell_i64(sheet, row, 5, r.lines_total_change, None)?;
-        write_cell_opt_u64(sheet, row, 6, r.pr_id, None)?;
-        write_cell_opt_str(sheet, row, 7, r.pr_state.as_deref(), None)?;
-        write_cell_str(sheet, row, 8, &r.user, None)?;
-        write_cell_str(sheet, row, 9, &r.repo, None)?;
+        let churn = r.churn.as_ref();
+        write_cell_opt_f64(
+            sheet,
+            row,
+            1,
+            churn.and_then(|c| c.churn_pct),
+            Some(&churn_pct_fmt),
+        )?;
+        write_cell_opt_i64(sheet, row, 2, churn.and_then(|c| c.pre_pr_lines), None)?;
+        write_cell_i64(sheet, row, 3, r.counts.total.added, None)?;
+        write_cell_i64(sheet, row, 4, r.counts.total.removed, None)?;
+        write_cell_i64(sheet, row, 5, r.counts.total.total_change, None)?;
+        write_cell_opt_u64(sheet, row, 6, r.identity.pr_id, None)?;
+        write_cell_opt_str(sheet, row, 7, r.identity.pr_state.as_deref(), None)?;
+        write_cell_str(sheet, row, 8, &r.identity.user, None)?;
+        write_cell_str(sheet, row, 9, &r.identity.repo, None)?;
     }
 
     let widths: [f64; 10] = [50.0, 10.0, 13.0, 13.0, 14.0, 14.0, 8.0, 10.0, 18.0, 18.0];
@@ -1544,14 +1743,14 @@ fn write_weighted_loc_breakdown_table(
     for (idx, r) in breakdown_rows.iter().enumerate() {
         let row = header_row_idx + 1 + idx as u32;
         // Callers already filtered to `Some(_)` only.
-        let Some(b) = r.weighted_loc_breakdown else {
+        let Some(b) = r.weighted_loc.as_ref().and_then(|w| w.breakdown) else {
             continue;
         };
-        let title = r.title.as_deref().unwrap_or("");
+        let title = r.identity.title.as_deref().unwrap_or("");
         // "Title" (column 0) is itself the clickable hyperlink straight
         // through to the PR, same "cell is the link" convention as the
         // "High-Churn Files" sheet's "File" column.
-        match r.pr_url.as_deref() {
+        match r.identity.pr_url.as_deref() {
             Some(url) => {
                 let link = Url::new(url).set_text(title);
                 sheet.write_url_with_format(row, 0, link, link_fmt)?;
@@ -1560,7 +1759,7 @@ fn write_weighted_loc_breakdown_table(
                 write_cell_str(sheet, row, 0, title, None)?;
             }
         }
-        write_cell_str(sheet, row, 1, &r.user, None)?;
+        write_cell_str(sheet, row, 1, &r.identity.user, None)?;
         write_cell_opt_f64(
             sheet,
             row,
@@ -1655,7 +1854,7 @@ fn write_weighted_loc_breakdown_table(
             Some(b.rollup.removed_points),
             Some(&points_fmt),
         )?;
-        write_cell_str(sheet, row, 18, &r.repo, None)?;
+        write_cell_str(sheet, row, 18, &r.identity.repo, None)?;
     }
 
     // Data bars on "Added Points"/"Removed Points" -- the two rollup
@@ -1877,22 +2076,57 @@ fn write_delivered_sheet(
     let mut pareto_users: Vec<String> = Vec::new();
     let mut delivered_total_change_vals: Vec<f64> = Vec::new();
     let mut total_effort_change_vals: Vec<f64> = Vec::new();
-    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
-        let delivered_prs = r.delivered_prs.unwrap_or(0);
-        let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
+    for r in rows
+        .iter()
+        .filter(|r| matches!(r.identity.row_type, RowType::Total))
+    {
+        let summary = r.summary.as_ref();
+        let breakdown = r.counts.breakdown.as_ref();
+        let delivered_prs = summary.map(|s| s.delivered.prs).unwrap_or(0);
+        let delivered_lines_added = summary.map(|s| s.delivered.lines.added).unwrap_or(0);
         let avg_delivered_lines_per_pr = if delivered_prs > 0 {
             Some(delivered_lines_added as f64 / delivered_prs as f64)
         } else {
             None
         };
-        write_cell_str(sheet, next_row, 0, &r.user, None)?;
-        write_cell_opt_u64(sheet, next_row, 1, r.delivered_prs, None)?;
-        write_cell_opt_i64(sheet, next_row, 2, r.lines_added_production, None)?;
-        write_cell_opt_i64(sheet, next_row, 3, r.lines_added_test, None)?;
-        write_cell_opt_i64(sheet, next_row, 4, r.delivered_lines_added, None)?;
-        write_cell_opt_i64(sheet, next_row, 5, r.delivered_lines_removed, None)?;
-        write_cell_opt_i64(sheet, next_row, 6, r.delivered_lines_net, None)?;
-        write_cell_opt_i64(sheet, next_row, 7, r.delivered_lines_total_change, None)?;
+        write_cell_str(sheet, next_row, 0, &r.identity.user, None)?;
+        write_cell_opt_u64(sheet, next_row, 1, summary.map(|s| s.delivered.prs), None)?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            2,
+            breakdown.map(|b| b.production.added),
+            None,
+        )?;
+        write_cell_opt_i64(sheet, next_row, 3, breakdown.map(|b| b.test.added), None)?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            4,
+            summary.map(|s| s.delivered.lines.added),
+            None,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            5,
+            summary.map(|s| s.delivered.lines.removed),
+            None,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            6,
+            summary.map(|s| s.delivered.lines.net),
+            None,
+        )?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            7,
+            summary.map(|s| s.delivered.lines.total_change),
+            None,
+        )?;
         write_cell_opt_f64(
             sheet,
             next_row,
@@ -1900,24 +2134,31 @@ fn write_delivered_sheet(
             avg_delivered_lines_per_pr,
             Some(&avg_fmt),
         )?;
-        write_cell_opt_u64(sheet, next_row, 9, r.closed_prs, None)?;
-        write_cell_opt_i64(sheet, next_row, 10, r.lines_added_new, None)?;
-        write_cell_opt_i64(sheet, next_row, 11, r.lines_added_modified, None)?;
-        write_cell_i64(sheet, next_row, 12, r.lines_total_change, None)?;
-        pareto_users.push(r.user.clone());
-        delivered_total_change_vals.push(r.delivered_lines_total_change.unwrap_or(0) as f64);
-        total_effort_change_vals.push(r.lines_total_change as f64);
+        write_cell_opt_u64(sheet, next_row, 9, summary.map(|s| s.closed.prs), None)?;
+        write_cell_opt_i64(sheet, next_row, 10, breakdown.map(|b| b.new.added), None)?;
+        write_cell_opt_i64(
+            sheet,
+            next_row,
+            11,
+            breakdown.map(|b| b.modified.added),
+            None,
+        )?;
+        write_cell_i64(sheet, next_row, 12, r.counts.total.total_change, None)?;
+        pareto_users.push(r.identity.user.clone());
+        delivered_total_change_vals
+            .push(summary.map(|s| s.delivered.lines.total_change).unwrap_or(0) as f64);
+        total_effort_change_vals.push(r.counts.total.total_change as f64);
         grand.0 += delivered_prs;
-        grand.1 += r.lines_added_production.unwrap_or(0);
-        grand.2 += r.lines_added_test.unwrap_or(0);
+        grand.1 += breakdown.map(|b| b.production.added).unwrap_or(0);
+        grand.2 += breakdown.map(|b| b.test.added).unwrap_or(0);
         grand.3 += delivered_lines_added;
-        grand.4 += r.delivered_lines_removed.unwrap_or(0);
-        grand.5 += r.delivered_lines_net.unwrap_or(0);
-        grand.6 += r.delivered_lines_total_change.unwrap_or(0);
-        grand.7 += r.closed_prs.unwrap_or(0);
-        grand.8 += r.lines_added_new.unwrap_or(0);
-        grand.9 += r.lines_added_modified.unwrap_or(0);
-        grand.10 += r.lines_total_change;
+        grand.4 += summary.map(|s| s.delivered.lines.removed).unwrap_or(0);
+        grand.5 += summary.map(|s| s.delivered.lines.net).unwrap_or(0);
+        grand.6 += summary.map(|s| s.delivered.lines.total_change).unwrap_or(0);
+        grand.7 += summary.map(|s| s.closed.prs).unwrap_or(0);
+        grand.8 += breakdown.map(|b| b.new.added).unwrap_or(0);
+        grand.9 += breakdown.map(|b| b.modified.added).unwrap_or(0);
+        grand.10 += r.counts.total.total_change;
         next_row += 1;
     }
     // Capture the per-user row range before writing GRAND TOTAL underneath,

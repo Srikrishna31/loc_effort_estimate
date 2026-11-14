@@ -13,7 +13,7 @@ use std::ops::AddAssign;
 /// this same shape five times over (total/new/modified/test/production),
 /// so it's pulled out once rather than kept as ten parallel flat fields
 /// on each struct.
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
 pub(crate) struct LineDelta {
     pub(crate) added: i64,
     pub(crate) removed: i64,

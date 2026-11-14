@@ -1,9 +1,13 @@
 //! Build a single `Row` for each of the three row shapes: one PR, one file
 //! within a PR (--file-details), or a subtotal/total/grand_total summary.
 use crate::bitbucket::DiffstatFile;
+use crate::comments::LineCounts;
 use crate::pr_state::PrState;
 use crate::rows::{
-    ArtifactBucketPoints, NoveltyBucketPoints, Row, RowType, WeightedLocBreakdown, WlbRollup,
+    ArtifactBucketPoints, BreakdownCounts, ChurnInfo, EffortTotals, FileInfo, LineTotal,
+    LocVelocityInfo, ModuleEffortTotals, ModuleInfo, MonthlyTrendInfo, NoveltyBucketPoints,
+    PrIdentity, Row, RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo,
+    WlbRollup,
 };
 use crate::stats::{PrDetail, Stats};
 use crate::weighted_loc::{Bucket, CategoryTotals, WeightedLocSummary};
@@ -46,95 +50,61 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
 pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_requested: bool) -> Row {
     let ls = pr.line_stats;
     let wl = pr.weighted_loc.as_ref();
-    let weighted_loc_status = match (weighted_loc_requested, wl) {
-        (false, _) => None,
-        (true, None) => Some("unavailable".to_string()),
-        (true, Some(s)) => Some(
-            if s.metadata.completeness.fetch_failed
-                || s.metadata.completeness.diff_truncated
-                || !s
-                    .metadata
-                    .completeness
-                    .snapshot_fetch_failed_paths
-                    .is_empty()
-            {
-                "partial".to_string()
-            } else {
-                "ok".to_string()
-            },
-        ),
-    };
+    let weighted_loc = weighted_loc_requested.then(|| {
+        let status = match wl {
+            None => "unavailable".to_string(),
+            Some(s) => {
+                if s.metadata.completeness.fetch_failed
+                    || s.metadata.completeness.diff_truncated
+                    || !s
+                        .metadata
+                        .completeness
+                        .snapshot_fetch_failed_paths
+                        .is_empty()
+                {
+                    "partial".to_string()
+                } else {
+                    "ok".to_string()
+                }
+            }
+        };
+        WeightedLocInfo {
+            status,
+            points_added: wl.map(|s| s.result.added_points),
+            points_removed: wl.map(|s| s.result.removed_points),
+            breakdown: wl.map(weighted_loc_breakdown),
+        }
+    });
     Row {
-        row_type: RowType::Pr,
-        user: name.to_string(),
-        repo: repo.to_string(),
-        pr_id: Some(pr.id),
-        title: Some(pr.title.clone()),
-        merged_on: Some(pr.merged_on.clone()),
-        created_on: Some(pr.created_on.clone()),
-        pr_state: Some(pr.state.as_str().to_string()),
-        pr_url: Some(pr.url.clone()),
-        file_path: None,
-        file_status: None,
-        prs: None,
-        lines_added: pr.total.added,
-        lines_removed: pr.total.removed,
-        lines_net: pr.total.added - pr.total.removed,
-        lines_total_change: pr.total.added + pr.total.removed,
-        lines_added_new: Some(pr.new.added),
-        lines_removed_new: Some(pr.new.removed),
-        lines_added_modified: Some(pr.modified.added),
-        lines_removed_modified: Some(pr.modified.removed),
-        lines_added_test: Some(pr.test.added),
-        lines_removed_test: Some(pr.test.removed),
-        lines_added_production: Some(pr.production.added),
-        lines_removed_production: Some(pr.production.removed),
-        comment_lines_added: ls.map(|s| s.comment_added),
-        comment_lines_removed: ls.map(|s| s.comment_removed),
-        source_lines_added: ls.map(|s| s.source_added),
-        source_lines_removed: ls.map(|s| s.source_removed),
-        blank_lines_added: ls.map(|s| s.blank_added),
-        blank_lines_removed: ls.map(|s| s.blank_removed),
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
+        identity: PrIdentity {
+            row_type: RowType::Pr,
+            user: name.to_string(),
+            repo: repo.to_string(),
+            pr_id: Some(pr.id),
+            title: Some(pr.title.clone()),
+            created_on: Some(pr.created_on.clone()),
+            merged_on: Some(pr.merged_on.clone()),
+            pr_state: Some(pr.state.as_str().to_string()),
+            pr_url: Some(pr.url.clone()),
+            prs: None,
+        },
+        counts: RowLineCounts {
+            total: LineTotal::new(pr.total.added, pr.total.removed),
+            breakdown: Some(BreakdownCounts {
+                new: pr.new,
+                modified: pr.modified,
+                test: pr.test,
+                production: pr.production,
+            }),
+            line_stats: ls,
+        },
+        summary: None,
+        file: None,
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: wl.map(|s| s.result.added_points),
-        weighted_points_removed: wl.map(|s| s.result.removed_points),
-        weighted_loc_breakdown: wl.map(weighted_loc_breakdown),
-        weighted_loc_status,
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc,
     }
 }
 
@@ -145,10 +115,9 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_request
 /// score weighted-loc (mirrors `file_churn`'s scope rule), so this always
 /// passes `false` regardless of whether `--weighted-loc` was requested.
 pub(crate) fn open_pr_row(name: &str, repo: &str, pr: &PrDetail) -> Row {
-    Row {
-        row_type: RowType::OpenPr,
-        ..pr_row(name, repo, pr, false)
-    }
+    let mut row = pr_row(name, repo, pr, false);
+    row.identity.row_type = RowType::OpenPr;
+    row
 }
 
 pub(crate) fn file_row(
@@ -159,97 +128,52 @@ pub(crate) fn file_row(
     file: &DiffstatFile,
 ) -> Row {
     Row {
-        row_type: RowType::File,
-        user: name.to_string(),
-        repo: repo.to_string(),
-        pr_id: Some(pr_id),
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: Some(pr_state.as_str().to_string()),
-        pr_url: None,
-        file_path: Some(file.path.clone()),
-        file_status: Some(file.status.clone()),
-        prs: None,
-        lines_added: file.lines_added,
-        lines_removed: file.lines_removed,
-        lines_net: file.lines_added - file.lines_removed,
-        lines_total_change: file.lines_added + file.lines_removed,
-        lines_added_new: None,
-        lines_removed_new: None,
-        lines_added_modified: None,
-        lines_removed_modified: None,
-        lines_added_test: None,
-        lines_removed_test: None,
-        lines_added_production: None,
-        lines_removed_production: None,
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
+        identity: PrIdentity {
+            row_type: RowType::File,
+            user: name.to_string(),
+            repo: repo.to_string(),
+            pr_id: Some(pr_id),
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: Some(pr_state.as_str().to_string()),
+            pr_url: None,
+            prs: None,
+        },
+        counts: RowLineCounts {
+            total: LineTotal::new(file.lines_added, file.lines_removed),
+            breakdown: None,
+            line_stats: None,
+        },
+        summary: None,
+        file: Some(FileInfo {
+            path: file.path.clone(),
+            status: file.status.clone(),
+        }),
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: None,
     }
 }
 
 /// Same as `file_row`, but for a file changed within an `OpenPr` row (see
 /// `open_pr_row`), tagged `RowType::OpenFile` instead of `RowType::File`.
 pub(crate) fn open_file_row(name: &str, repo: &str, pr_id: u64, file: &DiffstatFile) -> Row {
-    Row {
-        row_type: RowType::OpenFile,
-        ..file_row(name, repo, pr_id, PrState::Open, file)
-    }
+    let mut row = file_row(name, repo, pr_id, PrState::Open, file);
+    row.identity.row_type = RowType::OpenFile;
+    row
 }
 
 /// One ranked entry in the "High-Churn Files" section (see
 /// `RowType::ChurnFile`/`churn_stats::build_churn_file_rows`). Reuses
-/// every `File`-row field via `file_row` (`lines_added`/`lines_removed`/
-/// `lines_net`/`lines_total_change`/`file_path`/`file_status`/
-/// `pr_state`), but unlike `file_row` also sets `pr_url` to `Some` --
-/// a ranked, cross-PR file list benefits from a direct link back to the
-/// PR that touched it, more than a nested per-PR file row does.
-/// `pre_pr_lines`/`churn_pct` are the caller's already-computed values
-/// (`None`/`None` on a failed fetch; `Some(0)`/`Some(0.0)` for a
+/// every `File`-row field via `file_row` (`counts.total`/`file`/
+/// `identity.pr_state`), but unlike `file_row` also sets `identity.pr_url`
+/// to `Some` -- a ranked, cross-PR file list benefits from a direct link
+/// back to the PR that touched it, more than a nested per-PR file row
+/// does. `pre_pr_lines`/`churn_pct` are the caller's already-computed
+/// values (`None`/`None` on a failed fetch; `Some(0)`/`Some(0.0)` for a
 /// binary/untrackable-rename file -- see `RowType::ChurnFile`).
 pub(crate) fn churn_file_row(
     name: &str,
@@ -261,13 +185,14 @@ pub(crate) fn churn_file_row(
     pre_pr_lines: Option<i64>,
     churn_pct: Option<f64>,
 ) -> Row {
-    Row {
-        row_type: RowType::ChurnFile,
-        pr_url: Some(pr_url.to_string()),
+    let mut row = file_row(name, repo, pr_id, pr_state, file);
+    row.identity.row_type = RowType::ChurnFile;
+    row.identity.pr_url = Some(pr_url.to_string());
+    row.churn = Some(ChurnInfo {
         pre_pr_lines,
         churn_pct,
-        ..file_row(name, repo, pr_id, pr_state, file)
-    }
+    });
+    row
 }
 
 /// Build an open-PR subtotal/total/grand_total row (see
@@ -275,91 +200,49 @@ pub(crate) fn churn_file_row(
 /// `summary_row`, there's no merged/closed split to report here: every
 /// open PR is already one single bucket, so `stats` (the user/repo's
 /// `RepoStats::open`, or an accumulated sum of several) maps straight onto
-/// the headline `prs`/`lines_*` fields and `delivered_*`/`closed_*` stay
-/// `None` throughout.
+/// `counts`/`identity.prs` and `summary` stays `None` throughout.
 pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats: &Stats) -> Row {
     Row {
-        row_type,
-        user: name.to_string(),
-        repo: repo.to_string(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: Some(stats.prs),
-        lines_added: stats.total.added,
-        lines_removed: stats.total.removed,
-        lines_net: stats.total.added - stats.total.removed,
-        lines_total_change: stats.total.added + stats.total.removed,
-        lines_added_new: Some(stats.new.added),
-        lines_removed_new: Some(stats.new.removed),
-        lines_added_modified: Some(stats.modified.added),
-        lines_removed_modified: Some(stats.modified.removed),
-        lines_added_test: Some(stats.test.added),
-        lines_removed_test: Some(stats.test.removed),
-        lines_added_production: Some(stats.production.added),
-        lines_removed_production: Some(stats.production.removed),
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
+        identity: PrIdentity {
+            row_type,
+            user: name.to_string(),
+            repo: repo.to_string(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: Some(stats.prs),
+        },
+        counts: RowLineCounts {
+            total: LineTotal::new(stats.total.added, stats.total.removed),
+            breakdown: Some(BreakdownCounts {
+                new: stats.new,
+                modified: stats.modified,
+                test: stats.test,
+                production: stats.production,
+            }),
+            line_stats: None,
+        },
+        summary: None,
+        file: None,
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: None,
     }
 }
 
-/// Build a subtotal/total/grand_total row. The headline `prs`/`lines_added`/
-/// `lines_removed`/`lines_net`/`lines_total_change` are **total effort**:
-/// merged + closed combined, so declined work is counted in the sum a reader
-/// sees first. `delivered_*` breaks out the merged-only subset (what
-/// actually shipped, i.e. "Delivered (Merged)") and `closed_*` the
-/// closed-only subset; `delivered_*` + `closed_*` always equals the
-/// headline. The new-files/modified-files breakdown and --line-stats detail
-/// stay merged-only (they describe delivered code, not declined attempts).
+/// Build a subtotal/total/grand_total row. `counts.total`/`identity.prs`
+/// are **total effort**: merged + closed combined, so declined work is
+/// counted in the sum a reader sees first. `summary.delivered` breaks out
+/// the merged-only subset (what actually shipped, i.e. "Delivered
+/// (Merged)") and `summary.closed` the closed-only subset; the two always
+/// sum to `counts.total`/`identity.prs`. The new-files/modified-files
+/// breakdown and --line-stats detail stay merged-only (they describe
+/// delivered code, not declined attempts).
 pub(crate) fn summary_row(
     row_type: RowType,
     name: &str,
@@ -373,90 +256,65 @@ pub(crate) fn summary_row(
     let effort_added = merged.total.added + closed.total.added;
     let effort_removed = merged.total.removed + closed.total.removed;
     Row {
-        row_type,
-        user: name.to_string(),
-        repo: repo.to_string(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: Some(effort_prs),
-        lines_added: effort_added,
-        lines_removed: effort_removed,
-        lines_net: effort_added - effort_removed,
-        lines_total_change: effort_added + effort_removed,
-        lines_added_new: Some(merged.new.added),
-        lines_removed_new: Some(merged.new.removed),
-        lines_added_modified: Some(merged.modified.added),
-        lines_removed_modified: Some(merged.modified.removed),
-        lines_added_test: Some(merged.test.added),
-        lines_removed_test: Some(merged.test.removed),
-        lines_added_production: Some(merged.production.added),
-        lines_removed_production: Some(merged.production.removed),
-        comment_lines_added: line_stats.then_some(merged.comment.added),
-        comment_lines_removed: line_stats.then_some(merged.comment.removed),
-        source_lines_added: line_stats.then_some(merged.source.added),
-        source_lines_removed: line_stats.then_some(merged.source.removed),
-        blank_lines_added: line_stats.then_some(merged.blank.added),
-        blank_lines_removed: line_stats.then_some(merged.blank.removed),
-        delivered_prs: Some(merged.prs),
-        delivered_lines_added: Some(merged.total.added),
-        delivered_lines_removed: Some(merged.total.removed),
-        delivered_lines_net: Some(merged.total.added - merged.total.removed),
-        delivered_lines_total_change: Some(merged.total_change()),
-        closed_prs: Some(closed.prs),
-        closed_lines_added: Some(closed.total.added),
-        closed_lines_removed: Some(closed.total.removed),
-        closed_lines_net: Some(closed.total.added - closed.total.removed),
-        closed_lines_total_change: Some(closed.total_change()),
+        identity: PrIdentity {
+            row_type,
+            user: name.to_string(),
+            repo: repo.to_string(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: Some(effort_prs),
+        },
+        counts: RowLineCounts {
+            total: LineTotal::new(effort_added, effort_removed),
+            breakdown: Some(BreakdownCounts {
+                new: merged.new,
+                modified: merged.modified,
+                test: merged.test,
+                production: merged.production,
+            }),
+            line_stats: line_stats.then(|| LineCounts {
+                comment_added: merged.comment.added,
+                comment_removed: merged.comment.removed,
+                source_added: merged.source.added,
+                source_removed: merged.source.removed,
+                blank_added: merged.blank.added,
+                blank_removed: merged.blank.removed,
+            }),
+        },
+        summary: Some(SummaryTotals {
+            delivered: EffortTotals {
+                prs: merged.prs,
+                lines: LineTotal::new(merged.total.added, merged.total.removed),
+            },
+            closed: EffortTotals {
+                prs: closed.prs,
+                lines: LineTotal::new(closed.total.added, closed.total.removed),
+            },
+        }),
+        file: None,
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: weighted_loc.then_some(merged.weighted_points.added),
-        weighted_points_removed: weighted_loc.then_some(merged.weighted_points.removed),
-        weighted_loc_breakdown: None,
-        weighted_loc_status: weighted_loc.then_some("ok".to_string()),
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: weighted_loc.then(|| WeightedLocInfo {
+            status: "ok".to_string(),
+            points_added: Some(merged.weighted_points.added),
+            points_removed: Some(merged.weighted_points.removed),
+            breakdown: None,
+        }),
     }
 }
 
 /// Build one `RowType::Module` row for the optional per-module LOC summary
-/// (see `module_stats::build_module_rows`). `lines_added`/`lines_removed`/
-/// `lines_net`/`lines_total_change`/`module_prs`/`module_file_count` are
-/// this module's combined (delivered + closed) figures across every
-/// matched PR, reusing the same fields every other row type uses for its
-/// headline figures (rather than adding a parallel set just for this row
-/// type) -- carried internally and in CSV/JSON's flat column dump, but
-/// intentionally never shown in the human-facing Module Summary renderers
-/// (table/Markdown/HTML/XLSX), since it's always exactly
-/// `module_delivered_*` + `module_closed_*`, same arithmetic pattern as
-/// `summary_row`'s `effort_*`/`delivered_*`/`closed_*`.
+/// (see `module_stats::build_module_rows`). `module.prs`/`module.
+/// file_count` are this module's combined (delivered + closed) figures
+/// across every matched PR; `module.delivered`/`module.closed` break those
+/// out, same arithmetic pattern as `summary_row`'s `effort_*`/
+/// `delivered`/`closed`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn module_row(
     module: &str,
@@ -474,76 +332,45 @@ pub(crate) fn module_row(
     let total_added = delivered_added + closed_added;
     let total_removed = delivered_removed + closed_removed;
     Row {
-        row_type: RowType::Module,
-        user: String::new(),
-        repo: String::new(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: None,
-        lines_added: total_added,
-        lines_removed: total_removed,
-        lines_net: total_added - total_removed,
-        lines_total_change: total_added + total_removed,
-        lines_added_new: None,
-        lines_removed_new: None,
-        lines_added_modified: None,
-        lines_removed_modified: None,
-        lines_added_test: None,
-        lines_removed_test: None,
-        lines_added_production: None,
-        lines_removed_production: None,
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
-        module: Some(module.to_string()),
-        module_prs: Some(total_prs),
-        module_file_count: Some(total_file_count),
-        module_delivered_prs: Some(delivered_prs),
-        module_delivered_file_count: Some(delivered_file_count),
-        module_delivered_lines_added: Some(delivered_added),
-        module_delivered_lines_removed: Some(delivered_removed),
-        module_delivered_lines_net: Some(delivered_added - delivered_removed),
-        module_delivered_lines_total_change: Some(delivered_added + delivered_removed),
-        module_closed_prs: Some(closed_prs),
-        module_closed_file_count: Some(closed_file_count),
-        module_closed_lines_added: Some(closed_added),
-        module_closed_lines_removed: Some(closed_removed),
-        module_closed_lines_net: Some(closed_added - closed_removed),
-        module_closed_lines_total_change: Some(closed_added + closed_removed),
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        identity: PrIdentity {
+            row_type: RowType::Module,
+            user: String::new(),
+            repo: String::new(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: None,
+        },
+        counts: RowLineCounts {
+            total: LineTotal::new(total_added, total_removed),
+            breakdown: None,
+            line_stats: None,
+        },
+        summary: None,
+        file: None,
+        module: Some(ModuleInfo {
+            module: module.to_string(),
+            prs: total_prs,
+            file_count: total_file_count,
+            delivered: ModuleEffortTotals {
+                prs: delivered_prs,
+                file_count: delivered_file_count,
+                lines: LineTotal::new(delivered_added, delivered_removed),
+            },
+            closed: ModuleEffortTotals {
+                prs: closed_prs,
+                file_count: closed_file_count,
+                lines: LineTotal::new(closed_added, closed_removed),
+            },
+            no_activity: false,
+        }),
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: None,
     }
 }
 
@@ -552,162 +379,76 @@ pub(crate) fn module_row(
 /// scanned data -- pre-seeded by `module_stats::build_module_rows` so
 /// every configured module always appears in the Module Summary output,
 /// rather than silently vanishing when no tracked user happened to touch
-/// it. Every numeric field is `None` (rendered as "N/A", not 0, by every
-/// renderer) and `module_no_activity` is `true`, which renderers also use
-/// to highlight the row in red.
+/// it. `module.no_activity` is `true`, which renderers use to show "N/A"
+/// instead of 0 across every numeric column and highlight the row in red
+/// (see `ModuleInfo`'s own doc) -- `module.prs`/`file_count`/`delivered`/
+/// `closed` are left at their zero defaults, distinguished from a
+/// genuinely-idle real module solely by this flag, never by field
+/// nullness.
 pub(crate) fn module_row_no_activity(module: &str) -> Row {
     Row {
-        row_type: RowType::Module,
-        user: String::new(),
-        repo: String::new(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: None,
-        lines_added: 0,
-        lines_removed: 0,
-        lines_net: 0,
-        lines_total_change: 0,
-        lines_added_new: None,
-        lines_removed_new: None,
-        lines_added_modified: None,
-        lines_removed_modified: None,
-        lines_added_test: None,
-        lines_removed_test: None,
-        lines_added_production: None,
-        lines_removed_production: None,
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
-        module: Some(module.to_string()),
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: true,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        identity: PrIdentity {
+            row_type: RowType::Module,
+            user: String::new(),
+            repo: String::new(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: None,
+        },
+        counts: RowLineCounts::default(),
+        summary: None,
+        file: None,
+        module: Some(ModuleInfo {
+            module: module.to_string(),
+            prs: 0,
+            file_count: 0,
+            delivered: ModuleEffortTotals::default(),
+            closed: ModuleEffortTotals::default(),
+            no_activity: true,
+        }),
+        monthly_trend: None,
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: None,
     }
 }
 
 /// Build one `RowType::MonthlyTrend` row for the "Monthly Trends"
 /// section/sheet (see `monthly_stats::build_monthly_trend_rows`): one
 /// calendar month's opened/merged PR counts, across every tracked
-/// user/repo. Carries no user/repo (like `module_row`); every field other
-/// than `month`/`monthly_opened_prs`/`monthly_merged_prs` is `None`/empty/
-/// zero, since none of them apply to this row type.
+/// user/repo. Carries no user/repo (like `module_row`); every group other
+/// than `monthly_trend` stays `None`/default, since none of them apply to
+/// this row type.
 pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -> Row {
     Row {
-        row_type: RowType::MonthlyTrend,
-        user: String::new(),
-        repo: String::new(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: None,
-        lines_added: 0,
-        lines_removed: 0,
-        lines_net: 0,
-        lines_total_change: 0,
-        lines_added_new: None,
-        lines_removed_new: None,
-        lines_added_modified: None,
-        lines_removed_modified: None,
-        lines_added_test: None,
-        lines_removed_test: None,
-        lines_added_production: None,
-        lines_removed_production: None,
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
+        identity: PrIdentity {
+            row_type: RowType::MonthlyTrend,
+            user: String::new(),
+            repo: String::new(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: None,
+        },
+        counts: RowLineCounts::default(),
+        summary: None,
+        file: None,
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: Some(month.to_string()),
-        monthly_opened_prs: Some(opened_prs),
-        monthly_merged_prs: Some(merged_prs),
-        bucket: None,
-        bucket_lines_added: None,
-        bucket_lines_removed: None,
-        bucket_prs_opened: None,
-        bucket_prs_merged: None,
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        monthly_trend: Some(MonthlyTrendInfo {
+            month: month.to_string(),
+            opened_prs,
+            merged_prs,
+        }),
+        loc_velocity: None,
+        churn: None,
+        weighted_loc: None,
     }
 }
 
@@ -715,9 +456,10 @@ pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -
 /// pivot (see `loc_velocity_stats::build_loc_velocity_rows`): one
 /// (bucket, user) cell's PR counts (opened by `created_on`, merged by
 /// `merged_on`) and merged-only lines added/removed. Unlike
-/// `monthly_trend_row`, `user` is a real author name here (the pivot is
-/// per-user, not a flat total); every other field is `None`/empty/zero,
-/// mirroring `monthly_trend_row`'s "carries nothing else" shape.
+/// `monthly_trend_row`, `identity.user` is a real author name here (the
+/// pivot is per-user, not a flat total); every other group stays
+/// `None`/default, mirroring `monthly_trend_row`'s "carries nothing else"
+/// shape.
 pub(crate) fn loc_velocity_row(
     bucket: &str,
     user: &str,
@@ -727,75 +469,31 @@ pub(crate) fn loc_velocity_row(
     lines_removed: i64,
 ) -> Row {
     Row {
-        row_type: RowType::LocVelocity,
-        user: user.to_string(),
-        repo: String::new(),
-        pr_id: None,
-        title: None,
-        merged_on: None,
-        created_on: None,
-        pr_state: None,
-        pr_url: None,
-        file_path: None,
-        file_status: None,
-        prs: None,
-        lines_added: 0,
-        lines_removed: 0,
-        lines_net: 0,
-        lines_total_change: 0,
-        lines_added_new: None,
-        lines_removed_new: None,
-        lines_added_modified: None,
-        lines_removed_modified: None,
-        lines_added_test: None,
-        lines_removed_test: None,
-        lines_added_production: None,
-        lines_removed_production: None,
-        comment_lines_added: None,
-        comment_lines_removed: None,
-        source_lines_added: None,
-        source_lines_removed: None,
-        blank_lines_added: None,
-        blank_lines_removed: None,
-        delivered_prs: None,
-        delivered_lines_added: None,
-        delivered_lines_removed: None,
-        delivered_lines_net: None,
-        delivered_lines_total_change: None,
-        closed_prs: None,
-        closed_lines_added: None,
-        closed_lines_removed: None,
-        closed_lines_net: None,
-        closed_lines_total_change: None,
+        identity: PrIdentity {
+            row_type: RowType::LocVelocity,
+            user: user.to_string(),
+            repo: String::new(),
+            pr_id: None,
+            title: None,
+            created_on: None,
+            merged_on: None,
+            pr_state: None,
+            pr_url: None,
+            prs: None,
+        },
+        counts: RowLineCounts::default(),
+        summary: None,
+        file: None,
         module: None,
-        module_prs: None,
-        module_file_count: None,
-        module_delivered_prs: None,
-        module_delivered_file_count: None,
-        module_delivered_lines_added: None,
-        module_delivered_lines_removed: None,
-        module_delivered_lines_net: None,
-        module_delivered_lines_total_change: None,
-        module_closed_prs: None,
-        module_closed_file_count: None,
-        module_closed_lines_added: None,
-        module_closed_lines_removed: None,
-        module_closed_lines_net: None,
-        module_closed_lines_total_change: None,
-        module_no_activity: false,
-        month: None,
-        monthly_opened_prs: None,
-        monthly_merged_prs: None,
-        bucket: Some(bucket.to_string()),
-        bucket_lines_added: Some(lines_added),
-        bucket_lines_removed: Some(lines_removed),
-        bucket_prs_opened: Some(prs_opened),
-        bucket_prs_merged: Some(prs_merged),
-        pre_pr_lines: None,
-        churn_pct: None,
-        weighted_points_added: None,
-        weighted_points_removed: None,
-        weighted_loc_breakdown: None,
-        weighted_loc_status: None,
+        monthly_trend: None,
+        loc_velocity: Some(LocVelocityInfo {
+            bucket: bucket.to_string(),
+            lines_added,
+            lines_removed,
+            prs_opened,
+            prs_merged,
+        }),
+        churn: None,
+        weighted_loc: None,
     }
 }

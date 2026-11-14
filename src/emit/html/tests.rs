@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::super::test_fixtures::sample_rows;
 use super::*;
+use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowLineCounts};
 use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 
 #[test]
@@ -119,7 +120,7 @@ fn file_status_column_omitted_without_file_details() {
     use crate::rows::RowType;
     let rows: Vec<Row> = sample_rows()
         .into_iter()
-        .filter(|r| !matches!(r.row_type, RowType::File))
+        .filter(|r| !matches!(r.identity.row_type, RowType::File))
         .collect();
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("<th>File Status</th>"));
@@ -130,22 +131,29 @@ fn file_status_column_omitted_without_file_details() {
 fn html_renders_module_summary_section_when_present() {
     use super::super::test_fixtures::base_row;
     let mut rows = sample_rows();
-    let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
-    m.module_prs = Some(3);
-    m.module_file_count = Some(4);
-    m.lines_added = 47;
-    m.lines_removed = 6;
-    m.lines_net = 41;
-    m.module_delivered_prs = Some(2);
-    m.module_delivered_file_count = Some(3);
-    m.module_delivered_lines_added = Some(40);
-    m.module_delivered_lines_removed = Some(5);
-    m.module_delivered_lines_net = Some(35);
-    m.module_closed_prs = Some(1);
-    m.module_closed_lines_added = Some(7);
-    m.module_closed_lines_removed = Some(1);
-    m.module_closed_lines_net = Some(6);
+    let m = Row {
+        module: Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 0,
+                lines: LineTotal::new(7, 1),
+            },
+            no_activity: false,
+        }),
+        counts: RowLineCounts {
+            total: LineTotal::new(47, 6),
+            ..RowLineCounts::default()
+        },
+        ..base_row(RowType::Module, "")
+    };
     rows.push(m);
 
     let text = render_html(&rows, false, &EffortWeights::default());
@@ -254,7 +262,7 @@ fn html_omits_module_summary_section_when_absent() {
 #[test]
 fn html_escapes_special_characters() {
     let mut rows = sample_rows();
-    rows[0].title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
+    rows[0].identity.title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("<script>alert"));
     assert!(text.contains("&lt;script&gt;"));
@@ -375,7 +383,7 @@ fn html_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     rows.extend(
         sample_loc_velocity_rows()
             .into_iter()
-            .filter(|r| r.bucket.as_deref() == Some("2026-08")),
+            .filter(|r| r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-08")),
     );
 
     let text = render_html(&rows, true, &EffortWeights::default());

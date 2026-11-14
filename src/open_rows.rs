@@ -87,8 +87,8 @@ fn push_open_pr_and_file_rows(
 fn fill_missing_users(rows: &mut Vec<Row>, uuid_to_name: &HashMap<String, String>) {
     let seen_users: HashSet<String> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::OpenTotal))
-        .map(|r| r.user.clone())
+        .filter(|r| matches!(r.identity.row_type, RowType::OpenTotal))
+        .map(|r| r.identity.user.clone())
         .collect();
     for name in uuid_to_name.values() {
         if !seen_users.contains(name.as_str()) {
@@ -108,19 +108,20 @@ fn compute_grand_total(rows: &[Row]) -> Row {
     let mut grand = Stats::default();
     for r in rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::OpenTotal))
+        .filter(|r| matches!(r.identity.row_type, RowType::OpenTotal))
     {
-        grand.prs += r.prs.unwrap_or(0);
-        grand.total.added += r.lines_added;
-        grand.total.removed += r.lines_removed;
-        grand.new.added += r.lines_added_new.unwrap_or(0);
-        grand.new.removed += r.lines_removed_new.unwrap_or(0);
-        grand.modified.added += r.lines_added_modified.unwrap_or(0);
-        grand.modified.removed += r.lines_removed_modified.unwrap_or(0);
-        grand.test.added += r.lines_added_test.unwrap_or(0);
-        grand.test.removed += r.lines_removed_test.unwrap_or(0);
-        grand.production.added += r.lines_added_production.unwrap_or(0);
-        grand.production.removed += r.lines_removed_production.unwrap_or(0);
+        let breakdown = r.counts.breakdown.as_ref();
+        grand.prs += r.identity.prs.unwrap_or(0);
+        grand.total.added += r.counts.total.added;
+        grand.total.removed += r.counts.total.removed;
+        grand.new.added += breakdown.map_or(0, |b| b.new.added);
+        grand.new.removed += breakdown.map_or(0, |b| b.new.removed);
+        grand.modified.added += breakdown.map_or(0, |b| b.modified.added);
+        grand.modified.removed += breakdown.map_or(0, |b| b.modified.removed);
+        grand.test.added += breakdown.map_or(0, |b| b.test.added);
+        grand.test.removed += breakdown.map_or(0, |b| b.test.removed);
+        grand.production.added += breakdown.map_or(0, |b| b.production.added);
+        grand.production.removed += breakdown.map_or(0, |b| b.production.removed);
     }
     open_summary_row(RowType::OpenGrandTotal, "GRAND TOTAL", "TOTAL", &grand)
 }
@@ -177,18 +178,21 @@ mod tests {
             .insert("eve".to_string(), vec![pr_detail(1, 20, 5)]);
 
         let rows = build_open_rows(&uuid_to_name, &results, &mut pr_details, false);
-        assert!(rows.iter().any(|r| matches!(r.row_type, RowType::OpenPr)));
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.identity.row_type, RowType::OpenPr))
+        );
         let total = rows
             .iter()
-            .find(|r| matches!(r.row_type, RowType::OpenTotal))
+            .find(|r| matches!(r.identity.row_type, RowType::OpenTotal))
             .unwrap();
-        assert_eq!(total.prs, Some(1));
-        assert_eq!(total.lines_added, 20);
-        assert_eq!(total.lines_removed, 5);
+        assert_eq!(total.identity.prs, Some(1));
+        assert_eq!(total.counts.total.added, 20);
+        assert_eq!(total.counts.total.removed, 5);
         let grand = rows.last().unwrap();
-        assert!(matches!(grand.row_type, RowType::OpenGrandTotal));
-        assert_eq!(grand.prs, Some(1));
-        assert_eq!(grand.lines_added, 20);
+        assert!(matches!(grand.identity.row_type, RowType::OpenGrandTotal));
+        assert_eq!(grand.identity.prs, Some(1));
+        assert_eq!(grand.counts.total.added, 20);
     }
 
     #[test]
@@ -203,10 +207,10 @@ mod tests {
         let rows = build_open_rows(&uuid_to_name, &results, &mut pr_details, false);
         let totals: Vec<&Row> = rows
             .iter()
-            .filter(|r| matches!(r.row_type, RowType::OpenTotal))
+            .filter(|r| matches!(r.identity.row_type, RowType::OpenTotal))
             .collect();
         assert_eq!(totals.len(), 2);
-        assert!(totals.iter().all(|r| r.prs == Some(0)));
+        assert!(totals.iter().all(|r| r.identity.prs == Some(0)));
     }
 
     #[test]
@@ -237,6 +241,9 @@ mod tests {
             .insert("eve".to_string(), vec![pr]);
 
         let rows = build_open_rows(&uuid_to_name, &results, &mut pr_details, true);
-        assert!(rows.iter().any(|r| matches!(r.row_type, RowType::OpenFile)));
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.identity.row_type, RowType::OpenFile))
+        );
     }
 }

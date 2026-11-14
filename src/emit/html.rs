@@ -29,7 +29,7 @@ use crate::weighted_loc::EffortWeights;
 /// `markdown::is_report_row`'s mirror in this renderer).
 fn is_report_row(r: &Row) -> bool {
     !matches!(
-        r.row_type,
+        r.identity.row_type,
         RowType::Module
             | RowType::MonthlyTrend
             | RowType::LocVelocity
@@ -44,7 +44,7 @@ fn is_report_row(r: &Row) -> bool {
 
 fn is_open_row(r: &Row) -> bool {
     matches!(
-        r.row_type,
+        r.identity.row_type,
         RowType::OpenPr
             | RowType::OpenFile
             | RowType::OpenSubtotal
@@ -480,17 +480,25 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
     for user in &velocity_users {
         let opened: Vec<f64> = velocity_buckets
             .iter()
-            .map(|b| cell(b, user).and_then(|r| r.bucket_prs_opened).unwrap_or(0) as f64)
+            .map(|b| {
+                cell(b, user)
+                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.prs_opened))
+                    .unwrap_or(0) as f64
+            })
             .collect();
         let merged: Vec<f64> = velocity_buckets
             .iter()
-            .map(|b| cell(b, user).and_then(|r| r.bucket_prs_merged).unwrap_or(0) as f64)
+            .map(|b| {
+                cell(b, user)
+                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.prs_merged))
+                    .unwrap_or(0) as f64
+            })
             .collect();
         let added: Vec<f64> = velocity_buckets
             .iter()
             .map(|b| {
                 cell(b, user)
-                    .and_then(|r| r.bucket_lines_added)
+                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.lines_added))
                     .unwrap_or(0) as f64
             })
             .collect();
@@ -498,7 +506,7 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
             .iter()
             .map(|b| {
                 cell(b, user)
-                    .and_then(|r| r.bucket_lines_removed)
+                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.lines_removed))
                     .unwrap_or(0) as f64
             })
             .collect();
@@ -541,13 +549,14 @@ fn loc_velocity_pivot(
 ) {
     let velocity_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .filter(|r| matches!(r.identity.row_type, RowType::LocVelocity))
         .collect();
 
     let mut buckets: Vec<&str> = Vec::new();
     for r in &velocity_rows {
-        if buckets.last().copied() != r.bucket.as_deref() {
-            if let Some(b) = r.bucket.as_deref() {
+        let bucket = r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str());
+        if buckets.last().copied() != bucket {
+            if let Some(b) = bucket {
                 buckets.push(b);
             }
         }
@@ -555,14 +564,21 @@ fn loc_velocity_pivot(
     let users: Vec<&str> = match velocity_rows.first() {
         Some(first) => velocity_rows
             .iter()
-            .take_while(|r| r.bucket == first.bucket)
-            .map(|r| r.user.as_str())
+            .take_while(|r| {
+                r.loc_velocity.as_ref().map(|lv| &lv.bucket)
+                    == first.loc_velocity.as_ref().map(|lv| &lv.bucket)
+            })
+            .map(|r| r.identity.user.as_str())
             .collect(),
         None => Vec::new(),
     };
     let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
         .iter()
-        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .filter_map(|r| {
+            r.loc_velocity
+                .as_ref()
+                .map(|lv| ((lv.bucket.as_str(), r.identity.user.as_str()), *r))
+        })
         .collect();
 
     (buckets, users, cells)
@@ -601,11 +617,12 @@ fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
             let (opened, merged, added, removed) = cells
                 .get(&(*b, *user))
                 .map(|r| {
+                    let lv = r.loc_velocity.as_ref();
                     (
-                        r.bucket_prs_opened.unwrap_or(0),
-                        r.bucket_prs_merged.unwrap_or(0),
-                        r.bucket_lines_added.unwrap_or(0),
-                        r.bucket_lines_removed.unwrap_or(0),
+                        lv.map(|lv| lv.prs_opened).unwrap_or(0),
+                        lv.map(|lv| lv.prs_merged).unwrap_or(0),
+                        lv.map(|lv| lv.lines_added).unwrap_or(0),
+                        lv.map(|lv| lv.lines_removed).unwrap_or(0),
                     )
                 })
                 .unwrap_or((0, 0, 0, 0));
@@ -634,7 +651,7 @@ fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
 fn render_churn_html(rows: &[Row]) -> String {
     let churn_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .filter(|r| matches!(r.identity.row_type, RowType::ChurnFile))
         .collect();
     if churn_rows.is_empty() {
         return String::new();
@@ -650,30 +667,34 @@ fn render_churn_html(rows: &[Row]) -> String {
     );
     for r in &churn_rows {
         let churn_pct = r
-            .churn_pct
+            .churn
+            .as_ref()
+            .and_then(|c| c.churn_pct)
             .map(|p| format!("{p:.2}%"))
             .unwrap_or_else(|| "N/A".to_string());
         let pre_pr_lines = r
-            .pre_pr_lines
+            .churn
+            .as_ref()
+            .and_then(|c| c.pre_pr_lines)
             .map(|v| v.to_string())
             .unwrap_or_else(|| "N/A".to_string());
-        let file_cell = match r.pr_url.as_deref() {
+        let file_cell = match r.identity.pr_url.as_deref() {
             Some(url) => format!(
                 "<a class=\"pr-link\" href=\"{}\">{}</a>",
                 html_escape(url),
-                html_escape(r.file_path.as_deref().unwrap_or(""))
+                html_escape(r.file.as_ref().map(|f| f.path.as_str()).unwrap_or(""))
             ),
-            None => html_escape(r.file_path.as_deref().unwrap_or("")),
+            None => html_escape(r.file.as_ref().map(|f| f.path.as_str()).unwrap_or("")),
         };
         out.push_str(&format!(
             "<tr><td>{file_cell}</td><td>{churn_pct}</td><td>{pre_pr_lines}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
-            r.lines_added,
-            r.lines_removed,
-            r.lines_total_change,
-            r.pr_id.unwrap_or(0),
-            html_escape(r.pr_state.as_deref().unwrap_or("")),
-            html_escape(&r.user),
-            html_escape(&r.repo),
+            r.counts.total.added,
+            r.counts.total.removed,
+            r.counts.total.total_change,
+            r.identity.pr_id.unwrap_or(0),
+            html_escape(r.identity.pr_state.as_deref().unwrap_or("")),
+            html_escape(&r.identity.user),
+            html_escape(&r.identity.repo),
         ));
     }
     out.push_str("</tbody>\n</table>\n");
@@ -712,11 +733,11 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     );
     for r in breakdown_rows {
         // Callers already filtered to `Some(_)` only.
-        let Some(b) = r.weighted_loc_breakdown else {
+        let Some(b) = r.weighted_loc.as_ref().and_then(|w| w.breakdown.as_ref()) else {
             continue;
         };
-        let title = r.title.as_deref().unwrap_or("");
-        let title_cell = match r.pr_url.as_deref() {
+        let title = r.identity.title.as_deref().unwrap_or("");
+        let title_cell = match r.identity.pr_url.as_deref() {
             Some(url) => format!(
                 "<a class=\"pr-link\" href=\"{}\">{}</a>",
                 html_escape(url),
@@ -726,7 +747,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         };
         out.push_str(&format!(
             "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
-            html_escape(&r.user),
+            html_escape(&r.identity.user),
             b.artifact.production_points,
             b.artifact.test_points,
             b.novelty.formatting_points,
@@ -745,7 +766,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             b.artifact.traceability_points,
             b.rollup.added_points,
             b.rollup.removed_points,
-            html_escape(&r.repo),
+            html_escape(&r.identity.repo),
         ));
     }
     let g = weighted_loc_breakdown_grand_total(breakdown_rows);
@@ -1139,7 +1160,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
         .zip(serials.iter())
         .filter(|(r, _)| is_report_row(r))
     {
-        let class_attr = row_style_class(r.row_type)
+        let class_attr = row_style_class(r.identity.row_type)
             .map(|c| format!(" class=\"{c}\""))
             .unwrap_or_default();
         out.push_str(&format!("<tr{class_attr}>"));
@@ -1188,7 +1209,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
             .zip(serials.iter())
             .filter(|(r, _)| is_open_row(r))
         {
-            let class_attr = row_style_class(r.row_type)
+            let class_attr = row_style_class(r.identity.row_type)
                 .map(|c| format!(" class=\"{c}\""))
                 .unwrap_or_default();
             out.push_str(&format!("<tr{class_attr}>"));

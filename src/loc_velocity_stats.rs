@@ -290,23 +290,34 @@ mod tests {
         let rows = build_loc_velocity_rows(&pr_details, None, &uuid_to_name, Bucket::Month);
         // 3 months (Jan, Feb, Mar) x 2 users = 6 rows, bucket-major.
         assert_eq!(rows.len(), 6);
-        assert!(rows.iter().all(|r| r.row_type == RowType::LocVelocity));
+        assert!(
+            rows.iter()
+                .all(|r| r.identity.row_type == RowType::LocVelocity)
+        );
         let feb_alice = rows
             .iter()
-            .find(|r| r.bucket.as_deref() == Some("2026-02") && r.user == "Alice")
+            .find(|r| {
+                r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-02")
+                    && r.identity.user == "Alice"
+            })
             .unwrap();
-        assert_eq!(feb_alice.bucket_prs_opened, Some(0));
-        assert_eq!(feb_alice.bucket_prs_merged, Some(0));
-        assert_eq!(feb_alice.bucket_lines_added, Some(0));
-        assert_eq!(feb_alice.bucket_lines_removed, Some(0));
+        let feb_lv = feb_alice.loc_velocity.as_ref().unwrap();
+        assert_eq!(feb_lv.prs_opened, 0);
+        assert_eq!(feb_lv.prs_merged, 0);
+        assert_eq!(feb_lv.lines_added, 0);
+        assert_eq!(feb_lv.lines_removed, 0);
         let jan_alice = rows
             .iter()
-            .find(|r| r.bucket.as_deref() == Some("2026-01") && r.user == "Alice")
+            .find(|r| {
+                r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-01")
+                    && r.identity.user == "Alice"
+            })
             .unwrap();
-        assert_eq!(jan_alice.bucket_prs_opened, Some(1));
-        assert_eq!(jan_alice.bucket_prs_merged, Some(1));
-        assert_eq!(jan_alice.bucket_lines_added, Some(100));
-        assert_eq!(jan_alice.bucket_lines_removed, Some(10));
+        let jan_lv = jan_alice.loc_velocity.as_ref().unwrap();
+        assert_eq!(jan_lv.prs_opened, 1);
+        assert_eq!(jan_lv.prs_merged, 1);
+        assert_eq!(jan_lv.lines_added, 100);
+        assert_eq!(jan_lv.lines_removed, 10);
     }
 
     #[test]
@@ -328,10 +339,11 @@ mod tests {
 
         let rows = build_loc_velocity_rows(&pr_details, None, &uuid_to_name, Bucket::Month);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].bucket_prs_opened, Some(1));
-        assert_eq!(rows[0].bucket_prs_merged, Some(0));
-        assert_eq!(rows[0].bucket_lines_added, Some(0));
-        assert_eq!(rows[0].bucket_lines_removed, Some(0));
+        let lv = rows[0].loc_velocity.as_ref().unwrap();
+        assert_eq!(lv.prs_opened, 1);
+        assert_eq!(lv.prs_merged, 0);
+        assert_eq!(lv.lines_added, 0);
+        assert_eq!(lv.lines_removed, 0);
     }
 
     #[test]
@@ -355,18 +367,20 @@ mod tests {
         assert_eq!(rows.len(), 2);
         let jan = rows
             .iter()
-            .find(|r| r.bucket.as_deref() == Some("2026-01"))
+            .find(|r| r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-01"))
             .unwrap();
-        assert_eq!(jan.bucket_prs_opened, Some(1));
-        assert_eq!(jan.bucket_prs_merged, Some(0));
-        assert_eq!(jan.bucket_lines_added, Some(0));
+        let jan_lv = jan.loc_velocity.as_ref().unwrap();
+        assert_eq!(jan_lv.prs_opened, 1);
+        assert_eq!(jan_lv.prs_merged, 0);
+        assert_eq!(jan_lv.lines_added, 0);
         let feb = rows
             .iter()
-            .find(|r| r.bucket.as_deref() == Some("2026-02"))
+            .find(|r| r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-02"))
             .unwrap();
-        assert_eq!(feb.bucket_prs_opened, Some(0));
-        assert_eq!(feb.bucket_prs_merged, Some(1));
-        assert_eq!(feb.bucket_lines_added, Some(30));
+        let feb_lv = feb.loc_velocity.as_ref().unwrap();
+        assert_eq!(feb_lv.prs_opened, 0);
+        assert_eq!(feb_lv.prs_merged, 1);
+        assert_eq!(feb_lv.lines_added, 30);
     }
 
     #[test]
@@ -394,9 +408,10 @@ mod tests {
             Bucket::Month,
         );
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].bucket.as_deref(), Some("2026-01"));
-        assert_eq!(rows[0].bucket_prs_opened, Some(1));
-        assert_eq!(rows[0].bucket_prs_merged, Some(0));
+        let lv = rows[0].loc_velocity.as_ref().unwrap();
+        assert_eq!(lv.bucket, "2026-01");
+        assert_eq!(lv.prs_opened, 1);
+        assert_eq!(lv.prs_merged, 0);
     }
 
     #[test]
@@ -418,8 +433,9 @@ mod tests {
 
         let rows = build_loc_velocity_rows(&pr_details, None, &uuid_to_name, Bucket::Week);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].bucket.as_deref(), Some("2026-W02"));
-        assert_eq!(rows[0].bucket_prs_opened, Some(1));
-        assert_eq!(rows[0].bucket_prs_merged, Some(1));
+        let lv = rows[0].loc_velocity.as_ref().unwrap();
+        assert_eq!(lv.bucket, "2026-W02");
+        assert_eq!(lv.prs_opened, 1);
+        assert_eq!(lv.prs_merged, 1);
     }
 }

@@ -111,8 +111,8 @@ fn fill_missing_users(
 ) {
     let seen_users: HashSet<String> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::Total))
-        .map(|r| r.user.clone())
+        .filter(|r| matches!(r.identity.row_type, RowType::Total))
+        .map(|r| r.identity.user.clone())
         .collect();
     for name in uuid_to_name.values() {
         if !seen_users.contains(name.as_str()) {
@@ -131,37 +131,45 @@ fn fill_missing_users(
 
 /// Sums every user's "total" row into one final row, so the report always
 /// ends with a single across-all-users figure. Pulled from
-/// `delivered_*`/`closed_*` (not the headline fields, which are already
-/// merged+closed combined) to avoid double-counting closed work.
+/// `summary.delivered`/`summary.closed` (not `counts.total`, which is
+/// already merged+closed combined) to avoid double-counting closed work.
 fn compute_grand_total(rows: &[Row], line_stats: bool, weighted_loc: bool) -> Row {
     let mut grand_merged = Stats::default();
     let mut grand_closed = Stats::default();
-    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
-        grand_merged.prs += r.delivered_prs.unwrap_or(0);
-        grand_merged.total.added += r.delivered_lines_added.unwrap_or(0);
-        grand_merged.total.removed += r.delivered_lines_removed.unwrap_or(0);
-        grand_merged.new.added += r.lines_added_new.unwrap_or(0);
-        grand_merged.new.removed += r.lines_removed_new.unwrap_or(0);
-        grand_merged.modified.added += r.lines_added_modified.unwrap_or(0);
-        grand_merged.modified.removed += r.lines_removed_modified.unwrap_or(0);
-        grand_merged.test.added += r.lines_added_test.unwrap_or(0);
-        grand_merged.test.removed += r.lines_removed_test.unwrap_or(0);
-        grand_merged.production.added += r.lines_added_production.unwrap_or(0);
-        grand_merged.production.removed += r.lines_removed_production.unwrap_or(0);
+    for r in rows
+        .iter()
+        .filter(|r| matches!(r.identity.row_type, RowType::Total))
+    {
+        let summary = r.summary.as_ref();
+        let breakdown = r.counts.breakdown.as_ref();
+        grand_merged.prs += summary.map_or(0, |s| s.delivered.prs);
+        grand_merged.total.added += summary.map_or(0, |s| s.delivered.lines.added);
+        grand_merged.total.removed += summary.map_or(0, |s| s.delivered.lines.removed);
+        grand_merged.new.added += breakdown.map_or(0, |b| b.new.added);
+        grand_merged.new.removed += breakdown.map_or(0, |b| b.new.removed);
+        grand_merged.modified.added += breakdown.map_or(0, |b| b.modified.added);
+        grand_merged.modified.removed += breakdown.map_or(0, |b| b.modified.removed);
+        grand_merged.test.added += breakdown.map_or(0, |b| b.test.added);
+        grand_merged.test.removed += breakdown.map_or(0, |b| b.test.removed);
+        grand_merged.production.added += breakdown.map_or(0, |b| b.production.added);
+        grand_merged.production.removed += breakdown.map_or(0, |b| b.production.removed);
         if line_stats {
-            grand_merged.comment.added += r.comment_lines_added.unwrap_or(0);
-            grand_merged.comment.removed += r.comment_lines_removed.unwrap_or(0);
-            grand_merged.source.added += r.source_lines_added.unwrap_or(0);
-            grand_merged.source.removed += r.source_lines_removed.unwrap_or(0);
-            grand_merged.blank.added += r.blank_lines_added.unwrap_or(0);
-            grand_merged.blank.removed += r.blank_lines_removed.unwrap_or(0);
+            let ls = r.counts.line_stats.as_ref();
+            grand_merged.comment.added += ls.map_or(0, |s| s.comment_added);
+            grand_merged.comment.removed += ls.map_or(0, |s| s.comment_removed);
+            grand_merged.source.added += ls.map_or(0, |s| s.source_added);
+            grand_merged.source.removed += ls.map_or(0, |s| s.source_removed);
+            grand_merged.blank.added += ls.map_or(0, |s| s.blank_added);
+            grand_merged.blank.removed += ls.map_or(0, |s| s.blank_removed);
         }
-        grand_closed.prs += r.closed_prs.unwrap_or(0);
-        grand_closed.total.added += r.closed_lines_added.unwrap_or(0);
-        grand_closed.total.removed += r.closed_lines_removed.unwrap_or(0);
+        grand_closed.prs += summary.map_or(0, |s| s.closed.prs);
+        grand_closed.total.added += summary.map_or(0, |s| s.closed.lines.added);
+        grand_closed.total.removed += summary.map_or(0, |s| s.closed.lines.removed);
         if weighted_loc {
-            grand_merged.weighted_points.added += r.weighted_points_added.unwrap_or(0.0);
-            grand_merged.weighted_points.removed += r.weighted_points_removed.unwrap_or(0.0);
+            let wl = r.weighted_loc.as_ref();
+            grand_merged.weighted_points.added += wl.and_then(|w| w.points_added).unwrap_or(0.0);
+            grand_merged.weighted_points.removed +=
+                wl.and_then(|w| w.points_removed).unwrap_or(0.0);
         }
     }
     summary_row(
@@ -215,11 +223,9 @@ mod tests {
     }
 
     /// Regression test for a grand-total bug: `compute_grand_total` summed
-    /// `added_new`/`removed_new`/`added_modified`/`removed_modified` from
-    /// every user's TOTAL row, but forgot `added_test`/`removed_test`/
-    /// `added_production`/`removed_production`, so those four columns
-    /// always showed 0 on the GRAND TOTAL row regardless of the per-user
-    /// totals above it.
+    /// `new`/`modified` from every user's TOTAL row, but forgot
+    /// `test`/`production`, so those two breakdowns always showed 0 on
+    /// the GRAND TOTAL row regardless of the per-user totals above it.
     #[test]
     fn grand_total_sums_test_and_production_columns() {
         let mut uuid_to_name = HashMap::new();
@@ -272,28 +278,21 @@ mod tests {
             false,
         );
         let grand = rows.last().unwrap();
-        assert!(matches!(grand.row_type, RowType::GrandTotal));
-        assert_eq!(grand.lines_added_test, Some(50), "30 (Alice) + 20 (Bob)");
-        assert_eq!(grand.lines_removed_test, Some(5), "3 (Alice) + 2 (Bob)");
-        assert_eq!(
-            grand.lines_added_production,
-            Some(100),
-            "70 (Alice) + 30 (Bob)"
-        );
-        assert_eq!(
-            grand.lines_removed_production,
-            Some(10),
-            "7 (Alice) + 3 (Bob)"
-        );
+        assert!(matches!(grand.identity.row_type, RowType::GrandTotal));
+        let breakdown = grand.counts.breakdown.as_ref().unwrap();
+        assert_eq!(breakdown.test.added, 50, "30 (Alice) + 20 (Bob)");
+        assert_eq!(breakdown.test.removed, 5, "3 (Alice) + 2 (Bob)");
+        assert_eq!(breakdown.production.added, 100, "70 (Alice) + 30 (Bob)");
+        assert_eq!(breakdown.production.removed, 10, "7 (Alice) + 3 (Bob)");
         // Cross-check: test + production must equal the plain added/removed
         // total on every row, including GRAND TOTAL.
         assert_eq!(
-            grand.lines_added_test.unwrap() + grand.lines_added_production.unwrap(),
-            grand.lines_added
+            breakdown.test.added + breakdown.production.added,
+            grand.counts.total.added
         );
         assert_eq!(
-            grand.lines_removed_test.unwrap() + grand.lines_removed_production.unwrap(),
-            grand.lines_removed
+            breakdown.test.removed + breakdown.production.removed,
+            grand.counts.total.removed
         );
     }
 }

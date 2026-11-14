@@ -344,7 +344,7 @@ mod tests {
             .iter()
             .filter(|r| {
                 matches!(
-                    r.row_type,
+                    r.identity.row_type,
                     crate::rows::RowType::Pr | crate::rows::RowType::OpenPr
                 )
             })
@@ -353,12 +353,12 @@ mod tests {
         assert!(
             pr_rows
                 .iter()
-                .any(|r| r.pr_id == Some(1) && r.lines_added == 20)
+                .any(|r| r.identity.pr_id == Some(1) && r.counts.total.added == 20)
         );
         assert!(
             pr_rows
                 .iter()
-                .any(|r| r.pr_id == Some(2) && r.lines_added == 5)
+                .any(|r| r.identity.pr_id == Some(2) && r.counts.total.added == 5)
         );
     }
 

@@ -84,10 +84,10 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
         // MonthlyTrend, are a pivot *table* on the dashboard side (no
         // chart), so CSV parity means keeping them -- see `bucket`/
         // `bucket_lines_added`/`bucket_lines_removed` below.
-        if matches!(r.row_type, RowType::MonthlyTrend) {
+        if matches!(r.identity.row_type, RowType::MonthlyTrend) {
             continue;
         }
-        let row_type = match r.row_type {
+        let row_type = match r.identity.row_type {
             RowType::Pr => "pr",
             RowType::File => "file",
             RowType::Subtotal => "subtotal",
@@ -103,74 +103,90 @@ pub(super) fn render_csv(rows: &[Row]) -> Result<String> {
             RowType::LocVelocity => "loc_velocity",
             RowType::ChurnFile => "churn_file",
         };
+        let breakdown = r.counts.breakdown.as_ref();
+        let line_stats = r.counts.line_stats.as_ref();
+        let delivered = r.summary.as_ref().map(|s| &s.delivered);
+        let closed = r.summary.as_ref().map(|s| &s.closed);
+        let module = r.module.as_ref();
+        let monthly_trend = r.monthly_trend.as_ref();
+        let loc_velocity = r.loc_velocity.as_ref();
+        let churn = r.churn.as_ref();
+        let weighted_loc = r.weighted_loc.as_ref();
         wtr.write_record([
             row_type.to_string(),
-            r.user.clone(),
-            r.repo.clone(),
-            r.pr_id.map(|v| v.to_string()).unwrap_or_default(),
-            r.title.clone().unwrap_or_default(),
-            r.merged_on.clone().unwrap_or_default(),
-            r.pr_state.clone().unwrap_or_default(),
-            r.pr_url.clone().unwrap_or_default(),
-            r.file_path.clone().unwrap_or_default(),
-            r.file_status.clone().unwrap_or_default(),
-            r.prs.map(|v| v.to_string()).unwrap_or_default(),
-            r.lines_added.to_string(),
-            r.lines_removed.to_string(),
-            r.lines_net.to_string(),
-            r.lines_total_change.to_string(),
-            opt_i64(r.lines_added_new),
-            opt_i64(r.lines_removed_new),
-            opt_i64(r.lines_added_modified),
-            opt_i64(r.lines_removed_modified),
-            opt_i64(r.lines_added_test),
-            opt_i64(r.lines_removed_test),
-            opt_i64(r.lines_added_production),
-            opt_i64(r.lines_removed_production),
-            opt_i64(r.comment_lines_added),
-            opt_i64(r.comment_lines_removed),
-            opt_i64(r.source_lines_added),
-            opt_i64(r.source_lines_removed),
-            opt_i64(r.blank_lines_added),
-            opt_i64(r.blank_lines_removed),
-            opt_u64(r.delivered_prs),
-            opt_i64(r.delivered_lines_added),
-            opt_i64(r.delivered_lines_removed),
-            opt_i64(r.delivered_lines_net),
-            opt_i64(r.delivered_lines_total_change),
-            opt_u64(r.closed_prs),
-            opt_i64(r.closed_lines_added),
-            opt_i64(r.closed_lines_removed),
-            opt_i64(r.closed_lines_net),
-            opt_i64(r.closed_lines_total_change),
-            r.module.clone().unwrap_or_default(),
-            opt_u64(r.module_prs),
-            opt_u64(r.module_file_count),
-            opt_u64(r.module_delivered_prs),
-            opt_u64(r.module_delivered_file_count),
-            opt_i64(r.module_delivered_lines_added),
-            opt_i64(r.module_delivered_lines_removed),
-            opt_i64(r.module_delivered_lines_net),
-            opt_i64(r.module_delivered_lines_total_change),
-            opt_u64(r.module_closed_prs),
-            opt_u64(r.module_closed_file_count),
-            opt_i64(r.module_closed_lines_added),
-            opt_i64(r.module_closed_lines_removed),
-            opt_i64(r.module_closed_lines_net),
-            opt_i64(r.module_closed_lines_total_change),
-            r.month.clone().unwrap_or_default(),
-            opt_u64(r.monthly_opened_prs),
-            opt_u64(r.monthly_merged_prs),
-            r.bucket.clone().unwrap_or_default(),
-            opt_i64(r.bucket_lines_added),
-            opt_i64(r.bucket_lines_removed),
-            opt_i64(r.bucket_prs_opened),
-            opt_i64(r.bucket_prs_merged),
-            opt_i64(r.pre_pr_lines),
-            opt_f64(r.churn_pct),
-            opt_f64(r.weighted_points_added),
-            opt_f64(r.weighted_points_removed),
-            r.weighted_loc_status.clone().unwrap_or_default(),
+            r.identity.user.clone(),
+            r.identity.repo.clone(),
+            r.identity.pr_id.map(|v| v.to_string()).unwrap_or_default(),
+            r.identity.title.clone().unwrap_or_default(),
+            r.identity.merged_on.clone().unwrap_or_default(),
+            r.identity.pr_state.clone().unwrap_or_default(),
+            r.identity.pr_url.clone().unwrap_or_default(),
+            r.file.as_ref().map(|f| f.path.clone()).unwrap_or_default(),
+            r.file
+                .as_ref()
+                .map(|f| f.status.clone())
+                .unwrap_or_default(),
+            r.identity.prs.map(|v| v.to_string()).unwrap_or_default(),
+            r.counts.total.added.to_string(),
+            r.counts.total.removed.to_string(),
+            r.counts.total.net.to_string(),
+            r.counts.total.total_change.to_string(),
+            opt_i64(breakdown.map(|b| b.new.added)),
+            opt_i64(breakdown.map(|b| b.new.removed)),
+            opt_i64(breakdown.map(|b| b.modified.added)),
+            opt_i64(breakdown.map(|b| b.modified.removed)),
+            opt_i64(breakdown.map(|b| b.test.added)),
+            opt_i64(breakdown.map(|b| b.test.removed)),
+            opt_i64(breakdown.map(|b| b.production.added)),
+            opt_i64(breakdown.map(|b| b.production.removed)),
+            opt_i64(line_stats.map(|l| l.comment_added)),
+            opt_i64(line_stats.map(|l| l.comment_removed)),
+            opt_i64(line_stats.map(|l| l.source_added)),
+            opt_i64(line_stats.map(|l| l.source_removed)),
+            opt_i64(line_stats.map(|l| l.blank_added)),
+            opt_i64(line_stats.map(|l| l.blank_removed)),
+            opt_u64(delivered.map(|d| d.prs)),
+            opt_i64(delivered.map(|d| d.lines.added)),
+            opt_i64(delivered.map(|d| d.lines.removed)),
+            opt_i64(delivered.map(|d| d.lines.net)),
+            opt_i64(delivered.map(|d| d.lines.total_change)),
+            opt_u64(closed.map(|c| c.prs)),
+            opt_i64(closed.map(|c| c.lines.added)),
+            opt_i64(closed.map(|c| c.lines.removed)),
+            opt_i64(closed.map(|c| c.lines.net)),
+            opt_i64(closed.map(|c| c.lines.total_change)),
+            module.map(|m| m.module.clone()).unwrap_or_default(),
+            opt_u64(module.map(|m| m.prs)),
+            opt_u64(module.map(|m| m.file_count)),
+            opt_u64(module.map(|m| m.delivered.prs)),
+            opt_u64(module.map(|m| m.delivered.file_count)),
+            opt_i64(module.map(|m| m.delivered.lines.added)),
+            opt_i64(module.map(|m| m.delivered.lines.removed)),
+            opt_i64(module.map(|m| m.delivered.lines.net)),
+            opt_i64(module.map(|m| m.delivered.lines.total_change)),
+            opt_u64(module.map(|m| m.closed.prs)),
+            opt_u64(module.map(|m| m.closed.file_count)),
+            opt_i64(module.map(|m| m.closed.lines.added)),
+            opt_i64(module.map(|m| m.closed.lines.removed)),
+            opt_i64(module.map(|m| m.closed.lines.net)),
+            opt_i64(module.map(|m| m.closed.lines.total_change)),
+            monthly_trend
+                .map(|m| m.month.clone())
+                .unwrap_or_default(),
+            opt_u64(monthly_trend.map(|m| m.opened_prs)),
+            opt_u64(monthly_trend.map(|m| m.merged_prs)),
+            loc_velocity.map(|l| l.bucket.clone()).unwrap_or_default(),
+            opt_i64(loc_velocity.map(|l| l.lines_added)),
+            opt_i64(loc_velocity.map(|l| l.lines_removed)),
+            opt_i64(loc_velocity.map(|l| l.prs_opened)),
+            opt_i64(loc_velocity.map(|l| l.prs_merged)),
+            opt_i64(churn.and_then(|c| c.pre_pr_lines)),
+            opt_f64(churn.and_then(|c| c.churn_pct)),
+            opt_f64(weighted_loc.and_then(|w| w.points_added)),
+            opt_f64(weighted_loc.and_then(|w| w.points_removed)),
+            weighted_loc
+                .map(|w| w.status.clone())
+                .unwrap_or_default(),
         ])?;
     }
     let bytes = wtr.into_inner()?;
@@ -264,26 +280,26 @@ mod tests {
     #[test]
     fn csv_writes_module_row() {
         use super::super::test_fixtures::base_row;
-        use crate::rows::RowType;
+        use crate::rows::{ModuleEffortTotals, ModuleInfo, RowType};
         let mut rows = sample_rows();
         let mut m = base_row(RowType::Module, "");
-        m.module = Some("Comms".to_string());
-        m.module_prs = Some(3);
-        m.module_file_count = Some(4);
-        m.lines_added = 47;
-        m.lines_removed = 6;
-        m.module_delivered_prs = Some(2);
-        m.module_delivered_file_count = Some(3);
-        m.module_delivered_lines_added = Some(40);
-        m.module_delivered_lines_removed = Some(5);
-        m.module_delivered_lines_net = Some(35);
-        m.module_delivered_lines_total_change = Some(45);
-        m.module_closed_prs = Some(1);
-        m.module_closed_file_count = Some(1);
-        m.module_closed_lines_added = Some(7);
-        m.module_closed_lines_removed = Some(1);
-        m.module_closed_lines_net = Some(6);
-        m.module_closed_lines_total_change = Some(8);
+        m.module = Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: crate::rows::LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 1,
+                lines: crate::rows::LineTotal::new(7, 1),
+            },
+            no_activity: false,
+        });
+        m.counts.total = crate::rows::LineTotal::new(47, 6);
         rows.push(m);
         let text = render_csv(&rows).unwrap();
         assert!(text.lines().any(|l| l.starts_with("module,")

@@ -157,9 +157,18 @@ fn xlsx_module_summary_sheet_comes_right_after_delivered() {
     use crate::rows::RowType;
     use calamine::Reader;
 
+    use crate::rows::{ModuleEffortTotals, ModuleInfo};
+
     let mut rows = sample_rows();
     let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
+    m.module = Some(ModuleInfo {
+        module: "Comms".to_string(),
+        prs: 0,
+        file_count: 0,
+        delivered: ModuleEffortTotals::default(),
+        closed: ModuleEffortTotals::default(),
+        no_activity: false,
+    });
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_sheet_order_module.xlsx");
@@ -203,26 +212,28 @@ fn xlsx_omits_module_summary_sheet_when_no_module_rows() {
 #[test]
 fn xlsx_adds_module_summary_sheet_when_module_rows_present() {
     use super::super::test_fixtures::base_row;
-    use crate::rows::RowType;
+    use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowType};
     use calamine::{Data, DataType, Reader};
 
     let mut rows = sample_rows();
     let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
-    m.module_prs = Some(3);
-    m.module_file_count = Some(4);
-    m.lines_added = 47;
-    m.lines_removed = 6;
-    m.lines_net = 41;
-    m.module_delivered_prs = Some(2);
-    m.module_delivered_file_count = Some(3);
-    m.module_delivered_lines_added = Some(40);
-    m.module_delivered_lines_removed = Some(5);
-    m.module_delivered_lines_net = Some(35);
-    m.module_closed_prs = Some(1);
-    m.module_closed_lines_added = Some(7);
-    m.module_closed_lines_removed = Some(1);
-    m.module_closed_lines_net = Some(6);
+    m.module = Some(ModuleInfo {
+        module: "Comms".to_string(),
+        prs: 3,
+        file_count: 4,
+        delivered: ModuleEffortTotals {
+            prs: 2,
+            file_count: 3,
+            lines: LineTotal::new(40, 5),
+        },
+        closed: ModuleEffortTotals {
+            prs: 1,
+            file_count: 1,
+            lines: LineTotal::new(7, 1),
+        },
+        no_activity: false,
+    });
+    m.counts.total = LineTotal::new(47, 6);
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_modules.xlsx");
@@ -326,12 +337,19 @@ fn xlsx_module_summary_sheet_renders_no_activity_module_as_na() {
 #[test]
 fn xlsx_loc_report_sheet_excludes_module_rows() {
     use super::super::test_fixtures::base_row;
-    use crate::rows::RowType;
+    use crate::rows::{ModuleEffortTotals, ModuleInfo, RowType};
     use calamine::{DataType, Reader};
 
     let mut rows = sample_rows();
     let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
+    m.module = Some(ModuleInfo {
+        module: "Comms".to_string(),
+        prs: 0,
+        file_count: 0,
+        delivered: ModuleEffortTotals::default(),
+        closed: ModuleEffortTotals::default(),
+        no_activity: false,
+    });
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_loc_report_no_modules.xlsx");
@@ -544,7 +562,7 @@ fn xlsx_file_status_column_omitted_without_file_details() {
     let path = std::env::temp_dir().join("bb_loc_report_test_no_file_status.xlsx");
     let rows: Vec<_> = sample_rows()
         .into_iter()
-        .filter(|r| !matches!(r.row_type, RowType::File))
+        .filter(|r| !matches!(r.identity.row_type, RowType::File))
         .collect();
     write_xlsx(
         &rows,
@@ -629,11 +647,18 @@ fn xlsx_delivered_sheet_legend_covers_delivered_columns_only() {
 #[test]
 fn xlsx_module_summary_sheet_legend_covers_module_columns_only() {
     use super::super::test_fixtures::base_row;
-    use crate::rows::RowType;
+    use crate::rows::{ModuleEffortTotals, ModuleInfo, RowType};
 
     let mut rows = sample_rows();
     let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
+    m.module = Some(ModuleInfo {
+        module: "Comms".to_string(),
+        prs: 0,
+        file_count: 0,
+        delivered: ModuleEffortTotals::default(),
+        closed: ModuleEffortTotals::default(),
+        no_activity: false,
+    });
     rows.push(m);
 
     let path = std::env::temp_dir().join("bb_loc_report_test_legend_module.xlsx");
@@ -777,12 +802,19 @@ fn xlsx_never_has_a_dedicated_monthly_trends_sheet() {
 #[test]
 fn xlsx_delivered_sheet_carries_monthly_trend_data_in_hidden_columns_when_charts_enabled() {
     use super::super::test_fixtures::{base_row, sample_monthly_trend_rows};
-    use crate::rows::RowType;
+    use crate::rows::{ModuleEffortTotals, ModuleInfo, RowType};
     use calamine::{Data, DataType, Reader};
 
     let mut rows = sample_rows();
     let mut m = base_row(RowType::Module, "");
-    m.module = Some("Comms".to_string());
+    m.module = Some(ModuleInfo {
+        module: "Comms".to_string(),
+        prs: 0,
+        file_count: 0,
+        delivered: ModuleEffortTotals::default(),
+        closed: ModuleEffortTotals::default(),
+        no_activity: false,
+    });
     rows.push(m);
     rows.extend(sample_monthly_trend_rows());
 
@@ -1115,17 +1147,19 @@ fn xlsx_omits_loc_velocity_charts_when_charts_disabled() {
 #[test]
 fn xlsx_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     use super::super::test_fixtures::base_row;
-    use crate::rows::{Row, RowType};
+    use crate::rows::{LocVelocityInfo, Row, RowType};
 
     // A single bucket has no trend to show -- same reasoning as Monthly
     // Trends requiring at least two months before drawing its own chart.
     let mut rows = sample_rows();
     rows.push(Row {
-        bucket: Some("2026-08".to_string()),
-        bucket_prs_opened: Some(3),
-        bucket_prs_merged: Some(2),
-        bucket_lines_added: Some(120),
-        bucket_lines_removed: Some(10),
+        loc_velocity: Some(LocVelocityInfo {
+            bucket: "2026-08".to_string(),
+            lines_added: 120,
+            lines_removed: 10,
+            prs_opened: 3,
+            prs_merged: 2,
+        }),
         ..base_row(RowType::LocVelocity, "Krishna Addepalli")
     });
 

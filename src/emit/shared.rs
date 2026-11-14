@@ -10,7 +10,8 @@ use crate::rows::{Row, RowType};
 /// an empty cell for it — noise with no meaning. Renderers use this to
 /// decide whether to include the column at all.
 pub(super) fn has_file_rows(rows: &[Row]) -> bool {
-    rows.iter().any(|r| matches!(r.row_type, RowType::File))
+    rows.iter()
+        .any(|r| matches!(r.identity.row_type, RowType::File))
 }
 
 /// Same as `has_file_rows`, but for the separate Open/WIP PRs table's
@@ -18,7 +19,8 @@ pub(super) fn has_file_rows(rows: &[Row]) -> bool {
 /// since the Report and Open/WIP PRs tables are rendered from the same
 /// `rows` vector but are otherwise unrelated sections).
 pub(super) fn has_open_file_rows(rows: &[Row]) -> bool {
-    rows.iter().any(|r| matches!(r.row_type, RowType::OpenFile))
+    rows.iter()
+        .any(|r| matches!(r.identity.row_type, RowType::OpenFile))
 }
 
 /// True if `rows` contains at least one row with a computed weighted
@@ -31,13 +33,14 @@ pub(super) fn has_open_file_rows(rows: &[Row]) -> bool {
 /// never score weighted-loc (see `row_builders::open_pr_row`), so callers
 /// rendering that table pass `false` outright rather than calling this.
 pub(super) fn has_weighted_loc_rows(rows: &[Row]) -> bool {
-    rows.iter().any(|r| r.weighted_points_added.is_some())
+    rows.iter()
+        .any(|r| r.weighted_loc.as_ref().is_some_and(|w| w.points_added.is_some()))
 }
 
-/// Every `Pr` row carrying a computed `weighted_loc_breakdown` (see
-/// `Row::weighted_loc_breakdown`'s doc): the source list for the XLSX
-/// "Weighted Change Breakdown" sheet and the HTML collapsible breakdown
-/// section (Phase 11's "corrected scope" -- XLSX + HTML only, see
+/// Every `Pr` row carrying a computed `weighted_loc.breakdown` (see
+/// `WeightedLocInfo`'s doc): the source list for the XLSX "Weighted
+/// Change Breakdown" sheet and the HTML collapsible breakdown section
+/// (Phase 11's "corrected scope" -- XLSX + HTML only, see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`). Empty whenever `--weighted-loc`
 /// wasn't requested, or every covered PR's score came back `"unavailable"`
 /// (no breakdown to show either way), same "no rows -> no section" rule
@@ -45,7 +48,10 @@ pub(super) fn has_weighted_loc_rows(rows: &[Row]) -> bool {
 /// follows.
 pub(super) fn weighted_loc_breakdown_rows(rows: &[Row]) -> Vec<&Row> {
     rows.iter()
-        .filter(|r| matches!(r.row_type, RowType::Pr) && r.weighted_loc_breakdown.is_some())
+        .filter(|r| {
+            matches!(r.identity.row_type, RowType::Pr)
+                && r.weighted_loc.as_ref().is_some_and(|w| w.breakdown.is_some())
+        })
         .collect()
 }
 
@@ -55,7 +61,7 @@ pub(super) fn weighted_loc_breakdown_rows(rows: &[Row]) -> Vec<&Row> {
 /// request to report delivered and declined effort separately rather
 /// than mixed in one table, mirroring how `delivered_*`/`closed_*`
 /// already split everywhere else in this report. `state` is `"merged"`
-/// or `"closed"` (`Row::pr_state`'s own values); preserves `rows`'
+/// or `"closed"` (`PrIdentity::pr_state`'s own values); preserves `rows`'
 /// original relative order within the subset.
 pub(super) fn weighted_loc_breakdown_rows_for_state<'a>(
     rows: &'a [Row],
@@ -63,7 +69,7 @@ pub(super) fn weighted_loc_breakdown_rows_for_state<'a>(
 ) -> Vec<&'a Row> {
     weighted_loc_breakdown_rows(rows)
         .into_iter()
-        .filter(|r| r.pr_state.as_deref() == Some(state))
+        .filter(|r| r.identity.pr_state.as_deref() == Some(state))
         .collect()
 }
 
@@ -83,7 +89,7 @@ pub(super) fn weighted_loc_breakdown_grand_total(
 ) -> crate::rows::WeightedLocBreakdown {
     let mut total = crate::rows::WeightedLocBreakdown::default();
     for r in rows {
-        let Some(b) = r.weighted_loc_breakdown else {
+        let Some(b) = r.weighted_loc.as_ref().and_then(|w| w.breakdown.as_ref()) else {
             continue;
         };
         total.rollup.added_points += b.rollup.added_points;
@@ -117,11 +123,11 @@ pub(super) fn compute_serial_numbers(rows: &[Row]) -> Vec<Option<u64>> {
     let mut current_user: Option<&str> = None;
     let mut counter = 0u64;
     for r in rows {
-        if current_user != Some(r.user.as_str()) {
-            current_user = Some(r.user.as_str());
+        if current_user != Some(r.identity.user.as_str()) {
+            current_user = Some(r.identity.user.as_str());
             counter = 0;
         }
-        if matches!(r.row_type, RowType::Pr | RowType::OpenPr) {
+        if matches!(r.identity.row_type, RowType::Pr | RowType::OpenPr) {
             counter += 1;
             serials.push(Some(counter));
         } else {
@@ -206,56 +212,59 @@ pub(super) fn main_row_values(
     include_weighted_loc: bool,
     serial: Option<u64>,
 ) -> (Vec<String>, Option<String>) {
-    let merged = if matches!(r.row_type, RowType::Pr | RowType::OpenPr) {
-        r.merged_on.as_deref().unwrap_or("")
+    let merged = if matches!(r.identity.row_type, RowType::Pr | RowType::OpenPr) {
+        r.identity.merged_on.as_deref().unwrap_or("")
     } else {
         ""
     };
     let merged = &merged[..merged.len().min(10)];
-    let title_or_file = if matches!(r.row_type, RowType::File | RowType::OpenFile) {
-        r.file_path.as_deref()
+    let title_or_file = if matches!(r.identity.row_type, RowType::File | RowType::OpenFile) {
+        r.file.as_ref().map(|f| f.path.as_str())
     } else {
-        r.title.as_deref()
+        r.identity.title.as_deref()
     };
+    let breakdown = r.counts.breakdown.as_ref();
+    let line_stats = r.counts.line_stats.as_ref();
     let mut cells = vec![
         opt_u64(serial),
-        r.user.clone(),
+        r.identity.user.clone(),
         title_or_file.unwrap_or("").to_string(),
     ];
     if include_file_status {
-        cells.push(r.file_status.clone().unwrap_or_default());
+        cells.push(r.file.as_ref().map(|f| f.status.clone()).unwrap_or_default());
     }
     cells.extend([
         merged.to_string(),
-        r.pr_state.clone().unwrap_or_default(),
-        r.lines_added.to_string(),
-        r.lines_removed.to_string(),
-        r.lines_net.to_string(),
-        r.lines_total_change.to_string(),
-        opt_i64(r.lines_added_new),
-        opt_i64(r.lines_removed_new),
-        opt_i64(r.lines_added_modified),
-        opt_i64(r.lines_removed_modified),
-        opt_i64(r.lines_added_test),
-        opt_i64(r.lines_removed_test),
-        opt_i64(r.lines_added_production),
-        opt_i64(r.lines_removed_production),
-        opt_i64(r.comment_lines_added),
-        opt_i64(r.comment_lines_removed),
-        opt_i64(r.source_lines_added),
-        opt_i64(r.source_lines_removed),
-        opt_i64(r.blank_lines_added),
-        opt_i64(r.blank_lines_removed),
+        r.identity.pr_state.clone().unwrap_or_default(),
+        r.counts.total.added.to_string(),
+        r.counts.total.removed.to_string(),
+        r.counts.total.net.to_string(),
+        r.counts.total.total_change.to_string(),
+        opt_i64(breakdown.map(|b| b.new.added)),
+        opt_i64(breakdown.map(|b| b.new.removed)),
+        opt_i64(breakdown.map(|b| b.modified.added)),
+        opt_i64(breakdown.map(|b| b.modified.removed)),
+        opt_i64(breakdown.map(|b| b.test.added)),
+        opt_i64(breakdown.map(|b| b.test.removed)),
+        opt_i64(breakdown.map(|b| b.production.added)),
+        opt_i64(breakdown.map(|b| b.production.removed)),
+        opt_i64(line_stats.map(|l| l.comment_added)),
+        opt_i64(line_stats.map(|l| l.comment_removed)),
+        opt_i64(line_stats.map(|l| l.source_added)),
+        opt_i64(line_stats.map(|l| l.source_removed)),
+        opt_i64(line_stats.map(|l| l.blank_added)),
+        opt_i64(line_stats.map(|l| l.blank_removed)),
     ]);
     if include_weighted_loc {
+        let weighted_loc = r.weighted_loc.as_ref();
         cells.extend([
-            weighted_score_cell(r.weighted_points_added),
-            weighted_score_cell(r.weighted_points_removed),
-            r.weighted_loc_status.clone().unwrap_or_default(),
+            weighted_score_cell(weighted_loc.and_then(|w| w.points_added)),
+            weighted_score_cell(weighted_loc.and_then(|w| w.points_removed)),
+            weighted_loc.map(|w| w.status.clone()).unwrap_or_default(),
         ]);
     }
-    cells.push(r.repo.clone());
-    (cells, r.pr_url.clone())
+    cells.push(r.identity.repo.clone());
+    (cells, r.identity.pr_url.clone())
 }
 
 /// CSS class for a row's styling, matching the XLSX fill colors
@@ -278,7 +287,7 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
 
 /// CSS class for one `ModuleSummaryEntry` row in the Module Summary table:
 /// red highlighting for a pre-seeded no-activity module (see
-/// `Row::module_no_activity`), "grand-total" shading for the trailing sum
+/// `ModuleInfo::no_activity`), "grand-total" shading for the trailing sum
 /// row (matching the main table's grand-total styling), or `None` for a
 /// plain module row with real activity.
 pub(super) fn module_row_style_class(entry: &ModuleSummaryEntry) -> Option<&'static str> {
@@ -315,7 +324,7 @@ pub(super) fn module_summary_headers() -> [&'static str; 10] {
 }
 
 /// One row of `module_summary_rows`'s output: the module name, whether
-/// it's a pre-seeded "no activity" row (see `Row::module_no_activity`;
+/// it's a pre-seeded "no activity" row (see `ModuleInfo::no_activity`;
 /// `false` on every real module row and on the trailing "GRAND TOTAL"
 /// entry), and the 9 numeric columns as `Option` -- `None` only on a
 /// no-activity row, which every renderer shows as "N/A" (not 0) and
@@ -341,28 +350,48 @@ pub(super) struct ModuleSummaryEntry {
 /// configured module that matched zero files as a trailing
 /// `no_activity: true` entry), projected onto `module_summary_headers`'
 /// column order, followed by a final `"GRAND TOTAL"` entry summing every
-/// *real* module (no-activity rows contribute nothing, since their fields
-/// are `None`, not 0) -- same pattern as `delivered_summary_rows`'s
-/// trailing grand total. Shared by `render_markdown`, `render_html`, and
-/// the XLSX "Module Summary" sheet. Returns an empty `Vec` (no grand total
-/// appended either) when there are no `Module` rows at all, so callers'
-/// existing `is_empty()` checks still work unchanged.
+/// *real* module (no-activity rows contribute nothing, since their
+/// `ModuleSummaryEntry` fields are `None`, not 0) -- same pattern as
+/// `delivered_summary_rows`'s trailing grand total. Shared by
+/// `render_markdown`, `render_html`, and the XLSX "Module Summary" sheet.
+/// Returns an empty `Vec` (no grand total appended either) when there are
+/// no `Module` rows at all, so callers' existing `is_empty()` checks still
+/// work unchanged.
 pub(super) fn module_summary_rows(rows: &[Row]) -> Vec<ModuleSummaryEntry> {
     let mut result: Vec<ModuleSummaryEntry> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::Module))
-        .map(|r| ModuleSummaryEntry {
-            module: r.module.clone().unwrap_or_default(),
-            no_activity: r.module_no_activity,
-            delivered_prs: r.module_delivered_prs,
-            delivered_files: r.module_delivered_file_count,
-            delivered_added: r.module_delivered_lines_added,
-            delivered_removed: r.module_delivered_lines_removed,
-            delivered_net: r.module_delivered_lines_net,
-            closed_prs: r.module_closed_prs,
-            closed_added: r.module_closed_lines_added,
-            closed_removed: r.module_closed_lines_removed,
-            closed_net: r.module_closed_lines_net,
+        .filter(|r| matches!(r.identity.row_type, RowType::Module))
+        .filter_map(|r| r.module.as_ref())
+        .map(|m| {
+            if m.no_activity {
+                ModuleSummaryEntry {
+                    module: m.module.clone(),
+                    no_activity: true,
+                    delivered_prs: None,
+                    delivered_files: None,
+                    delivered_added: None,
+                    delivered_removed: None,
+                    delivered_net: None,
+                    closed_prs: None,
+                    closed_added: None,
+                    closed_removed: None,
+                    closed_net: None,
+                }
+            } else {
+                ModuleSummaryEntry {
+                    module: m.module.clone(),
+                    no_activity: false,
+                    delivered_prs: Some(m.delivered.prs),
+                    delivered_files: Some(m.delivered.file_count),
+                    delivered_added: Some(m.delivered.lines.added),
+                    delivered_removed: Some(m.delivered.lines.removed),
+                    delivered_net: Some(m.delivered.lines.net),
+                    closed_prs: Some(m.closed.prs),
+                    closed_added: Some(m.closed.lines.added),
+                    closed_removed: Some(m.closed.lines.removed),
+                    closed_net: Some(m.closed.lines.net),
+                }
+            }
         })
         .collect();
     if !result.is_empty() {
@@ -509,28 +538,33 @@ pub(super) fn delivered_summary_rows(
     let mut grand = (
         0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64, 0i64,
     );
-    for r in rows.iter().filter(|r| matches!(r.row_type, RowType::Total)) {
-        let delivered_prs = r.delivered_prs.unwrap_or(0);
-        let delivered_lines_added = r.delivered_lines_added.unwrap_or(0);
+    for r in rows
+        .iter()
+        .filter(|r| matches!(r.identity.row_type, RowType::Total))
+    {
+        let delivered = r.summary.as_ref().map(|s| &s.delivered);
+        let breakdown = r.counts.breakdown.as_ref();
+        let delivered_prs = delivered.map(|d| d.prs).unwrap_or(0);
+        let delivered_lines_added = delivered.map(|d| d.lines.added).unwrap_or(0);
         let avg_delivered_lines_per_pr = if delivered_prs > 0 {
             delivered_lines_added as f64 / delivered_prs as f64
         } else {
             0.0
         };
         let entry = (
-            r.user.clone(),
+            r.identity.user.clone(),
             delivered_prs,
             delivered_lines_added,
-            r.delivered_lines_removed.unwrap_or(0),
-            r.delivered_lines_net.unwrap_or(0),
-            r.delivered_lines_total_change.unwrap_or(0),
+            delivered.map(|d| d.lines.removed).unwrap_or(0),
+            delivered.map(|d| d.lines.net).unwrap_or(0),
+            delivered.map(|d| d.lines.total_change).unwrap_or(0),
             avg_delivered_lines_per_pr,
-            r.closed_prs.unwrap_or(0),
-            r.lines_added_new.unwrap_or(0),
-            r.lines_added_modified.unwrap_or(0),
-            r.lines_added_test.unwrap_or(0),
-            r.lines_added_production.unwrap_or(0),
-            r.lines_total_change,
+            r.summary.as_ref().map(|s| s.closed.prs).unwrap_or(0),
+            breakdown.map(|b| b.new.added).unwrap_or(0),
+            breakdown.map(|b| b.modified.added).unwrap_or(0),
+            breakdown.map(|b| b.test.added).unwrap_or(0),
+            breakdown.map(|b| b.production.added).unwrap_or(0),
+            r.counts.total.total_change,
         );
         grand.0 += entry.1;
         grand.1 += entry.2;
@@ -637,12 +671,13 @@ pub(super) fn monthly_trend_headers() -> [&'static str; 3] {
 pub(super) fn monthly_trend_rows(rows: &[Row]) -> Vec<(String, u64, u64)> {
     let mut result: Vec<(String, u64, u64)> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::MonthlyTrend))
+        .filter(|r| matches!(r.identity.row_type, RowType::MonthlyTrend))
         .map(|r| {
+            let m = r.monthly_trend.as_ref();
             (
-                r.month.clone().unwrap_or_default(),
-                r.monthly_opened_prs.unwrap_or(0),
-                r.monthly_merged_prs.unwrap_or(0),
+                m.map(|m| m.month.clone()).unwrap_or_default(),
+                m.map(|m| m.opened_prs).unwrap_or(0),
+                m.map(|m| m.merged_prs).unwrap_or(0),
             )
         })
         .collect();
@@ -663,7 +698,7 @@ pub(super) fn opt_u64(v: Option<u64>) -> String {
 }
 
 /// Renders a churn percentage to 2 decimal places (e.g. "42.86"), or blank
-/// for `None` (a pre-PR fetch failure -- see `Row::pre_pr_lines`),
+/// for `None` (a pre-PR fetch failure -- see `ChurnInfo::pre_pr_lines`),
 /// matching `opt_i64`/`opt_u64`'s blank-for-`None` convention.
 pub(super) fn opt_f64(v: Option<f64>) -> String {
     v.map(|v| format!("{v:.2}")).unwrap_or_default()
@@ -673,8 +708,8 @@ pub(super) fn opt_f64(v: Option<f64>) -> String {
 /// if present, or the literal text "N/A" for `None` -- unlike
 /// `opt_f64`'s blank-for-`None` convention, `None` here only ever happens
 /// on a row where the column is already known to be included (gated by
-/// `has_weighted_loc_rows`) but this particular PR's score is
-/// `weighted_loc_status == "unavailable"` (no usable diff/summary was
+/// `has_weighted_loc_rows`) but this particular PR's score has
+/// `weighted_loc.status == "unavailable"` (no usable diff/summary was
 /// found), so a blank cell would be indistinguishable from "zero effort"
 /// rather than "not computed for this PR" -- same rationale as
 /// `module_cell_i64`'s "N/A" for a no-activity module.
@@ -685,7 +720,7 @@ pub(super) fn weighted_score_cell(v: Option<f64>) -> String {
 
 /// Renders a Module Summary numeric cell: the value if present, or the
 /// literal text "N/A" for a pre-seeded no-activity module row (see
-/// `Row::module_no_activity`/`ModuleSummaryEntry`) -- distinct from
+/// `ModuleInfo::no_activity`/`ModuleSummaryEntry`) -- distinct from
 /// `opt_i64`/`opt_u64`'s blank-for-`None`, which is used elsewhere (e.g.
 /// the main table's merged-only columns on `File`/`Pr` rows) and must not
 /// change, since blank there just means "not computed for this row type",
@@ -741,6 +776,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::super::test_fixtures::sample_rows;
     use super::*;
+    use crate::rows::WeightedLocInfo;
 
     #[test]
     fn has_file_rows_true_when_file_rows_present() {
@@ -751,7 +787,7 @@ mod tests {
     fn has_file_rows_false_when_no_file_rows() {
         let rows: Vec<Row> = sample_rows()
             .into_iter()
-            .filter(|r| !matches!(r.row_type, RowType::File))
+            .filter(|r| !matches!(r.identity.row_type, RowType::File))
             .collect();
         assert!(!has_file_rows(&rows));
     }
@@ -810,7 +846,7 @@ mod tests {
         let rows = sample_rows();
         let subtotal = rows
             .iter()
-            .find(|r| matches!(r.row_type, RowType::Subtotal))
+            .find(|r| matches!(r.identity.row_type, RowType::Subtotal))
             .unwrap();
         let (cells, _) = main_row_values(subtotal, true, false, None);
         assert_eq!(cells[0], "");
@@ -830,9 +866,12 @@ mod tests {
     fn main_row_values_includes_weighted_loc_cells_when_requested() {
         let rows = sample_rows();
         let mut pr = rows[0].clone();
-        pr.weighted_points_added = Some(12.5);
-        pr.weighted_points_removed = Some(3.0);
-        pr.weighted_loc_status = Some("ok".to_string());
+        pr.weighted_loc = Some(WeightedLocInfo {
+            status: "ok".to_string(),
+            points_added: Some(12.5),
+            points_removed: Some(3.0),
+            breakdown: None,
+        });
         let (cells, _) = main_row_values(&pr, true, true, Some(1));
         assert_eq!(cells.len(), 28);
         assert_eq!(cells[cells.len() - 4], "12.50");
@@ -845,9 +884,12 @@ mod tests {
     fn main_row_values_renders_na_for_unavailable_weighted_loc_score() {
         let rows = sample_rows();
         let mut pr = rows[0].clone();
-        pr.weighted_points_added = None;
-        pr.weighted_points_removed = None;
-        pr.weighted_loc_status = Some("unavailable".to_string());
+        pr.weighted_loc = Some(WeightedLocInfo {
+            status: "unavailable".to_string(),
+            points_added: None,
+            points_removed: None,
+            breakdown: None,
+        });
         let (cells, _) = main_row_values(&pr, true, true, Some(1));
         assert_eq!(cells[cells.len() - 4], "N/A");
         assert_eq!(cells[cells.len() - 3], "N/A");
@@ -861,14 +903,14 @@ mod tests {
         let pr_serials: Vec<Option<u64>> = rows
             .iter()
             .zip(serials.iter())
-            .filter(|(r, _)| !matches!(r.row_type, RowType::Pr))
+            .filter(|(r, _)| !matches!(r.identity.row_type, RowType::Pr))
             .map(|(_, s)| *s)
             .collect();
         assert!(pr_serials.iter().all(|s| s.is_none()));
         assert_eq!(
             serials[rows
                 .iter()
-                .position(|r| matches!(r.row_type, RowType::Pr))
+                .position(|r| matches!(r.identity.row_type, RowType::Pr))
                 .unwrap()],
             Some(1)
         );
@@ -888,7 +930,7 @@ mod tests {
     fn compute_serial_numbers_new_user_restarts_at_one() {
         let mut rows = sample_rows();
         let mut other_user_pr = rows[0].clone();
-        other_user_pr.user = "Bhargav Nammi".to_string();
+        other_user_pr.identity.user = "Bhargav Nammi".to_string();
         rows.push(other_user_pr);
         let serials = compute_serial_numbers(&rows);
         assert_eq!(serials[serials.len() - 1], Some(1));

@@ -8,27 +8,29 @@ use super::legend::{
 use crate::rows::{Row, RowType};
 
 fn push_line_stats(lines: &mut Vec<String>, indent: &str, r: &Row) {
-    if r.comment_lines_added.is_some() {
+    let line_stats = r.counts.line_stats.as_ref();
+    if line_stats.is_some() {
         lines.push(format!(
             "{indent}lines: comment +{}/-{}, source +{}/-{}, blank +{}/-{}",
-            r.comment_lines_added.unwrap_or(0),
-            r.comment_lines_removed.unwrap_or(0),
-            r.source_lines_added.unwrap_or(0),
-            r.source_lines_removed.unwrap_or(0),
-            r.blank_lines_added.unwrap_or(0),
-            r.blank_lines_removed.unwrap_or(0),
+            line_stats.map(|l| l.comment_added).unwrap_or(0),
+            line_stats.map(|l| l.comment_removed).unwrap_or(0),
+            line_stats.map(|l| l.source_added).unwrap_or(0),
+            line_stats.map(|l| l.source_removed).unwrap_or(0),
+            line_stats.map(|l| l.blank_added).unwrap_or(0),
+            line_stats.map(|l| l.blank_removed).unwrap_or(0),
         ));
     }
 }
 
 fn push_test_split(lines: &mut Vec<String>, indent: &str, r: &Row) {
-    if r.lines_added_test.is_some() {
+    let breakdown = r.counts.breakdown.as_ref();
+    if breakdown.is_some() {
         lines.push(format!(
             "{indent}test +{}/-{}, production +{}/-{}",
-            r.lines_added_test.unwrap_or(0),
-            r.lines_removed_test.unwrap_or(0),
-            r.lines_added_production.unwrap_or(0),
-            r.lines_removed_production.unwrap_or(0),
+            breakdown.map(|b| b.test.added).unwrap_or(0),
+            breakdown.map(|b| b.test.removed).unwrap_or(0),
+            breakdown.map(|b| b.production.added).unwrap_or(0),
+            breakdown.map(|b| b.production.removed).unwrap_or(0),
         ));
     }
 }
@@ -37,134 +39,144 @@ fn push_test_split(lines: &mut Vec<String>, indent: &str, r: &Row) {
 /// unless this row actually carries a computed score, since the headline
 /// columns above it already show up on every row type this appears on.
 fn push_weighted_loc(lines: &mut Vec<String>, indent: &str, r: &Row) {
-    if let Some(added) = r.weighted_points_added {
+    let weighted_loc = r.weighted_loc.as_ref();
+    if let Some(added) = weighted_loc.and_then(|w| w.points_added) {
         lines.push(format!(
             "{indent}weighted change score: +{:.2} -{:.2} ({})",
             added,
-            r.weighted_points_removed.unwrap_or(0.0),
-            r.weighted_loc_status.as_deref().unwrap_or("")
+            weighted_loc.and_then(|w| w.points_removed).unwrap_or(0.0),
+            weighted_loc.map(|w| w.status.as_str()).unwrap_or("")
         ));
     }
 }
 
 fn push_grand_total(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
+    let summary = r.summary.as_ref();
     lines.push(String::new());
     lines.push(format!(
         "GRAND TOTAL: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "  ", r);
     push_line_stats(lines, "  ", r);
     lines.push(format!(
         "  delivered (merged): {} PR(s), +{} -{} net {} total {}",
-        r.delivered_prs.unwrap_or(0),
-        r.delivered_lines_added.unwrap_or(0),
-        r.delivered_lines_removed.unwrap_or(0),
-        r.delivered_lines_net.unwrap_or(0),
-        r.delivered_lines_total_change.unwrap_or(0),
+        summary.map(|s| s.delivered.prs).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.added).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.removed).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.net).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.total_change).unwrap_or(0),
     ));
     lines.push(format!(
         "  closed: {} PR(s), +{} -{} net {} total {}",
-        r.closed_prs.unwrap_or(0),
-        r.closed_lines_added.unwrap_or(0),
-        r.closed_lines_removed.unwrap_or(0),
-        r.closed_lines_net.unwrap_or(0),
-        r.closed_lines_total_change.unwrap_or(0),
+        summary.map(|s| s.closed.prs).unwrap_or(0),
+        summary.map(|s| s.closed.lines.added).unwrap_or(0),
+        summary.map(|s| s.closed.lines.removed).unwrap_or(0),
+        summary.map(|s| s.closed.lines.net).unwrap_or(0),
+        summary.map(|s| s.closed.lines.total_change).unwrap_or(0),
     ));
     push_weighted_loc(lines, "  ", r);
     lines.push(String::new());
     lines.extend(report_legend());
     lines.push(String::new());
     lines.extend(delivered_legend());
-    if r.weighted_points_added.is_some() {
+    if r.weighted_loc
+        .as_ref()
+        .is_some_and(|w| w.points_added.is_some())
+    {
         lines.push(String::new());
         lines.extend(weighted_loc_legend());
     }
 }
 
 fn push_pr_row(lines: &mut Vec<String>, r: &Row) {
-    let merged = r.merged_on.as_deref().unwrap_or("");
+    let breakdown = r.counts.breakdown.as_ref();
+    let merged = r.identity.merged_on.as_deref().unwrap_or("");
     let merged = &merged[..merged.len().min(10)];
-    let mut title = r.title.clone().unwrap_or_default();
+    let mut title = r.identity.title.clone().unwrap_or_default();
     if title.chars().count() > 60 {
         title = title.chars().take(57).collect::<String>() + "...";
     }
-    let state_tag = match r.pr_state.as_deref() {
+    let state_tag = match r.identity.pr_state.as_deref() {
         Some("closed") => "[closed] ",
         _ => "",
     };
     lines.push(format!(
         "    PR #{:<8} {:<12} +{:<8}-{:<8} net {:>7} total {:<7}(new +{}/-{}, mod +{}/-{})  {}{}",
-        r.pr_id.unwrap_or(0),
+        r.identity.pr_id.unwrap_or(0),
         merged,
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
         state_tag,
         title
     ));
     push_test_split(lines, "        ", r);
     push_line_stats(lines, "        ", r);
     push_weighted_loc(lines, "        ", r);
-    if let Some(url) = r.pr_url.as_deref() {
+    if let Some(url) = r.identity.pr_url.as_deref() {
         lines.push(format!("        {url}"));
     }
 }
 
 fn push_file_row(lines: &mut Vec<String>, r: &Row) {
+    let file = r.file.as_ref();
     lines.push(format!(
         "        {:<10} +{:<6}-{:<6}  {}",
-        r.file_status.as_deref().unwrap_or(""),
-        r.lines_added,
-        r.lines_removed,
-        r.file_path.as_deref().unwrap_or("")
+        file.map(|f| f.status.as_str()).unwrap_or(""),
+        r.counts.total.added,
+        r.counts.total.removed,
+        file.map(|f| f.path.as_str()).unwrap_or("")
     ));
 }
 
 fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
+    let summary = r.summary.as_ref();
     lines.push(format!(
         "    subtotal: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "      ", r);
     push_line_stats(lines, "      ", r);
     lines.push(format!(
         "      delivered (merged): {} PR(s), +{} -{} net {} total {}",
-        r.delivered_prs.unwrap_or(0),
-        r.delivered_lines_added.unwrap_or(0),
-        r.delivered_lines_removed.unwrap_or(0),
-        r.delivered_lines_net.unwrap_or(0),
-        r.delivered_lines_total_change.unwrap_or(0),
+        summary.map(|s| s.delivered.prs).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.added).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.removed).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.net).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.total_change).unwrap_or(0),
     ));
-    if r.closed_prs.unwrap_or(0) > 0 {
+    if summary.map(|s| s.closed.prs).unwrap_or(0) > 0 {
         lines.push(format!(
             "      closed: {} PR(s), +{} -{} net {} total {}",
-            r.closed_prs.unwrap_or(0),
-            r.closed_lines_added.unwrap_or(0),
-            r.closed_lines_removed.unwrap_or(0),
-            r.closed_lines_net.unwrap_or(0),
-            r.closed_lines_total_change.unwrap_or(0),
+            summary.map(|s| s.closed.prs).unwrap_or(0),
+            summary.map(|s| s.closed.lines.added).unwrap_or(0),
+            summary.map(|s| s.closed.lines.removed).unwrap_or(0),
+            summary.map(|s| s.closed.lines.net).unwrap_or(0),
+            summary.map(|s| s.closed.lines.total_change).unwrap_or(0),
         ));
     }
     push_weighted_loc(lines, "      ", r);
@@ -172,7 +184,7 @@ fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
 
 /// Renders one numeric field for the plain-text Module Summary: the value
 /// if present, or "N/A" for a pre-seeded no-activity module (see
-/// `Row::module_no_activity`) -- this renderer has no color concept, so a
+/// `ModuleInfo::no_activity`) -- this renderer has no color concept, so a
 /// `[NO ACTIVITY]` tag on the module's own line (see below) stands in for
 /// every other renderer's red highlight.
 fn module_field(v: Option<i64>) -> String {
@@ -188,7 +200,7 @@ fn module_field_u(v: Option<u64>) -> String {
 fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
     let module_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::Module))
+        .filter(|r| matches!(r.identity.row_type, RowType::Module))
         .collect();
     if module_rows.is_empty() {
         return;
@@ -210,41 +222,72 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
     let mut grand_closed_total = 0i64;
 
     for r in &module_rows {
-        let no_activity_tag = if r.module_no_activity {
-            "  [NO ACTIVITY]"
-        } else {
-            ""
-        };
+        let module = r.module.as_ref();
+        let no_activity = module.is_some_and(|m| m.no_activity);
+        let no_activity_tag = if no_activity { "  [NO ACTIVITY]" } else { "" };
+        let module_delivered_prs = (!no_activity)
+            .then(|| module.map(|m| m.delivered.prs))
+            .flatten();
+        let module_delivered_file_count = (!no_activity)
+            .then(|| module.map(|m| m.delivered.file_count))
+            .flatten();
+        let module_delivered_lines_added = (!no_activity)
+            .then(|| module.map(|m| m.delivered.lines.added))
+            .flatten();
+        let module_delivered_lines_removed = (!no_activity)
+            .then(|| module.map(|m| m.delivered.lines.removed))
+            .flatten();
+        let module_delivered_lines_net = (!no_activity)
+            .then(|| module.map(|m| m.delivered.lines.net))
+            .flatten();
+        let module_delivered_lines_total_change = (!no_activity)
+            .then(|| module.map(|m| m.delivered.lines.total_change))
+            .flatten();
+        let module_closed_prs = (!no_activity)
+            .then(|| module.map(|m| m.closed.prs))
+            .flatten();
+        let module_closed_lines_added = (!no_activity)
+            .then(|| module.map(|m| m.closed.lines.added))
+            .flatten();
+        let module_closed_lines_removed = (!no_activity)
+            .then(|| module.map(|m| m.closed.lines.removed))
+            .flatten();
+        let module_closed_lines_net = (!no_activity)
+            .then(|| module.map(|m| m.closed.lines.net))
+            .flatten();
+        let module_closed_lines_total_change = (!no_activity)
+            .then(|| module.map(|m| m.closed.lines.total_change))
+            .flatten();
         lines.push(format!(
             "  {:<20} delivered (merged): {} PR(s), {} file(s), +{} -{} net {} total {}{no_activity_tag}",
-            r.module.as_deref().unwrap_or(""),
-            module_field_u(r.module_delivered_prs),
-            module_field_u(r.module_delivered_file_count),
-            module_field(r.module_delivered_lines_added),
-            module_field(r.module_delivered_lines_removed),
-            module_field(r.module_delivered_lines_net),
-            module_field(r.module_delivered_lines_total_change),
+            module.map(|m| m.module.as_str()).unwrap_or(""),
+            module_field_u(module_delivered_prs),
+            module_field_u(module_delivered_file_count),
+            module_field(module_delivered_lines_added),
+            module_field(module_delivered_lines_removed),
+            module_field(module_delivered_lines_net),
+            module_field(module_delivered_lines_total_change),
         ));
         lines.push(format!(
             "  {:<20}   closed: {} PR(s), +{} -{} net {} total {}",
             "",
-            module_field_u(r.module_closed_prs),
-            module_field(r.module_closed_lines_added),
-            module_field(r.module_closed_lines_removed),
-            module_field(r.module_closed_lines_net),
-            module_field(r.module_closed_lines_total_change),
+            module_field_u(module_closed_prs),
+            module_field(module_closed_lines_added),
+            module_field(module_closed_lines_removed),
+            module_field(module_closed_lines_net),
+            module_field(module_closed_lines_total_change),
         ));
-        grand_delivered_prs += r.module_delivered_prs.unwrap_or(0);
-        grand_delivered_files += r.module_delivered_file_count.unwrap_or(0);
-        grand_delivered_added += r.module_delivered_lines_added.unwrap_or(0);
-        grand_delivered_removed += r.module_delivered_lines_removed.unwrap_or(0);
-        grand_delivered_net += r.module_delivered_lines_net.unwrap_or(0);
-        grand_delivered_total += r.module_delivered_lines_total_change.unwrap_or(0);
-        grand_closed_prs += r.module_closed_prs.unwrap_or(0);
-        grand_closed_added += r.module_closed_lines_added.unwrap_or(0);
-        grand_closed_removed += r.module_closed_lines_removed.unwrap_or(0);
-        grand_closed_net += r.module_closed_lines_net.unwrap_or(0);
-        grand_closed_total += r.module_closed_lines_total_change.unwrap_or(0);
+        grand_delivered_prs += module_delivered_prs.unwrap_or(0);
+        grand_delivered_files += module_delivered_file_count.unwrap_or(0);
+        grand_delivered_added += module_delivered_lines_added.unwrap_or(0);
+        grand_delivered_removed += module_delivered_lines_removed.unwrap_or(0);
+        grand_delivered_net += module_delivered_lines_net.unwrap_or(0);
+        grand_delivered_total += module_delivered_lines_total_change.unwrap_or(0);
+        grand_closed_prs += module_closed_prs.unwrap_or(0);
+        grand_closed_added += module_closed_lines_added.unwrap_or(0);
+        grand_closed_removed += module_closed_lines_removed.unwrap_or(0);
+        grand_closed_net += module_closed_lines_net.unwrap_or(0);
+        grand_closed_total += module_closed_lines_total_change.unwrap_or(0);
     }
 
     lines.push(format!(
@@ -287,16 +330,19 @@ fn push_module_summary(lines: &mut Vec<String>, rows: &[Row]) {
 fn push_loc_velocity_section(lines: &mut Vec<String>, rows: &[Row]) {
     let velocity_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::LocVelocity))
+        .filter(|r| matches!(r.identity.row_type, RowType::LocVelocity))
         .collect();
     if velocity_rows.is_empty() {
         return;
     }
 
+    fn bucket_of(r: &Row) -> Option<&str> {
+        r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str())
+    }
     let mut buckets: Vec<&str> = Vec::new();
     for r in &velocity_rows {
-        if buckets.last().copied() != r.bucket.as_deref() {
-            if let Some(b) = r.bucket.as_deref() {
+        if buckets.last().copied() != bucket_of(r) {
+            if let Some(b) = bucket_of(r) {
                 buckets.push(b);
             }
         }
@@ -304,15 +350,15 @@ fn push_loc_velocity_section(lines: &mut Vec<String>, rows: &[Row]) {
     let users: Vec<&str> = match velocity_rows.first() {
         Some(first) => velocity_rows
             .iter()
-            .take_while(|r| r.bucket == first.bucket)
-            .map(|r| r.user.as_str())
+            .take_while(|r| bucket_of(r) == bucket_of(first))
+            .map(|r| r.identity.user.as_str())
             .collect(),
         None => Vec::new(),
     };
 
     let cells: std::collections::HashMap<(&str, &str), &Row> = velocity_rows
         .iter()
-        .filter_map(|r| r.bucket.as_deref().map(|b| ((b, r.user.as_str()), *r)))
+        .filter_map(|r| bucket_of(r).map(|b| ((b, r.identity.user.as_str()), *r)))
         .collect();
 
     lines.push(String::new());
@@ -327,11 +373,12 @@ fn push_loc_velocity_section(lines: &mut Vec<String>, rows: &[Row]) {
             let (opened, merged, added, removed) = cells
                 .get(&(*b, *user))
                 .map(|r| {
+                    let lv = r.loc_velocity.as_ref();
                     (
-                        r.bucket_prs_opened.unwrap_or(0),
-                        r.bucket_prs_merged.unwrap_or(0),
-                        r.bucket_lines_added.unwrap_or(0),
-                        r.bucket_lines_removed.unwrap_or(0),
+                        lv.map(|lv| lv.prs_opened).unwrap_or(0),
+                        lv.map(|lv| lv.prs_merged).unwrap_or(0),
+                        lv.map(|lv| lv.lines_added).unwrap_or(0),
+                        lv.map(|lv| lv.lines_removed).unwrap_or(0),
                     )
                 })
                 .unwrap_or((0, 0, 0, 0));
@@ -355,7 +402,7 @@ fn push_loc_velocity_section(lines: &mut Vec<String>, rows: &[Row]) {
 fn push_churn_section(lines: &mut Vec<String>, rows: &[Row]) {
     let churn_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .filter(|r| matches!(r.identity.row_type, RowType::ChurnFile))
         .collect();
     if churn_rows.is_empty() {
         return;
@@ -366,26 +413,27 @@ fn push_churn_section(lines: &mut Vec<String>, rows: &[Row]) {
     lines.push("=".repeat("HIGH-CHURN FILES".len()));
 
     for (rank, r) in churn_rows.iter().enumerate() {
-        let churn_pct = r
-            .churn_pct
+        let churn = r.churn.as_ref();
+        let churn_pct = churn
+            .and_then(|c| c.churn_pct)
             .map(|p| format!("{p:.2}%"))
             .unwrap_or_else(|| "N/A".to_string());
-        let pre_pr_lines = r
-            .pre_pr_lines
+        let pre_pr_lines = churn
+            .and_then(|c| c.pre_pr_lines)
             .map(|v| v.to_string())
             .unwrap_or_else(|| "N/A".to_string());
         lines.push(format!(
             "  {:>4}. {:<60} churn {:>7}  (pre-PR {} lines, +{}/-{})  PR #{:<8} [{}]  {}  {}",
             rank + 1,
-            r.file_path.as_deref().unwrap_or(""),
+            r.file.as_ref().map(|f| f.path.as_str()).unwrap_or(""),
             churn_pct,
             pre_pr_lines,
-            r.lines_added,
-            r.lines_removed,
-            r.pr_id.unwrap_or(0),
-            r.pr_state.as_deref().unwrap_or(""),
-            r.user,
-            r.repo,
+            r.counts.total.added,
+            r.counts.total.removed,
+            r.identity.pr_id.unwrap_or(0),
+            r.identity.pr_state.as_deref().unwrap_or(""),
+            r.identity.user,
+            r.identity.repo,
         ));
     }
 
@@ -394,63 +442,66 @@ fn push_churn_section(lines: &mut Vec<String>, rows: &[Row]) {
 }
 
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
+    let summary = r.summary.as_ref();
     lines.push(format!(
         "  TOTAL across repos: {} PR(s) (merged + closed), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "    ", r);
     push_line_stats(lines, "    ", r);
     lines.push(format!(
         "    delivered (merged): {} PR(s), +{} -{} net {} total {}",
-        r.delivered_prs.unwrap_or(0),
-        r.delivered_lines_added.unwrap_or(0),
-        r.delivered_lines_removed.unwrap_or(0),
-        r.delivered_lines_net.unwrap_or(0),
-        r.delivered_lines_total_change.unwrap_or(0),
+        summary.map(|s| s.delivered.prs).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.added).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.removed).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.net).unwrap_or(0),
+        summary.map(|s| s.delivered.lines.total_change).unwrap_or(0),
     ));
     lines.push(format!(
         "    closed: {} PR(s), +{} -{} net {} total {}",
-        r.closed_prs.unwrap_or(0),
-        r.closed_lines_added.unwrap_or(0),
-        r.closed_lines_removed.unwrap_or(0),
-        r.closed_lines_net.unwrap_or(0),
-        r.closed_lines_total_change.unwrap_or(0),
+        summary.map(|s| s.closed.prs).unwrap_or(0),
+        summary.map(|s| s.closed.lines.added).unwrap_or(0),
+        summary.map(|s| s.closed.lines.removed).unwrap_or(0),
+        summary.map(|s| s.closed.lines.net).unwrap_or(0),
+        summary.map(|s| s.closed.lines.total_change).unwrap_or(0),
     ));
     push_weighted_loc(lines, "    ", r);
 }
 
 fn push_open_pr_row(lines: &mut Vec<String>, r: &Row) {
-    let merged = r.merged_on.as_deref().unwrap_or("");
+    let breakdown = r.counts.breakdown.as_ref();
+    let merged = r.identity.merged_on.as_deref().unwrap_or("");
     let merged = &merged[..merged.len().min(10)];
-    let mut title = r.title.clone().unwrap_or_default();
+    let mut title = r.identity.title.clone().unwrap_or_default();
     if title.chars().count() > 60 {
         title = title.chars().take(57).collect::<String>() + "...";
     }
     lines.push(format!(
         "    PR #{:<8} {:<12} +{:<8}-{:<8} net {:>7} total {:<7}(new +{}/-{}, mod +{}/-{})  {}",
-        r.pr_id.unwrap_or(0),
+        r.identity.pr_id.unwrap_or(0),
         merged,
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
         title
     ));
     push_test_split(lines, "        ", r);
     push_line_stats(lines, "        ", r);
-    if let Some(url) = r.pr_url.as_deref() {
+    if let Some(url) = r.identity.pr_url.as_deref() {
         lines.push(format!("        {url}"));
     }
 }
@@ -460,52 +511,55 @@ fn push_open_file_row(lines: &mut Vec<String>, r: &Row) {
 }
 
 fn push_open_subtotal_row(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
     lines.push(format!(
         "    subtotal: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "      ", r);
     push_line_stats(lines, "      ", r);
 }
 
 fn push_open_total_row(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
     lines.push(format!(
         "  TOTAL across repos: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "    ", r);
     push_line_stats(lines, "    ", r);
 }
 
 fn push_open_grand_total(lines: &mut Vec<String>, r: &Row) {
+    let breakdown = r.counts.breakdown.as_ref();
     lines.push(String::new());
     lines.push(format!(
         "GRAND TOTAL: {} open PR(s), +{} -{} net {} total {}  (new +{}/-{}, mod +{}/-{})",
-        r.prs.unwrap_or(0),
-        r.lines_added,
-        r.lines_removed,
-        r.lines_net,
-        r.lines_total_change,
-        r.lines_added_new.unwrap_or(0),
-        r.lines_removed_new.unwrap_or(0),
-        r.lines_added_modified.unwrap_or(0),
-        r.lines_removed_modified.unwrap_or(0),
+        r.identity.prs.unwrap_or(0),
+        r.counts.total.added,
+        r.counts.total.removed,
+        r.counts.total.net,
+        r.counts.total.total_change,
+        breakdown.map(|b| b.new.added).unwrap_or(0),
+        breakdown.map(|b| b.new.removed).unwrap_or(0),
+        breakdown.map(|b| b.modified.added).unwrap_or(0),
+        breakdown.map(|b| b.modified.removed).unwrap_or(0),
     ));
     push_test_split(lines, "  ", r);
     push_line_stats(lines, "  ", r);
@@ -523,7 +577,7 @@ fn push_open_prs_section(lines: &mut Vec<String>, rows: &[Row]) {
         .iter()
         .filter(|r| {
             matches!(
-                r.row_type,
+                r.identity.row_type,
                 RowType::OpenPr
                     | RowType::OpenFile
                     | RowType::OpenSubtotal
@@ -544,28 +598,28 @@ fn push_open_prs_section(lines: &mut Vec<String>, rows: &[Row]) {
     let mut last_repo: Option<&str> = None;
 
     for r in open_rows {
-        if matches!(r.row_type, RowType::OpenGrandTotal) {
+        if matches!(r.identity.row_type, RowType::OpenGrandTotal) {
             push_open_grand_total(lines, r);
             continue;
         }
-        if last_user != Some(r.user.as_str()) {
+        if last_user != Some(r.identity.user.as_str()) {
             lines.push(String::new());
-            lines.push(r.user.clone());
-            lines.push("=".repeat(r.user.len()));
+            lines.push(r.identity.user.clone());
+            lines.push("=".repeat(r.identity.user.len()));
             last_repo = None;
         }
-        if matches!(r.row_type, RowType::OpenPr | RowType::OpenSubtotal)
-            && last_repo != Some(r.repo.as_str())
+        if matches!(r.identity.row_type, RowType::OpenPr | RowType::OpenSubtotal)
+            && last_repo != Some(r.identity.repo.as_str())
         {
-            lines.push(format!("  [{}]", r.repo));
+            lines.push(format!("  [{}]", r.identity.repo));
             lines.push(format!(
                 "    {:<11} {:<12} {:<9}{:<9} {:>7}  Title",
                 "PR", "Updated", "Added", "Removed", "Net"
             ));
-            last_repo = Some(r.repo.as_str());
+            last_repo = Some(r.identity.repo.as_str());
         }
 
-        match r.row_type {
+        match r.identity.row_type {
             RowType::OpenPr => push_open_pr_row(lines, r),
             RowType::OpenFile => push_open_file_row(lines, r),
             RowType::OpenSubtotal => push_open_subtotal_row(lines, r),
@@ -576,7 +630,7 @@ fn push_open_prs_section(lines: &mut Vec<String>, rows: &[Row]) {
             RowType::OpenGrandTotal => unreachable!("handled above via `continue`"),
             _ => unreachable!("filtered to open row types above"),
         }
-        last_user = Some(r.user.as_str());
+        last_user = Some(r.identity.user.as_str());
     }
 }
 
@@ -587,7 +641,7 @@ pub(super) fn render_table(rows: &[Row]) -> String {
 
     for r in rows {
         if matches!(
-            r.row_type,
+            r.identity.row_type,
             RowType::Module
                 | RowType::MonthlyTrend
                 | RowType::LocVelocity
@@ -613,28 +667,28 @@ pub(super) fn render_table(rows: &[Row]) -> String {
             // after that.
             continue;
         }
-        if matches!(r.row_type, RowType::GrandTotal) {
+        if matches!(r.identity.row_type, RowType::GrandTotal) {
             push_grand_total(&mut lines, r);
             continue;
         }
-        if last_user != Some(r.user.as_str()) {
+        if last_user != Some(r.identity.user.as_str()) {
             lines.push(String::new());
-            lines.push(r.user.clone());
-            lines.push("=".repeat(r.user.len()));
+            lines.push(r.identity.user.clone());
+            lines.push("=".repeat(r.identity.user.len()));
             last_repo = None;
         }
-        if matches!(r.row_type, RowType::Pr | RowType::Subtotal)
-            && last_repo != Some(r.repo.as_str())
+        if matches!(r.identity.row_type, RowType::Pr | RowType::Subtotal)
+            && last_repo != Some(r.identity.repo.as_str())
         {
-            lines.push(format!("  [{}]", r.repo));
+            lines.push(format!("  [{}]", r.identity.repo));
             lines.push(format!(
                 "    {:<11} {:<12} {:<9}{:<9} {:>7}  Title",
                 "PR", "Merged", "Added", "Removed", "Net"
             ));
-            last_repo = Some(r.repo.as_str());
+            last_repo = Some(r.identity.repo.as_str());
         }
 
-        match r.row_type {
+        match r.identity.row_type {
             RowType::Pr => push_pr_row(&mut lines, r),
             RowType::File => push_file_row(&mut lines, r),
             RowType::Subtotal => push_subtotal_row(&mut lines, r),
@@ -657,7 +711,7 @@ pub(super) fn render_table(rows: &[Row]) -> String {
                 unreachable!("filtered out above via `continue`")
             }
         }
-        last_user = Some(r.user.as_str());
+        last_user = Some(r.identity.user.as_str());
     }
 
     push_module_summary(&mut lines, rows);
@@ -720,28 +774,26 @@ mod tests {
     #[test]
     fn table_renders_module_summary_section_after_legend_when_present() {
         use super::super::test_fixtures::base_row;
-        use crate::rows::RowType;
+        use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowType};
         let mut rows = sample_rows();
         let mut m = base_row(RowType::Module, "");
-        m.module = Some("Comms".to_string());
-        m.module_prs = Some(3);
-        m.module_file_count = Some(4);
-        m.lines_added = 47;
-        m.lines_removed = 6;
-        m.lines_net = 41;
-        m.lines_total_change = 53;
-        m.module_delivered_prs = Some(2);
-        m.module_delivered_file_count = Some(3);
-        m.module_delivered_lines_added = Some(40);
-        m.module_delivered_lines_removed = Some(5);
-        m.module_delivered_lines_net = Some(35);
-        m.module_delivered_lines_total_change = Some(45);
-        m.module_closed_prs = Some(1);
-        m.module_closed_file_count = Some(1);
-        m.module_closed_lines_added = Some(7);
-        m.module_closed_lines_removed = Some(1);
-        m.module_closed_lines_net = Some(6);
-        m.module_closed_lines_total_change = Some(8);
+        m.counts.total = LineTotal::new(47, 6);
+        m.module = Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 1,
+                lines: LineTotal::new(7, 1),
+            },
+            no_activity: false,
+        });
         rows.push(m);
 
         let text = render_table(&rows);

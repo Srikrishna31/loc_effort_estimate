@@ -21,7 +21,7 @@ use crate::rows::{Row, RowType};
 /// `Open*` row (own "Open/WIP PRs" section below it).
 fn is_report_row(r: &Row) -> bool {
     !matches!(
-        r.row_type,
+        r.identity.row_type,
         RowType::Module
             | RowType::MonthlyTrend
             | RowType::LocVelocity
@@ -100,7 +100,7 @@ fn md_weighted_loc_notice(rows: &[Row]) -> String {
 fn render_churn_markdown(rows: &[Row]) -> String {
     let churn_rows: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.row_type, RowType::ChurnFile))
+        .filter(|r| matches!(r.identity.row_type, RowType::ChurnFile))
         .collect();
     if churn_rows.is_empty() {
         return String::new();
@@ -124,30 +124,29 @@ fn render_churn_markdown(rows: &[Row]) -> String {
         "Repo",
     ]));
     for r in &churn_rows {
-        let churn_pct = r
-            .churn_pct
+        let churn = r.churn.as_ref();
+        let churn_pct = churn
+            .and_then(|c| c.churn_pct)
             .map(|p| format!("{p:.2}%"))
             .unwrap_or_else(|| "N/A".to_string());
-        let pre_pr_lines = r
-            .pre_pr_lines
+        let pre_pr_lines = churn
+            .and_then(|c| c.pre_pr_lines)
             .map(|v| v.to_string())
             .unwrap_or_else(|| "N/A".to_string());
-        let file_cell = match r.pr_url.as_deref() {
-            Some(url) => format!(
-                "[{}]({url})",
-                md_escape(r.file_path.as_deref().unwrap_or(""))
-            ),
-            None => md_escape(r.file_path.as_deref().unwrap_or("")),
+        let file_path = r.file.as_ref().map(|f| f.path.as_str()).unwrap_or("");
+        let file_cell = match r.identity.pr_url.as_deref() {
+            Some(url) => format!("[{}]({url})", md_escape(file_path)),
+            None => md_escape(file_path),
         };
         out.push_str(&format!(
             "| {file_cell} | {churn_pct} | {pre_pr_lines} | {} | {} | {} | {} | {} | {} | {} |\n",
-            r.lines_added,
-            r.lines_removed,
-            r.lines_total_change,
-            r.pr_id.unwrap_or(0),
-            md_escape(r.pr_state.as_deref().unwrap_or("")),
-            md_escape(&r.user),
-            md_escape(&r.repo),
+            r.counts.total.added,
+            r.counts.total.removed,
+            r.counts.total.total_change,
+            r.identity.pr_id.unwrap_or(0),
+            md_escape(r.identity.pr_state.as_deref().unwrap_or("")),
+            md_escape(&r.identity.user),
+            md_escape(&r.identity.repo),
         ));
     }
     out.push_str(&md_legend_section(&churn_legend_columns()));
@@ -199,7 +198,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         for entry in &module_rows {
             // GFM tables allow raw inline HTML in a cell; there's no plain
             // Markdown syntax for color, so a pre-seeded no-activity module
-            // (see `Row::module_no_activity`) gets a red `<span>` around
+            // (see `ModuleInfo::no_activity`) gets a red `<span>` around
             // its name instead, the same "red highlight" request as every
             // other renderer.
             let module_cell = if entry.no_activity {
@@ -269,7 +268,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         .iter()
         .filter(|r| {
             matches!(
-                r.row_type,
+                r.identity.row_type,
                 RowType::OpenPr
                     | RowType::OpenFile
                     | RowType::OpenSubtotal
@@ -286,7 +285,7 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
         )));
         for (r, serial) in rows.iter().zip(serials.iter()).filter(|(r, _)| {
             matches!(
-                r.row_type,
+                r.identity.row_type,
                 RowType::OpenPr
                     | RowType::OpenFile
                     | RowType::OpenSubtotal
@@ -371,23 +370,26 @@ mod tests {
     #[test]
     fn markdown_renders_module_summary_section_when_present() {
         use super::super::test_fixtures::base_row;
+        use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo};
         let mut rows = sample_rows();
         let mut m = base_row(RowType::Module, "");
-        m.module = Some("Comms".to_string());
-        m.module_prs = Some(3);
-        m.module_file_count = Some(4);
-        m.lines_added = 47;
-        m.lines_removed = 6;
-        m.lines_net = 41;
-        m.module_delivered_prs = Some(2);
-        m.module_delivered_file_count = Some(3);
-        m.module_delivered_lines_added = Some(40);
-        m.module_delivered_lines_removed = Some(5);
-        m.module_delivered_lines_net = Some(35);
-        m.module_closed_prs = Some(1);
-        m.module_closed_lines_added = Some(7);
-        m.module_closed_lines_removed = Some(1);
-        m.module_closed_lines_net = Some(6);
+        m.counts.total = LineTotal::new(47, 6);
+        m.module = Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 0,
+                lines: LineTotal::new(7, 1),
+            },
+            no_activity: false,
+        });
         rows.push(m);
 
         let text = render_markdown(&rows);
@@ -458,7 +460,7 @@ mod tests {
     #[test]
     fn markdown_escapes_pipes_in_titles() {
         let mut rows = sample_rows();
-        rows[0].title = Some("Fix | pipe in title".to_string());
+        rows[0].identity.title = Some("Fix | pipe in title".to_string());
         let text = render_markdown(&rows);
         assert!(text.contains("Fix \\| pipe in title"));
     }
@@ -468,7 +470,7 @@ mod tests {
         use crate::rows::RowType;
         let rows: Vec<Row> = sample_rows()
             .into_iter()
-            .filter(|r| !matches!(r.row_type, RowType::File))
+            .filter(|r| !matches!(r.identity.row_type, RowType::File))
             .collect();
         let text = render_markdown(&rows);
         let header_line = text.lines().find(|l| l.starts_with("| S.No |")).unwrap();

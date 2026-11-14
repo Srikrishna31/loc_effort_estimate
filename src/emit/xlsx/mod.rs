@@ -1124,21 +1124,21 @@ fn write_module_summary_sheet(
 
     for (idx, entry) in module_rows.iter().enumerate() {
         let row = (idx + 1) as u32;
-        let fmt = if entry.no_activity {
+        let fmt = if entry.meta.no_activity {
             Some(module_no_activity_fmt)
         } else {
-            (entry.module == "GRAND TOTAL").then_some(grand_total_fmt)
+            (entry.meta.module == "GRAND TOTAL").then_some(grand_total_fmt)
         };
-        write_cell_str(sheet, row, 0, &entry.module, fmt)?;
-        write_cell_module_u64(sheet, row, 1, entry.delivered_prs, fmt)?;
-        write_cell_module_u64(sheet, row, 2, entry.delivered_files, fmt)?;
-        write_cell_module_i64(sheet, row, 3, entry.delivered_added, fmt)?;
-        write_cell_module_i64(sheet, row, 4, entry.delivered_removed, fmt)?;
-        write_cell_module_i64(sheet, row, 5, entry.delivered_net, fmt)?;
-        write_cell_module_u64(sheet, row, 6, entry.closed_prs, fmt)?;
-        write_cell_module_i64(sheet, row, 7, entry.closed_added, fmt)?;
-        write_cell_module_i64(sheet, row, 8, entry.closed_removed, fmt)?;
-        write_cell_module_i64(sheet, row, 9, entry.closed_net, fmt)?;
+        write_cell_str(sheet, row, 0, &entry.meta.module, fmt)?;
+        write_cell_module_u64(sheet, row, 1, entry.delivered.prs, fmt)?;
+        write_cell_module_u64(sheet, row, 2, entry.delivered.files, fmt)?;
+        write_cell_module_i64(sheet, row, 3, entry.delivered.added, fmt)?;
+        write_cell_module_i64(sheet, row, 4, entry.delivered.removed, fmt)?;
+        write_cell_module_i64(sheet, row, 5, entry.delivered.net, fmt)?;
+        write_cell_module_u64(sheet, row, 6, entry.closed.prs, fmt)?;
+        write_cell_module_i64(sheet, row, 7, entry.closed.added, fmt)?;
+        write_cell_module_i64(sheet, row, 8, entry.closed.removed, fmt)?;
+        write_cell_module_i64(sheet, row, 9, entry.closed.net, fmt)?;
     }
 
     let widths: [f64; 10] = [24.0, 14.0, 14.0, 16.0, 16.0, 14.0, 10.0, 16.0, 16.0, 14.0];
@@ -2232,9 +2232,9 @@ fn write_delivered_sheet(
         sheet.set_column_width(col as u16, *w)?;
     }
     // "New Lines Added"/"Modified Lines Added"/"Total Change (Merged +
-    // Closed)" are chart-only now (see delivered_summary_display_values in
-    // shared.rs, which the Markdown/HTML renderers use to drop them from
-    // display); hide the columns here too rather than deleting them, so
+    // Closed)" are chart-only now (see `DeliveredSummaryEntry::chart` in
+    // shared.rs, which the Markdown/HTML renderers never read); hide the
+    // columns here too rather than deleting them, so
     // write_delivered_charts below still has real cells to point its
     // series at. Columns 13-18 are the Pareto helper columns above --
     // chart-only in the same sense, never meant for display.

@@ -8,10 +8,9 @@ use super::legend::{
     report_legend_columns, weighted_loc_legend,
 };
 use super::shared::{
-    compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows,
-    main_row_values, main_table_headers, module_cell_i64, module_cell_u64, module_summary_headers,
-    module_summary_rows,
+    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
+    has_open_file_rows, has_weighted_loc_rows, main_row_values, main_table_headers,
+    module_cell_i64, module_cell_u64, module_summary_headers, module_summary_rows,
 };
 use crate::rows::{Row, RowType};
 
@@ -168,23 +167,20 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
     out.push_str("## Delivered (Merged) Summary\n\n");
     out.push_str(&md_table_header(&delivered_summary_headers()));
     for entry in delivered_summary_rows(rows) {
-        let (
-            user,
-            prs,
-            production_added,
-            test_added,
-            added,
-            removed,
-            net,
-            total_change,
-            avg_per_pr,
-            closed,
-        ) = delivered_summary_display_values(&entry);
-        let user_cell = if user == "GRAND TOTAL" {
-            format!("**{}**", md_escape(&user))
+        let user_cell = if entry.user == "GRAND TOTAL" {
+            format!("**{}**", md_escape(&entry.user))
         } else {
-            md_escape(&user)
+            md_escape(&entry.user)
         };
+        let prs = entry.prs;
+        let production_added = entry.production_added;
+        let test_added = entry.test_added;
+        let added = entry.added;
+        let removed = entry.removed;
+        let net = entry.net;
+        let total_change = entry.total_change;
+        let avg_per_pr = entry.avg_per_pr;
+        let closed = entry.closed;
         out.push_str(&format!(
             "| {user_cell} | {prs} | {production_added} | {test_added} | {added} | {removed} | {net} | {total_change} | {avg_per_pr:.2} | {closed} |\n"
         ));
@@ -201,25 +197,25 @@ pub(super) fn render_markdown(rows: &[Row]) -> String {
             // (see `ModuleInfo::no_activity`) gets a red `<span>` around
             // its name instead, the same "red highlight" request as every
             // other renderer.
-            let module_cell = if entry.no_activity {
+            let module_cell = if entry.meta.no_activity {
                 format!(
                     "<span style=\"color:red\">{}</span>",
-                    md_escape(&entry.module)
+                    md_escape(&entry.meta.module)
                 )
-            } else if entry.module == "GRAND TOTAL" {
-                format!("**{}**", md_escape(&entry.module))
+            } else if entry.meta.module == "GRAND TOTAL" {
+                format!("**{}**", md_escape(&entry.meta.module))
             } else {
-                md_escape(&entry.module)
+                md_escape(&entry.meta.module)
             };
-            let delivered_prs = module_cell_u64(entry.delivered_prs);
-            let delivered_files = module_cell_u64(entry.delivered_files);
-            let delivered_added = module_cell_i64(entry.delivered_added);
-            let delivered_removed = module_cell_i64(entry.delivered_removed);
-            let delivered_net = module_cell_i64(entry.delivered_net);
-            let closed_prs = module_cell_u64(entry.closed_prs);
-            let closed_added = module_cell_i64(entry.closed_added);
-            let closed_removed = module_cell_i64(entry.closed_removed);
-            let closed_net = module_cell_i64(entry.closed_net);
+            let delivered_prs = module_cell_u64(entry.delivered.prs);
+            let delivered_files = module_cell_u64(entry.delivered.files);
+            let delivered_added = module_cell_i64(entry.delivered.added);
+            let delivered_removed = module_cell_i64(entry.delivered.removed);
+            let delivered_net = module_cell_i64(entry.delivered.net);
+            let closed_prs = module_cell_u64(entry.closed.prs);
+            let closed_added = module_cell_i64(entry.closed.added);
+            let closed_removed = module_cell_i64(entry.closed.removed);
+            let closed_net = module_cell_i64(entry.closed.net);
             out.push_str(&format!(
                 "| {module_cell} | {delivered_prs} | {delivered_files} | {delivered_added} | {delivered_removed} | {delivered_net} | {closed_prs} | {closed_added} | {closed_removed} | {closed_net} |\n"
             ));

@@ -16,11 +16,11 @@ use super::legend::{
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
-    compute_serial_numbers, delivered_summary_display_values, delivered_summary_headers,
-    delivered_summary_rows, has_file_rows, has_open_file_rows, has_weighted_loc_rows, main_col_agg,
-    main_row_values, main_table_headers, module_cell_i64, module_cell_u64, module_row_style_class,
-    module_summary_headers, module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate,
-    row_style_class, weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
+    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
+    has_open_file_rows, has_weighted_loc_rows, main_col_agg, main_row_values, main_table_headers,
+    module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
+    module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
+    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
@@ -250,15 +250,14 @@ fn render_kpi_stats_html(rows: &[Row]) -> String {
     }
     let grand = &summary[summary.len() - 1];
     let contributors = summary.len() - 1;
-    let (_, prs, added, removed, net, _total_change, _avg_per_pr, closed, ..) = grand;
 
     let cards: [(&str, String); 6] = [
         ("Contributors", contributors.to_string()),
-        ("Delivered PRs", prs.to_string()),
-        ("Lines Added", added.to_string()),
-        ("Lines Removed", removed.to_string()),
-        ("Net Change", net.to_string()),
-        ("Closed PRs", closed.to_string()),
+        ("Delivered PRs", grand.prs.to_string()),
+        ("Lines Added", grand.added.to_string()),
+        ("Lines Removed", grand.removed.to_string()),
+        ("Net Change", grand.net.to_string()),
+        ("Closed PRs", grand.closed.to_string()),
     ];
 
     let mut out = String::new();
@@ -313,7 +312,7 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
 
     if !user_rows.is_empty() {
-        let categories: Vec<String> = user_rows.iter().map(|r| r.0.clone()).collect();
+        let categories: Vec<String> = user_rows.iter().map(|r| r.user.clone()).collect();
 
         out.push_str(&svg_bar_chart(
             "Delivered Lines Added vs Removed by User",
@@ -321,11 +320,11 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             &[
                 (
                     "Delivered Lines Added",
-                    user_rows.iter().map(|r| r.2 as f64).collect(),
+                    user_rows.iter().map(|r| r.added as f64).collect(),
                 ),
                 (
                     "Delivered Lines Removed",
-                    user_rows.iter().map(|r| r.3 as f64).collect(),
+                    user_rows.iter().map(|r| r.removed as f64).collect(),
                 ),
             ],
             false,
@@ -339,9 +338,12 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             &[
                 (
                     "Delivered (Merged) PRs",
-                    user_rows.iter().map(|r| r.1 as f64).collect(),
+                    user_rows.iter().map(|r| r.prs as f64).collect(),
                 ),
-                ("Closed PRs", user_rows.iter().map(|r| r.7 as f64).collect()),
+                (
+                    "Closed PRs",
+                    user_rows.iter().map(|r| r.closed as f64).collect(),
+                ),
             ],
             false,
             "PR Count",
@@ -351,7 +353,10 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
         {
             let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
                 &categories,
-                &user_rows.iter().map(|r| r.5 as f64).collect::<Vec<_>>(),
+                &user_rows
+                    .iter()
+                    .map(|r| r.total_change as f64)
+                    .collect::<Vec<_>>(),
             );
             out.push_str(&svg_pareto_chart(
                 "Share of Total Delivered Effort by User",
@@ -369,11 +374,14 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             &[
                 (
                     "New Lines Added",
-                    user_rows.iter().map(|r| r.8 as f64).collect(),
+                    user_rows.iter().map(|r| r.chart.new_added as f64).collect(),
                 ),
                 (
                     "Modified Lines Added",
-                    user_rows.iter().map(|r| r.9 as f64).collect(),
+                    user_rows
+                        .iter()
+                        .map(|r| r.chart.modified_added as f64)
+                        .collect(),
                 ),
             ],
             true,
@@ -386,7 +394,7 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             &categories,
             &[(
                 "Avg Delivered Lines/PR",
-                user_rows.iter().map(|r| r.6).collect(),
+                user_rows.iter().map(|r| r.avg_per_pr).collect(),
             )],
             false,
             "Lines per PR",
@@ -399,11 +407,14 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
             &[
                 (
                     "Test Lines Added",
-                    user_rows.iter().map(|r| r.10 as f64).collect(),
+                    user_rows.iter().map(|r| r.test_added as f64).collect(),
                 ),
                 (
                     "Production Lines Added",
-                    user_rows.iter().map(|r| r.11 as f64).collect(),
+                    user_rows
+                        .iter()
+                        .map(|r| r.production_added as f64)
+                        .collect(),
                 ),
             ],
             true,
@@ -414,7 +425,10 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
         {
             let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
                 &categories,
-                &user_rows.iter().map(|r| r.12 as f64).collect::<Vec<_>>(),
+                &user_rows
+                    .iter()
+                    .map(|r| r.chart.total_effort_change as f64)
+                    .collect::<Vec<_>>(),
             );
             out.push_str(&svg_pareto_chart(
                 "Share of Total Effort (Merged + Closed) by User",
@@ -1070,26 +1084,23 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     }
     out.push_str("</tr></thead>\n<tbody>\n");
     for entry in delivered_summary_rows(rows) {
-        let (
-            user,
-            prs,
-            production_added,
-            test_added,
-            added,
-            removed,
-            net,
-            total_change,
-            avg_per_pr,
-            closed,
-        ) = delivered_summary_display_values(&entry);
-        let class_attr = if user == "GRAND TOTAL" {
+        let class_attr = if entry.user == "GRAND TOTAL" {
             " class=\"grand-total\""
         } else {
             ""
         };
+        let prs = entry.prs;
+        let production_added = entry.production_added;
+        let test_added = entry.test_added;
+        let added = entry.added;
+        let removed = entry.removed;
+        let net = entry.net;
+        let total_change = entry.total_change;
+        let avg_per_pr = entry.avg_per_pr;
+        let closed = entry.closed;
         out.push_str(&format!(
             "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{production_added}</td><td>{test_added}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.2}</td><td>{closed}</td></tr>\n",
-            html_escape(&user)
+            html_escape(&entry.user)
         ));
     }
     out.push_str("</tbody>\n</table>\n");
@@ -1116,18 +1127,18 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
             let class_attr = module_row_style_class(entry)
                 .map(|c| format!(" class=\"{c}\""))
                 .unwrap_or_default();
-            let delivered_prs = module_cell_u64(entry.delivered_prs);
-            let delivered_files = module_cell_u64(entry.delivered_files);
-            let delivered_added = module_cell_i64(entry.delivered_added);
-            let delivered_removed = module_cell_i64(entry.delivered_removed);
-            let delivered_net = module_cell_i64(entry.delivered_net);
-            let closed_prs = module_cell_u64(entry.closed_prs);
-            let total_added = module_cell_i64(entry.closed_added);
-            let total_removed = module_cell_i64(entry.closed_removed);
-            let total_net = module_cell_i64(entry.closed_net);
+            let delivered_prs = module_cell_u64(entry.delivered.prs);
+            let delivered_files = module_cell_u64(entry.delivered.files);
+            let delivered_added = module_cell_i64(entry.delivered.added);
+            let delivered_removed = module_cell_i64(entry.delivered.removed);
+            let delivered_net = module_cell_i64(entry.delivered.net);
+            let closed_prs = module_cell_u64(entry.closed.prs);
+            let total_added = module_cell_i64(entry.closed.added);
+            let total_removed = module_cell_i64(entry.closed.removed);
+            let total_net = module_cell_i64(entry.closed.net);
             out.push_str(&format!(
                 "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
-                html_escape(&entry.module)
+                html_escape(&entry.meta.module)
             ));
         }
         out.push_str("</tbody>\n</table>\n");

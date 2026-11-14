@@ -291,9 +291,9 @@ pub(super) fn row_style_class(row_type: RowType) -> Option<&'static str> {
 /// row (matching the main table's grand-total styling), or `None` for a
 /// plain module row with real activity.
 pub(super) fn module_row_style_class(entry: &ModuleSummaryEntry) -> Option<&'static str> {
-    if entry.no_activity {
+    if entry.meta.no_activity {
         Some("module-no-activity")
-    } else if entry.module == "GRAND TOTAL" {
+    } else if entry.meta.module == "GRAND TOTAL" {
         Some("grand-total")
     } else {
         None
@@ -323,25 +323,41 @@ pub(super) fn module_summary_headers() -> [&'static str; 10] {
     ]
 }
 
-/// One row of `module_summary_rows`'s output: the module name, whether
-/// it's a pre-seeded "no activity" row (see `ModuleInfo::no_activity`;
-/// `false` on every real module row and on the trailing "GRAND TOTAL"
-/// entry), and the 9 numeric columns as `Option` -- `None` only on a
-/// no-activity row, which every renderer shows as "N/A" (not 0) and
-/// highlights in red, matching the user's requested treatment for a
-/// configured module that matched zero files.
-pub(super) struct ModuleSummaryEntry {
+/// A module row's identity: its name, plus whether it's a pre-seeded "no
+/// activity" entry (see `ModuleInfo::no_activity`; `false` on every real
+/// module row and on the trailing "GRAND TOTAL" entry).
+pub(super) struct ModuleMeta {
     pub module: String,
     pub no_activity: bool,
-    pub delivered_prs: Option<u64>,
-    pub delivered_files: Option<u64>,
-    pub delivered_added: Option<i64>,
-    pub delivered_removed: Option<i64>,
-    pub delivered_net: Option<i64>,
-    pub closed_prs: Option<u64>,
-    pub closed_added: Option<i64>,
-    pub closed_removed: Option<i64>,
-    pub closed_net: Option<i64>,
+}
+
+/// A module's Delivered (merged-only) PR/file/line totals, as `Option` --
+/// `None` only on a no-activity row, which every renderer shows as "N/A"
+/// (not 0) and highlights in red, matching the user's requested treatment
+/// for a configured module that matched zero files.
+pub(super) struct ModuleDeliveredStats {
+    pub prs: Option<u64>,
+    pub files: Option<u64>,
+    pub added: Option<i64>,
+    pub removed: Option<i64>,
+    pub net: Option<i64>,
+}
+
+/// A module's Closed (declined-only) PR/line totals, same `Option`/"N/A"
+/// convention as `ModuleDeliveredStats`.
+pub(super) struct ModuleClosedStats {
+    pub prs: Option<u64>,
+    pub added: Option<i64>,
+    pub removed: Option<i64>,
+    pub net: Option<i64>,
+}
+
+/// One row of `module_summary_rows`'s output, grouped by concern: identity
+/// (`meta`), Delivered totals (`delivered`), and Closed totals (`closed`).
+pub(super) struct ModuleSummaryEntry {
+    pub meta: ModuleMeta,
+    pub delivered: ModuleDeliveredStats,
+    pub closed: ModuleClosedStats,
 }
 
 /// `Module` rows in the order they appear in `rows` (already deterministic
@@ -365,60 +381,78 @@ pub(super) fn module_summary_rows(rows: &[Row]) -> Vec<ModuleSummaryEntry> {
         .map(|m| {
             if m.no_activity {
                 ModuleSummaryEntry {
-                    module: m.module.clone(),
-                    no_activity: true,
-                    delivered_prs: None,
-                    delivered_files: None,
-                    delivered_added: None,
-                    delivered_removed: None,
-                    delivered_net: None,
-                    closed_prs: None,
-                    closed_added: None,
-                    closed_removed: None,
-                    closed_net: None,
+                    meta: ModuleMeta {
+                        module: m.module.clone(),
+                        no_activity: true,
+                    },
+                    delivered: ModuleDeliveredStats {
+                        prs: None,
+                        files: None,
+                        added: None,
+                        removed: None,
+                        net: None,
+                    },
+                    closed: ModuleClosedStats {
+                        prs: None,
+                        added: None,
+                        removed: None,
+                        net: None,
+                    },
                 }
             } else {
                 ModuleSummaryEntry {
-                    module: m.module.clone(),
-                    no_activity: false,
-                    delivered_prs: Some(m.delivered.prs),
-                    delivered_files: Some(m.delivered.file_count),
-                    delivered_added: Some(m.delivered.lines.added),
-                    delivered_removed: Some(m.delivered.lines.removed),
-                    delivered_net: Some(m.delivered.lines.net),
-                    closed_prs: Some(m.closed.prs),
-                    closed_added: Some(m.closed.lines.added),
-                    closed_removed: Some(m.closed.lines.removed),
-                    closed_net: Some(m.closed.lines.net),
+                    meta: ModuleMeta {
+                        module: m.module.clone(),
+                        no_activity: false,
+                    },
+                    delivered: ModuleDeliveredStats {
+                        prs: Some(m.delivered.prs),
+                        files: Some(m.delivered.file_count),
+                        added: Some(m.delivered.lines.added),
+                        removed: Some(m.delivered.lines.removed),
+                        net: Some(m.delivered.lines.net),
+                    },
+                    closed: ModuleClosedStats {
+                        prs: Some(m.closed.prs),
+                        added: Some(m.closed.lines.added),
+                        removed: Some(m.closed.lines.removed),
+                        net: Some(m.closed.lines.net),
+                    },
                 }
             }
         })
         .collect();
     if !result.is_empty() {
         let mut grand = (0u64, 0u64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64);
-        for r in result.iter().filter(|r| !r.no_activity) {
-            grand.0 += r.delivered_prs.unwrap_or(0);
-            grand.1 += r.delivered_files.unwrap_or(0);
-            grand.2 += r.delivered_added.unwrap_or(0);
-            grand.3 += r.delivered_removed.unwrap_or(0);
-            grand.4 += r.delivered_net.unwrap_or(0);
-            grand.5 += r.closed_prs.unwrap_or(0);
-            grand.6 += r.closed_added.unwrap_or(0);
-            grand.7 += r.closed_removed.unwrap_or(0);
-            grand.8 += r.closed_net.unwrap_or(0);
+        for r in result.iter().filter(|r| !r.meta.no_activity) {
+            grand.0 += r.delivered.prs.unwrap_or(0);
+            grand.1 += r.delivered.files.unwrap_or(0);
+            grand.2 += r.delivered.added.unwrap_or(0);
+            grand.3 += r.delivered.removed.unwrap_or(0);
+            grand.4 += r.delivered.net.unwrap_or(0);
+            grand.5 += r.closed.prs.unwrap_or(0);
+            grand.6 += r.closed.added.unwrap_or(0);
+            grand.7 += r.closed.removed.unwrap_or(0);
+            grand.8 += r.closed.net.unwrap_or(0);
         }
         result.push(ModuleSummaryEntry {
-            module: "GRAND TOTAL".to_string(),
-            no_activity: false,
-            delivered_prs: Some(grand.0),
-            delivered_files: Some(grand.1),
-            delivered_added: Some(grand.2),
-            delivered_removed: Some(grand.3),
-            delivered_net: Some(grand.4),
-            closed_prs: Some(grand.5),
-            closed_added: Some(grand.6),
-            closed_removed: Some(grand.7),
-            closed_net: Some(grand.8),
+            meta: ModuleMeta {
+                module: "GRAND TOTAL".to_string(),
+                no_activity: false,
+            },
+            delivered: ModuleDeliveredStats {
+                prs: Some(grand.0),
+                files: Some(grand.1),
+                added: Some(grand.2),
+                removed: Some(grand.3),
+                net: Some(grand.4),
+            },
+            closed: ModuleClosedStats {
+                prs: Some(grand.5),
+                added: Some(grand.6),
+                removed: Some(grand.7),
+                net: Some(grand.8),
+            },
         });
     }
     result
@@ -431,9 +465,8 @@ pub(super) fn module_summary_rows(rows: &[Row]) -> Vec<ModuleSummaryEntry> {
 /// "Production Lines Added" and "Test Lines Added" (Production first) sit
 /// right after "Delivered PRs" per the user's requested order; "New Lines
 /// Added"/"Modified Lines Added" are dropped from display entirely (still
-/// computed in `delivered_summary_rows` for the XLSX/HTML "New vs Modified
-/// Lines Added by User" chart, via `delivered_summary_display_values`
-/// below).
+/// computed in `delivered_summary_rows`, on `DeliveredSummaryEntry::chart`,
+/// for the XLSX/HTML "New vs Modified Lines Added by User" chart).
 pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     [
         "User",
@@ -449,91 +482,48 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     ]
 }
 
-/// Projects one full `delivered_summary_rows()` entry (13 fields,
-/// including the New/Modified Lines Added pair kept only for the
-/// New-vs-Modified chart and the trailing total-effort figure kept only
-/// for the "Share of Total Effort (Merged + Closed) by User" chart) onto
-/// the 10 visible columns/order from `delivered_summary_headers`: User,
-/// Delivered PRs, Production Lines Added, Test Lines Added, then the
-/// Delivered Lines figures, Avg Delivered Lines/PR, Closed PRs.
-#[allow(clippy::type_complexity)]
-pub(super) fn delivered_summary_display_values(
-    entry: &(
-        String,
-        u64,
-        i64,
-        i64,
-        i64,
-        i64,
-        f64,
-        u64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-    ),
-) -> (String, u64, i64, i64, i64, i64, i64, i64, f64, u64) {
-    let (
-        user,
-        prs,
-        added,
-        removed,
-        net,
-        total_change,
-        avg_per_pr,
-        closed,
-        _new_added,
-        _mod_added,
-        test_added,
-        production_added,
-        _total_effort_change,
-    ) = entry;
-    (
-        user.clone(),
-        *prs,
-        *production_added,
-        *test_added,
-        *added,
-        *removed,
-        *net,
-        *total_change,
-        *avg_per_pr,
-        *closed,
-    )
+/// Chart-only figures kept on a `DeliveredSummaryEntry` solely to feed the
+/// XLSX/HTML "New vs Modified Lines Added by User" and "Share of Total
+/// Effort (Merged + Closed) by User" charts; none of these three appear in
+/// `delivered_summary_headers`' visible 10 columns. `total_effort_change`
+/// is each user's **total effort** `lines_total_change` (merged + closed
+/// combined, the same `Total` row's headline figure, not the
+/// `delivered_*` merged-only subset).
+pub(super) struct DeliveredChartExtras {
+    pub new_added: i64,
+    pub modified_added: i64,
+    pub total_effort_change: i64,
+}
+
+/// One row of `delivered_summary_rows`'s output: the 10 visible columns
+/// from `delivered_summary_headers` as named fields (`user` through
+/// `closed`), plus the chart-only `chart` group. Grouping this way (vs.
+/// the old 13-field positional tuple) means a renderer can read
+/// `entry.production_added`/`entry.test_added`/etc. directly in whatever
+/// order it needs, with no separate projection step.
+pub(super) struct DeliveredSummaryEntry {
+    pub user: String,
+    pub prs: u64,
+    pub added: i64,
+    pub removed: i64,
+    pub net: i64,
+    pub total_change: i64,
+    pub avg_per_pr: f64,
+    pub closed: u64,
+    pub test_added: i64,
+    pub production_added: i64,
+    pub chart: DeliveredChartExtras,
 }
 
 /// One row per user's merged-only totals (pulled from each `Total` row,
 /// same source data as the XLSX Delivered sheet), followed by a final
-/// `"GRAND TOTAL"` row summing every user. `Avg Delivered Lines/PR` is
-/// derived here (not stored on `Row`) as `delivered_lines_added /
-/// delivered_prs`, guarding divide-by-zero — a reviewer-workload signal,
-/// since the same total delivered LOC spread across fewer, larger PRs is
-/// harder to review than many small ones. The trailing field is each
-/// user's **total effort** `lines_total_change` (merged + closed
-/// combined, the same `Total` row's headline figure, not the
-/// `delivered_*` merged-only subset) — kept only to feed the "Share of
-/// Total Effort (Merged + Closed) by User" chart, same pattern as the
-/// New/Modified Lines Added pair above it. Shared by `render_markdown`
-/// and `render_html`.
-#[allow(clippy::type_complexity)]
-pub(super) fn delivered_summary_rows(
-    rows: &[Row],
-) -> Vec<(
-    String,
-    u64,
-    i64,
-    i64,
-    i64,
-    i64,
-    f64,
-    u64,
-    i64,
-    i64,
-    i64,
-    i64,
-    i64,
-)> {
+/// `"GRAND TOTAL"` row summing every user. `avg_per_pr` is derived here
+/// (not stored on `Row`) as `delivered_lines_added / delivered_prs`,
+/// guarding divide-by-zero — a reviewer-workload signal, since the same
+/// total delivered LOC spread across fewer, larger PRs is harder to
+/// review than many small ones. Shared by `render_markdown` and
+/// `render_html`.
+pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry> {
     let mut result = Vec::new();
     let mut grand = (
         0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64, 0i64,
@@ -544,61 +534,75 @@ pub(super) fn delivered_summary_rows(
     {
         let delivered = r.summary.as_ref().map(|s| &s.delivered);
         let breakdown = r.counts.breakdown.as_ref();
-        let delivered_prs = delivered.map(|d| d.prs).unwrap_or(0);
-        let delivered_lines_added = delivered.map(|d| d.lines.added).unwrap_or(0);
-        let avg_delivered_lines_per_pr = if delivered_prs > 0 {
-            delivered_lines_added as f64 / delivered_prs as f64
+        let prs = delivered.map(|d| d.prs).unwrap_or(0);
+        let added = delivered.map(|d| d.lines.added).unwrap_or(0);
+        let removed = delivered.map(|d| d.lines.removed).unwrap_or(0);
+        let net = delivered.map(|d| d.lines.net).unwrap_or(0);
+        let total_change = delivered.map(|d| d.lines.total_change).unwrap_or(0);
+        let avg_per_pr = if prs > 0 {
+            added as f64 / prs as f64
         } else {
             0.0
         };
-        let entry = (
-            r.identity.user.clone(),
-            delivered_prs,
-            delivered_lines_added,
-            delivered.map(|d| d.lines.removed).unwrap_or(0),
-            delivered.map(|d| d.lines.net).unwrap_or(0),
-            delivered.map(|d| d.lines.total_change).unwrap_or(0),
-            avg_delivered_lines_per_pr,
-            r.summary.as_ref().map(|s| s.closed.prs).unwrap_or(0),
-            breakdown.map(|b| b.new.added).unwrap_or(0),
-            breakdown.map(|b| b.modified.added).unwrap_or(0),
-            breakdown.map(|b| b.test.added).unwrap_or(0),
-            breakdown.map(|b| b.production.added).unwrap_or(0),
-            r.counts.total.total_change,
-        );
-        grand.0 += entry.1;
-        grand.1 += entry.2;
-        grand.2 += entry.3;
-        grand.3 += entry.4;
-        grand.4 += entry.5;
-        grand.5 += entry.7;
-        grand.6 += entry.8;
-        grand.7 += entry.9;
-        grand.8 += entry.10;
-        grand.9 += entry.11;
-        grand.10 += entry.12;
-        result.push(entry);
+        let closed = r.summary.as_ref().map(|s| s.closed.prs).unwrap_or(0);
+        let new_added = breakdown.map(|b| b.new.added).unwrap_or(0);
+        let modified_added = breakdown.map(|b| b.modified.added).unwrap_or(0);
+        let test_added = breakdown.map(|b| b.test.added).unwrap_or(0);
+        let production_added = breakdown.map(|b| b.production.added).unwrap_or(0);
+        let total_effort_change = r.counts.total.total_change;
+
+        grand.0 += prs;
+        grand.1 += added;
+        grand.2 += removed;
+        grand.3 += net;
+        grand.4 += total_change;
+        grand.5 += closed;
+        grand.6 += new_added;
+        grand.7 += modified_added;
+        grand.8 += test_added;
+        grand.9 += production_added;
+        grand.10 += total_effort_change;
+
+        result.push(DeliveredSummaryEntry {
+            user: r.identity.user.clone(),
+            prs,
+            added,
+            removed,
+            net,
+            total_change,
+            avg_per_pr,
+            closed,
+            test_added,
+            production_added,
+            chart: DeliveredChartExtras {
+                new_added,
+                modified_added,
+                total_effort_change,
+            },
+        });
     }
     let grand_avg = if grand.0 > 0 {
         grand.1 as f64 / grand.0 as f64
     } else {
         0.0
     };
-    result.push((
-        "GRAND TOTAL".to_string(),
-        grand.0,
-        grand.1,
-        grand.2,
-        grand.3,
-        grand.4,
-        grand_avg,
-        grand.5,
-        grand.6,
-        grand.7,
-        grand.8,
-        grand.9,
-        grand.10,
-    ));
+    result.push(DeliveredSummaryEntry {
+        user: "GRAND TOTAL".to_string(),
+        prs: grand.0,
+        added: grand.1,
+        removed: grand.2,
+        net: grand.3,
+        total_change: grand.4,
+        avg_per_pr: grand_avg,
+        closed: grand.5,
+        test_added: grand.8,
+        production_added: grand.9,
+        chart: DeliveredChartExtras {
+            new_added: grand.6,
+            modified_added: grand.7,
+            total_effort_change: grand.10,
+        },
+    });
     result
 }
 
@@ -950,29 +954,19 @@ mod tests {
     }
 
     #[test]
-    fn delivered_summary_display_values_projects_onto_10_visible_columns() {
+    fn delivered_summary_rows_exposes_the_10_visible_columns_as_named_fields() {
         let rows = sample_rows();
         let summary = delivered_summary_rows(&rows);
-        let krishna = summary.iter().find(|r| r.0 == "Krishna Addepalli").unwrap();
-        let (
-            user,
-            prs,
-            production_added,
-            test_added,
-            added,
-            _removed,
-            _net,
-            _total_change,
-            avg_per_pr,
-            closed,
-        ) = delivered_summary_display_values(krishna);
-        assert_eq!(user, "Krishna Addepalli");
-        assert_eq!(prs, 2);
-        assert_eq!(production_added, 120);
-        assert_eq!(test_added, 30);
-        assert_eq!(added, 150);
-        assert_eq!(avg_per_pr, 75.0);
-        assert_eq!(closed, 1);
+        let krishna = summary
+            .iter()
+            .find(|r| r.user == "Krishna Addepalli")
+            .unwrap();
+        assert_eq!(krishna.prs, 2);
+        assert_eq!(krishna.production_added, 120);
+        assert_eq!(krishna.test_added, 30);
+        assert_eq!(krishna.added, 150);
+        assert_eq!(krishna.avg_per_pr, 75.0);
+        assert_eq!(krishna.closed, 1);
     }
 
     #[test]

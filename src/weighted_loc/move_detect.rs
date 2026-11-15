@@ -43,7 +43,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use similar::{capture_diff_slices, Algorithm, DiffOp};
 
-use super::{bucket_for_edit_fraction, ChangeUnit, EffortWeights, MoveConfidence, Token, TokenId, TokenKind, ScoredBlock};
+use super::{
+    BlockScore, ChangeUnit, EffortWeights, LeftoverIndexes, MoveConfidence, ScoredBlock, Token,
+    TokenId, TokenKind, bucket_for_edit_fraction,
+};
 
 /// Which side of a `ScoredBlock`'s Stage 1 diff a `LeftoverSpan` came
 /// from. A valid move match is always `Old` paired with `New` -- two
@@ -165,7 +168,7 @@ fn contiguous_runs(indices: &[TokenId]) -> Vec<(usize, usize)> {
 pub(crate) fn collect_leftover_spans(blocks: &[ScoredFileBlock]) -> Vec<LeftoverSpan> {
     let mut spans = Vec::new();
     for (block_id, block) in blocks.iter().enumerate() {
-        for (start, end) in contiguous_runs(&block.scored.unit.old_tokens_leftover) {
+        for (start, end) in contiguous_runs(&block.scored.unit.leftovers.old_tokens_leftover) {
             spans.push(LeftoverSpan {
                 origin: SpanOrigin::Old,
                 file_path: block.file_path.clone(),
@@ -173,7 +176,7 @@ pub(crate) fn collect_leftover_spans(blocks: &[ScoredFileBlock]) -> Vec<Leftover
                 tokens: block.scored.old_tokens[start..end].to_vec(),
             });
         }
-        for (start, end) in contiguous_runs(&block.scored.unit.new_tokens_leftover) {
+        for (start, end) in contiguous_runs(&block.scored.unit.leftovers.new_tokens_leftover) {
             spans.push(LeftoverSpan {
                 origin: SpanOrigin::New,
                 file_path: block.file_path.clone(),
@@ -450,13 +453,17 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
             / weights.complexity.tokens_per_unit;
         let bucket = bucket_for_edit_fraction(c.diff.edit_fraction, weights);
         let residual = ChangeUnit {
-            category: Some(bucket),
-            edit_fraction: Some(c.diff.edit_fraction),
-            size_units: residual_size,
-            old_tokens_consumed: c.diff.old_residual_indices.clone(),
-            new_tokens_leftover: c.diff.new_residual_indices.clone(),
-            old_tokens_leftover: c.diff.old_residual_indices,
-            formatting_uncertain: false,
+            score: BlockScore {
+                category: Some(bucket),
+                edit_fraction: Some(c.diff.edit_fraction),
+                size_units: residual_size,
+                formatting_uncertain: false,
+            },
+            leftovers: LeftoverIndexes {
+                old_tokens_consumed: c.diff.old_residual_indices.clone(),
+                new_tokens_leftover: c.diff.new_residual_indices.clone(),
+                old_tokens_leftover: c.diff.old_residual_indices,
+            },
         };
 
         outcomes[c.old_idx] = Some(SpanOutcome::Matched {
@@ -622,15 +629,18 @@ mod tests {
         assert_eq!(*confidence, MoveConfidence::Approximate);
         assert!(*edit_fraction > 0.0 && *edit_fraction <= weights.move_detect.move_match_threshold);
         let residual = residual.as_ref().expect("approximate match has a residual");
-        assert!(residual.edit_fraction.unwrap() > 0.0);
-        assert_eq!(residual.old_tokens_leftover.len(), 1);
+        assert!(residual.score.edit_fraction.unwrap() > 0.0);
+        assert_eq!(residual.leftovers.old_tokens_leftover.len(), 1);
 
         // No double counting: the reused portion's token count plus the
         // residual's own (disjoint) old-side leftover count accounts for
         // every old-span token exactly once -- not more, not less.
         let reused_tokens =
             (*reused_size_units * weights.complexity.tokens_per_unit).round() as usize;
-        assert_eq!(reused_tokens + residual.old_tokens_leftover.len(), old_words.len());
+        assert_eq!(
+            reused_tokens + residual.leftovers.old_tokens_leftover.len(),
+            old_words.len()
+        );
     }
 
     #[test]

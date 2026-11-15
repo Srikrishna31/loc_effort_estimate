@@ -27,7 +27,7 @@ pub(crate) fn score_mixed_blocks(
         .enumerate()
     {
         let unit = &sfb.scored.unit;
-        let Some(bucket) = unit.category else {
+        let Some(bucket) = unit.score.category else {
             continue;
         };
         let lang = lang_for_path(&block.file_path);
@@ -40,7 +40,7 @@ pub(crate) fn score_mixed_blocks(
             block.needs_context,
             weights,
         );
-        let points = unit.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
+        let points = unit.score.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
         acc.totals.added_points += points;
         *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += points;
         {
@@ -52,8 +52,8 @@ pub(crate) fn score_mixed_blocks(
             path: block.file_path.clone(),
             line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
             bucket,
-            size_units: unit.size_units,
-            edit_fraction: unit.edit_fraction,
+            size_units: unit.score.size_units,
+            edit_fraction: unit.score.edit_fraction,
             complexity_multiplier: complexity.multiplier,
             move_pairing: mixed_block_pairing.get(&block_id).cloned(),
         });
@@ -87,7 +87,13 @@ pub(crate) fn score_pure_block_spans(
 
     for (i, span) in spans.iter().enumerate() {
         let block_id = span.block_id;
-        if scored_file_blocks[block_id].scored.unit.category.is_some() {
+        if scored_file_blocks[block_id]
+            .scored
+            .unit
+            .score
+            .category
+            .is_some()
+        {
             // Mixed block's leftover: already priced (and its pairing
             // already attached) in Step A.
             continue;
@@ -106,6 +112,7 @@ pub(crate) fn score_pure_block_spans(
                 let other_is_pure = scored_file_blocks[other_block_id]
                     .scored
                     .unit
+                    .score
                     .category
                     .is_none();
                 if !other_is_pure {
@@ -165,7 +172,7 @@ pub(crate) fn score_pure_block_spans(
                     // so an adapted move's edited remainder isn't
                     // counted as "moved" here either -- same split the
                     // points above already make.
-                    let residual_units = residual.as_ref().map_or(0.0, |r| r.size_units);
+                    let residual_units = residual.as_ref().map_or(0.0, |r| r.score.size_units);
                     let total_units = reused_size_units + residual_units;
                     let span_lines = span_line_count(&span.tokens) as f64;
                     let reused_lines = if total_units > 0.0 {
@@ -192,8 +199,8 @@ pub(crate) fn score_pure_block_spans(
                 });
 
                 if let Some(residual) = residual {
-                    let residual_bucket = residual.category.unwrap_or(Bucket::Low);
-                    let residual_points = residual.size_units
+                    let residual_bucket = residual.score.category.unwrap_or(Bucket::Low);
+                    let residual_points = residual.score.size_units
                         * bucket_weight(residual_bucket, weights)
                         * complexity.multiplier;
                     acc.totals.added_points += residual_points;
@@ -211,8 +218,8 @@ pub(crate) fn score_pure_block_spans(
                             u64::from(new_block.new_range.1),
                         ),
                         bucket: residual_bucket,
-                        size_units: residual.size_units,
-                        edit_fraction: residual.edit_fraction,
+                        size_units: residual.score.size_units,
+                        edit_fraction: residual.score.edit_fraction,
                         complexity_multiplier: complexity.multiplier,
                         move_pairing: Some(MovePairing {
                             other_path: old_block.file_path.clone(),

@@ -20,13 +20,15 @@ use super::{Bucket, EffortWeights, Lang, ReplaceBlock, Token};
 /// rather than from this type alone.
 pub(crate) type TokenId = usize;
 
-/// One block's Stage 1 scoring result. `category`/`edit_fraction` are
-/// `None` for an empty-pair block (pure insertion or pure deletion) --
-/// per the design doc, Stage 1 only classifies a nonempty old/new pair,
-/// and a pure insert/delete is routed to Stage 2 (Phase 5) via its
-/// `new_tokens_leftover`/`old_tokens_leftover` instead.
+/// Stage 1's semantic scoring result for one block -- the half of
+/// [`ChangeUnit`] a caller/report actually weighs and displays, as
+/// opposed to the half Stage 2 consumes (see [`LeftoverIndexes`]).
+/// `category`/`edit_fraction` are `None` for an empty-pair block (pure
+/// insertion or pure deletion) -- per the design doc, Stage 1 only
+/// classifies a nonempty old/new pair, and a pure insert/delete is
+/// routed to Stage 2 (Phase 5) via `LeftoverIndexes` instead.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ChangeUnit {
+pub(crate) struct BlockScore {
     pub category: Option<Bucket>,
     pub edit_fraction: Option<f64>,
     /// `max(old_scored_tokens, new_scored_tokens) / tokens_per_unit` --
@@ -35,6 +37,23 @@ pub(crate) struct ChangeUnit {
     /// bucket weight are independent axes; a 0.0 `bucket_formatting`
     /// weight is what zeroes its contribution, not this field).
     pub size_units: f64,
+    /// Set when `category == Some(Bucket::Low)` only because
+    /// `needs_context` made a true `Formatting` call unsafe (normalized
+    /// streams matched, but comment/string lexical state was uncertain --
+    /// see `ReplaceBlock::needs_context`). Not part of the plan's
+    /// `ChangeUnit` sketch; added so a caller/report can distinguish a
+    /// "really is Low" unit from a "we are not confident this was a
+    /// no-op" one, per the design doc's "do not assign a confident
+    /// formatting-only result" rule, without silently defaulting to the
+    /// cheaper bucket.
+    pub formatting_uncertain: bool,
+}
+
+/// Token indices Phase 5's whole-PR move detection still needs to see
+/// -- the half of [`ChangeUnit`] Stage 1 itself never reports, just
+/// hands onward.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LeftoverIndexes {
     /// Old-side token indices the diff matched to *something* on the new
     /// side (`Equal` or `Replace`) -- i.e. consumed by Stage 1, so Phase
     /// 5 must never also offer them as move-match leftovers. Empty for an
@@ -53,16 +72,15 @@ pub(crate) struct ChangeUnit {
     /// `critical_correction_zero_insertions_still_scores_the_deletion`
     /// test), or the entire old side of a pure-deletion block.
     pub old_tokens_leftover: Vec<TokenId>,
-    /// Set when `category == Some(Bucket::Low)` only because
-    /// `needs_context` made a true `Formatting` call unsafe (normalized
-    /// streams matched, but comment/string lexical state was uncertain --
-    /// see `ReplaceBlock::needs_context`). Not part of the plan's
-    /// `ChangeUnit` sketch; added so a caller/report can distinguish a
-    /// "really is Low" unit from a "we are not confident this was a
-    /// no-op" one, per the design doc's "do not assign a confident
-    /// formatting-only result" rule, without silently defaulting to the
-    /// cheaper bucket.
-    pub formatting_uncertain: bool,
+}
+
+/// One block's Stage 1 scoring result: the reportable score plus the
+/// token-index bookkeeping Stage 2 needs. See [`BlockScore`]/
+/// [`LeftoverIndexes`] for the two independent halves this groups.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ChangeUnit {
+    pub score: BlockScore,
+    pub leftovers: LeftoverIndexes,
 }
 
 /// One block's Stage 1 output: the result plus the token streams
@@ -84,31 +102,43 @@ pub(crate) fn score_block(block: &ReplaceBlock, lang: Lang, weights: &EffortWeig
 
     let unit = match (old_tokens.is_empty(), new_tokens.is_empty()) {
         (true, true) => ChangeUnit {
-            category: None,
-            edit_fraction: None,
-            size_units: 0.0,
-            old_tokens_consumed: Vec::new(),
-            new_tokens_leftover: Vec::new(),
-            old_tokens_leftover: Vec::new(),
-            formatting_uncertain: false,
+            score: BlockScore {
+                category: None,
+                edit_fraction: None,
+                size_units: 0.0,
+                formatting_uncertain: false,
+            },
+            leftovers: LeftoverIndexes {
+                old_tokens_consumed: Vec::new(),
+                new_tokens_leftover: Vec::new(),
+                old_tokens_leftover: Vec::new(),
+            },
         },
         (true, false) => ChangeUnit {
-            category: None,
-            edit_fraction: None,
-            size_units: 0.0,
-            old_tokens_consumed: Vec::new(),
-            new_tokens_leftover: (0..new_tokens.len()).collect(),
-            old_tokens_leftover: Vec::new(),
-            formatting_uncertain: false,
+            score: BlockScore {
+                category: None,
+                edit_fraction: None,
+                size_units: 0.0,
+                formatting_uncertain: false,
+            },
+            leftovers: LeftoverIndexes {
+                old_tokens_consumed: Vec::new(),
+                new_tokens_leftover: (0..new_tokens.len()).collect(),
+                old_tokens_leftover: Vec::new(),
+            },
         },
         (false, true) => ChangeUnit {
-            category: None,
-            edit_fraction: None,
-            size_units: 0.0,
-            old_tokens_consumed: Vec::new(),
-            new_tokens_leftover: Vec::new(),
-            old_tokens_leftover: (0..old_tokens.len()).collect(),
-            formatting_uncertain: false,
+            score: BlockScore {
+                category: None,
+                edit_fraction: None,
+                size_units: 0.0,
+                formatting_uncertain: false,
+            },
+            leftovers: LeftoverIndexes {
+                old_tokens_consumed: Vec::new(),
+                new_tokens_leftover: Vec::new(),
+                old_tokens_leftover: (0..old_tokens.len()).collect(),
+            },
         },
         (false, false) => score_in_place(&old_tokens, &new_tokens, block.needs_context, weights),
     };
@@ -218,13 +248,17 @@ fn score_in_place(
         old_scored.len().max(new_scored.len()) as f64 / weights.complexity.tokens_per_unit;
 
     ChangeUnit {
-        category: Some(category),
-        edit_fraction: Some(edit_fraction),
-        size_units,
-        old_tokens_consumed,
-        new_tokens_leftover,
-        old_tokens_leftover,
-        formatting_uncertain,
+        score: BlockScore {
+            category: Some(category),
+            edit_fraction: Some(edit_fraction),
+            size_units,
+            formatting_uncertain,
+        },
+        leftovers: LeftoverIndexes {
+            old_tokens_consumed,
+            new_tokens_leftover,
+            old_tokens_leftover,
+        },
     }
 }
 
@@ -273,17 +307,17 @@ mod tests {
     fn reflow_only_is_formatting_with_zero_edit_fraction() {
         let b = block("foo(a, b);", "foo(\n    a, b);", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, Some(Bucket::Formatting));
-        assert_eq!(scored.unit.edit_fraction, Some(0.0));
-        assert!(!scored.unit.formatting_uncertain);
+        assert_eq!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert_eq!(scored.unit.score.edit_fraction, Some(0.0));
+        assert!(!scored.unit.score.formatting_uncertain);
     }
 
     #[test]
     fn reflow_with_needs_context_is_low_and_marked_uncertain_not_formatting() {
         let b = block("foo(a, b);", "foo(\n    a, b);", true);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, Some(Bucket::Low));
-        assert!(scored.unit.formatting_uncertain);
+        assert_eq!(scored.unit.score.category, Some(Bucket::Low));
+        assert!(scored.unit.score.formatting_uncertain);
     }
 
     #[test]
@@ -293,9 +327,9 @@ mod tests {
         // itself changed.
         let b = block("return enabled && healthy;", "return enabled;", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
-        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
-        assert!(!scored.unit.old_tokens_consumed.is_empty());
+        assert_ne!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert!(scored.unit.score.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.leftovers.old_tokens_consumed.is_empty());
     }
 
     #[test]
@@ -304,11 +338,15 @@ mod tests {
         // counterpart: a real signature-narrowing edit, not a no-op.
         let b = block("foo(a, b, c);", "foo(a, b);", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
-        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
-        assert!(!scored.unit.old_tokens_consumed.is_empty());
-        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
-        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+        assert_ne!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert!(scored.unit.score.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.leftovers.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> =
+            scored.unit.leftovers.old_tokens_consumed.iter().collect();
+        assert_eq!(
+            unique.len(),
+            scored.unit.leftovers.old_tokens_consumed.len()
+        );
     }
 
     #[test]
@@ -321,11 +359,15 @@ mod tests {
             false,
         );
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
-        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
-        assert!(!scored.unit.old_tokens_consumed.is_empty());
-        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
-        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+        assert_ne!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert!(scored.unit.score.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.leftovers.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> =
+            scored.unit.leftovers.old_tokens_consumed.iter().collect();
+        assert_eq!(
+            unique.len(),
+            scored.unit.leftovers.old_tokens_consumed.len()
+        );
     }
 
     #[test]
@@ -334,11 +376,15 @@ mod tests {
         // deletion that must still score as a real change.
         let b = block("if (!enabled)", "if (enabled)", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
-        assert!(scored.unit.edit_fraction.unwrap() > 0.0);
-        assert!(!scored.unit.old_tokens_consumed.is_empty());
-        let unique: std::collections::HashSet<_> = scored.unit.old_tokens_consumed.iter().collect();
-        assert_eq!(unique.len(), scored.unit.old_tokens_consumed.len());
+        assert_ne!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert!(scored.unit.score.edit_fraction.unwrap() > 0.0);
+        assert!(!scored.unit.leftovers.old_tokens_consumed.is_empty());
+        let unique: std::collections::HashSet<_> =
+            scored.unit.leftovers.old_tokens_consumed.iter().collect();
+        assert_eq!(
+            unique.len(),
+            scored.unit.leftovers.old_tokens_consumed.len()
+        );
     }
 
     #[test]
@@ -360,20 +406,20 @@ mod tests {
         // INDENT and "    pass" does.
         let b = block("pass", "    pass", false);
         let scored = score_block(&b, Lang::Python, &EffortWeights::default());
-        assert_ne!(scored.unit.category, Some(Bucket::Formatting));
-        assert!(scored.unit.size_units > 0.0);
+        assert_ne!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert!(scored.unit.score.size_units > 0.0);
     }
 
     #[test]
     fn pure_insertion_block_has_no_category_and_all_new_tokens_leftover() {
         let b = block("", "int a = 1;", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, None);
-        assert_eq!(scored.unit.edit_fraction, None);
-        assert_eq!(scored.unit.size_units, 0.0);
-        assert!(scored.unit.old_tokens_leftover.is_empty());
+        assert_eq!(scored.unit.score.category, None);
+        assert_eq!(scored.unit.score.edit_fraction, None);
+        assert_eq!(scored.unit.score.size_units, 0.0);
+        assert!(scored.unit.leftovers.old_tokens_leftover.is_empty());
         assert_eq!(
-            scored.unit.new_tokens_leftover.len(),
+            scored.unit.leftovers.new_tokens_leftover.len(),
             scored.new_tokens.len()
         );
     }
@@ -382,11 +428,11 @@ mod tests {
     fn pure_deletion_block_has_no_category_and_all_old_tokens_leftover() {
         let b = block("int a = 1;", "", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, None);
-        assert_eq!(scored.unit.edit_fraction, None);
-        assert!(scored.unit.new_tokens_leftover.is_empty());
+        assert_eq!(scored.unit.score.category, None);
+        assert_eq!(scored.unit.score.edit_fraction, None);
+        assert!(scored.unit.leftovers.new_tokens_leftover.is_empty());
         assert_eq!(
-            scored.unit.old_tokens_leftover.len(),
+            scored.unit.leftovers.old_tokens_leftover.len(),
             scored.old_tokens.len()
         );
     }
@@ -395,10 +441,10 @@ mod tests {
     fn empty_pair_block_has_no_category_and_no_leftovers() {
         let b = block("", "", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, None);
-        assert!(scored.unit.old_tokens_leftover.is_empty());
-        assert!(scored.unit.new_tokens_leftover.is_empty());
-        assert!(scored.unit.old_tokens_consumed.is_empty());
+        assert_eq!(scored.unit.score.category, None);
+        assert!(scored.unit.leftovers.old_tokens_leftover.is_empty());
+        assert!(scored.unit.leftovers.new_tokens_leftover.is_empty());
+        assert!(scored.unit.leftovers.old_tokens_consumed.is_empty());
     }
 
     #[test]
@@ -408,8 +454,8 @@ mod tests {
         // and `edit_fraction` is exactly 1.0.
         let b = block("alpha beta gamma", "delta epsilon zeta", false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, Some(Bucket::High));
-        assert_eq!(scored.unit.edit_fraction, Some(1.0));
+        assert_eq!(scored.unit.score.category, Some(Bucket::High));
+        assert_eq!(scored.unit.score.edit_fraction, Some(1.0));
     }
 
     #[test]
@@ -418,7 +464,7 @@ mod tests {
         let new = "if (a && b) {\n  foo();\n}";
         let b = block(old, new, false);
         let scored = score_block(&b, Lang::C, &EffortWeights::default());
-        assert_eq!(scored.unit.category, Some(Bucket::Formatting));
-        assert_eq!(scored.unit.edit_fraction, Some(0.0));
+        assert_eq!(scored.unit.score.category, Some(Bucket::Formatting));
+        assert_eq!(scored.unit.score.edit_fraction, Some(0.0));
     }
 }

@@ -45,7 +45,8 @@ pub(crate) use classify::{
 pub(crate) use diff_blocks::{FileBaseline, PureRenameFile, ReplaceBlock, parse_replace_blocks};
 
 pub(crate) use edit_score::{
-    ChangeUnit, ScoredBlock, TokenId, bucket_for_edit_fraction, score_block,
+    BlockScore, ChangeUnit, LeftoverIndexes, ScoredBlock, TokenId, bucket_for_edit_fraction,
+    score_block,
 };
 
 pub(crate) use move_detect::{

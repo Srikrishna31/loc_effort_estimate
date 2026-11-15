@@ -154,7 +154,13 @@ pub(super) fn build_mixed_block_pairing(
         } = outcome
         {
             let block_id = spans[i].block_id;
-            if scored_file_blocks[block_id].scored.unit.category.is_some() {
+            if scored_file_blocks[block_id]
+                .scored
+                .unit
+                .score
+                .category
+                .is_some()
+            {
                 mixed_block_pairing
                     .entry(block_id)
                     .or_insert_with(|| MovePairing {

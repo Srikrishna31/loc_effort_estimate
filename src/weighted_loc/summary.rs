@@ -154,18 +154,18 @@ pub(crate) fn score_pr_diff(
     }
 
     let prepared = prepare_scored_blocks(input, comment_styles, exclude_matcher, weights);
-    let mut excluded_counts = prepared.excluded_counts;
+    let mut excluded_counts = prepared.parsed.excluded_counts;
     let mut acc = ScoringAccumulator::default();
 
     let mixed_block_pairing = build_mixed_block_pairing(
-        &prepared.spans,
-        &prepared.outcomes,
-        &prepared.scored_file_blocks,
+        &prepared.stage2.spans,
+        &prepared.stage2.outcomes,
+        &prepared.stage1.scored_file_blocks,
     );
 
     score_mixed_blocks(
-        &prepared.scored_blocks,
-        &prepared.scored_file_blocks,
+        &prepared.parsed.scored_blocks,
+        &prepared.stage1.scored_file_blocks,
         complexity_styles,
         weights,
         &mixed_block_pairing,
@@ -173,17 +173,17 @@ pub(crate) fn score_pr_diff(
     );
 
     let pure_move_new_to_old = score_pure_block_spans(
-        &prepared.scored_blocks,
-        &prepared.scored_file_blocks,
-        &prepared.spans,
-        &prepared.outcomes,
+        &prepared.parsed.scored_blocks,
+        &prepared.stage1.scored_file_blocks,
+        &prepared.stage2.spans,
+        &prepared.stage2.outcomes,
         complexity_styles,
         weights,
         &mut acc,
     );
 
     score_content_type_and_traceability(
-        &prepared.scored_blocks,
+        &prepared.parsed.scored_blocks,
         comment_styles,
         tag_patterns,
         test_matcher,
@@ -193,7 +193,7 @@ pub(crate) fn score_pr_diff(
     );
 
     score_pure_renames(
-        &prepared.pure_renames,
+        &prepared.parsed.pure_renames,
         input,
         complexity_styles,
         comment_styles,
@@ -203,8 +203,8 @@ pub(crate) fn score_pr_diff(
     );
 
     score_renamed_with_edits(
-        &prepared.scored_blocks,
-        &prepared.files,
+        &prepared.parsed.scored_blocks,
+        &prepared.parsed.files,
         input,
         complexity_styles,
         comment_styles,
@@ -222,8 +222,11 @@ pub(crate) fn score_pr_diff(
     }
     excluded_counts.matching_limited_units = acc.diag.matching_limited;
 
-    let (raw_counts, baseline_scope, newly_failed_snapshot_paths) =
-        fold_baseline_counts(&prepared.files, &input.original_snapshots, exclude_matcher);
+    let (raw_counts, baseline_scope, newly_failed_snapshot_paths) = fold_baseline_counts(
+        &prepared.parsed.files,
+        &input.original_snapshots,
+        exclude_matcher,
+    );
     let mut completeness = input.completeness.clone();
     completeness
         .snapshot_fetch_failed_paths

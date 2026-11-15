@@ -29,18 +29,36 @@ pub(super) use content::{
 };
 pub(super) use edits::{score_mixed_blocks, score_pure_block_spans};
 
+/// Phase 3's parsed/filtered diff blocks -- every file this PR's diff
+/// touches, plus the parser's own generated/vendored exclusion tally.
+pub(super) struct ParsedInput {
+    pub(super) files: Vec<FileBaseline>,
+    pub(super) pure_renames: Vec<PureRenameFile>,
+    pub(super) scored_blocks: Vec<ReplaceBlock>,
+    pub(super) excluded_counts: ExcludedCounts,
+}
+
+/// Phase 4's per-block Stage 1 score, attached to each of
+/// [`ParsedInput::scored_blocks`] by file path.
+pub(super) struct Stage1Blocks {
+    pub(super) scored_file_blocks: Vec<ScoredFileBlock>,
+}
+
+/// Phase 5's leftover (pure insert-only/delete-only) spans and their
+/// Stage 2 move-detection outcomes.
+pub(super) struct Stage2Spans {
+    pub(super) spans: Vec<LeftoverSpan>,
+    pub(super) outcomes: Vec<SpanOutcome>,
+}
+
 /// Everything [`prepare_scored_blocks`] produces for the rest of the
 /// pipeline to consume -- Phase 3's parsed/filtered blocks plus Phase
 /// 4's per-block Stage 1 score and Phase 5's leftover-span move
 /// outcomes.
 pub(super) struct PreparedBlocks {
-    pub(super) files: Vec<FileBaseline>,
-    pub(super) pure_renames: Vec<PureRenameFile>,
-    pub(super) scored_blocks: Vec<ReplaceBlock>,
-    pub(super) scored_file_blocks: Vec<ScoredFileBlock>,
-    pub(super) spans: Vec<LeftoverSpan>,
-    pub(super) outcomes: Vec<SpanOutcome>,
-    pub(super) excluded_counts: ExcludedCounts,
+    pub(super) parsed: ParsedInput,
+    pub(super) stage1: Stage1Blocks,
+    pub(super) stage2: Stage2Spans,
 }
 
 /// Parse, filter and Stage-1/Stage-2-score one PR's whole diff -- every
@@ -108,13 +126,14 @@ pub(super) fn prepare_scored_blocks(
     let outcomes = detect_moves(&spans, weights);
 
     PreparedBlocks {
-        files,
-        pure_renames,
-        scored_blocks,
-        scored_file_blocks,
-        spans,
-        outcomes,
-        excluded_counts,
+        parsed: ParsedInput {
+            files,
+            pure_renames,
+            scored_blocks,
+            excluded_counts,
+        },
+        stage1: Stage1Blocks { scored_file_blocks },
+        stage2: Stage2Spans { spans, outcomes },
     }
 }
 

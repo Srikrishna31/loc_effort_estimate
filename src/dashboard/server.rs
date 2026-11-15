@@ -42,21 +42,42 @@ use crate::config::Config;
 const DEFAULT_PAGE_LIMIT: i64 = 200;
 const MAX_PAGE_LIMIT: i64 = 1000;
 
+/// The DB handle plus which workspace it's scoped to -- every `GET`/
+/// `PATCH` route's only dependency.
 #[derive(Clone)]
-struct AppState {
+struct DbContext {
     pool: SqlitePool,
     workspace: String,
+}
+
+/// What `POST /api/scan` needs to re-run the scan pipeline and report
+/// its outcome: the already-built `client` (see `serve`'s doc comment
+/// for why it can't be built here), the `config` to scan with, and the
+/// `ScanHandle` guarding against a second concurrent scan.
+#[derive(Clone)]
+struct ScanContext {
     config: Config,
     client: BitbucketClient,
     scan: ScanHandle,
-    /// §9 phase 6 hardening: when set (from `DASHBOARD_API_TOKEN`), `GET
-    /// /api/prs` requires `Authorization: Bearer <token>`. `None` (the
-    /// default) skips the check entirely -- same zero-config, "small,
-    /// trusted" posture as every other route (§1/§8); this only exists
-    /// because `/api/prs` may now be hit by an external BI tool instead of
-    /// just the single trusted browser session the rest of the app
-    /// assumes.
+}
+
+/// §9 phase 6 hardening: when `api_token` is set (from
+/// `DASHBOARD_API_TOKEN`), `GET /api/prs` requires `Authorization:
+/// Bearer <token>`. `None` (the default) skips the check entirely --
+/// same zero-config, "small, trusted" posture as every other route
+/// (§1/§8); this only exists because `/api/prs` may now be hit by an
+/// external BI tool instead of just the single trusted browser session
+/// the rest of the app assumes.
+#[derive(Clone)]
+struct SecurityConfig {
     api_token: Option<String>,
+}
+
+#[derive(Clone)]
+struct AppState {
+    db: DbContext,
+    scan_ctx: ScanContext,
+    security: SecurityConfig,
 }
 
 /// Opens `database_url` (must already exist/contain data -- `GET`/
@@ -84,12 +105,13 @@ pub(crate) async fn serve(
     let workspace = config.scope.workspace.clone();
 
     let state = Arc::new(AppState {
-        pool,
-        workspace,
-        config,
-        client,
-        scan: ScanHandle::new(),
-        api_token,
+        db: DbContext { pool, workspace },
+        scan_ctx: ScanContext {
+            config,
+            client,
+            scan: ScanHandle::new(),
+        },
+        security: SecurityConfig { api_token },
     });
 
     let app = build_router(state);
@@ -143,11 +165,11 @@ fn parse_pagination(params: &HashMap<String, String>) -> (i64, i64) {
     (limit, offset)
 }
 
-/// §9 phase 6: `401` unless `state.api_token` is unset (no auth
+/// §9 phase 6: `401` unless `state.security.api_token` is unset (no auth
 /// configured -- the default) or the request's `Authorization: Bearer
 /// <token>` header matches it exactly.
 fn check_api_token(state: &AppState, headers: &HeaderMap) -> Option<Response> {
-    let Some(expected) = &state.api_token else {
+    let Some(expected) = &state.security.api_token else {
         return None;
     };
     let provided = headers
@@ -172,7 +194,7 @@ async fn fetch_rows(
     state: &AppState,
     params: &HashMap<String, String>,
 ) -> Result<Vec<DashboardPrRow>> {
-    store::list_prs(&state.pool, &state.workspace, state_filter(params)).await
+    store::list_prs(&state.db.pool, &state.db.workspace, state_filter(params)).await
 }
 
 /// `GET /api/prs` (§9, phase 6): token-gated (see `check_api_token`),
@@ -190,8 +212,8 @@ async fn dashboard_json(
     }
     let (limit, offset) = parse_pagination(&params);
     match store::list_prs_page(
-        &state.pool,
-        &state.workspace,
+        &state.db.pool,
+        &state.db.workspace,
         state_filter(&params),
         limit,
         offset,
@@ -217,8 +239,8 @@ async fn dashboard_json(
 /// live-edit board stays focused on PRs still in flight rather than
 /// growing without bound as history accumulates.
 async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
-    match store::list_prs(&state.pool, &state.workspace, Some("open")).await {
-        Ok(rows) => Html(render_html(&state.workspace, &rows)).into_response(),
+    match store::list_prs(&state.db.pool, &state.db.workspace, Some("open")).await {
+        Ok(rows) => Html(render_html(&state.db.workspace, &rows)).into_response(),
         Err(e) => internal_error("error listing PRs", e),
     }
 }
@@ -246,7 +268,7 @@ async fn history_html(
             } else {
                 rows
             };
-            Html(render_history_html(&state.workspace, requested, &rows)).into_response()
+            Html(render_history_html(&state.db.workspace, requested, &rows)).into_response()
         }
         Err(e) => internal_error("error listing PRs", e),
     }
@@ -272,7 +294,7 @@ async fn patch_pr(
     headers: HeaderMap,
     Json(patch): Json<PatchRequest>,
 ) -> Response {
-    if workspace != state.workspace {
+    if workspace != state.db.workspace {
         return (
             StatusCode::NOT_FOUND,
             format!("unknown workspace: {workspace}"),
@@ -280,7 +302,7 @@ async fn patch_pr(
             .into_response();
     }
 
-    match store::get_pr(&state.pool, &workspace, &repo, pr_id).await {
+    match store::get_pr(&state.db.pool, &workspace, &repo, pr_id).await {
         Ok(Some(_)) => {}
         Ok(None) => {
             return (
@@ -308,12 +330,12 @@ async fn patch_pr(
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
     if let Err(e) =
-        store::upsert_override(&state.pool, &workspace, &repo, pr_id, &override_patch).await
+        store::upsert_override(&state.db.pool, &workspace, &repo, pr_id, &override_patch).await
     {
         return internal_error("error saving override", e);
     }
 
-    match store::get_pr(&state.pool, &workspace, &repo, pr_id).await {
+    match store::get_pr(&state.db.pool, &workspace, &repo, pr_id).await {
         Ok(Some(row)) => Json(row).into_response(),
         Ok(None) => internal_error(
             "PR vanished immediately after its own update",
@@ -329,10 +351,10 @@ async fn patch_pr(
 /// response doesn't wait for the scan to finish; poll `GET
 /// /api/scan/status` for that. The blocking scan pipeline itself runs on
 /// `spawn_blocking` (§5) so it never ties up an async worker thread;
-/// success or failure is written back into `state.scan` and, on success,
+/// success or failure is written back into `state.scan_ctx.scan` and, on success,
 /// into the store via `sync::sync_rows_on_pool`.
 async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
-    if !state.scan.try_start() {
+    if !state.scan_ctx.scan.try_start() {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({"error": "a scan is already in progress"})),
@@ -340,11 +362,11 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
             .into_response();
     }
 
-    let client = state.client.clone();
-    let config = state.config.clone();
-    let pool = state.pool.clone();
-    let workspace = state.workspace.clone();
-    let scan = state.scan.clone();
+    let client = state.scan_ctx.client.clone();
+    let config = state.scan_ctx.config.clone();
+    let pool = state.db.pool.clone();
+    let workspace = state.db.workspace.clone();
+    let scan = state.scan_ctx.scan.clone();
 
     tokio::spawn(async move {
         let scan_result =
@@ -378,7 +400,7 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
 /// `GET /api/scan/status` (§6): a point-in-time snapshot of the same
 /// `refresh::ScanHandle` state `POST /api/scan` guards/updates.
 async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
-    Json(state.scan.snapshot()).into_response()
+    Json(state.scan_ctx.scan.snapshot()).into_response()
 }
 
 /// `GET /api/trends/monthly` (phase 9, `DASHBOARD_DESIGN.md` §10): plain
@@ -386,7 +408,7 @@ async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
 /// (see `AppState::api_token`'s doc comment; this is a BI-feed concern
 /// specific to that one route, not a general policy).
 async fn get_monthly_trends(State(state): State<Arc<AppState>>) -> Response {
-    match store::monthly_trends(&state.pool, &state.workspace).await {
+    match store::monthly_trends(&state.db.pool, &state.db.workspace).await {
         Ok(rows) => Json(rows).into_response(),
         Err(e) => internal_error("error computing monthly trends", e),
     }
@@ -411,7 +433,7 @@ async fn get_loc_trends(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let bucket = parse_bucket(&params);
-    match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+    match store::loc_trends(&state.db.pool, &state.db.workspace, bucket).await {
         Ok(rows) => Json(rows).into_response(),
         Err(e) => internal_error("error computing loc trends", e),
     }
@@ -428,7 +450,7 @@ async fn get_loc_trends_xlsx(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let bucket = parse_bucket(&params);
-    let rows = match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+    let rows = match store::loc_trends(&state.db.pool, &state.db.workspace, bucket).await {
         Ok(rows) => rows,
         Err(e) => return internal_error("error computing loc trends", e),
     };
@@ -465,15 +487,21 @@ async fn trends_html(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let bucket = parse_bucket(&params);
-    let monthly = match store::monthly_trends(&state.pool, &state.workspace).await {
+    let monthly = match store::monthly_trends(&state.db.pool, &state.db.workspace).await {
         Ok(rows) => rows,
         Err(e) => return internal_error("error computing monthly trends", e),
     };
-    let loc = match store::loc_trends(&state.pool, &state.workspace, bucket).await {
+    let loc = match store::loc_trends(&state.db.pool, &state.db.workspace, bucket).await {
         Ok(rows) => rows,
         Err(e) => return internal_error("error computing loc trends", e),
     };
-    Html(render_trends_html(&state.workspace, &monthly, &loc, bucket)).into_response()
+    Html(render_trends_html(
+        &state.db.workspace,
+        &monthly,
+        &loc,
+        bucket,
+    ))
+    .into_response()
 }
 
 fn html_escape(s: &str) -> String {

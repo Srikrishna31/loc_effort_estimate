@@ -30,7 +30,7 @@ fn test_config(workspace: &str) -> Config {
 }
 
 /// `base_url` only matters to tests that actually exercise `POST
-/// /api/scan`; every other route never touches `state.client`. Built
+/// /api/scan`; every other route never touches `state.scan_ctx.client`. Built
 /// via `spawn_blocking`, exactly as production code must (see
 /// `serve`'s doc comment): `BitbucketClient::for_tests` wraps a
 /// `reqwest::blocking::Client`, which panics (debug builds) if built
@@ -55,12 +55,18 @@ async fn test_state_with_token(
             .await
             .unwrap();
     Arc::new(AppState {
-        pool,
-        config: test_config(&workspace),
-        workspace,
-        client,
-        scan: ScanHandle::new(),
-        api_token: api_token.map(str::to_string),
+        db: DbContext {
+            pool,
+            workspace: workspace.clone(),
+        },
+        scan_ctx: ScanContext {
+            config: test_config(&workspace),
+            client,
+            scan: ScanHandle::new(),
+        },
+        security: SecurityConfig {
+            api_token: api_token.map(str::to_string),
+        },
     })
 }
 
@@ -603,7 +609,7 @@ async fn post_scan_rejects_a_second_concurrent_request() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
     // Simulate a scan already in progress, without actually running
     // one, to exercise the §5 in-progress guard deterministically.
-    assert!(state.scan.try_start());
+    assert!(state.scan_ctx.scan.try_start());
     let app = build_router(state);
 
     let response = app
@@ -675,7 +681,7 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
     let state = test_state(pool.clone(), "ws", &server.url()).await;
-    let scan = state.scan.clone();
+    let scan = state.scan_ctx.scan.clone();
     let app = build_router(state);
 
     let response = app

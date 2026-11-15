@@ -168,18 +168,35 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
     Ok(rows)
 }
 
-/// A snapshot of the in-process refresh state, as served by
-/// `GET /api/scan/status` (§6).
+/// Whether a scan is running right now, and when the current (or most
+/// recent) one started.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub(crate) struct ScanStatus {
+pub(crate) struct ScanRunState {
     pub(crate) running: bool,
     pub(crate) started_at: Option<String>,
+}
+
+/// The outcome of the last scan to finish, if any.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ScanLastResult {
     pub(crate) finished_at: Option<String>,
     /// `"ok"` or `"error"` once a scan has completed at least once;
     /// `None` until then.
     pub(crate) last_result: Option<String>,
     pub(crate) last_pr_count: Option<usize>,
     pub(crate) last_error: Option<String>,
+}
+
+/// A snapshot of the in-process refresh state, as served by
+/// `GET /api/scan/status` (§6). Both sub-structs are `#[serde(flatten)]`ed
+/// so the JSON wire shape (consumed by the board's poll loop and any
+/// external BI tool) is unchanged by this internal split.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ScanStatus {
+    #[serde(flatten)]
+    pub(crate) run: ScanRunState,
+    #[serde(flatten)]
+    pub(crate) last: ScanLastResult,
 }
 
 /// Shared handle around one `Mutex<ScanStatus>` -- cheap to `Clone` (an
@@ -211,30 +228,30 @@ impl ScanHandle {
     /// concurrent scan).
     pub(crate) fn try_start(&self) -> bool {
         let mut status = self.lock();
-        if status.running {
+        if status.run.running {
             return false;
         }
-        status.running = true;
-        status.started_at = Some(chrono::Utc::now().to_rfc3339());
-        status.last_error = None;
+        status.run.running = true;
+        status.run.started_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last.last_error = None;
         true
     }
 
     pub(crate) fn finish_ok(&self, pr_count: usize) {
         let mut status = self.lock();
-        status.running = false;
-        status.finished_at = Some(chrono::Utc::now().to_rfc3339());
-        status.last_result = Some("ok".to_string());
-        status.last_pr_count = Some(pr_count);
-        status.last_error = None;
+        status.run.running = false;
+        status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last.last_result = Some("ok".to_string());
+        status.last.last_pr_count = Some(pr_count);
+        status.last.last_error = None;
     }
 
     pub(crate) fn finish_err(&self, error: &anyhow::Error) {
         let mut status = self.lock();
-        status.running = false;
-        status.finished_at = Some(chrono::Utc::now().to_rfc3339());
-        status.last_result = Some("error".to_string());
-        status.last_error = Some(error.to_string());
+        status.run.running = false;
+        status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        status.last.last_result = Some("error".to_string());
+        status.last.last_error = Some(error.to_string());
     }
 }
 
@@ -395,8 +412,8 @@ mod tests {
         );
 
         let snapshot = handle.snapshot();
-        assert!(snapshot.running);
-        assert!(snapshot.started_at.is_some());
+        assert!(snapshot.run.running);
+        assert!(snapshot.run.started_at.is_some());
     }
 
     #[test]
@@ -406,11 +423,11 @@ mod tests {
         handle.finish_ok(3);
 
         let snapshot = handle.snapshot();
-        assert!(!snapshot.running);
-        assert_eq!(snapshot.last_result.as_deref(), Some("ok"));
-        assert_eq!(snapshot.last_pr_count, Some(3));
-        assert!(snapshot.last_error.is_none());
-        assert!(snapshot.finished_at.is_some());
+        assert!(!snapshot.run.running);
+        assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
+        assert_eq!(snapshot.last.last_pr_count, Some(3));
+        assert!(snapshot.last.last_error.is_none());
+        assert!(snapshot.last.finished_at.is_some());
 
         // The guard is free again -- a subsequent scan may start.
         assert!(handle.try_start());
@@ -423,10 +440,10 @@ mod tests {
         handle.finish_err(&anyhow::anyhow!("boom"));
 
         let snapshot = handle.snapshot();
-        assert!(!snapshot.running);
-        assert_eq!(snapshot.last_result.as_deref(), Some("error"));
-        assert_eq!(snapshot.last_error.as_deref(), Some("boom"));
-        assert!(snapshot.last_pr_count.is_none());
+        assert!(!snapshot.run.running);
+        assert_eq!(snapshot.last.last_result.as_deref(), Some("error"));
+        assert_eq!(snapshot.last.last_error.as_deref(), Some("boom"));
+        assert!(snapshot.last.last_pr_count.is_none());
         assert!(handle.try_start());
     }
 }

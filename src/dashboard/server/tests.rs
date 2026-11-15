@@ -598,8 +598,8 @@ async fn scan_status_starts_idle() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let status: refresh::ScanStatus = serde_json::from_slice(&body).unwrap();
-    assert!(!status.running);
-    assert!(status.last_result.is_none());
+    assert!(!status.run.running);
+    assert!(status.last.last_result.is_none());
 }
 
 #[tokio::test]
@@ -697,16 +697,16 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     assert_eq!(response.status(), StatusCode::ACCEPTED);
 
     for _ in 0..200 {
-        if !scan.snapshot().running {
+        if !scan.snapshot().run.running {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
 
     let snapshot = scan.snapshot();
-    assert!(!snapshot.running, "scan should have finished by now");
-    assert_eq!(snapshot.last_result.as_deref(), Some("ok"));
-    assert_eq!(snapshot.last_pr_count, Some(1));
+    assert!(!snapshot.run.running, "scan should have finished by now");
+    assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
+    assert_eq!(snapshot.last.last_pr_count, Some(1));
 
     let written = store::list_prs(&pool, "ws", None).await.unwrap();
     assert_eq!(written.len(), 1);

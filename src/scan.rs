@@ -10,7 +10,7 @@ use crate::fetch::{
     fetch_churn_file_content, fetch_diffstats, fetch_line_stats, fetch_weighted_loc,
 };
 use crate::filters::ExcludeMatcher;
-use crate::pr_state::{MatchedPr, PrState};
+use crate::pr_state::{CommitRefs, MatchedPr, PrMeta, PrState};
 use crate::progress::{format_duration, progress, progress_done, status};
 use crate::stats::{PrDetail, RepoStats};
 use crate::weighted_loc::WeightedLocConfig;
@@ -590,14 +590,18 @@ fn match_prs_in_repo(
                 .unwrap_or("")
                 .to_string();
             matched_prs.push(MatchedPr {
-                author_uuid,
-                pr_id,
-                title,
-                merged_on: merge_ts.unwrap_or_default(),
-                created_on,
-                state,
-                dest_commit_hash,
-                source_commit_hash,
+                meta: PrMeta {
+                    author_uuid,
+                    pr_id,
+                    title,
+                    merged_on: merge_ts.unwrap_or_default(),
+                    created_on,
+                    state,
+                },
+                commits: CommitRefs {
+                    dest_commit_hash,
+                    source_commit_hash,
+                },
             });
             true
         },
@@ -908,14 +912,18 @@ fn match_open_prs_in_repo(
                 .unwrap_or("")
                 .to_string();
             matched_prs.push(MatchedPr {
-                author_uuid,
-                pr_id,
-                title,
-                merged_on: updated_ts.unwrap_or_default(),
-                created_on,
-                state: PrState::Open,
-                dest_commit_hash,
-                source_commit_hash,
+                meta: PrMeta {
+                    author_uuid,
+                    pr_id,
+                    title,
+                    merged_on: updated_ts.unwrap_or_default(),
+                    created_on,
+                    state: PrState::Open,
+                },
+                commits: CommitRefs {
+                    dest_commit_hash,
+                    source_commit_hash,
+                },
             });
             true
         },

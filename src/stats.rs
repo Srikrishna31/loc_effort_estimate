@@ -136,11 +136,11 @@ pub(crate) fn apply_diffstat(
     summary: DiffstatSummary,
 ) {
     let repo_stats = results
-        .entry(mp.author_uuid.clone())
+        .entry(mp.meta.author_uuid.clone())
         .or_default()
         .entry(repo.to_string())
         .or_default();
-    let stats = stats_bucket_for(repo_stats, mp.state);
+    let stats = stats_bucket_for(repo_stats, mp.meta.state);
     stats.prs += 1;
     stats.total += summary.total;
     stats.new += summary.new;
@@ -149,18 +149,18 @@ pub(crate) fn apply_diffstat(
     stats.production += summary.production;
 
     pr_details
-        .entry(mp.author_uuid.clone())
+        .entry(mp.meta.author_uuid.clone())
         .or_default()
         .entry(repo.to_string())
         .or_default()
         .push(PrDetail {
-            id: mp.pr_id,
-            title: mp.title.clone(),
-            merged_on: mp.merged_on.clone(),
-            created_on: mp.created_on.clone(),
-            state: mp.state,
-            dest_commit_hash: mp.dest_commit_hash.clone(),
-            url: pr_url(workspace, repo, mp.pr_id),
+            id: mp.meta.pr_id,
+            title: mp.meta.title.clone(),
+            merged_on: mp.meta.merged_on.clone(),
+            created_on: mp.meta.created_on.clone(),
+            state: mp.meta.state,
+            dest_commit_hash: mp.commits.dest_commit_hash.clone(),
+            url: pr_url(workspace, repo, mp.meta.pr_id),
             total: summary.total,
             new: summary.new,
             modified: summary.modified,

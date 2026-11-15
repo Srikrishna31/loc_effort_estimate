@@ -54,7 +54,7 @@ fn dest_branch_filter_keeps_only_matching_destination() {
     )
     .unwrap();
 
-    let ids: Vec<u64> = matched.iter().map(|m| m.pr_id).collect();
+    let ids: Vec<u64> = matched.iter().map(|m| m.meta.pr_id).collect();
     assert_eq!(ids, vec![1, 3], "only PRs into main/release/* should match");
 }
 
@@ -104,7 +104,7 @@ fn no_dest_branch_filter_matches_every_destination() {
     )
     .unwrap();
 
-    let ids: Vec<u64> = matched.iter().map(|m| m.pr_id).collect();
+    let ids: Vec<u64> = matched.iter().map(|m| m.meta.pr_id).collect();
     assert_eq!(ids, vec![1, 2]);
 }
 

@@ -39,11 +39,10 @@ impl PrState {
     }
 }
 
-/// A matched PR (merged or closed) awaiting a diffstat, with the data
-/// already known from the PR-list response (avoids a second round trip for
-/// title/date).
+/// A PR's identity and timeline, as known straight from the PR-list
+/// response (avoids a second round trip for title/date).
 #[derive(Clone)]
-pub(crate) struct MatchedPr {
+pub(crate) struct PrMeta {
     pub(crate) author_uuid: String,
     pub(crate) pr_id: u64,
     pub(crate) title: String,
@@ -55,25 +54,38 @@ pub(crate) struct MatchedPr {
     /// `DASHBOARD_DESIGN.md` §10 phase 9); unused elsewhere.
     pub(crate) created_on: String,
     pub(crate) state: PrState,
+}
+
+/// The two commit hashes a matched PR comes with for free (no extra API
+/// call), used only by the churn/weighted-loc fetch paths -- everything
+/// else only ever needs `PrMeta`.
+#[derive(Clone)]
+pub(crate) struct CommitRefs {
     /// The PR's `destination.commit.hash` from the list response -- the
     /// commit the destination branch pointed to when the PR was raised,
-    /// i.e. the base/"pre-PR" commit the diff is computed against. Comes
-    /// free with the PR list response (no extra API call); used by
-    /// `churn_stats`/`fetch::fetch_file_churn_sizes` as the ref to fetch a
-    /// changed file's pre-PR content from (`GET
-    /// /repositories/{ws}/{repo}/src/{commit}/{path}`) when computing High-
-    /// Churn Files' denominator. Empty string if Bitbucket ever omits it
-    /// (defensive default, same convention as `title`/`created_on` above).
+    /// i.e. the base/"pre-PR" commit the diff is computed against. Used
+    /// by `churn_stats`/`fetch::fetch_file_churn_sizes` as the ref to
+    /// fetch a changed file's pre-PR content from (`GET
+    /// /repositories/{ws}/{repo}/src/{commit}/{path}`) when computing
+    /// High-Churn Files' denominator. Empty string if Bitbucket ever
+    /// omits it (defensive default, same convention as `PrMeta`'s
+    /// `title`/`created_on`).
     pub(crate) dest_commit_hash: String,
     /// The PR's `source.commit.hash` from the list response -- the
     /// commit the source branch pointed to when the PR was raised, i.e.
     /// the tip `fetch_pr_diff`'s direct two-dot diff is computed from.
-    /// Comes free with the PR list response (no extra API call); used
-    /// only for `--weighted-loc`'s `ComparisonIdentity` provenance
+    /// Used only for `--weighted-loc`'s `ComparisonIdentity` provenance
     /// (`weighted_loc::DiffAnalysisInput::source_commit_hash`), never for
     /// fetching anything itself. Empty string if Bitbucket ever omits it
     /// (defensive default, same convention as `dest_commit_hash` above).
     pub(crate) source_commit_hash: String,
+}
+
+/// A matched PR (merged or closed) awaiting a diffstat.
+#[derive(Clone)]
+pub(crate) struct MatchedPr {
+    pub(crate) meta: PrMeta,
+    pub(crate) commits: CommitRefs,
 }
 
 /// Bitbucket Cloud's web (not API) URL for a pull request, so a reader can

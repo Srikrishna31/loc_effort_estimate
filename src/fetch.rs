@@ -50,7 +50,7 @@ pub(crate) fn fetch_diffstats(
 ) -> Result<()> {
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
-        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         if let Some(files) = cache::cached_files(cache, &cache_key) {
             let summary = summarize_diffstat(&files, matcher, test_matcher);
             apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
@@ -72,7 +72,7 @@ pub(crate) fn fetch_diffstats(
         let tx = tx.clone();
         pool.execute(move || {
             let fetch_start = Instant::now();
-            let result = client.fetch_diffstat_entries(&workspace, &repo_s, mp.pr_id);
+            let result = client.fetch_diffstat_entries(&workspace, &repo_s, mp.meta.pr_id);
             let elapsed = fetch_start.elapsed().as_secs_f64();
             let _ = tx.send((mp, result, elapsed));
         });
@@ -82,14 +82,14 @@ pub(crate) fn fetch_diffstats(
     let mut done_count = 0usize;
     for (mp, result, elapsed) in rx {
         let files = result?;
-        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         cache::store_cache_files(cache, cache_key, files.clone());
         let summary = summarize_diffstat(&files, matcher, test_matcher);
         apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         done_count += 1;
         verbose(&format!(
             "  [{repo}] PR {} diffstat fetched in {elapsed:.2}s",
-            mp.pr_id
+            mp.meta.pr_id
         ));
         progress(&format!(
             "  [{repo}] diffstats fetched: {done_count}/{total}"
@@ -119,16 +119,16 @@ pub(crate) fn fetch_line_stats(
 ) -> Result<()> {
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
-        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         if let Some(files) = cache::cached_line_stats(cache, &cache_key) {
             let summary = summarize_line_stats(&files, matcher);
             apply_line_stats(
                 results,
                 pr_details,
-                &mp.author_uuid,
+                &mp.meta.author_uuid,
                 repo,
-                mp.pr_id,
-                mp.state,
+                mp.meta.pr_id,
+                mp.meta.state,
                 summary,
             );
         } else {
@@ -149,7 +149,7 @@ pub(crate) fn fetch_line_stats(
         let tx = tx.clone();
         pool.execute(move || {
             let fetch_start = Instant::now();
-            let result = client.fetch_pr_diff(&workspace, &repo_s, mp.pr_id);
+            let result = client.fetch_pr_diff(&workspace, &repo_s, mp.meta.pr_id);
             let elapsed = fetch_start.elapsed().as_secs_f64();
             let _ = tx.send((mp, result, elapsed));
         });
@@ -160,22 +160,22 @@ pub(crate) fn fetch_line_stats(
     for (mp, result, elapsed) in rx {
         let text = result?;
         let files = parse_unified_diff_line_stats(&text, styles);
-        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         cache::store_cache_line_stats(cache, cache_key, files.clone());
         let summary = summarize_line_stats(&files, matcher);
         apply_line_stats(
             results,
             pr_details,
-            &mp.author_uuid,
+            &mp.meta.author_uuid,
             repo,
-            mp.pr_id,
-            mp.state,
+            mp.meta.pr_id,
+            mp.meta.state,
             summary,
         );
         done_count += 1;
         verbose(&format!(
             "  [{repo}] PR {} diff fetched in {elapsed:.2}s",
-            mp.pr_id
+            mp.meta.pr_id
         ));
         progress(&format!("  [{repo}] diffs fetched: {done_count}/{total}"));
     }
@@ -425,17 +425,17 @@ pub(crate) fn fetch_weighted_loc(
 ) -> Result<()> {
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
-        let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+        let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         if let Some(summary) =
             cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint)
         {
             apply_weighted_loc(
                 results,
                 pr_details,
-                &mp.author_uuid,
+                &mp.meta.author_uuid,
                 repo,
-                mp.pr_id,
-                mp.state,
+                mp.meta.pr_id,
+                mp.meta.state,
                 summary,
             );
         } else {
@@ -456,7 +456,7 @@ pub(crate) fn fetch_weighted_loc(
         let tx = tx.clone();
         pool.execute(move || {
             let fetch_start = Instant::now();
-            let result = client.fetch_pr_diff(&workspace_s, &repo_s, mp.pr_id);
+            let result = client.fetch_pr_diff(&workspace_s, &repo_s, mp.meta.pr_id);
             let elapsed = fetch_start.elapsed().as_secs_f64();
             let _ = tx.send((mp, result, elapsed));
         });
@@ -468,13 +468,13 @@ pub(crate) fn fetch_weighted_loc(
         let diff_text = result?;
         verbose(&format!(
             "  [{repo}] PR {} weighted-loc diff fetched in {elapsed:.2}s",
-            mp.pr_id
+            mp.meta.pr_id
         ));
 
         let files = pr_details
-            .get(&mp.author_uuid)
+            .get(&mp.meta.author_uuid)
             .and_then(|m| m.get(repo))
-            .and_then(|v| v.iter().find(|p| p.id == mp.pr_id))
+            .and_then(|v| v.iter().find(|p| p.id == mp.meta.pr_id))
             .map(|p| p.files.clone())
             .unwrap_or_default();
 
@@ -483,20 +483,20 @@ pub(crate) fn fetch_weighted_loc(
             client,
             workspace,
             repo,
-            &mp.dest_commit_hash,
+            &mp.commits.dest_commit_hash,
             &files,
             pool,
         )?;
         verbose(&format!(
             "  [{repo}] PR {} weighted-loc snapshots fetched in {:.2}s",
-            mp.pr_id,
+            mp.meta.pr_id,
             snapshot_start.elapsed().as_secs_f64()
         ));
 
         let input = DiffAnalysisInput {
             diff_text,
-            source_commit_hash: mp.source_commit_hash.clone(),
-            dest_commit_hash: mp.dest_commit_hash.clone(),
+            source_commit_hash: mp.commits.source_commit_hash.clone(),
+            dest_commit_hash: mp.commits.dest_commit_hash.clone(),
             comparison_mode: ComparisonMode::DirectDiff,
             original_snapshots,
             completeness: InputCompleteness::default(),
@@ -512,7 +512,7 @@ pub(crate) fn fetch_weighted_loc(
             &config.weights,
         ) {
             Ok(summary) => {
-                let cache_key = format!("{workspace}/{repo}/{}", mp.pr_id);
+                let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
                 cache::store_cache_weighted_loc(
                     cache,
                     cache_key,
@@ -522,17 +522,17 @@ pub(crate) fn fetch_weighted_loc(
                 apply_weighted_loc(
                     results,
                     pr_details,
-                    &mp.author_uuid,
+                    &mp.meta.author_uuid,
                     repo,
-                    mp.pr_id,
-                    mp.state,
+                    mp.meta.pr_id,
+                    mp.meta.state,
                     summary,
                 );
             }
             Err(err) => {
                 verbose(&format!(
                     "  [{repo}] PR {} weighted-loc scoring skipped: {err}",
-                    mp.pr_id
+                    mp.meta.pr_id
                 ));
             }
         }

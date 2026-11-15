@@ -45,21 +45,23 @@ use threadpool::ThreadPool;
 /// `BitbucketClient::for_tests` pointed at a local mock server instead of
 /// a real token/Bitbucket.
 pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) -> Result<Vec<Row>> {
-    let since = to_utc_dt(config.since.as_deref())?;
-    let until = to_utc_dt(config.until.as_deref())?;
+    let since = to_utc_dt(config.scope.since.as_deref())?;
+    let until = to_utc_dt(config.scope.until.as_deref())?;
 
-    let exclude_patterns = resolve_exclude_patterns(config.exclude_patterns.as_deref(), &[]);
+    let exclude_patterns =
+        resolve_exclude_patterns(config.filters.exclude_patterns.as_deref(), &[]);
     let matcher = ExcludeMatcher::new(&exclude_patterns)?;
-    let test_file_patterns = resolve_test_file_patterns(config.test_file_patterns.as_deref(), &[]);
+    let test_file_patterns =
+        resolve_test_file_patterns(config.filters.test_file_patterns.as_deref(), &[]);
     let test_matcher = ExcludeMatcher::new(&test_file_patterns)?;
     let dest_branch_patterns =
-        resolve_dest_branch_patterns(config.dest_branch_patterns.as_deref(), &[]);
+        resolve_dest_branch_patterns(config.filters.dest_branch_patterns.as_deref(), &[]);
     let dest_branch_matcher = if dest_branch_patterns.is_empty() {
         None
     } else {
         Some(ExcludeMatcher::new(&dest_branch_patterns)?)
     };
-    let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
+    let comment_styles = CommentStyleTable::with_overrides(&config.output.comment_styles);
 
     let mut cache = Cache::new();
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(client, config)?;
@@ -83,8 +85,8 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
 
     scan_all_repos(
         client,
-        &config.workspace,
-        &config.repos,
+        &config.scope.workspace,
+        &config.scope.repos,
         &tracked_uuids,
         &mut uuid_to_name,
         &mut raw_uuid_idents,
@@ -136,8 +138,8 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
 
     scan_all_open_repos(
         client,
-        &config.workspace,
-        &config.repos,
+        &config.scope.workspace,
+        &config.scope.repos,
         &tracked_uuids,
         &mut uuid_to_name,
         &mut raw_uuid_idents,
@@ -246,17 +248,23 @@ mod tests {
 
     fn test_config(workspace: &str, repos: &[&str]) -> Config {
         Config {
-            workspace: workspace.to_string(),
-            repos: repos.iter().map(|r| r.to_string()).collect(),
-            users: vec!["{alice}".to_string()],
-            since: None,
-            until: None,
-            exclude_patterns: None,
-            test_file_patterns: None,
-            dest_branch_patterns: None,
-            comment_styles: StdHashMap::new(),
-            modules: None,
-            effort_weights: None,
+            scope: crate::config::ScopeConfig {
+                workspace: workspace.to_string(),
+                repos: repos.iter().map(|r| r.to_string()).collect(),
+                users: vec!["{alice}".to_string()],
+                since: None,
+                until: None,
+            },
+            filters: crate::config::FilterConfig {
+                exclude_patterns: None,
+                test_file_patterns: None,
+                dest_branch_patterns: None,
+            },
+            output: crate::config::OutputConfig {
+                comment_styles: StdHashMap::new(),
+                modules: None,
+                effort_weights: None,
+            },
         }
     }
 
@@ -364,9 +372,13 @@ mod tests {
 
     #[test]
     fn run_scan_with_client_fails_fast_when_no_users_resolve() {
+        let base = test_config("ws", &["eve"]);
         let config = Config {
-            users: vec![],
-            ..test_config("ws", &["eve"])
+            scope: crate::config::ScopeConfig {
+                users: vec![],
+                ..base.scope
+            },
+            ..base
         };
         let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
         let err = run_scan_with_client(&client, &config).unwrap_err();

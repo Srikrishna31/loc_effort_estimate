@@ -8,6 +8,18 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
+    #[serde(flatten)]
+    pub scope: ScopeConfig,
+    #[serde(flatten)]
+    pub filters: FilterConfig,
+    #[serde(flatten)]
+    pub output: OutputConfig,
+}
+
+/// Who/what this run scans: workspace, repos, tracked users, and the
+/// default date range (overridable by `--since`/`--until`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScopeConfig {
     pub workspace: String,
     pub repos: Vec<String>,
     pub users: Vec<String>,
@@ -15,6 +27,12 @@ pub struct Config {
     pub since: Option<String>,
     #[serde(default)]
     pub until: Option<String>,
+}
+
+/// Glob-pattern filters narrowing which files/PRs count, layered under
+/// their `--exclude`/`--test-pattern`/`--dest-branch` CLI counterparts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FilterConfig {
     /// Glob patterns of file paths to drop from LOC totals. When omitted,
     /// `filters::resolve_exclude_patterns` falls back to a built-in default.
     #[serde(default)]
@@ -31,6 +49,12 @@ pub struct Config {
     /// branch is matched — see `filters::resolve_dest_branch_patterns`.
     #[serde(default)]
     pub dest_branch_patterns: Option<Vec<String>>,
+}
+
+/// How the report is shaped: comment-style overrides, module definitions,
+/// and the weighted-LOC scoring overrides.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OutputConfig {
     /// Extension (key starts with `.`, e.g. `.myext`) or special-filename
     /// (e.g. `dockerfile`) overrides merged on top of the built-in
     /// `--line-stats` comment-style table at startup. See `LINE_STATS.md`
@@ -70,12 +94,12 @@ pub fn load_config(path: &str) -> Result<Config> {
         .with_context(|| format!("reading config file {path}"))?;
     let config: Config =
         serde_yaml::from_str(&text).with_context(|| format!("parsing config file {path}"))?;
-    for (key, over) in &config.comment_styles {
+    for (key, over) in &config.output.comment_styles {
         if let Err(e) = over.validate() {
             bail!("config `comment_styles.{key}`: {e}");
         }
     }
-    if let Some(ref over) = config.effort_weights {
+    if let Some(ref over) = config.output.effort_weights {
         if let Err(e) = over.validate() {
             bail!("config `effort_weights`: {e}");
         }
@@ -109,11 +133,11 @@ mod tests {
              until: 2026-12-31\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert_eq!(config.workspace, "aevainc");
-        assert_eq!(config.repos, vec!["eve"]);
-        assert_eq!(config.users, vec!["alice", "bob"]);
-        assert_eq!(config.since.as_deref(), Some("2026-01-01"));
-        assert_eq!(config.until.as_deref(), Some("2026-12-31"));
+        assert_eq!(config.scope.workspace, "aevainc");
+        assert_eq!(config.scope.repos, vec!["eve"]);
+        assert_eq!(config.scope.users, vec!["alice", "bob"]);
+        assert_eq!(config.scope.since.as_deref(), Some("2026-01-01"));
+        assert_eq!(config.scope.until.as_deref(), Some("2026-12-31"));
         let _ = fs::remove_file(&path);
     }
 
@@ -124,9 +148,9 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert_eq!(config.since, None);
-        assert_eq!(config.until, None);
-        assert_eq!(config.exclude_patterns, None);
+        assert_eq!(config.scope.since, None);
+        assert_eq!(config.scope.until, None);
+        assert_eq!(config.filters.exclude_patterns, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -139,7 +163,7 @@ mod tests {
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
         assert_eq!(
-            config.exclude_patterns,
+            config.filters.exclude_patterns,
             Some(vec!["BUILD".to_string(), "*.generated.go".to_string()])
         );
         let _ = fs::remove_file(&path);
@@ -154,7 +178,7 @@ mod tests {
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
         assert_eq!(
-            config.test_file_patterns,
+            config.filters.test_file_patterns,
             Some(vec!["*_itest.py".to_string(), "fixtures/**".to_string()])
         );
         let _ = fs::remove_file(&path);
@@ -167,7 +191,7 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert_eq!(config.test_file_patterns, None);
+        assert_eq!(config.filters.test_file_patterns, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -180,7 +204,7 @@ mod tests {
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
         assert_eq!(
-            config.dest_branch_patterns,
+            config.filters.dest_branch_patterns,
             Some(vec!["main".to_string(), "release/*".to_string()])
         );
         let _ = fs::remove_file(&path);
@@ -193,7 +217,7 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert_eq!(config.dest_branch_patterns, None);
+        assert_eq!(config.filters.dest_branch_patterns, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -211,7 +235,7 @@ mod tests {
              comment_styles:\n  \".myext\":\n    line_prefixes: [\"//\"]\n    block_start: \"/*\"\n    block_end: \"*/\"\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        let over = config.comment_styles.get(".myext").unwrap();
+        let over = config.output.comment_styles.get(".myext").unwrap();
         assert_eq!(over.line_prefixes, Some(vec!["//".to_string()]));
         assert_eq!(over.block_start.as_deref(), Some("/*"));
         let _ = fs::remove_file(&path);
@@ -224,7 +248,7 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert!(config.comment_styles.is_empty());
+        assert!(config.output.comment_styles.is_empty());
         let _ = fs::remove_file(&path);
     }
 
@@ -249,7 +273,7 @@ mod tests {
              - name: Diagnostics\n    patterns: [\"src/diag/**\", \"src/uds/**\"]\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        let modules = config.modules.unwrap();
+        let modules = config.output.modules.unwrap();
         assert_eq!(modules.len(), 2);
         assert_eq!(modules[0].name, "Comms");
         assert_eq!(modules[0].patterns, vec!["src/comms/**".to_string()]);
@@ -268,7 +292,7 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert!(config.modules.is_none());
+        assert!(config.output.modules.is_none());
         let _ = fs::remove_file(&path);
     }
 
@@ -290,7 +314,7 @@ mod tests {
             "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        assert!(config.effort_weights.is_none());
+        assert!(config.output.effort_weights.is_none());
         let _ = fs::remove_file(&path);
     }
 
@@ -302,7 +326,7 @@ mod tests {
              effort_weights:\n  bucket_low: 0.25\n  tokens_per_unit: 8.0\n",
         );
         let config = load_config(path.to_str().unwrap()).unwrap();
-        let over = config.effort_weights.unwrap();
+        let over = config.output.effort_weights.unwrap();
         assert_eq!(over.buckets.bucket_low, Some(0.25));
         assert_eq!(over.complexity.tokens_per_unit, Some(8.0));
         assert_eq!(over.buckets.bucket_high, None);
@@ -346,7 +370,10 @@ mod tests {
         // to capture, generalized over the numeric ID rather than only
         // one literal example.
         let config = load_config("report_settings.yaml").unwrap();
-        let over = config.effort_weights.expect("effort_weights present");
+        let over = config
+            .output
+            .effort_weights
+            .expect("effort_weights present");
         let patterns = over
             .traceability
             .traceability_tag_patterns

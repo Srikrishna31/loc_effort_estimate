@@ -104,9 +104,60 @@ pub struct Args {
     #[command(subcommand)]
     pub command: Option<Command>,
 
+    #[command(flatten)]
+    pub connection: ConnectionArgs,
+
+    #[command(flatten)]
+    pub filters: FilterArgs,
+
+    #[command(flatten)]
+    pub output: OutputArgs,
+
+    #[command(flatten)]
+    pub features: FeatureFlags,
+
+    #[command(flatten)]
+    pub discovery: DiscoveryArgs,
+
+    #[command(flatten)]
+    pub verbosity: VerbosityArgs,
+
+    /// (requires building with `--features dashboard`) also write every
+    /// scanned PR/open-PR row into this SQLite dashboard database (created
+    /// if absent), alongside the normal --outfile report; see
+    /// DASHBOARD_DESIGN.md. A plain file path (e.g. "dashboard.sqlite") or
+    /// a full sqlx connection URL (e.g. "sqlite://dashboard.sqlite?mode=rwc")
+    #[cfg(feature = "dashboard")]
+    #[arg(long)]
+    pub dashboard_db: Option<String>,
+}
+
+/// Config file path, diffstat cache path, and repo scan concurrency --
+/// how this run talks to Bitbucket/disk, as opposed to what it fetches
+/// or how it's shaped.
+#[derive(Debug, clap::Args)]
+pub struct ConnectionArgs {
     #[arg(long, default_value = "report_settings.yaml")]
     pub config: String,
 
+    /// path to a JSON cache file for PR diffstats
+    #[arg(long)]
+    pub cache: Option<String>,
+
+    /// scan this many repos concurrently; default 1 (fully sequential,
+    /// identical to every prior release). Diffstat/diff HTTP fetches
+    /// always share one global worker pool across every repo regardless
+    /// of this setting, so raising it widens how many repos may be
+    /// in-flight at once without multiplying total concurrent Bitbucket
+    /// requests -- see ROADMAP.md §4.2
+    #[arg(long, default_value_t = 1)]
+    pub repo_concurrency: usize,
+}
+
+/// Which PRs/files are in scope for this run -- date range plus
+/// exclude/test/dest-branch glob overrides layered on top of config.
+#[derive(Debug, clap::Args)]
+pub struct FilterArgs {
     /// ISO date, overrides config
     #[arg(long)]
     pub since: Option<String>,
@@ -114,26 +165,6 @@ pub struct Args {
     /// ISO date, overrides config
     #[arg(long)]
     pub until: Option<String>,
-
-    /// write output to this file; its extension picks the format (.csv,
-    /// .json, .xlsx, .md/.markdown, .html/.htm, .txt); with no --outfile,
-    /// the plain table format is printed to stdout
-    #[arg(long)]
-    pub outfile: Option<String>,
-
-    /// path to a JSON cache file for PR diffstats
-    #[arg(long)]
-    pub cache: Option<String>,
-
-    /// list workspace members (display_name + uuid) and exit; requires the
-    /// 'account' scope on BB_API_TOKEN
-    #[arg(long)]
-    pub list_members: bool,
-
-    /// with --list-members, only show members whose display_name or
-    /// username contains this substring (case-insensitive)
-    #[arg(long)]
-    pub filter: Option<String>,
 
     /// glob pattern of file paths to exclude from LOC totals (repeatable);
     /// added on top of exclude_patterns from config, which itself defaults
@@ -155,7 +186,39 @@ pub struct Args {
     /// (fully backward compatible)
     #[arg(long = "dest-branch")]
     pub dest_branch: Vec<String>,
+}
 
+/// Where/how the report is written -- outfile path, charts opt-in, and
+/// the LOC-velocity bucket granularity.
+#[derive(Debug, clap::Args)]
+pub struct OutputArgs {
+    /// write output to this file; its extension picks the format (.csv,
+    /// .json, .xlsx, .md/.markdown, .html/.htm, .txt); with no --outfile,
+    /// the plain table format is printed to stdout
+    #[arg(long)]
+    pub outfile: Option<String>,
+
+    /// add charts (lines added/removed, PR split, contribution share,
+    /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
+    /// or an .html outfile's report; off by default since charts increase
+    /// file size and generation time
+    #[arg(long)]
+    pub charts: bool,
+
+    /// time-bucket granularity ("week" or "month") for the "LOC Velocity
+    /// by User" pivot (see `loc_velocity_stats::build_loc_velocity_rows`)
+    /// -- CLI parity with the dashboard's own `?bucket=week|month` toggle
+    /// (§1.2). Has no effect on any other section/sheet; defaults to
+    /// "month"
+    #[arg(long, value_enum, default_value = "month")]
+    pub bucket: crate::loc_velocity_stats::Bucket,
+}
+
+/// Which optional/opt-in sections this run computes: per-file details,
+/// line-stats/file-churn/weighted-LOC classification, and the module-
+/// summary/open-PRs opt-outs.
+#[derive(Debug, clap::Args)]
+pub struct FeatureFlags {
     /// include one row per changed file (path, status, lines added/removed)
     /// under each PR, in addition to the PR/subtotal/total rows
     #[arg(long)]
@@ -197,13 +260,6 @@ pub struct Args {
     #[arg(long = "weighted-loc-detail")]
     pub weighted_loc_detail: Option<String>,
 
-    /// add charts (lines added/removed, PR split, contribution share,
-    /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
-    /// or an .html outfile's report; off by default since charts increase
-    /// file size and generation time
-    #[arg(long)]
-    pub charts: bool,
-
     /// skip the "Module Summary" section/sheet even when `modules:` is
     /// configured; the module summary is built and rendered by default
     /// whenever `modules:` is present, so this is the opt-out
@@ -217,15 +273,26 @@ pub struct Args {
     /// opt-out
     #[arg(long)]
     pub no_open_prs: bool,
+}
 
-    /// time-bucket granularity ("week" or "month") for the "LOC Velocity
-    /// by User" pivot (see `loc_velocity_stats::build_loc_velocity_rows`)
-    /// -- CLI parity with the dashboard's own `?bucket=week|month` toggle
-    /// (§1.2). Has no effect on any other section/sheet; defaults to
-    /// "month"
-    #[arg(long, value_enum, default_value = "month")]
-    pub bucket: crate::loc_velocity_stats::Bucket,
+/// `--list-members` lookup mode -- distinct from the normal scan, exits
+/// right after printing.
+#[derive(Debug, clap::Args)]
+pub struct DiscoveryArgs {
+    /// list workspace members (display_name + uuid) and exit; requires the
+    /// 'account' scope on BB_API_TOKEN
+    #[arg(long)]
+    pub list_members: bool,
 
+    /// with --list-members, only show members whose display_name or
+    /// username contains this substring (case-insensitive)
+    #[arg(long)]
+    pub filter: Option<String>,
+}
+
+/// stderr verbosity -- mutually exclusive, independent of report content.
+#[derive(Debug, clap::Args)]
+pub struct VerbosityArgs {
     /// suppress progress/status output on stderr (fatal errors and
     /// warnings are still shown); the report itself (stdout, or --outfile)
     /// is unaffected either way
@@ -236,24 +303,6 @@ pub struct Args {
     /// (currently: per-PR fetch timing)
     #[arg(long, conflicts_with = "quiet")]
     pub verbose: bool,
-
-    /// scan this many repos concurrently; default 1 (fully sequential,
-    /// identical to every prior release). Diffstat/diff HTTP fetches
-    /// always share one global worker pool across every repo regardless
-    /// of this setting, so raising it widens how many repos may be
-    /// in-flight at once without multiplying total concurrent Bitbucket
-    /// requests -- see ROADMAP.md §4.2
-    #[arg(long, default_value_t = 1)]
-    pub repo_concurrency: usize,
-
-    /// (requires building with `--features dashboard`) also write every
-    /// scanned PR/open-PR row into this SQLite dashboard database (created
-    /// if absent), alongside the normal --outfile report; see
-    /// DASHBOARD_DESIGN.md. A plain file path (e.g. "dashboard.sqlite") or
-    /// a full sqlx connection URL (e.g. "sqlite://dashboard.sqlite?mode=rwc")
-    #[cfg(feature = "dashboard")]
-    #[arg(long)]
-    pub dashboard_db: Option<String>,
 }
 
 #[cfg(feature = "dashboard")]
@@ -309,32 +358,32 @@ mod tests {
     #[test]
     fn defaults_match_python_argparse_defaults() {
         let args = Args::parse_from(["bb_loc_report"]);
-        assert_eq!(args.config, "report_settings.yaml");
-        assert_eq!(args.since, None);
-        assert_eq!(args.until, None);
-        assert_eq!(args.outfile, None);
-        assert_eq!(args.cache, None);
-        assert!(!args.list_members);
-        assert_eq!(args.filter, None);
-        assert!(args.exclude.is_empty());
-        assert!(args.test_pattern.is_empty());
-        assert!(args.dest_branch.is_empty());
-        assert!(!args.file_details);
-        assert!(!args.line_stats);
-        assert!(!args.file_churn);
-        assert!(!args.weighted_loc);
-        assert!(!args.charts);
-        assert!(!args.no_module_summary);
-        assert!(!args.no_open_prs);
-        assert!(!args.quiet);
-        assert!(!args.verbose);
-        assert_eq!(args.repo_concurrency, 1);
+        assert_eq!(args.connection.config, "report_settings.yaml");
+        assert_eq!(args.filters.since, None);
+        assert_eq!(args.filters.until, None);
+        assert_eq!(args.output.outfile, None);
+        assert_eq!(args.connection.cache, None);
+        assert!(!args.discovery.list_members);
+        assert_eq!(args.discovery.filter, None);
+        assert!(args.filters.exclude.is_empty());
+        assert!(args.filters.test_pattern.is_empty());
+        assert!(args.filters.dest_branch.is_empty());
+        assert!(!args.features.file_details);
+        assert!(!args.features.line_stats);
+        assert!(!args.features.file_churn);
+        assert!(!args.features.weighted_loc);
+        assert!(!args.output.charts);
+        assert!(!args.features.no_module_summary);
+        assert!(!args.features.no_open_prs);
+        assert!(!args.verbosity.quiet);
+        assert!(!args.verbosity.verbose);
+        assert_eq!(args.connection.repo_concurrency, 1);
     }
 
     #[test]
     fn parses_repo_concurrency_flag() {
         let args = Args::parse_from(["bb_loc_report", "--repo-concurrency", "4"]);
-        assert_eq!(args.repo_concurrency, 4);
+        assert_eq!(args.connection.repo_concurrency, 4);
     }
 
     #[test]
@@ -352,18 +401,18 @@ mod tests {
             "--cache",
             "cache.json",
         ]);
-        assert_eq!(args.config, "custom.yaml");
-        assert_eq!(args.since.as_deref(), Some("2026-01-01"));
-        assert_eq!(args.until.as_deref(), Some("2026-06-30"));
-        assert_eq!(args.outfile.as_deref(), Some("report.xlsx"));
-        assert_eq!(args.cache.as_deref(), Some("cache.json"));
+        assert_eq!(args.connection.config, "custom.yaml");
+        assert_eq!(args.filters.since.as_deref(), Some("2026-01-01"));
+        assert_eq!(args.filters.until.as_deref(), Some("2026-06-30"));
+        assert_eq!(args.output.outfile.as_deref(), Some("report.xlsx"));
+        assert_eq!(args.connection.cache.as_deref(), Some("cache.json"));
     }
 
     #[test]
     fn parses_list_members_and_filter() {
         let args = Args::parse_from(["bb_loc_report", "--list-members", "--filter", "bhargav"]);
-        assert!(args.list_members);
-        assert_eq!(args.filter.as_deref(), Some("bhargav"));
+        assert!(args.discovery.list_members);
+        assert_eq!(args.discovery.filter.as_deref(), Some("bhargav"));
     }
 
     #[test]
@@ -378,23 +427,23 @@ mod tests {
             "--line-stats",
         ]);
         assert_eq!(
-            args.exclude,
+            args.filters.exclude,
             vec!["BUILD".to_string(), "*.generated.go".to_string()]
         );
-        assert!(args.file_details);
-        assert!(args.line_stats);
+        assert!(args.features.file_details);
+        assert!(args.features.line_stats);
     }
 
     #[test]
     fn parses_weighted_loc_flag() {
         let args = Args::parse_from(["bb_loc_report", "--weighted-loc"]);
-        assert!(args.weighted_loc);
+        assert!(args.features.weighted_loc);
     }
 
     #[test]
     fn weighted_loc_defaults_to_false_when_absent() {
         let args = Args::parse_from(["bb_loc_report"]);
-        assert!(!args.weighted_loc);
+        assert!(!args.features.weighted_loc);
     }
 
     #[test]
@@ -405,13 +454,16 @@ mod tests {
             "--weighted-loc-detail",
             "detail.json",
         ]);
-        assert_eq!(args.weighted_loc_detail.as_deref(), Some("detail.json"));
+        assert_eq!(
+            args.features.weighted_loc_detail.as_deref(),
+            Some("detail.json")
+        );
     }
 
     #[test]
     fn weighted_loc_detail_defaults_to_none_when_absent() {
         let args = Args::parse_from(["bb_loc_report"]);
-        assert!(args.weighted_loc_detail.is_none());
+        assert!(args.features.weighted_loc_detail.is_none());
     }
 
     #[test]
@@ -424,7 +476,7 @@ mod tests {
             "fixtures/**",
         ]);
         assert_eq!(
-            args.test_pattern,
+            args.filters.test_pattern,
             vec!["*_itest.py".to_string(), "fixtures/**".to_string()]
         );
     }
@@ -432,19 +484,19 @@ mod tests {
     #[test]
     fn parses_charts_flag() {
         let args = Args::parse_from(["bb_loc_report", "--charts"]);
-        assert!(args.charts);
+        assert!(args.output.charts);
     }
 
     #[test]
     fn parses_no_module_summary_flag() {
         let args = Args::parse_from(["bb_loc_report", "--no-module-summary"]);
-        assert!(args.no_module_summary);
+        assert!(args.features.no_module_summary);
     }
 
     #[test]
     fn parses_no_open_prs_flag() {
         let args = Args::parse_from(["bb_loc_report", "--no-open-prs"]);
-        assert!(args.no_open_prs);
+        assert!(args.features.no_open_prs);
     }
 
     #[test]
@@ -457,7 +509,7 @@ mod tests {
             "release/*",
         ]);
         assert_eq!(
-            args.dest_branch,
+            args.filters.dest_branch,
             vec!["main".to_string(), "release/*".to_string()]
         );
     }
@@ -465,24 +517,24 @@ mod tests {
     #[test]
     fn bucket_defaults_to_month() {
         let args = Args::parse_from(["bb_loc_report"]);
-        assert_eq!(args.bucket, crate::loc_velocity_stats::Bucket::Month);
+        assert_eq!(args.output.bucket, crate::loc_velocity_stats::Bucket::Month);
     }
 
     #[test]
     fn parses_bucket_flag() {
         let args = Args::parse_from(["bb_loc_report", "--bucket", "week"]);
-        assert_eq!(args.bucket, crate::loc_velocity_stats::Bucket::Week);
+        assert_eq!(args.output.bucket, crate::loc_velocity_stats::Bucket::Week);
     }
 
     #[test]
     fn parses_quiet_and_verbose_flags() {
         let args = Args::parse_from(["bb_loc_report", "--quiet"]);
-        assert!(args.quiet);
-        assert!(!args.verbose);
+        assert!(args.verbosity.quiet);
+        assert!(!args.verbosity.verbose);
 
         let args = Args::parse_from(["bb_loc_report", "--verbose"]);
-        assert!(!args.quiet);
-        assert!(args.verbose);
+        assert!(!args.verbosity.quiet);
+        assert!(args.verbosity.verbose);
     }
 
     #[test]

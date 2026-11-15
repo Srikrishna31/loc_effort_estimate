@@ -65,7 +65,7 @@ struct AppState {
 /// serves it on `bind` until the process is killed (`Ctrl-C`/signal --
 /// there is no graceful-shutdown API yet, matching every other one-shot
 /// command this binary has had so far). `config`/`client` are only used
-/// by `POST /api/scan` to re-run a scan; `config.workspace` also scopes
+/// by `POST /api/scan` to re-run a scan; `config.scope.workspace` also scopes
 /// every other route, exactly as before. `client` must be built by the
 /// caller *before* entering the Tokio runtime -- `reqwest::blocking`
 /// panics (debug builds) if constructed from a thread that already has
@@ -81,7 +81,7 @@ pub(crate) async fn serve(
 ) -> Result<()> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
-    let workspace = config.workspace.clone();
+    let workspace = config.scope.workspace.clone();
 
     let state = Arc::new(AppState {
         pool,

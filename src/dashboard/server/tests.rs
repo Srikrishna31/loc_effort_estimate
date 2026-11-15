@@ -7,17 +7,23 @@ use tower::ServiceExt;
 
 fn test_config(workspace: &str) -> Config {
     Config {
-        workspace: workspace.to_string(),
-        repos: vec!["eve".to_string()],
-        users: vec!["{alice}".to_string()],
-        since: None,
-        until: None,
-        exclude_patterns: None,
-        test_file_patterns: None,
-        dest_branch_patterns: None,
-        comment_styles: HashMap::new(),
-        modules: None,
-        effort_weights: None,
+        scope: crate::config::ScopeConfig {
+            workspace: workspace.to_string(),
+            repos: vec!["eve".to_string()],
+            users: vec!["{alice}".to_string()],
+            since: None,
+            until: None,
+        },
+        filters: crate::config::FilterConfig {
+            exclude_patterns: None,
+            test_file_patterns: None,
+            dest_branch_patterns: None,
+        },
+        output: crate::config::OutputConfig {
+            comment_styles: HashMap::new(),
+            modules: None,
+            effort_weights: None,
+        },
     }
 }
 

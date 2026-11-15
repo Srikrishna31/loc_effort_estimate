@@ -17,12 +17,15 @@ pub(crate) fn resolve_users(
     client: &BitbucketClient,
     config: &Config,
 ) -> Result<(HashMap<String, String>, HashSet<String>)> {
-    status(&format!("Resolving {} user(s)...", config.users.len()));
+    status(&format!(
+        "Resolving {} user(s)...",
+        config.scope.users.len()
+    ));
     let mut uuid_to_name: HashMap<String, String> = HashMap::new();
     let mut raw_uuid_idents: HashSet<String> = HashSet::new();
     let mut member_index: Option<HashMap<String, Value>> = None;
 
-    for ident in &config.users {
+    for ident in &config.scope.users {
         if ident.starts_with('{') && ident.ends_with('}') {
             uuid_to_name.insert(ident.clone(), ident.clone());
             raw_uuid_idents.insert(ident.clone());
@@ -49,7 +52,7 @@ pub(crate) fn resolve_users(
                     status(
                         "  direct lookup failed; fetching workspace members to search by name...",
                     );
-                    member_index = Some(client.build_member_index(&config.workspace)?);
+                    member_index = Some(client.build_member_index(&config.scope.workspace)?);
                 }
                 // Guaranteed Some: either already populated from a prior
                 // iteration, or just assigned above on this one.

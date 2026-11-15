@@ -60,14 +60,14 @@ fn main() {
 fn run() -> Result<()> {
     let start = Instant::now();
     let args = Args::parse();
-    set_verbosity(args.quiet, args.verbose);
+    set_verbosity(args.verbosity.quiet, args.verbosity.verbose);
 
     #[cfg(feature = "dashboard")]
     if let Some(cli::Command::Dashboard(dashboard_args)) = &args.command {
         return run_dashboard_server(dashboard_args);
     }
 
-    let fmt = match cli::resolve_output_format(args.outfile.as_deref()) {
+    let fmt = match cli::resolve_output_format(args.output.outfile.as_deref()) {
         Ok(fmt) => fmt,
         Err(e) => {
             eprintln!("ERROR: {e}");
@@ -75,7 +75,7 @@ fn run() -> Result<()> {
         }
     };
 
-    let config = config::load_config(&args.config)?;
+    let config = config::load_config(&args.connection.config)?;
 
     let token = std::env::var("BB_API_TOKEN").ok();
     let Some(token) = token else {
@@ -85,37 +85,57 @@ fn run() -> Result<()> {
 
     let client = BitbucketClient::new(&token)?;
 
-    if args.list_members {
-        list_members::list_members(&client, &config.workspace, args.filter.as_deref());
+    if args.discovery.list_members {
+        list_members::list_members(
+            &client,
+            &config.scope.workspace,
+            args.discovery.filter.as_deref(),
+        );
         return Ok(());
     }
 
-    let since = to_utc_dt(args.since.as_deref().or(config.since.as_deref()))?;
-    let until = to_utc_dt(args.until.as_deref().or(config.until.as_deref()))?;
+    let since = to_utc_dt(
+        args.filters
+            .since
+            .as_deref()
+            .or(config.scope.since.as_deref()),
+    )?;
+    let until = to_utc_dt(
+        args.filters
+            .until
+            .as_deref()
+            .or(config.scope.until.as_deref()),
+    )?;
 
-    let exclude_patterns =
-        resolve_exclude_patterns(config.exclude_patterns.as_deref(), &args.exclude);
+    let exclude_patterns = resolve_exclude_patterns(
+        config.filters.exclude_patterns.as_deref(),
+        &args.filters.exclude,
+    );
     let matcher = ExcludeMatcher::new(&exclude_patterns)?;
-    let test_file_patterns =
-        resolve_test_file_patterns(config.test_file_patterns.as_deref(), &args.test_pattern);
+    let test_file_patterns = resolve_test_file_patterns(
+        config.filters.test_file_patterns.as_deref(),
+        &args.filters.test_pattern,
+    );
     let test_matcher = ExcludeMatcher::new(&test_file_patterns)?;
-    let dest_branch_patterns =
-        resolve_dest_branch_patterns(config.dest_branch_patterns.as_deref(), &args.dest_branch);
+    let dest_branch_patterns = resolve_dest_branch_patterns(
+        config.filters.dest_branch_patterns.as_deref(),
+        &args.filters.dest_branch,
+    );
     let dest_branch_matcher = if dest_branch_patterns.is_empty() {
         None
     } else {
         Some(ExcludeMatcher::new(&dest_branch_patterns)?)
     };
-    let comment_styles = CommentStyleTable::with_overrides(&config.comment_styles);
+    let comment_styles = CommentStyleTable::with_overrides(&config.output.comment_styles);
 
-    let effort_weights = match config.effort_weights.clone() {
+    let effort_weights = match config.output.effort_weights.clone() {
         Some(over) => over.apply_to(EffortWeights::default()),
         None => EffortWeights::default(),
     };
-    let weighted_loc = WeightedLocConfig::new(args.weighted_loc, effort_weights)
+    let weighted_loc = WeightedLocConfig::new(args.features.weighted_loc, effort_weights)
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
 
-    let mut cache = cache::load_cache(args.cache.as_deref())?;
+    let mut cache = cache::load_cache(args.connection.cache.as_deref())?;
 
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(&client, &config)?;
     if uuid_to_name.is_empty() {
@@ -139,8 +159,8 @@ fn run() -> Result<()> {
 
     scan_all_repos(
         &client,
-        &config.workspace,
-        &config.repos,
+        &config.scope.workspace,
+        &config.scope.repos,
         &tracked_uuids,
         &mut uuid_to_name,
         &mut raw_uuid_idents,
@@ -153,12 +173,12 @@ fn run() -> Result<()> {
         &mut cache,
         &mut results,
         &mut pr_details,
-        args.line_stats,
-        args.file_churn,
+        args.features.line_stats,
+        args.features.file_churn,
         &weighted_loc,
         &pool,
-        args.repo_concurrency,
-        |cache| cache::save_cache(args.cache.as_deref(), cache),
+        args.connection.repo_concurrency,
+        |cache| cache::save_cache(args.connection.cache.as_deref(), cache),
     )?;
 
     // Any UUID with zero matching merged PRs never got a display_name from
@@ -179,13 +199,13 @@ fn run() -> Result<()> {
         &uuid_to_name,
         &results,
         &mut pr_details,
-        args.file_details,
-        args.line_stats,
-        args.weighted_loc,
+        args.features.file_details,
+        args.features.line_stats,
+        args.features.weighted_loc,
     );
 
-    if let Some(path) = args.weighted_loc_detail.as_deref() {
-        if !args.weighted_loc {
+    if let Some(path) = args.features.weighted_loc_detail.as_deref() {
+        if !args.features.weighted_loc {
             eprintln!(
                 "WARNING: --weighted-loc-detail has no effect without --weighted-loc (nothing to dump)"
             );
@@ -197,13 +217,13 @@ fn run() -> Result<()> {
         ));
     }
 
-    if !args.no_module_summary {
-        let module_matchers = build_module_matchers(config.modules.as_deref())?;
+    if !args.features.no_module_summary {
+        let module_matchers = build_module_matchers(config.output.modules.as_deref())?;
         rows.extend(build_module_rows(&pr_details, &module_matchers));
     }
 
     let mut trend_open_pr_details: Option<HashMap<String, HashMap<String, Vec<PrDetail>>>> = None;
-    if !args.no_open_prs {
+    if !args.features.no_open_prs {
         // A wholly separate scan pass/maps from the merged+closed one
         // above, so the Report/Delivered/Module Summary sections above
         // are completely unaffected either way.
@@ -212,8 +232,8 @@ fn run() -> Result<()> {
 
         scan_all_open_repos(
             &client,
-            &config.workspace,
-            &config.repos,
+            &config.scope.workspace,
+            &config.scope.repos,
             &tracked_uuids,
             &mut uuid_to_name,
             &mut raw_uuid_idents,
@@ -226,17 +246,17 @@ fn run() -> Result<()> {
             &mut cache,
             &mut open_results,
             &mut open_pr_details,
-            args.line_stats,
+            args.features.line_stats,
             &pool,
-            args.repo_concurrency,
-            |cache| cache::save_cache(args.cache.as_deref(), cache),
+            args.connection.repo_concurrency,
+            |cache| cache::save_cache(args.connection.cache.as_deref(), cache),
         )?;
 
         rows.extend(build_open_rows(
             &uuid_to_name,
             &open_results,
             &mut open_pr_details,
-            args.file_details,
+            args.features.file_details,
         ));
         trend_open_pr_details = Some(open_pr_details);
     }
@@ -252,10 +272,10 @@ fn run() -> Result<()> {
         &pr_details,
         trend_open_pr_details.as_ref(),
         &uuid_to_name,
-        args.bucket,
+        args.output.bucket,
     ));
 
-    if args.file_churn {
+    if args.features.file_churn {
         rows.extend(churn_stats::build_churn_file_rows(
             &pr_details,
             &uuid_to_name,
@@ -265,7 +285,7 @@ fn run() -> Result<()> {
     #[cfg(feature = "dashboard")]
     if let Some(db) = args.dashboard_db.as_deref() {
         let url = dashboard::sync::normalize_database_url(db);
-        let count = dashboard::sync::sync_rows_blocking(&url, &config.workspace, &rows)?;
+        let count = dashboard::sync::sync_rows_blocking(&url, &config.scope.workspace, &rows)?;
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
 
@@ -277,8 +297,8 @@ fn run() -> Result<()> {
     emit::emit(
         &rows,
         fmt,
-        args.outfile.as_deref(),
-        args.charts,
+        args.output.outfile.as_deref(),
+        args.output.charts,
         &weighted_loc.weights,
     )?;
     Ok(())

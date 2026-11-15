@@ -524,6 +524,20 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
     ]
 }
 
+/// One data row's cell values in a `CoefficientsTable`. A thin
+/// `Vec<String>` newtype rather than a bare `Vec<String>` so
+/// `CoefficientsTable::new` can enforce column-count safety once, at
+/// construction, instead of trusting every literal `vec![...]` below
+/// (and the XLSX writer that walks cells by column index) to agree with
+/// `headers.len()` by eye.
+pub(super) struct CoefficientRow(Vec<String>);
+
+impl CoefficientRow {
+    pub(super) fn cells(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// One coefficients sub-table: a title, an optional lead-in sentence,
 /// a header row, and one data row per table entry -- the structured
 /// counterpart of a single `html_coefficients_table()` call in
@@ -532,7 +546,36 @@ pub(super) struct CoefficientsTable {
     pub(super) title: &'static str,
     pub(super) lead_in: Option<String>,
     pub(super) headers: &'static [&'static str],
-    pub(super) rows: Vec<Vec<String>>,
+    pub(super) rows: Vec<CoefficientRow>,
+}
+
+impl CoefficientsTable {
+    /// Builds a table, asserting every row has exactly as many cells as
+    /// `headers` -- a mismatch here is a bug in this file, not reachable
+    /// from any external input, so a debug-only assertion (rather than a
+    /// `Result`) is enough to catch it long before it reaches a reader.
+    fn new(
+        title: &'static str,
+        lead_in: Option<String>,
+        headers: &'static [&'static str],
+        rows: Vec<Vec<String>>,
+    ) -> Self {
+        for row in &rows {
+            debug_assert_eq!(
+                row.len(),
+                headers.len(),
+                "CoefficientsTable {title:?}: row has {} cells, headers has {}",
+                row.len(),
+                headers.len(),
+            );
+        }
+        Self {
+            title,
+            lead_in,
+            headers,
+            rows: rows.into_iter().map(CoefficientRow).collect(),
+        }
+    }
 }
 
 /// Structured, tabular counterpart of `weighted_loc_coefficients_legend`
@@ -550,14 +593,11 @@ pub(super) fn weighted_loc_coefficients_tables(
     w: &crate::weighted_loc::EffortWeights,
 ) -> Vec<CoefficientsTable> {
     vec![
-        CoefficientsTable {
-            title: "Novelty Bucket Weights (Added Points)",
-            lead_in: Some(
-                "Keyed by edit_fraction, the share of a change unit's tokens that changed."
-                    .to_string(),
-            ),
-            headers: &["Bucket", "Weight", "Applies When"],
-            rows: vec![
+        CoefficientsTable::new(
+            "Novelty Bucket Weights (Added Points)",
+            Some("Keyed by edit_fraction, the share of a change unit's tokens that changed.".to_string()),
+            &["Bucket", "Weight", "Applies When"],
+            vec![
                 vec![
                     "Formatting".to_string(),
                     format!("{:.2}", w.buckets.bucket_formatting),
@@ -594,15 +634,15 @@ pub(super) fn weighted_loc_coefficients_tables(
                     "No match anywhere".to_string(),
                 ],
             ],
-        },
-        CoefficientsTable {
-            title: "Complexity Multiplier",
-            lead_in: Some(format!(
+        ),
+        CoefficientsTable::new(
+            "Complexity Multiplier",
+            Some(format!(
                 "Stacks on the bucket weight above; result capped at {:.2}.",
                 w.complexity.complexity_cap
             )),
-            headers: &["Complexity", "Multiplier"],
-            rows: vec![
+            &["Complexity", "Multiplier"],
+            vec![
                 vec!["Plain".to_string(), format!("{:.2}", w.complexity.complexity_plain)],
                 vec![
                     "Branching".to_string(),
@@ -610,16 +650,16 @@ pub(super) fn weighted_loc_coefficients_tables(
                 ],
                 vec!["Nested".to_string(), format!("{:.2}", w.complexity.complexity_nested)],
             ],
-        },
-        CoefficientsTable {
-            title: "Content-Type Factors",
-            lead_in: Some(
+        ),
+        CoefficientsTable::new(
+            "Content-Type Factors",
+            Some(
                 "Stacks alongside the bucket weight and complexity multiplier (Production/Test/\
                  Comment/Doc/Traceability Pts)."
                     .to_string(),
             ),
-            headers: &["Factor", "Weight"],
-            rows: vec![
+            &["Factor", "Weight"],
+            vec![
                 vec![
                     "Production".to_string(),
                     format!("{:.2}", w.content.factor_production),
@@ -629,43 +669,43 @@ pub(super) fn weighted_loc_coefficients_tables(
                 vec!["Doc".to_string(), format!("{:.2}", w.content.factor_doc)],
                 vec!["Blank".to_string(), format!("{:.2}", w.content.factor_blank)],
             ],
-        },
-        CoefficientsTable {
-            title: "Removed Points",
-            lead_in: None,
-            headers: &["Coefficient", "Weight", "Applies To"],
-            rows: vec![vec![
+        ),
+        CoefficientsTable::new(
+            "Removed Points",
+            None,
+            &["Coefficient", "Weight", "Applies To"],
+            vec![vec![
                 "removed_content_weight (flat)".to_string(),
                 format!("{:.2}", w.content.removed_content_weight),
                 "Content deleted with nothing reused/moved elsewhere -- never split by bucket \
                  or content-type."
                     .to_string(),
             ]],
-        },
-        CoefficientsTable {
-            title: "Traceability Pts",
-            lead_in: None,
-            headers: &["Coefficient", "Weight", "Applies To"],
-            rows: vec![vec![
+        ),
+        CoefficientsTable::new(
+            "Traceability Pts",
+            None,
+            &["Coefficient", "Weight", "Applies To"],
+            vec![vec![
                 "traceability_weight (per tagged occurrence)".to_string(),
                 format!("{:.2}", w.traceability.traceability_weight),
                 "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your \
                  config sets it."
                     .to_string(),
             ]],
-        },
-        CoefficientsTable {
-            title: "Size Unit",
-            lead_in: None,
-            headers: &["Coefficient", "Value", "Meaning"],
-            rows: vec![vec![
+        ),
+        CoefficientsTable::new(
+            "Size Unit",
+            None,
+            &["Coefficient", "Value", "Meaning"],
+            vec![vec![
                 "tokens_per_unit".to_string(),
                 format!("{:.2}", w.complexity.tokens_per_unit),
                 "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 \
                  size unit, the quantity every weight/factor above multiplies."
                     .to_string(),
             ]],
-        },
+        ),
     ]
 }
 

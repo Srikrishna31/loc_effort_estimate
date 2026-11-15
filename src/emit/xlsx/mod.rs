@@ -1081,7 +1081,7 @@ fn write_xlsx_coefficients_tables(
         }
         row += 1;
         for data_row in &table.rows {
-            for (col, cell) in data_row.iter().enumerate() {
+            for (col, cell) in data_row.cells().iter().enumerate() {
                 sheet.write(row, start_col + col as u16, cell.as_str())?;
             }
             row += 1;

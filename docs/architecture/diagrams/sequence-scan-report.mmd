@@ -10,7 +10,7 @@ sequenceDiagram
   participant BB as bitbucket:: (BitbucketClient)
   participant Stats as stats.rs
   participant WLoc as weighted_loc:: (optional --weighted-loc)
-  participant Build as build_rows.rs / open_rows.rs / module_stats.rs / monthly_stats.rs
+  participant Build as build_rows.rs / open_rows.rs / module_stats.rs / monthly_stats.rs / loc_velocity_stats.rs / churn_stats.rs
   participant Emit as emit:: (table/csv/json/md/html/xlsx)
   participant DbSync as dashboard/sync.rs ('dashboard' feature)
   participant DbStore as dashboard/store.rs ('dashboard' feature)
@@ -28,7 +28,7 @@ sequenceDiagram
 
   rect rgb(235,245,255)
   note over Main,Emit: Pass 1 - merged + closed scan (main Report table)
-  Main->>Scan: scan_all_repos(repos, tracked_uuids, since/until, matchers, cache, ...)
+  Main->>Scan: scan_all_repos(repos, tracked_uuids, since/until, matchers, cache, file_churn, weighted_loc, ...)
   loop for each repo
     Scan->>BB: list pullrequests (state=MERGED,DECLINED [+ BBQL author q])
     BB-->>Scan: paged PR list
@@ -51,11 +51,17 @@ sequenceDiagram
       BB-->>Fetch: unified diff text
       Fetch->>Stats: parse+summarize_line_stats, apply_line_stats
     end
+    opt --file-churn
+      Scan->>Fetch: fetch_churn_file_content(matched_prs, cache)
+      Fetch->>BB: pre-PR file snapshot per changed file [cache miss only]
+      BB-->>Fetch: file contents
+      Fetch->>Stats: records pre_pr_lines per file onto pr_details
+    end
     opt --weighted-loc (merged+closed Report pass only -- never the open-PR pass)
       Fetch->>BB: fetch_pr_diff(pr_id) + pre-PR file snapshots [cache miss only]
       BB-->>Fetch: unified diff text + snapshot contents
-      Fetch->>WLoc: score_pr(diff, snapshots, config)
-      WLoc-->>Fetch: WeightedLocSummary (added/removed points, completeness)
+      Fetch->>WLoc: score_pr_diff(diff, snapshots, config)
+      WLoc-->>Fetch: ScoringResult (points, provenance, metadata, completeness)
       Fetch->>Stats: apply_weighted_loc(results, pr_details)
       Fetch->>Cache: cache alongside diffstat/line_stats (v2 entry)
     end
@@ -65,7 +71,7 @@ sequenceDiagram
   end
 
   Main->>Build: build_rows(uuid_to_name, results, pr_details, file_details, line_stats, weighted_loc)
-  Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal; Pr rows carry weighted_loc_breakdown when scored)
+  Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal -- Pr rows carry weighted_loc_breakdown when scored)
   opt --weighted-loc-detail PATH
     Main->>Main: weighted_loc_detail::write_weighted_loc_detail(path, uuid_to_name, pr_details)
     Main->>Main: writes full per-PR WeightedLocSummary (evidence, raw breakdowns) as JSON sidecar
@@ -88,6 +94,14 @@ sequenceDiagram
 
   Main->>Build: build_monthly_trend_rows(pr_details, Some(open_pr_details), since, until)
   Build-->>Main: Vec<Row> (MonthlyTrend, one per calendar month, zero-filled -- still-open PRs count toward Opened via created_on, never toward Merged)
+
+  Main->>Build: build_loc_velocity_rows(pr_details, Some(open_pr_details), uuid_to_name, bucket)
+  Build-->>Main: Vec<Row> (LocVelocity, one per bucket/user -- merged-only LOC, opened/merged PR counts)
+
+  opt --file-churn
+    Main->>Build: build_churn_file_rows(pr_details, uuid_to_name)
+    Build-->>Main: Vec<Row> (ChurnFile, ranked High-Churn Files list)
+  end
 
   opt --dashboard-db PATH ('dashboard' feature build)
   Main->>DbSync: sync_rows_blocking(db_url, workspace, rows)

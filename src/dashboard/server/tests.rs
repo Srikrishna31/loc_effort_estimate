@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::dashboard::store::{PrRecord, connect, migrate, replace_prs};
+use crate::dashboard::store::{
+    PrIdentity, PrLifecycle, PrRecord, PrScanStats, connect, migrate, replace_prs,
+};
 use axum::body::to_bytes;
 use axum::http::Request;
 use tower::ServiceExt;
@@ -70,30 +72,42 @@ async fn seeded_app() -> Router {
         "aevainc",
         &[
             PrRecord {
-                repo: "eve".to_string(),
-                pr_id: 1,
-                user_name: "Alice".to_string(),
-                title: "Add widget".to_string(),
-                created_on: "2026-01-01T00:00:00Z".to_string(),
-                pr_state: "open".to_string(),
-                updated_on: "2026-01-01T00:00:00Z".to_string(),
-                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
-                lines_added: 20,
-                lines_removed: 5,
-                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                identity: PrIdentity {
+                    repo: "eve".to_string(),
+                    pr_id: 1,
+                    user_name: "Alice".to_string(),
+                    title: "Add widget".to_string(),
+                    pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+                },
+                lifecycle: PrLifecycle {
+                    created_on: "2026-01-01T00:00:00Z".to_string(),
+                    pr_state: "open".to_string(),
+                    updated_on: "2026-01-01T00:00:00Z".to_string(),
+                },
+                scan: PrScanStats {
+                    lines_added: 20,
+                    lines_removed: 5,
+                    scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                },
             },
             PrRecord {
-                repo: "eve".to_string(),
-                pr_id: 2,
-                user_name: "Bob".to_string(),
-                title: "Fix bug".to_string(),
-                created_on: "2026-01-03T00:00:00Z".to_string(),
-                pr_state: "merged".to_string(),
-                updated_on: "2026-01-03T00:00:00Z".to_string(),
-                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
-                lines_added: 3,
-                lines_removed: 1,
-                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                identity: PrIdentity {
+                    repo: "eve".to_string(),
+                    pr_id: 2,
+                    user_name: "Bob".to_string(),
+                    title: "Fix bug".to_string(),
+                    pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+                },
+                lifecycle: PrLifecycle {
+                    created_on: "2026-01-03T00:00:00Z".to_string(),
+                    pr_state: "merged".to_string(),
+                    updated_on: "2026-01-03T00:00:00Z".to_string(),
+                },
+                scan: PrScanStats {
+                    lines_added: 3,
+                    lines_removed: 1,
+                    scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                },
             },
         ],
     )
@@ -138,7 +152,7 @@ async fn api_prs_filters_by_state() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let parsed: Vec<DashboardPrRow> = serde_json::from_slice(&body).unwrap();
     assert_eq!(parsed.len(), 1);
-    assert_eq!(parsed[0].pr_id, 2);
+    assert_eq!(parsed[0].identity.pr_id, 2);
 }
 
 #[tokio::test]
@@ -183,7 +197,7 @@ async fn api_prs_offset_skips_rows_already_seen() {
     assert_eq!(parsed.len(), 1);
     // seeded_app orders by updated_on DESC; pr_id 2 (2026-01-03) comes
     // first, so offset=1 must land on pr_id 1 (2026-01-01).
-    assert_eq!(parsed[0].pr_id, 1);
+    assert_eq!(parsed[0].identity.pr_id, 1);
 }
 
 #[tokio::test]
@@ -253,17 +267,23 @@ async fn dashboard_html_renders_rows_and_escapes_title() {
         &pool,
         "aevainc",
         &[PrRecord {
-            repo: "eve".to_string(),
-            pr_id: 1,
-            user_name: "Alice".to_string(),
-            title: "<script>alert(1)</script>".to_string(),
-            created_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_state: "open".to_string(),
-            updated_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
-            lines_added: 1,
-            lines_removed: 0,
-            scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            identity: PrIdentity {
+                repo: "eve".to_string(),
+                pr_id: 1,
+                user_name: "Alice".to_string(),
+                title: "<script>alert(1)</script>".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+            },
+            lifecycle: PrLifecycle {
+                created_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_state: "open".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+            },
+            scan: PrScanStats {
+                lines_added: 1,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
         }],
     )
     .await
@@ -290,43 +310,61 @@ async fn dashboard_html_renders_rows_and_escapes_title() {
 fn three_state_pr_records() -> Vec<PrRecord> {
     vec![
         PrRecord {
-            repo: "eve".to_string(),
-            pr_id: 1,
-            user_name: "Alice".to_string(),
-            title: "Open PR".to_string(),
-            created_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_state: "open".to_string(),
-            updated_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
-            lines_added: 1,
-            lines_removed: 0,
-            scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            identity: PrIdentity {
+                repo: "eve".to_string(),
+                pr_id: 1,
+                user_name: "Alice".to_string(),
+                title: "Open PR".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+            },
+            lifecycle: PrLifecycle {
+                created_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_state: "open".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+            },
+            scan: PrScanStats {
+                lines_added: 1,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
         },
         PrRecord {
-            repo: "eve".to_string(),
-            pr_id: 2,
-            user_name: "Bob".to_string(),
-            title: "Merged PR".to_string(),
-            created_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_state: "merged".to_string(),
-            updated_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
-            lines_added: 2,
-            lines_removed: 0,
-            scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            identity: PrIdentity {
+                repo: "eve".to_string(),
+                pr_id: 2,
+                user_name: "Bob".to_string(),
+                title: "Merged PR".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+            },
+            lifecycle: PrLifecycle {
+                created_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_state: "merged".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+            },
+            scan: PrScanStats {
+                lines_added: 2,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
         },
         PrRecord {
-            repo: "eve".to_string(),
-            pr_id: 3,
-            user_name: "Carol".to_string(),
-            title: "Closed PR".to_string(),
-            created_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_state: "closed".to_string(),
-            updated_on: "2026-01-01T00:00:00Z".to_string(),
-            pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
-            lines_added: 3,
-            lines_removed: 0,
-            scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            identity: PrIdentity {
+                repo: "eve".to_string(),
+                pr_id: 3,
+                user_name: "Carol".to_string(),
+                title: "Closed PR".to_string(),
+                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
+            },
+            lifecycle: PrLifecycle {
+                created_on: "2026-01-01T00:00:00Z".to_string(),
+                pr_state: "closed".to_string(),
+                updated_on: "2026-01-01T00:00:00Z".to_string(),
+            },
+            scan: PrScanStats {
+                lines_added: 3,
+                lines_removed: 0,
+                scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            },
         },
     ]
 }
@@ -428,10 +466,10 @@ async fn patch_sets_fields_and_defaults_updated_by_to_unknown() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let row: DashboardPrRow = serde_json::from_slice(&body).unwrap();
-    assert_eq!(row.status_text.as_deref(), Some("Blocked"));
-    assert_eq!(row.status_color.as_deref(), Some("#e53935"));
-    assert_eq!(row.override_updated_by.as_deref(), Some("unknown"));
-    assert!(row.remarks.is_none());
+    assert_eq!(row.overlay.status_text.as_deref(), Some("Blocked"));
+    assert_eq!(row.overlay.status_color.as_deref(), Some("#e53935"));
+    assert_eq!(row.overlay.override_updated_by.as_deref(), Some("unknown"));
+    assert!(row.overlay.remarks.is_none());
 }
 
 #[tokio::test]
@@ -449,7 +487,7 @@ async fn patch_is_a_true_partial_update() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let row: DashboardPrRow = serde_json::from_slice(&body).unwrap();
-    assert_eq!(row.override_updated_by.as_deref(), Some("alice"));
+    assert_eq!(row.overlay.override_updated_by.as_deref(), Some("alice"));
 
     // Second PATCH only touches remarks (field left unset in the
     // body means "leave unchanged", not "clear it") -- status_text/
@@ -468,10 +506,10 @@ async fn patch_is_a_true_partial_update() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let row: DashboardPrRow = serde_json::from_slice(&body).unwrap();
-    assert_eq!(row.remarks.as_deref(), Some("waiting on infra"));
-    assert_eq!(row.status_text.as_deref(), Some("Blocked"));
-    assert_eq!(row.status_color.as_deref(), Some("#e53935"));
-    assert_eq!(row.override_updated_by.as_deref(), Some("unknown"));
+    assert_eq!(row.overlay.remarks.as_deref(), Some("waiting on infra"));
+    assert_eq!(row.overlay.status_text.as_deref(), Some("Blocked"));
+    assert_eq!(row.overlay.status_color.as_deref(), Some("#e53935"));
+    assert_eq!(row.overlay.override_updated_by.as_deref(), Some("unknown"));
 }
 
 #[tokio::test]
@@ -527,8 +565,8 @@ async fn patched_override_survives_in_a_later_list_prs_call() {
         .unwrap();
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let parsed: Vec<DashboardPrRow> = serde_json::from_slice(&body).unwrap();
-    let pr1 = parsed.iter().find(|r| r.pr_id == 1).unwrap();
-    assert_eq!(pr1.status_text.as_deref(), Some("In review"));
+    let pr1 = parsed.iter().find(|r| r.identity.pr_id == 1).unwrap();
+    assert_eq!(pr1.overlay.status_text.as_deref(), Some("In review"));
 }
 
 #[test]
@@ -666,8 +704,8 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
 
     let written = store::list_prs(&pool, "ws", None).await.unwrap();
     assert_eq!(written.len(), 1);
-    assert_eq!(written[0].pr_id, 1);
-    assert_eq!(written[0].lines_added, 20);
+    assert_eq!(written[0].identity.pr_id, 1);
+    assert_eq!(written[0].scan.lines_added, 20);
 }
 
 #[tokio::test]

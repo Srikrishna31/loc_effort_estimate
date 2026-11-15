@@ -17,6 +17,43 @@ use anyhow::{Context, Result};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use std::str::FromStr;
 
+/// A PR's naming/linking identity -- shared verbatim between `PrRecord`
+/// (the write model) and `DashboardPrRow` (the read model). `workspace`
+/// is deliberately not here: `PrRecord` never carries it (`replace_prs`
+/// takes it as a separate transaction-scoped parameter instead), while
+/// `DashboardPrRow` does, so it stays a standalone field on that struct.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct PrIdentity {
+    pub repo: String,
+    pub pr_id: i64,
+    pub user_name: String,
+    pub title: String,
+    pub pr_url: String,
+}
+
+/// A PR's state/timeline -- shared verbatim between `PrRecord` and
+/// `DashboardPrRow`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct PrLifecycle {
+    /// The PR's true creation timestamp (`Row::identity::created_on`),
+    /// ISO 8601. Added for monthly opened/merged trend reporting (phase
+    /// 9, see `monthly_trends` below) -- empty string when the scan that
+    /// wrote this record predates `Row` carrying `created_on` at all.
+    pub created_on: String,
+    /// "open" | "merged" | "closed" -- matches `pr_state::PrState::as_str()`.
+    pub pr_state: String,
+    pub updated_on: String,
+}
+
+/// A PR's diffstat/freshness, as of its last scan -- shared verbatim
+/// between `PrRecord` and `DashboardPrRow`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct PrScanStats {
+    pub lines_added: i64,
+    pub lines_removed: i64,
+    pub scanned_at: String,
+}
+
 /// One scanned PR, ready to be (re)written into the `prs` table. Field
 /// names/shape mirror `stats::PrDetail` + the `Row` fields a dashboard
 /// table needs (`DASHBOARD_DESIGN.md` §2) rather than introducing a new
@@ -24,22 +61,9 @@ use std::str::FromStr;
 /// real scan data (not yet wired -- see module docs).
 #[derive(Debug, Clone)]
 pub struct PrRecord {
-    pub repo: String,
-    pub pr_id: i64,
-    pub user_name: String,
-    pub title: String,
-    /// The PR's true creation timestamp (`Row::created_on`), ISO 8601.
-    /// Added for monthly opened/merged trend reporting (phase 9, see
-    /// `monthly_trends` below) -- empty string when the scan that wrote
-    /// this record predates `Row` carrying `created_on` at all.
-    pub created_on: String,
-    /// "open" | "merged" | "closed" -- matches `pr_state::PrState::as_str()`.
-    pub pr_state: String,
-    pub updated_on: String,
-    pub pr_url: String,
-    pub lines_added: i64,
-    pub lines_removed: i64,
-    pub scanned_at: String,
+    pub identity: PrIdentity,
+    pub lifecycle: PrLifecycle,
+    pub scan: PrScanStats,
 }
 
 /// A partial update to one PR's override row (`PATCH /api/prs/{...}`,
@@ -57,28 +81,35 @@ pub struct OverridePatch {
     pub updated_at: String,
 }
 
-/// One row of `prs LEFT JOIN pr_overrides` -- the shape `GET /api/prs`
-/// returns (§6). `status_*`/`remarks`/`override_updated_by` are `None`
-/// when no override has ever been recorded for this PR.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
-pub struct DashboardPrRow {
-    pub workspace: String,
-    pub repo: String,
-    pub pr_id: i64,
-    pub user_name: String,
-    pub title: String,
-    pub created_on: String,
-    pub pr_state: String,
-    pub updated_on: String,
-    pub pr_url: String,
-    pub lines_added: i64,
-    pub lines_removed: i64,
-    pub scanned_at: String,
+/// The user-entered overlay on top of a scanned PR -- `None` on every
+/// field when no override has ever been recorded for this PR.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct PrOverlay {
     pub status_text: Option<String>,
     pub status_color: Option<String>,
     pub remarks: Option<String>,
     pub override_updated_by: Option<String>,
     pub override_updated_at: Option<String>,
+}
+
+/// One row of `prs LEFT JOIN pr_overrides` -- the shape `GET /api/prs`
+/// returns (§6), now nested (`identity`/`lifecycle`/`scan`/`overlay`
+/// instead of 16 flat fields) -- a breaking change to that JSON shape,
+/// made deliberately rather than preserved via `#[serde(flatten)]` (see
+/// the data-structure-refactor plan's step 9 sign-off). DB columns
+/// mapped via `#[sqlx(flatten)]` are unaffected -- the `prs`/
+/// `pr_overrides` tables still have the original flat column names.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct DashboardPrRow {
+    pub workspace: String,
+    #[sqlx(flatten)]
+    pub identity: PrIdentity,
+    #[sqlx(flatten)]
+    pub lifecycle: PrLifecycle,
+    #[sqlx(flatten)]
+    pub scan: PrScanStats,
+    #[sqlx(flatten)]
+    pub overlay: PrOverlay,
 }
 
 /// Opens (creating the file/schema if absent) a connection pool for
@@ -129,20 +160,25 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(workspace)
-        .bind(&r.repo)
-        .bind(r.pr_id)
-        .bind(&r.user_name)
-        .bind(&r.title)
-        .bind(&r.created_on)
-        .bind(&r.pr_state)
-        .bind(&r.updated_on)
-        .bind(&r.pr_url)
-        .bind(r.lines_added)
-        .bind(r.lines_removed)
-        .bind(&r.scanned_at)
+        .bind(&r.identity.repo)
+        .bind(r.identity.pr_id)
+        .bind(&r.identity.user_name)
+        .bind(&r.identity.title)
+        .bind(&r.lifecycle.created_on)
+        .bind(&r.lifecycle.pr_state)
+        .bind(&r.lifecycle.updated_on)
+        .bind(&r.identity.pr_url)
+        .bind(r.scan.lines_added)
+        .bind(r.scan.lines_removed)
+        .bind(&r.scan.scanned_at)
         .execute(&mut *tx)
         .await
-        .with_context(|| format!("inserting pr {workspace}/{}/{}", r.repo, r.pr_id))?;
+        .with_context(|| {
+            format!(
+                "inserting pr {workspace}/{}/{}",
+                r.identity.repo, r.identity.pr_id
+            )
+        })?;
     }
 
     tx.commit()

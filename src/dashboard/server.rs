@@ -240,7 +240,9 @@ async fn history_html(
         Ok(rows) => {
             let requested = state_filter(&params);
             let rows: Vec<DashboardPrRow> = if requested.is_none() {
-                rows.into_iter().filter(|r| r.pr_state != "open").collect()
+                rows.into_iter()
+                    .filter(|r| r.lifecycle.pr_state != "open")
+                    .collect()
             } else {
                 rows
             };
@@ -498,9 +500,9 @@ fn render_table(workspace: &str, rows: &[DashboardPrRow]) -> String {
          <th>Status</th><th>Remarks</th></tr></thead>\n<tbody>\n",
     );
     for r in rows {
-        let status = r.status_text.as_deref().unwrap_or("");
-        let color = r.status_color.as_deref().unwrap_or("#ffffff");
-        let remarks = r.remarks.as_deref().unwrap_or("");
+        let status = r.overlay.status_text.as_deref().unwrap_or("");
+        let color = r.overlay.status_color.as_deref().unwrap_or("#ffffff");
+        let remarks = r.overlay.remarks.as_deref().unwrap_or("");
         out.push_str(&format!(
             "<tr data-workspace=\"{}\" data-repo=\"{}\" data-pr-id=\"{}\">\
              <td>{}</td><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td>\
@@ -509,17 +511,17 @@ fn render_table(workspace: &str, rows: &[DashboardPrRow]) -> String {
              <input type=\"color\" data-field=\"status_color\" value=\"{}\"></td>\
              <td><input type=\"text\" data-field=\"remarks\" value=\"{}\"></td></tr>\n",
             html_escape(workspace),
-            html_escape(&r.repo),
-            r.pr_id,
-            html_escape(&r.repo),
-            html_escape(&r.pr_url),
-            r.pr_id,
-            html_escape(&r.title),
-            html_escape(&r.user_name),
-            html_escape(&r.pr_state),
-            html_escape(&r.updated_on),
-            r.lines_added,
-            r.lines_removed,
+            html_escape(&r.identity.repo),
+            r.identity.pr_id,
+            html_escape(&r.identity.repo),
+            html_escape(&r.identity.pr_url),
+            r.identity.pr_id,
+            html_escape(&r.identity.title),
+            html_escape(&r.identity.user_name),
+            html_escape(&r.lifecycle.pr_state),
+            html_escape(&r.lifecycle.updated_on),
+            r.scan.lines_added,
+            r.scan.lines_removed,
             html_escape(status),
             html_escape(color),
             html_escape(remarks),

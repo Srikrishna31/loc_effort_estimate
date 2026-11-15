@@ -9,17 +9,23 @@ async fn test_pool() -> SqlitePool {
 
 fn record(repo: &str, pr_id: i64, user: &str, state: &str, added: i64) -> PrRecord {
     PrRecord {
-        repo: repo.to_string(),
-        pr_id,
-        user_name: user.to_string(),
-        title: format!("PR {pr_id}"),
-        created_on: "2026-01-01T00:00:00Z".to_string(),
-        pr_state: state.to_string(),
-        updated_on: "2026-01-01T00:00:00Z".to_string(),
-        pr_url: format!("https://bitbucket.org/ws/{repo}/pull-requests/{pr_id}"),
-        lines_added: added,
-        lines_removed: 0,
-        scanned_at: "2026-01-02T00:00:00Z".to_string(),
+        identity: PrIdentity {
+            repo: repo.to_string(),
+            pr_id,
+            user_name: user.to_string(),
+            title: format!("PR {pr_id}"),
+            pr_url: format!("https://bitbucket.org/ws/{repo}/pull-requests/{pr_id}"),
+        },
+        lifecycle: PrLifecycle {
+            created_on: "2026-01-01T00:00:00Z".to_string(),
+            pr_state: state.to_string(),
+            updated_on: "2026-01-01T00:00:00Z".to_string(),
+        },
+        scan: PrScanStats {
+            lines_added: added,
+            lines_removed: 0,
+            scanned_at: "2026-01-02T00:00:00Z".to_string(),
+        },
     }
 }
 
@@ -34,10 +40,14 @@ fn dated_record(
     created_on: &str,
     updated_on: &str,
 ) -> PrRecord {
+    let base = record(repo, pr_id, user, state, 0);
     PrRecord {
-        created_on: created_on.to_string(),
-        updated_on: updated_on.to_string(),
-        ..record(repo, pr_id, user, state, 0)
+        lifecycle: PrLifecycle {
+            created_on: created_on.to_string(),
+            updated_on: updated_on.to_string(),
+            ..base.lifecycle
+        },
+        ..base
     }
 }
 
@@ -56,10 +66,10 @@ async fn replace_then_list_round_trips() {
 
     let rows = list_prs(&pool, "aevainc", None).await.unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].pr_id, 1);
-    assert_eq!(rows[0].user_name, "Alice");
-    assert_eq!(rows[0].lines_added, 20);
-    assert!(rows[0].status_text.is_none());
+    assert_eq!(rows[0].identity.pr_id, 1);
+    assert_eq!(rows[0].identity.user_name, "Alice");
+    assert_eq!(rows[0].scan.lines_added, 20);
+    assert!(rows[0].overlay.status_text.is_none());
 }
 
 #[tokio::test]
@@ -75,8 +85,8 @@ async fn replace_prs_is_wholesale_per_workspace() {
 
     let rows = list_prs(&pool, "aevainc", None).await.unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].pr_id, 2);
-    assert_eq!(rows[0].user_name, "Bob");
+    assert_eq!(rows[0].identity.pr_id, 2);
+    assert_eq!(rows[0].identity.user_name, "Bob");
 }
 
 #[tokio::test]
@@ -109,7 +119,7 @@ async fn list_prs_filters_by_state() {
 
     let open = list_prs(&pool, "aevainc", Some("open")).await.unwrap();
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].pr_id, 1);
+    assert_eq!(open[0].identity.pr_id, 1);
 }
 
 #[tokio::test]
@@ -184,10 +194,13 @@ async fn upsert_override_then_list_joins_it() {
     .unwrap();
 
     let rows = list_prs(&pool, "aevainc", None).await.unwrap();
-    assert_eq!(rows[0].status_text.as_deref(), Some("Blocked"));
-    assert_eq!(rows[0].status_color.as_deref(), Some("#e53935"));
-    assert_eq!(rows[0].remarks.as_deref(), Some("waiting on infra"));
-    assert_eq!(rows[0].override_updated_by.as_deref(), Some("alice"));
+    assert_eq!(rows[0].overlay.status_text.as_deref(), Some("Blocked"));
+    assert_eq!(rows[0].overlay.status_color.as_deref(), Some("#e53935"));
+    assert_eq!(rows[0].overlay.remarks.as_deref(), Some("waiting on infra"));
+    assert_eq!(
+        rows[0].overlay.override_updated_by.as_deref(),
+        Some("alice")
+    );
 }
 
 #[tokio::test]
@@ -231,12 +244,15 @@ async fn upsert_override_partial_update_leaves_other_fields_unchanged() {
     .unwrap();
 
     let rows = list_prs(&pool, "aevainc", None).await.unwrap();
-    assert_eq!(rows[0].status_text.as_deref(), Some("Blocked"));
-    assert_eq!(rows[0].status_color.as_deref(), Some("#e53935"));
-    assert_eq!(rows[0].remarks.as_deref(), Some("updated remark"));
-    assert_eq!(rows[0].override_updated_by.as_deref(), Some("alice"));
+    assert_eq!(rows[0].overlay.status_text.as_deref(), Some("Blocked"));
+    assert_eq!(rows[0].overlay.status_color.as_deref(), Some("#e53935"));
+    assert_eq!(rows[0].overlay.remarks.as_deref(), Some("updated remark"));
     assert_eq!(
-        rows[0].override_updated_at.as_deref(),
+        rows[0].overlay.override_updated_by.as_deref(),
+        Some("alice")
+    );
+    assert_eq!(
+        rows[0].overlay.override_updated_at.as_deref(),
         Some("2026-01-04T00:00:00Z")
     );
 }
@@ -269,8 +285,8 @@ async fn override_survives_a_prs_state_transition() {
         .unwrap();
 
     let rows = list_prs(&pool, "aevainc", None).await.unwrap();
-    assert_eq!(rows[0].pr_state, "merged");
-    assert_eq!(rows[0].remarks.as_deref(), Some("still tracked"));
+    assert_eq!(rows[0].lifecycle.pr_state, "merged");
+    assert_eq!(rows[0].overlay.remarks.as_deref(), Some("still tracked"));
 }
 
 #[tokio::test]
@@ -317,8 +333,8 @@ async fn get_pr_returns_the_joined_row_including_its_override() {
     .unwrap();
 
     let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
-    assert_eq!(row.user_name, "Alice");
-    assert_eq!(row.status_text.as_deref(), Some("Blocked"));
+    assert_eq!(row.identity.user_name, "Alice");
+    assert_eq!(row.overlay.status_text.as_deref(), Some("Blocked"));
 }
 
 #[test]
@@ -416,10 +432,14 @@ fn merged_loc_record(
     added: i64,
     removed: i64,
 ) -> PrRecord {
+    let base = dated_record(repo, pr_id, user, "merged", updated_on, updated_on);
     PrRecord {
-        lines_added: added,
-        lines_removed: removed,
-        ..dated_record(repo, pr_id, user, "merged", updated_on, updated_on)
+        scan: PrScanStats {
+            lines_added: added,
+            lines_removed: removed,
+            ..base.scan
+        },
+        ..base
     }
 }
 
@@ -517,17 +537,23 @@ async fn loc_trends_ignores_open_and_closed_prs() {
         "aevainc",
         &[
             merged_loc_record("eve", 1, "Alice", "2026-01-15T00:00:00Z", 100, 10),
-            PrRecord {
-                lines_added: 999,
-                lines_removed: 999,
-                ..dated_record(
+            {
+                let base = dated_record(
                     "eve",
                     2,
                     "Alice",
                     "closed",
                     "2026-01-16T00:00:00Z",
                     "2026-01-16T00:00:00Z",
-                )
+                );
+                PrRecord {
+                    scan: PrScanStats {
+                        lines_added: 999,
+                        lines_removed: 999,
+                        ..base.scan
+                    },
+                    ..base
+                }
             },
         ],
     )

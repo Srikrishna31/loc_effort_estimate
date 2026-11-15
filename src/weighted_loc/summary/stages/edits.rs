@@ -41,14 +41,14 @@ pub(crate) fn score_mixed_blocks(
             weights,
         );
         let points = unit.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
-        acc.added_points += points;
-        *acc.block_added_points.entry(block_id).or_insert(0.0) += points;
+        acc.totals.added_points += points;
+        *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += points;
         {
-            let totals = acc.by_category.entry(bucket).or_default();
+            let totals = acc.totals.by_category.entry(bucket).or_default();
             totals.points += points;
             totals.unit_count += 1;
         }
-        acc.evidence.push(ChangeEvidence {
+        acc.totals.evidence.push(ChangeEvidence {
             path: block.file_path.clone(),
             line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
             bucket,
@@ -119,11 +119,11 @@ pub(crate) fn score_pure_block_spans(
                         block,
                         complexity_styles,
                         weights,
-                        &mut acc.added_points,
-                        &mut acc.removed_points,
-                        &mut acc.by_category,
-                        &mut acc.block_added_points,
-                        &mut acc.evidence,
+                        &mut acc.totals.added_points,
+                        &mut acc.totals.removed_points,
+                        &mut acc.totals.by_category,
+                        &mut acc.totals.block_added_points,
+                        &mut acc.totals.evidence,
                     );
                     continue;
                 }
@@ -151,10 +151,10 @@ pub(crate) fn score_pure_block_spans(
 
                 let move_points =
                     reused_size_units * weights.buckets.bucket_move * complexity.multiplier;
-                acc.added_points += move_points;
-                *acc.block_added_points.entry(block_id).or_insert(0.0) += move_points;
+                acc.totals.added_points += move_points;
+                *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += move_points;
                 {
-                    let totals = acc.by_category.entry(Bucket::Move).or_default();
+                    let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
                     totals.points += move_points;
                     totals.unit_count += 1;
                 }
@@ -173,9 +173,9 @@ pub(crate) fn score_pure_block_spans(
                     } else {
                         span_lines
                     };
-                    acc.moved_lines += reused_lines.round() as u64;
+                    acc.diag.moved_lines += reused_lines.round() as u64;
                 }
-                acc.evidence.push(ChangeEvidence {
+                acc.totals.evidence.push(ChangeEvidence {
                     path: new_block.file_path.clone(),
                     line_range: (
                         u64::from(new_block.new_range.0),
@@ -196,14 +196,15 @@ pub(crate) fn score_pure_block_spans(
                     let residual_points = residual.size_units
                         * bucket_weight(residual_bucket, weights)
                         * complexity.multiplier;
-                    acc.added_points += residual_points;
-                    *acc.block_added_points.entry(block_id).or_insert(0.0) += residual_points;
+                    acc.totals.added_points += residual_points;
+                    *acc.totals.block_added_points.entry(block_id).or_insert(0.0) +=
+                        residual_points;
                     {
-                        let totals = acc.by_category.entry(residual_bucket).or_default();
+                        let totals = acc.totals.by_category.entry(residual_bucket).or_default();
                         totals.points += residual_points;
                         totals.unit_count += 1;
                     }
-                    acc.evidence.push(ChangeEvidence {
+                    acc.totals.evidence.push(ChangeEvidence {
                         path: new_block.file_path.clone(),
                         line_range: (
                             u64::from(new_block.new_range.0),
@@ -226,25 +227,25 @@ pub(crate) fn score_pure_block_spans(
                     block,
                     complexity_styles,
                     weights,
-                    &mut acc.added_points,
-                    &mut acc.removed_points,
-                    &mut acc.by_category,
-                    &mut acc.block_added_points,
-                    &mut acc.evidence,
+                    &mut acc.totals.added_points,
+                    &mut acc.totals.removed_points,
+                    &mut acc.totals.by_category,
+                    &mut acc.totals.block_added_points,
+                    &mut acc.totals.evidence,
                 );
             }
             SpanOutcome::MatchingLimited => {
-                acc.matching_limited += 1;
+                acc.diag.matching_limited += 1;
                 score_unmatched_pure_span(
                     span,
                     block,
                     complexity_styles,
                     weights,
-                    &mut acc.added_points,
-                    &mut acc.removed_points,
-                    &mut acc.by_category,
-                    &mut acc.block_added_points,
-                    &mut acc.evidence,
+                    &mut acc.totals.added_points,
+                    &mut acc.totals.removed_points,
+                    &mut acc.totals.by_category,
+                    &mut acc.totals.block_added_points,
+                    &mut acc.totals.evidence,
                 );
             }
         }

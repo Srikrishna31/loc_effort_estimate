@@ -214,13 +214,13 @@ pub(crate) fn score_pr_diff(
     );
 
     let mut limitations = Vec::new();
-    if acc.matching_limited > 0 {
-        let matching_limited = acc.matching_limited;
+    if acc.diag.matching_limited > 0 {
+        let matching_limited = acc.diag.matching_limited;
         limitations.push(format!(
             "move matching limited: candidate budget exhausted before {matching_limited} span(s) could be resolved either way"
         ));
     }
-    excluded_counts.matching_limited_units = acc.matching_limited;
+    excluded_counts.matching_limited_units = acc.diag.matching_limited;
 
     let (raw_counts, baseline_scope, newly_failed_snapshot_paths) =
         fold_baseline_counts(&prepared.files, &input.original_snapshots, exclude_matcher);
@@ -231,13 +231,13 @@ pub(crate) fn score_pr_diff(
 
     Ok(WeightedLocSummary {
         result: ScoringResult {
-            added_points: acc.added_points,
-            removed_points: acc.removed_points,
-            by_category: acc.by_category,
-            by_artifact: acc.by_artifact,
+            added_points: acc.totals.added_points,
+            removed_points: acc.totals.removed_points,
+            by_category: acc.totals.by_category,
+            by_artifact: acc.artifact.by_artifact,
         },
         provenance: ScoringProvenance {
-            evidence: acc.evidence,
+            evidence: acc.totals.evidence,
             comparison: ComparisonIdentity {
                 source_commit_hash: input.source_commit_hash.clone(),
                 dest_commit_hash: input.dest_commit_hash.clone(),
@@ -248,8 +248,8 @@ pub(crate) fn score_pr_diff(
         },
         metadata: ScoringMetadata {
             raw_counts,
-            moved_lines: acc.moved_lines,
-            pr_touched_lines: acc.pr_touched_lines,
+            moved_lines: acc.diag.moved_lines,
+            pr_touched_lines: acc.diag.pr_touched_lines,
             baseline_scope,
             completeness,
             excluded_counts,

@@ -70,27 +70,31 @@ pub(crate) fn score_content_type_and_traceability(
                 match occ.action {
                     TraceabilityAction::Added | TraceabilityAction::Updated => {
                         new_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.traceability.traceability_weight;
+                        acc.artifact.by_artifact.traceability +=
+                            weights.traceability.traceability_weight;
                     }
                     TraceabilityAction::Removed => {
                         old_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.traceability.traceability_weight;
+                        acc.artifact.by_artifact.traceability +=
+                            weights.traceability.traceability_weight;
                     }
                     TraceabilityAction::Relocated => {
                         new_excluded_lines.insert(occ.line);
-                        acc.by_artifact.traceability += weights.buckets.bucket_move;
+                        acc.artifact.by_artifact.traceability += weights.buckets.bucket_move;
                     }
                 }
             }
         }
 
-        // Routed from `acc.block_added_points`, not re-derived -- see
-        // `score_content_factors`'s doc comment. A pure-deletion block
-        // (empty `new_text`, scored into `acc.removed_points` only, never
-        // `acc.block_added_points`) naturally resolves to `0.0` here, so it
-        // contributes nothing to Production/Test/Comment/Doc Pts either
-        // (Option A: Removed Points stays unsplit).
+        // Routed from `acc.totals.block_added_points`, not re-derived --
+        // see `score_content_factors`'s doc comment. A pure-deletion block
+        // (empty `new_text`, scored into `acc.totals.removed_points` only,
+        // never `acc.totals.block_added_points`) naturally resolves to
+        // `0.0` here, so it contributes nothing to Production/Test/
+        // Comment/Doc Pts either (Option A: Removed Points stays
+        // unsplit).
         let block_points = acc
+            .totals
             .block_added_points
             .get(&block_id)
             .copied()
@@ -105,9 +109,9 @@ pub(crate) fn score_content_type_and_traceability(
                 weights,
                 &new_excluded_lines,
                 block_points,
-                &mut acc.by_artifact,
+                &mut acc.artifact.by_artifact,
             );
-            acc.pr_touched_lines += block.new_text.lines().count() as u64;
+            acc.diag.pr_touched_lines += block.new_text.lines().count() as u64;
         } else if !block.old_text.is_empty() {
             score_content_factors(
                 &block.old_text,
@@ -117,9 +121,9 @@ pub(crate) fn score_content_type_and_traceability(
                 weights,
                 &old_excluded_lines,
                 block_points,
-                &mut acc.by_artifact,
+                &mut acc.artifact.by_artifact,
             );
-            acc.pr_touched_lines += block.old_text.lines().count() as u64;
+            acc.diag.pr_touched_lines += block.old_text.lines().count() as u64;
         }
     }
 }
@@ -165,16 +169,16 @@ pub(crate) fn score_pure_renames(
         let size_units =
             substantive_count(&tokenize(text, lang)) / weights.complexity.tokens_per_unit;
         let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
-        acc.added_points += move_points;
+        acc.totals.added_points += move_points;
         {
-            let totals = acc.by_category.entry(Bucket::Move).or_default();
+            let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
             totals.points += move_points;
             totals.unit_count += 1;
         }
         let rename_lines = text.lines().count() as u64;
-        acc.moved_lines += rename_lines;
-        acc.pr_touched_lines += rename_lines;
-        acc.evidence.push(ChangeEvidence {
+        acc.diag.moved_lines += rename_lines;
+        acc.diag.pr_touched_lines += rename_lines;
+        acc.totals.evidence.push(ChangeEvidence {
             path: rename.new_path.clone(),
             line_range: (1, text.lines().count() as u64),
             bucket: Bucket::Move,
@@ -209,7 +213,7 @@ pub(crate) fn score_pure_renames(
             weights,
             &HashSet::new(),
             move_points,
-            &mut acc.by_artifact,
+            &mut acc.artifact.by_artifact,
         );
     }
 }
@@ -307,16 +311,16 @@ pub(crate) fn score_renamed_with_edits(
         let size_units = substantive_count(&tokenize(&untouched_text, lang))
             / weights.complexity.tokens_per_unit;
         let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
-        acc.added_points += move_points;
+        acc.totals.added_points += move_points;
         {
-            let totals = acc.by_category.entry(Bucket::Move).or_default();
+            let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
             totals.points += move_points;
             totals.unit_count += 1;
         }
         let untouched_lines = untouched_text.lines().count() as u64;
-        acc.moved_lines += untouched_lines;
-        acc.pr_touched_lines += untouched_lines;
-        acc.evidence.push(ChangeEvidence {
+        acc.diag.moved_lines += untouched_lines;
+        acc.diag.pr_touched_lines += untouched_lines;
+        acc.totals.evidence.push(ChangeEvidence {
             path: file.path.clone(),
             line_range: (1, old_lines.len() as u64),
             bucket: Bucket::Move,
@@ -345,7 +349,7 @@ pub(crate) fn score_renamed_with_edits(
             weights,
             &HashSet::new(),
             move_points,
-            &mut acc.by_artifact,
+            &mut acc.artifact.by_artifact,
         );
     }
 }

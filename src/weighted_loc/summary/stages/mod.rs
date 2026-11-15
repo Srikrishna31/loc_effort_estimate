@@ -148,21 +148,45 @@ pub(super) fn build_mixed_block_pairing(
     mixed_block_pairing
 }
 
+/// Added/removed points, the by-category rollup and per-block evidence
+/// -- the final scoring tally Steps A/B/D/D2 fold into, later
+/// destructured straight into `ScoringResult`/`ScoringProvenance`.
+#[derive(Default)]
+pub(super) struct ScoreTotals {
+    pub(super) by_category: HashMap<Bucket, CategoryTotals>,
+    pub(super) evidence: Vec<ChangeEvidence>,
+    pub(super) added_points: f64,
+    pub(super) removed_points: f64,
+    pub(super) block_added_points: HashMap<usize, f64>,
+}
+
+/// Content-type/traceability rollup Steps C/D/D2 accumulate into --
+/// kept separate from [`ScoreTotals`] since several call sites in
+/// [`content`] already thread `&mut acc.artifact.by_artifact` alone
+/// rather than the whole accumulator.
+#[derive(Default)]
+pub(super) struct ArtifactAccumulator {
+    pub(super) by_artifact: ArtifactTotals,
+}
+
+/// Move/diagnostic counters that never feed `ScoringResult` directly --
+/// folded into `ScoringMetadata`/`excluded_counts` instead.
+#[derive(Default)]
+pub(super) struct MoveAndDiagAccumulator {
+    pub(super) matching_limited: u64,
+    pub(super) moved_lines: u64,
+    pub(super) pr_touched_lines: u64,
+}
+
 /// Per-PR scoring accumulator threaded through Steps A-D2 -- bundles
 /// what used to be half a dozen separately-threaded `&mut` locals in
 /// the pre-split `score_pr_diff` so each stage function takes one
 /// handle instead of one parameter per field.
 #[derive(Default)]
 pub(super) struct ScoringAccumulator {
-    pub(super) by_category: HashMap<Bucket, CategoryTotals>,
-    pub(super) evidence: Vec<ChangeEvidence>,
-    pub(super) added_points: f64,
-    pub(super) removed_points: f64,
-    pub(super) matching_limited: u64,
-    pub(super) moved_lines: u64,
-    pub(super) pr_touched_lines: u64,
-    pub(super) block_added_points: HashMap<usize, f64>,
-    pub(super) by_artifact: ArtifactTotals,
+    pub(super) totals: ScoreTotals,
+    pub(super) artifact: ArtifactAccumulator,
+    pub(super) diag: MoveAndDiagAccumulator,
 }
 
 /// Substantive (non-`Structural`) token count -- mirrors

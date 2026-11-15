@@ -92,12 +92,6 @@ pub(crate) struct Stats {
     pub(crate) weighted_points: WeightedPoints,
 }
 
-impl Stats {
-    pub(crate) fn total_change(&self) -> i64 {
-        self.total.added + self.total.removed
-    }
-}
-
 /// Merged-PR and closed-PR running totals for one user+repo, kept separate
 /// so existing merged-only totals are undisturbed; combined "effort"
 /// figures are derived by summing the two on demand. `open` is the same

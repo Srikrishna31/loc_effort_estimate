@@ -45,7 +45,7 @@ they're implied):
   yet.
 - **No Grafana wiring built yet.** The design keeps the door open
   (plain-SQL schema, a JSON read endpoint) but no Grafana dashboard/data
-  source config is part of this phase.
+  source config is part of this step.
 - **Not multi-workspace/multi-tenant.** Same `report_settings.yaml`
   config scoping as today (one workspace, a fixed repo/user list).
 
@@ -55,7 +55,7 @@ they're implied):
 
 These were confirmed directly with the user and should not be
 re-litigated without a new, explicit reason — treat this table as the
-starting constraint set for every phase below.
+starting constraint set for every step below.
 
 | Decision | Choice | Why |
 |---|---|---|
@@ -74,7 +74,7 @@ both Rust and Python (see `README.md`'s parity table and `ROADMAP.md`
 §8). The dashboard is a **deliberate, scoped exception**: it's a new
 runtime (HTTP server + SQL database), not a new output renderer, and the
 user explicitly chose Rust for it. `python/bb_loc_report/` is not
-expected to gain a dashboard mode — call this out again at phase-1 kickoff
+expected to gain a dashboard mode — call this out again at step-1 kickoff
 so it isn't silently assumed to be a parity gap/bug.
 
 ---
@@ -180,7 +180,7 @@ not by state.
 from the start, even though there's only one today — this is the
 cheapest point to establish the habit, and avoids a "we should've done
 migrations from day one" retrofit once a second table/column is needed.
-Phase 9 (§10) is the first to actually need a second migration file:
+Step 9 (§10) is the first to actually need a second migration file:
 `prs` gains a `created_on TEXT NOT NULL` column (PR creation timestamp,
 the same field the CLI side gains on `MatchedPr`/`PrDetail`), additive
 and backward-compatible, not folded into `0001_init.sql`.
@@ -231,7 +231,7 @@ for now (see §9 if that stops being true).
 | `PATCH /api/prs/{workspace}/{repo}/{pr_id}` | Upsert `status_text`/`status_color`/`remarks` for one PR |
 | `POST /api/scan` | Trigger a refresh (rejected with a clear error if one is already running) |
 | `GET /api/scan/status` | Poll whether a refresh is in progress / when it last completed |
-| `GET /api/trends/monthly` | Phase 9 (§10): per-month `opened_count`/`merged_count`/`closed_count`, bucketed by `created_on`/`updated_on` |
+| `GET /api/trends/monthly` | Step 9 (§10): per-month `opened_count`/`merged_count`/`closed_count`, bucketed by `created_on`/`updated_on` |
 
 `PATCH` payload shape (example): `{"status_text": "Blocked", "status_color": "#e53935", "remarks": "waiting on infra ticket INFRA-123"}` — any subset of fields may be sent; omitted fields are left unchanged (a true partial update, not a full-row overwrite).
 
@@ -262,7 +262,7 @@ via a reverse proxy (oauth2-proxy, nginx+SAML/OIDC) — this needs **zero
 app-side auth code today**, and slots in without a schema change when
 the team grows past "small, trusted" (§1). Nothing in v1 blocks adding a
 dedicated `users`/session table later if header-trust ever isn't enough
-(e.g. a need for in-app login) — that would be a genuinely new phase,
+(e.g. a need for in-app login) — that would be a genuinely new step,
 not a retrofit of this one.
 
 ---
@@ -280,7 +280,7 @@ backends.
 
 Once centralized, `GET /api/prs` is already Grafana's simplest on-ramp
 (its JSON API / infinity datasource plugin can read it directly) —
-phase 6 (§10) hardens that same endpoint with pagination and an
+step 6 (§10) hardens that same endpoint with pagination and an
 optional bearer token ahead of the migration, since both are useful
 regardless of backend; a native Postgres data source is the more
 idiomatic path once the DB itself is centralized, and needs no schema
@@ -295,12 +295,12 @@ actually force the Postgres move, not just "it'd be nice."
 
 ---
 
-## 10. Phased implementation plan
+## 10. Step-by-step implementation plan
 
-Each phase is meant to be independently mergeable and testable —
+Each step is meant to be independently mergeable and testable —
 matching this codebase's existing small-PR convention (see
 `ROADMAP.md` §8's backward-compatibility note) — and to leave every
-earlier phase's tests green.
+earlier step's tests green.
 
 1. **🟢 Schema + data layer — ✅ implemented.** `src/dashboard/store.rs`:
    `sqlx` migrations (`migrations/0001_init.sql`) for `prs`/
@@ -313,14 +313,14 @@ earlier phase's tests green.
    change) — no HTTP yet. Gated behind a new `dashboard` Cargo feature
    (`dep:sqlx` + `dep:tokio`, `cargo build --features dashboard`); the
    default CLI build is unaffected. `src/dashboard/mod.rs` carries a
-   module-level `#![allow(dead_code)]` until phase 2/3 add a real caller.
+   module-level `#![allow(dead_code)]` until step 2/3 add a real caller.
 2. **🟢 Scan → store wiring — ✅ implemented.** `src/dashboard/sync.rs`:
    new `--dashboard-db PATH` CLI flag (gated behind the `dashboard`
    feature, see `cli.rs`), accepting a plain file path or a full `sqlx`
    URL. After both scan passes and row-building finish, `main.rs` filters
    the already-built `Vec<Row>` down to `Pr`/`OpenPr` rows (every other
    row kind — `File`/`Subtotal`/`Total`/`GrandTotal`/`Module` — is
-   skipped), maps each to a `PrRecord`, and calls phase 1's
+   skipped), maps each to a `PrRecord`, and calls step 1's
    `store::replace_prs` for the configured workspace. `pr_overrides` is
    never touched by this path. Runs via a throwaway current-thread Tokio
    runtime spun up just for the call (`sync_rows_blocking`), since
@@ -338,13 +338,13 @@ earlier phase's tests green.
    and `GET /` (a plain, non-editable, escaped HTML table), both
    `?state=open|merged|closed`-filterable against `store::list_prs`. Does
    not scan Bitbucket or touch `pr_overrides` — serves whatever the store
-   already has, populated separately via phase 2's `--dashboard-db`. 4 new
+   already has, populated separately via step 2's `--dashboard-db`. 4 new
    unit tests (JSON shape, state filter, HTML escaping) plus a manual
    end-to-end smoke test (binary start → `GET /` 200, `GET /api/prs`
    `[]`). Proves the async-wrapping-blocking-scan shape (§5) without the
    added complexity of mutation/concurrency handling yet.
 4. **🟢 Editable overrides — ✅ implemented.** `src/dashboard/store.rs`:
-   new `get_pr` (phase 1's joined query narrowed to one PR, used to
+   new `get_pr` (step 1's joined query narrowed to one PR, used to
    reject edits on a PR the store has never seen and to return the
    merged row after a write). `src/dashboard/server.rs`: `PATCH
    /api/prs/{workspace}/{repo}/{pr_id}` (any subset of `status_text`/
@@ -360,7 +360,7 @@ earlier phase's tests green.
    unscanned PR) plus a manual end-to-end smoke test against the real
    binary (seeded SQLite row → `PATCH` with a `#rrggbb` color and a
    remark → `GET /api/prs` reflects it → `PATCH` on an unknown PR → 404).
-   This is the phase that actually delivers the user's ask.
+   This is the step that actually delivers the user's ask.
 5. **🟢 Manual refresh — ✅ implemented.** `src/dashboard/refresh.rs`:
    `run_scan_with_client` re-runs `scan_all_repos`/`scan_all_open_repos`
    and `build_rows`/`build_open_rows` against an already-built
@@ -383,7 +383,7 @@ earlier phase's tests green.
    into the store).
 6. **🟢 Harden `GET /api/prs` for Grafana use — ✅ implemented.** Rather
    than a dedicated Grafana-only endpoint (which §9 explicitly calls out
-   of scope until a Postgres migration), this phase hardens the existing
+   of scope until a Postgres migration), this step hardens the existing
    `GET /api/prs` feed that §9 already identified as Grafana's on-ramp
    (its JSON API/Infinity datasource plugin reads arbitrary JSON arrays
    directly): `src/dashboard/store.rs`'s new `list_prs_page` adds
@@ -403,11 +403,11 @@ earlier phase's tests green.
    count at the store layer; `X-Total-Count` header, `limit`/`offset`
    behavior, and all three token-gate outcomes at the HTTP layer).
 7. **🟢 Dedicated merged/closed PR history page — ✅ implemented.** The
-   data was already there from phase 3 (`store::list_prs`/`list_prs_page`
+   data was already there from step 3 (`store::list_prs`/`list_prs_page`
    carry all three `pr_state`s, `GET /api/prs` is `?state=`-filterable to
    any of them), but it was surfaced as same-page filter links on the
    live-edit board, mixing in-flight and historical PRs in one table.
-   This phase splits that into two pages: `GET /` (the board, §0's
+   This step splits that into two pages: `GET /` (the board, §0's
    original ask) now always queries `pr_state = 'open'` only, dropping
    its own `?state=` filter entirely; a new `GET /history` route shows
    merged + closed PRs instead, `?state=merged`/`?state=closed`-narrowable
@@ -418,7 +418,7 @@ earlier phase's tests green.
    edit-script code (`render_table`, `EDIT_SCRIPT` consts in
    `server.rs`), so `PATCH` editing works identically on either -- a PR's
    override still survives its own state transition either way (existing
-   `override_survives_a_prs_state_transition` coverage, phase 2). Each
+   `override_survives_a_prs_state_transition` coverage, step 2). Each
    page links to the other (board → "View merged/closed history →",
    history → "← Back to board"); only the board keeps the Refresh button,
    since one scan refreshes every state at once. `GET /api/prs` is
@@ -506,15 +506,15 @@ tell a draft apart from a regular open PR — confirmed, during the
 
 ---
 
-## 11. Open questions for phase-1 kickoff
+## 11. Open questions for step-1 kickoff
 
 Not blocking the design above, but worth a explicit answer before or
-during phase 1/2:
+during step 1/2:
 
 - **Which PR set, v1:** open/WIP only (matches the original request and
   `open_rows.rs`'s existing scope most directly), or open + merged/closed
   history in one view from the start? Recommend open-only first (§0);
-  expand later as its own phase.
+  expand later as its own step.
 - **One DB file per config, or one shared DB across configs?** If
   someone runs the dashboard against two different `report_settings.yaml`
   files, should they get two separate SQLite files (simplest, matches

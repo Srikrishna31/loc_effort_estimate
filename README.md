@@ -993,7 +993,7 @@ for the larger subsystems:
 | `comments.rs` | `--line-stats` support: per-extension comment-style table, unified-diff line classification, exclude-aware summarization |
 | `weighted_loc/` | `--weighted-loc` scoring model: `types.rs` (`EffortWeights`/config), `tokenize.rs`/`classify.rs`/`diff_blocks.rs`/`move_detect.rs`/`edit_score.rs`/`complexity.rs` (the lexical pipeline), `summary.rs` (`score_pr_diff`), `traceability.rs`, `version.rs` (model ID/algorithm version) |
 | `weighted_loc_detail.rs` | `--weighted-loc-detail PATH`: full per-PR scoring-evidence JSON sidecar |
-| `fetch.rs` | Concurrent diffstat/diff-fetch phases (cache-aware), feeding `stats`/`weighted_loc` |
+| `fetch.rs` | Concurrent diffstat/diff-fetch steps (cache-aware), feeding `stats`/`weighted_loc` |
 | `scan.rs` | Per-repo PR listing + matching (merged/closed, and separately open), orchestrating `fetch` |
 | `stats.rs` | Per-user/repo running totals (`Stats`/`RepoStats`), one PR's aggregated `PrDetail` |
 | `resolve_users.rs` | Username/nickname → UUID resolution with member-index fallback |

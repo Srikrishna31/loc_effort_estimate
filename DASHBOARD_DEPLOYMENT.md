@@ -9,7 +9,7 @@ hook, Postgres-migration path); this file only covers *how to run it*.
 For the plain CLI (one-shot scan/report), see [`README.md`](./README.md)
 — none of this applies to that path.
 
-**Current scope:** phases 1–7 of `DASHBOARD_DESIGN.md` §10 are
+**Current scope:** steps 1–7 of `DASHBOARD_DESIGN.md` §10 are
 implemented — single-process `axum` server, SQLite-backed, loopback by
 default, no built-in auth. There is no bundled `Dockerfile`, systemd
 unit, or reverse-proxy config in this repo today; this guide gives a
@@ -242,4 +242,4 @@ Per `DASHBOARD_DESIGN.md` §0/§8: no in-app login, no multi-workspace
 routing, no HA/multi-instance setup (a second instance against the same
 SQLite file is explicitly called out as the trigger to revisit Postgres,
 not something to attempt first), no automated backup tooling. Revisit
-this guide once any of those phases land rather than assuming them now.
+this guide once any of those steps land rather than assuming them now.

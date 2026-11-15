@@ -173,7 +173,7 @@ pub(crate) fn score_pr_diff(
 - `cli.rs`: new `--weighted-loc` boolean flag (mirrors `--line-stats`/
   `--file-churn`), parsed/tested the same way.
 - `main.rs`/`scan.rs`: thread `weighted_loc: bool` through exactly where
-  `file_churn` already is — a scan phase gated by the flag, merged+closed
+  `file_churn` already is — a scan step gated by the flag, merged+closed
   scan only.
 - `dashboard/refresh.rs` and the Open/WIP PR scan path: **never** compute
   this, same carried-over rule as `file_churn` (hardcoded `false`/skipped).
@@ -200,7 +200,7 @@ pub(crate) fn score_pr_diff(
   a natural follow-on, not committed here.
 - Double-fetching the same PR diff when both `--line-stats` and
   `--weighted-loc` are set in the same run is an accepted v1 cost (matches
-  existing precedent of independent fetch phases, e.g. `--file-churn`'s own
+  existing precedent of independent fetch steps, e.g. `--file-churn`'s own
   separate fetch despite diffstat already carrying some fields). Sharing the
   already-fetched diff text between the two flags is a later optimization,
   not blocking v1.

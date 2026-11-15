@@ -3,7 +3,7 @@
   "diagrams": [
     {
       "file": "diagrams/c4-context.mmd",
-      "description": "System context: users, bb_loc_report (incl. its built dashboard server -- read + editable overrides + refresh + Grafana-ready pagination/token gate, phase 1-6), Bitbucket Cloud API, filesystem, planned Grafana integration.",
+      "description": "System context: users, bb_loc_report (incl. its built dashboard server -- read + editable overrides + refresh + Grafana-ready pagination/token gate), Bitbucket Cloud API, filesystem, planned Grafana integration.",
       "sources": [
         "src/main.rs",
         "src/config.rs",
@@ -11,11 +11,11 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "daf979535bce712618cbdf0350df4c6d7beaafbaa5bb6021c594172e9a91511e"
+      "reviewed_hash": "5139ae1b0cd79ac9511a6dca4ffed227bca640126e8c8674498a1bfc4e98a11d"
     },
     {
       "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-6: read + editable overrides + in-app refresh + paginated/token-gated GET /api/prs for Grafana).",
+      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built: read + editable overrides + in-app refresh + paginated/token-gated GET /api/prs for Grafana).",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
@@ -30,7 +30,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "8c95ce5d4bd2f21938d08690995c44decbc22f0d87cb45905317748d9cd10d48"
+      "reviewed_hash": "8ee089550de23ae66ea4093cadc58b6fa0ed167b6bb3e28f55c3d27fb8ec7ee1"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",

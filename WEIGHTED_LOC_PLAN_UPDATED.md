@@ -462,7 +462,7 @@ update the planned fields below to use the richer summary and completeness model
   a PR number alone is not a stable cache key. Preserve partial-result status.
 - `cli.rs`: add `--weighted-loc`, parsed/tested like sibling flags. Optional detailed
   export may expose retained evidence without introducing a new ranked dashboard.
-- `main.rs`/`scan.rs`: thread `weighted_loc: bool` through existing scan phases.
+- `main.rs`/`scan.rs`: thread `weighted_loc: bool` through existing scan steps.
   Delivered-change totals include **merged** PRs. If closed/declined PRs are scanned,
   keep their scores in explicitly separate non-delivered-work totals; never infer
   that their effort was zero or include them silently in delivered quotations.

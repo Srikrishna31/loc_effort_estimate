@@ -22,7 +22,7 @@ general roadmap/backlog, see [`ROADMAP.md`](./ROADMAP.md); for how
 
 **In scope:** fetching PR review comments and activity (approvals,
 changes-requested events) via Bitbucket's existing REST API, deriving
-engagement/timing metrics from them, and — as a later, separate phase —
+engagement/timing metrics from them, and — as a later, separate step —
 sentiment/tone analysis of comment text.
 
 **Explicitly out of scope for now** (call these out before anyone
@@ -109,7 +109,7 @@ else:
                           # requested reviewer or participant
 ```
 
-**Design implication:** `CommentEntry` (§2 Phase 1) needs `author_uuid`
+**Design implication:** `CommentEntry` (§2 Step 1) needs `author_uuid`
 captured at fetch time by looking the commenter's UUID up against that
 PR's `author`/`reviewers`/`participants` (all already present on the
 same PR object the comments/activity calls are scoped to — no extra
@@ -123,12 +123,12 @@ rather than raw API shapes.
   should be excluded from both the author and reviewer buckets by
   default via a configurable bot-account allowlist/denylist, the same
   shape as excluding soft-deleted comments. Left unhandled, a noisy bot
-  account would skew both volume metrics (Phase 2) and sentiment
-  aggregates (Phase 4).
+  account would skew both volume metrics (Step 2) and sentiment
+  aggregates (Step 4).
 - **Approvals with zero comments** — a reviewer who approved but never
   commented won't appear in the *comments* fetch at all; they only show
   up in the *activity log* as an `approval` event. This is precisely
-  why Phase 1 fetches **both** comments and activity rather than
+  why Step 1 fetches **both** comments and activity rather than
   comments alone — "did this PR get reviewed" needs the activity log,
   not just comment volume.
 - **Thread replies from a second reviewer** — role must be computed
@@ -138,9 +138,9 @@ rather than raw API shapes.
 
 ---
 
-## 2. Proposed features, by phase
+## 2. Proposed features, by step
 
-### Phase 1 — Fetch + cache only (no metrics yet)
+### Step 1 — Fetch + cache only (no metrics yet)
 **What:** Add `fetch_pr_comments()` (and optionally
 `fetch_pr_activity()`) to the Bitbucket client layer
 (`src/bitbucket/prs.rs`, `python/bb_loc_report/bitbucket.py`), gated
@@ -171,15 +171,15 @@ diffstats/line-stats already are.
 **Effort:** 🟢 small — same shape as the existing `--line-stats` fetch
 path, one new paginated endpoint call, no new dependency.
 
-**Open questions:** Fetch activity log too in this phase (needed for
-real approval-timing data), or defer it to Phase 3 and start with
+**Open questions:** Fetch activity log too in this step (needed for
+real approval-timing data), or defer it to Step 3 and start with
 comments-only? Recommend fetching both from the start since they're the
 same API round-trip pattern and splitting them later would mean a
 second cache-schema change.
 
 ---
 
-### Phase 2 — Volume & engagement metrics (no NLP)
+### Step 2 — Volume & engagement metrics (no NLP)
 **What:** Pure counting/structural metrics derived from fetched
 comments — no text understanding required.
 
@@ -212,24 +212,24 @@ ratio in the tool).
 
 ---
 
-### Phase 3 — Timing metrics
+### Step 3 — Timing metrics
 **What:** Time-to-first-comment, time-to-first-approval, and "review
 rounds" (comment → author push → more comments, detected from activity
 log entry ordering), as PR-level columns.
 
-**Why this is its own phase, not folded into Phase 2:** it depends on
+**Why this is its own step, not folded into Step 2:** it depends on
 the **activity log**, not just comments (approvals/changes-requested
 events aren't comments), and ties directly into the already-scoped
 [`ROADMAP.md` §1.3 "Review/PR turnaround metrics"](./ROADMAP.md) — that
 item today only reads `created_on`/`updated_on` as a coarse proxy;
 fetching the activity log makes an actual first-response and
 first-approval timestamp available instead of inferring from the PR's
-overall merge time. **Recommend implementing §1.3 and this phase
+overall merge time. **Recommend implementing §1.3 and this step
 together** rather than twice.
 
 **Effort:** 🟡 medium — needs activity-log event-type parsing
 (comment/approval/changes-requested/update discrimination) and ordered
-timestamp extraction, more bookkeeping than Phase 2's flat counts but
+timestamp extraction, more bookkeeping than Step 2's flat counts but
 still no new dependency.
 
 **Open questions:** At subtotal/total level, average or median
@@ -238,7 +238,7 @@ don't re-litigate, just reuse that decision once made).
 
 ---
 
-### Phase 4 — Sentiment / tone analysis
+### Step 4 — Sentiment / tone analysis
 **What:** Classify each comment's sentiment (and/or a more
 review-specific category — see tiering below), then aggregate to
 PR/reviewer/author level.
@@ -290,14 +290,14 @@ insufficient).
 
 **Open questions:** Which tier to start with needs a go/no-go decision
 before any code lands (flagged as the key decision point for this
-whole phase — see §6). Also: per-comment sentiment, or per-PR
+whole step — see §6). Also: per-comment sentiment, or per-PR
 (averaged)? Per-PR is simpler to surface as a report column; per-comment
 detail would only make sense in a drill-down view this tool doesn't
 have today (no comment-level output format currently exists).
 
 ---
 
-### Phase 5 — Derived "review effectiveness" signals
+### Step 5 — Derived "review effectiveness" signals
 **What:** Correlate review activity against *outcomes*, not just
 volume/tone in isolation. Candidates:
 - **Rework correlation**: did a critical/negative comment's timestamp
@@ -311,16 +311,16 @@ volume/tone in isolation. Candidates:
   it flat regardless of change size (a process-health question, not a
   people one)?
 
-**Design sketch:** Deliberately vaguer than earlier phases — this is
+**Design sketch:** Deliberately vaguer than earlier steps — this is
 the genuinely open-ended part of the roadmap and shouldn't be scoped in
-detail until Phases 1–4 are built and there's a real sample of output
+detail until Steps 1–4 are built and there's a real sample of output
 to validate against. Rework correlation in particular needs commit
 history data this tool doesn't fetch today (PR comments/diffstat are
 scoped to the PR's final diff, not its commit-by-commit history) —
 likely a 🔴 item on its own.
 
 **Effort:** 🔴 large (open scope, likely new API surface for commit
-history) — **do not start this phase until Phases 1–4 are built and
+history) — **do not start this step until Steps 1–4 are built and
 validated**; it's included here only so the roadmap has an answer when
 asked "what's next after sentiment".
 
@@ -331,8 +331,8 @@ avoids needing it at all? Recommend the proxy first.
 
 ---
 
-### Phase 6 — Output integration
-**What:** Surface Phases 1–4's metrics in the existing output formats,
+### Step 6 — Output integration
+**What:** Surface Steps 1–4's metrics in the existing output formats,
 following the project's established opt-in-column convention
 (`--file-details`, `--line-stats` both add columns only when their flag
 is set).
@@ -340,7 +340,7 @@ is set).
 **Design sketch:**
 - New optional columns on `pr` rows: `comment_count`,
   `distinct_reviewers`, `time_to_first_comment`, `time_to_first_approval`,
-  `sentiment_score`/`sentiment_category` (whichever Phase 4 tier is
+  `sentiment_score`/`sentiment_category` (whichever Step 4 tier is
   chosen) — all `None`/absent unless `--review-comments` (and
   `--sentiment`, if separately gated) is passed, same backward-compatible
   pattern as every prior additive column in `ROADMAP.md` §8's
@@ -367,13 +367,13 @@ format.
 | Fetch (I/O) | `fetch_diffstats`/`fetch_line_stats` (`src/fetch.rs`), `BitbucketClient::fetch_diffstat_entries`/`fetch_pr_diff` (`src/bitbucket/prs.rs`) | `fetch_pr_comments`/`fetch_pr_activity` in `bitbucket/prs.rs`; a `fetch_comments`-equivalent to `fetch_line_stats` in `fetch.rs` wiring it into the concurrent per-PR fetch pool |
 | Cache | `CacheEntry::V2 { v, files, line_stats }` (`src/cache.rs`) | Add `comments: Option<Vec<CommentEntry>>` (and optionally `activity`) to the same struct, same additive-field precedent `line_stats` set |
 | Pure analysis | `summarize.rs` (diffstat → `Stats`) | New `review_stats.rs`/`review_stats.py`: `Vec<CommentEntry> -> CommentStats`, independently unit-testable without HTTP mocking |
-| Sentiment (Phase 4 only) | *(no precedent — genuinely new)* | A small trait/interface (`trait SentimentClassifier { fn classify(&self, text: &str) -> SentimentResult; }` or Python equivalent) so Tier A/B/C are swappable; Python-only initially (see Phase 4 design sketch) |
-| CLI flag | `--line-stats`, `--file-details` (`src/cli.rs`) | New `--review-comments` (Phase 1–3) and `--sentiment` (Phase 4, likely requiring `--review-comments` as a prerequisite) |
-| Output | Opt-in columns per `ROADMAP.md` §8 | New columns on `pr` rows; possible new XLSX/HTML "Review Health" sheet (Phase 6) |
+| Sentiment (Step 4 only) | *(no precedent — genuinely new)* | A small trait/interface (`trait SentimentClassifier { fn classify(&self, text: &str) -> SentimentResult; }` or Python equivalent) so Tier A/B/C are swappable; Python-only initially (see Step 4 design sketch) |
+| CLI flag | `--line-stats`, `--file-details` (`src/cli.rs`) | New `--review-comments` (Step 1–3) and `--sentiment` (Step 4, likely requiring `--review-comments` as a prerequisite) |
+| Output | Opt-in columns per `ROADMAP.md` §8 | New columns on `pr` rows; possible new XLSX/HTML "Review Health" sheet (Step 6) |
 
 ---
 
-## 4. Compliance / sensitivity considerations (read before implementing Phase 4–5)
+## 4. Compliance / sensitivity considerations (read before implementing Step 4–5)
 
 - **Proprietary code in comment text.** PR comments routinely quote or
   reference proprietary source code (variable names, logic snippets,
@@ -389,12 +389,12 @@ format.
   decision, not an automatic byproduct of having the per-comment data
   available.
 - **ASPICE/ISO 26262 angle (where this *is* legitimately useful):**
-  "was this PR reviewed at all" (Phase 2's rubber-stamp flag) and
-  "how long did review take" (Phase 3, dovetailing with `ROADMAP.md`
+  "was this PR reviewed at all" (Step 2's rubber-stamp flag) and
+  "how long did review take" (Step 3, dovetailing with `ROADMAP.md`
   §1.3) are defensible process-traceability metrics in a safety context
   — reviewers are an ASPICE-mandated control, and evidence that review
-  actually happened is a legitimate audit artifact. Frame Phases 1–3 as
-  process-compliance tooling; keep Phase 4 (sentiment) and Phase 5
+  actually happened is a legitimate audit artifact. Frame Steps 1–3 as
+  process-compliance tooling; keep Step 4 (sentiment) and Step 5
   framed as a separate, more exploratory process-health signal, not
   compliance evidence.
 
@@ -402,12 +402,12 @@ format.
 
 ## 5. Effort summary
 
-| Phase | Feature | Effort | New API calls? | New dependency? |
+| Step | Feature | Effort | New API calls? | New dependency? |
 |---|---|---|---|---|
 | 1 | Fetch + cache comments/activity | 🟢 | Yes (1–2 per PR, opt-in) | No |
-| 2 | Volume & engagement metrics | 🟢 | No (reuses Phase 1 fetch) | No |
-| 3 | Timing metrics (+ ties into `ROADMAP.md` §1.3) | 🟡 | No (reuses Phase 1 fetch) | No |
-| 4 | Sentiment analysis (Tier A) | 🟡 | No (reuses Phase 1 fetch) | Yes (lexicon library) |
+| 2 | Volume & engagement metrics | 🟢 | No (reuses Step 1 fetch) | No |
+| 3 | Timing metrics (+ ties into `ROADMAP.md` §1.3) | 🟡 | No (reuses Step 1 fetch) | No |
+| 4 | Sentiment analysis (Tier A) | 🟡 | No (reuses Step 1 fetch) | Yes (lexicon library) |
 | 4 | Sentiment analysis (Tier B/C) | 🔴 | Maybe (Tier C only, if external) | Yes (heavy: ML runtime, or compliance-gated API) |
 | 5 | Review-effectiveness correlation | 🔴 | Likely yes (commit history) | Unclear — needs scoping after 1–4 ship |
 | 6 | Output integration | 🟡 | No | No |
@@ -416,24 +416,24 @@ format.
 
 ## 6. Suggested order and the one decision that gates everything
 
-1. **Phase 1** (fetch + cache) — no decisions needed, purely additive,
+1. **Step 1** (fetch + cache) — no decisions needed, purely additive,
    start here regardless of what's decided below.
-2. **Phase 2** (volume/engagement) — ships useful signal (rubber-stamp
+2. **Step 2** (volume/engagement) — ships useful signal (rubber-stamp
    detection alone is valuable) before any NLP work starts.
-3. **Phase 3** (timing) — do together with `ROADMAP.md` §1.3 rather
+3. **Step 3** (timing) — do together with `ROADMAP.md` §1.3 rather
    than as two separate efforts.
-4. **Decision point:** which sentiment tier (§Phase 4 table) to start
+4. **Decision point:** which sentiment tier (§Step 4 table) to start
    with — this is the one open question that should be answered
    explicitly (via `AskUserQuestion` or direct instruction) before any
-   Phase 4 code is written, since it determines a new dependency and,
+   Step 4 code is written, since it determines a new dependency and,
    for Tier C, a compliance conversation that has its own lead time.
-5. **Phase 4** (sentiment, chosen tier) — validate accuracy against a
+5. **Step 4** (sentiment, chosen tier) — validate accuracy against a
    real sample of this org's PR comments before trusting the numbers in
    a report.
-6. **Phase 6** (output integration) — fold in alongside or immediately
-   after whichever of Phases 2–4 are complete; don't wait for every
-   phase to land before surfacing *anything*.
-7. **Phase 5** (effectiveness correlation) — explicitly deferred until
+6. **Step 6** (output integration) — fold in alongside or immediately
+   after whichever of Steps 2–4 are complete; don't wait for every
+   step to land before surfacing *anything*.
+7. **Step 5** (effectiveness correlation) — explicitly deferred until
    1–4 are built and validated; revisit scope at that point rather than
    designing it now.
 
@@ -453,7 +453,7 @@ argues for a different output model, not just a different flag.
 This section is deliberately more opinionated than the rest of this
 document about *how* to build for periodic/unattended execution,
 because getting the fetch-idempotency and output-accumulation decisions
-right from Phase 1 avoids a painful rework later — these two decisions
+right from Step 1 avoids a painful rework later — these two decisions
 are structural, not additive, unlike everything else in this roadmap.
 
 ### 7.1 Entry point: reuse the core as a library, don't duplicate it
@@ -499,7 +499,7 @@ subsequent scheduled run.
   always re-fetch comments (not diffstats) for any PR whose
   `updated_on` falls within a trailing window (e.g. last N days)
   regardless of merge state. Bounded re-fetch cost, correctness over
-  cleverness — a reasonable Phase 1 starting point, with the
+  cleverness — a reasonable Step 1 starting point, with the
   timestamp-tracked version as a later refinement once the module is
   proven out.
 - Either approach is **idempotent by construction**: re-fetching and
@@ -530,7 +530,7 @@ periodic job whose whole value is trend-over-time. Recommended shape:
   run back-to-back in one invocation for a simpler first cut.
 - This is a bigger architectural fork than anything else in this
   document — flagged explicitly rather than drifted into. See the open
-  question below before Phase 1 code is written for this module.
+  question below before Step 1 code is written for this module.
 
 ### 7.4 Scheduling itself is an ops decision, not a code one
 The module only needs to be **safe to run unattended and repeatedly**;
@@ -553,7 +553,7 @@ where this will actually run and document one concrete example once
 that's known, rather than building speculative scheduling
 infrastructure now.
 
-**Open questions (decide before Phase 1 code lands for this module,
+**Open questions (decide before Step 1 code lands for this module,
 since §7.2/§7.3 are structural, not additive):**
 1. Subcommand-on-existing-binary vs. a fully separate module/binary —
    leaning subcommand (§7.1), but confirm before scaffolding.
@@ -587,6 +587,6 @@ since §7.2/§7.3 are structural, not additive):**
 - §7 (periodic execution) is the one place in this document that
   proposes a genuinely new architectural piece (an accumulating SQLite
   store) rather than an additive extension of something that exists
-  today — read it before scaffolding Phase 1's cache/fetch code, since
+  today — read it before scaffolding Step 1's cache/fetch code, since
   the fetch-freshness design (§7.2) affects the `CommentEntry`/cache
-  shape introduced back in Phase 1 (§2).
+  shape introduced back in Step 1 (§2).

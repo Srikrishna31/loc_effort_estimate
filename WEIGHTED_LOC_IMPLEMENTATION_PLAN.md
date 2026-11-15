@@ -10,16 +10,16 @@ the design doc's experimental coefficients, not re-derived here.
 
 ## How to use this document
 
-Each phase is a separately buildable, separately testable increment: `cargo
+Each step is a separately buildable, separately testable increment: `cargo
 build --all-features && cargo test --all-features && cargo clippy
---all-features --all-targets` must stay clean at the end of every phase, not
-just at the end of the whole feature. Phases are ordered so each only
-depends on earlier ones. Do not start wiring (Phase 10) before the scoring
-core (Phases 2–8) has its own unit tests passing — the design doc's test
+--all-features --all-targets` must stay clean at the end of every step, not
+just at the end of the whole feature. Steps are ordered so each only
+depends on earlier ones. Do not start wiring (Step 10) before the scoring
+core (Steps 2–8) has its own unit tests passing — the design doc's test
 list is large specifically so correctness is established before anything
 touches `Stats`/rows/emitters.
 
-## Phase 0 — Groundwork and verification
+## Step 0 — Groundwork and verification
 
 Tasks:
 1. Add `similar = "2"` to `Cargo.toml:6-22`'s `[dependencies]` block (next
@@ -35,7 +35,7 @@ Tasks:
    actually uses today (direct vs merge-base/`topic`). Pin this in the
    connector (a doc comment plus, if Cloud, an explicit `topic=true`
    query param already present or added) rather than asserting it in the
-   scoring module. This decides what "frozen comparison identity" Phase 9
+   scoring module. This decides what "frozen comparison identity" Step 9
    can actually record.
 3. Introduce the version/model identifiers now, before any scoring code
    exists, so nothing is ever written un-versioned:
@@ -44,25 +44,25 @@ Tasks:
    pub(crate) const MODEL_ID: &str = "weighted_change_v1";
    pub(crate) const ALGORITHM_VERSION: u32 = 1;
    ```
-   Bump `ALGORITHM_VERSION` any time Phase 2–8 scoring semantics change
-   after this lands; `Phase 10`'s cache key depends on it.
+   Bump `ALGORITHM_VERSION` any time Step 2–8 scoring semantics change
+   after this lands; `Step 10`'s cache key depends on it.
 
 Exit criteria: `similar` builds cleanly under existing lints; Bitbucket
 comparison semantics documented; version constants exist and are imported
 nowhere yet (dead_code allowed temporarily, or gate behind `#[allow(dead_code)]`
-until Phase 1 starts consuming them).
+until Step 1 starts consuming them).
 
-## Phase 1 — Core types and config surface (no scoring behavior yet)
+## Step 1 — Core types and config surface (no scoring behavior yet)
 
 New module tree:
 ```
 src/weighted_loc/
   mod.rs            // public entry point, re-exports
-  version.rs         // Phase 0
+  version.rs         // Step 0
   types.rs          // EffortWeights, DiffAnalysisInput, WeightedLocSummary, WeightedLocError
 ```
 (submodules for tokenize/classify/diff_blocks/edit_score/move_detect/
-complexity/traceability/summary are added in their own phases below, so
+complexity/traceability/summary are added in their own steps below, so
 each PR-sized increment only adds the files it needs).
 
 `types.rs` — define now, fill in behavior later:
@@ -87,7 +87,7 @@ pub struct EffortWeights {
     pub move_match_threshold: f64,   // 0.3
     pub move_min_tokens: usize,      // 10
     pub move_min_distinct_tokens: usize, // 3
-    pub move_candidate_budget: u64,  // matching work-unit cap, Phase 5
+    pub move_candidate_budget: u64,  // matching work-unit cap, Step 5
     // Stage 3 complexity
     pub complexity_plain: f64,       // 1.0
     pub complexity_branch: f64,      // 1.3
@@ -124,7 +124,7 @@ checks only the fields actually set, and an `apply_to(EffortWeights) ->
 EffortWeights` merge function. Call `validate()` from `load_config`
 (`config.rs:65-69`) the same way `comment_styles` entries are validated today.
 
-`DiffAnalysisInput` (consumed in Phase 4+, assembled in Phase 10):
+`DiffAnalysisInput` (consumed in Step 4+, assembled in Step 10):
 ```rust
 pub(crate) struct DiffAnalysisInput {
     pub diff_text: String,
@@ -134,18 +134,18 @@ pub(crate) struct DiffAnalysisInput {
     pub source_commit_hash: String,
     pub dest_commit_hash: String,       // == MatchedPr::dest_commit_hash, stats.rs:21
     pub comparison_mode: ComparisonMode, // DirectDiff | MergeBase
-    pub original_snapshots: HashMap<String, Option<String>>, // path -> full file content, Phase 9
+    pub original_snapshots: HashMap<String, Option<String>>, // path -> full file content, Step 9
     pub completeness: InputCompleteness, // truncated/paginated/fetch-failed flags
 }
 pub(crate) enum ComparisonMode { DirectDiff, MergeBase }
 ```
 
-`WeightedLocSummary`/`WeightedLocError` (consumed by `stats.rs` in Phase 10):
+`WeightedLocSummary`/`WeightedLocError` (consumed by `stats.rs` in Step 10):
 sketch the full field list from the design doc's "Public entry point and
 explainability" section now, even though most fields stay unused until
-their producing phase lands (`#[allow(dead_code)]` is fine short-term, but
+their producing step lands (`#[allow(dead_code)]` is fine short-term, but
 prefer building summary incrementally field group by field group alongside
-Phases 4-8 so nothing sits unused for long).
+Steps 4-8 so nothing sits unused for long).
 
 CLI (`cli.rs`, next to the existing boolean flags — check for a sibling
 `--file-churn` flag definition and copy its exact attribute shape):
@@ -157,7 +157,7 @@ CLI (`cli.rs`, next to the existing boolean flags — check for a sibling
 pub weighted_loc: bool,
 ```
 
-Tests this phase: `EffortWeights::default().validate()` passes;
+Tests this step: `EffortWeights::default().validate()` passes;
 out-of-range override values rejected with field name in the error message
 (mirrors `comment_styles.{key}: ...` message shape at `config.rs:67`);
 config round-trip with/without `effort_weights:` section; CLI flag parses
@@ -167,7 +167,7 @@ Exit criteria: new module compiles, zero behavior change to existing
 commands, new config section optional and backward compatible (existing
 `report_settings.yaml` files with no `effort_weights:` key still load).
 
-## Phase 2 — Tokenization and content classification
+## Step 2 — Tokenization and content classification
 
 Files: `weighted_loc/tokenize.rs`, `weighted_loc/classify.rs`.
 
@@ -176,7 +176,7 @@ Files: `weighted_loc/tokenize.rs`, `weighted_loc/classify.rs`.
 One function per supported language family, dispatched by the same
 extension-family grouping `CommentStyleTable::built_in()` already uses
 (`comments/styles.rs:88-106`) — do not invent a second extension table;
-`ComplexityStyleTable` (Phase 6) reuses the identical grouping logic,
+`ComplexityStyleTable` (Step 6) reuses the identical grouping logic,
 refactor the extension-to-family lookup into a small shared helper if it
 turns out to be copy-pasted three times.
 
@@ -203,7 +203,7 @@ are one logical unit" (join before tokenizing, do not emit a token for the
 backslash itself).
 
 Python: identifiers/keywords/operators same general shape; `and`/`or`/`not`
-are plain keyword tokens, *not* mapped onto C's `&&`/`||`/`!` — Phase 6
+are plain keyword tokens, *not* mapped onto C's `&&`/`||`/`!` — Step 6
 must look them up in a Python-specific operator set. Indentation handling
 is the hard part and is explicitly **approximate** (documented limitation,
 not a real Python lexer): track each physical line's leading-whitespace
@@ -231,11 +231,11 @@ as the base. Layer on top, in `classify.rs`:
 - Python docstring detection: a triple-quoted string literal is tagged
   `DocString { confidence: Confirmed | Uncertain }` — `Confirmed` only
   when it is lexically the first statement of a module/class/function
-  body (requires the Phase-2 Python tokenizer's logical-line/INDENT
+  body (requires the Step-2 Python tokenizer's logical-line/INDENT
   tracking to know "first statement of a block"); every other
   triple-quoted string is `Uncertain` and scored as ordinary string
   content, never silently promoted to documentation.
-- Keyword-in-string/comment exclusion falls out for free here: Phase 6's
+- Keyword-in-string/comment exclusion falls out for free here: Step 6's
   complexity scan only looks at spans tagged `Source`, never `Comment`/
   `DocComment`/`DocString`/literal-token spans.
 
@@ -248,7 +248,7 @@ classification while span-level data keeps both; Doxygen block tagged
 separately from plain comments; confirmed vs uncertain Python docstring;
 keyword inside a string/comment never counted as source.
 
-## Phase 3 — Replace-block diff parser
+## Step 3 — Replace-block diff parser
 
 File: `weighted_loc/diff_blocks.rs`.
 
@@ -279,7 +279,7 @@ lines (content-free rename, zero blocks, let Stage 1/2 see nothing to
 score), `Binary files ... differ` (skip the whole file, record it in
 `WeightedLocSummary`'s excluded-counts rather than silently dropping it),
 and `--- /dev/null` / `+++ /dev/null` (new-file / deleted-file — produces
-a block with an empty old/new side respectively, which Phase 4 must route
+a block with an empty old/new side respectively, which Step 4 must route
 straight to Stage 2 as a pure insertion/deletion rather than attempting an
 edit_fraction on an empty pair).
 
@@ -292,7 +292,7 @@ only header produces zero blocks; new file → one block, empty `old_text`;
 deleted file → one block, empty `new_text`; hunk opening mid multi-line
 comment sets `needs_context: true`.
 
-## Phase 4 — Stage 1: in-place edit scoring
+## Step 4 — Stage 1: in-place edit scoring
 
 File: `weighted_loc/edit_score.rs`.
 
@@ -307,7 +307,7 @@ pub(crate) struct ChangeUnit {
 }
 ```
 
-Per `ReplaceBlock`: tokenize `old_text`/`new_text` with Phase 2's
+Per `ReplaceBlock`: tokenize `old_text`/`new_text` with Step 2's
 tokenizer, run `similar::capture_diff_slices` (Myers) over the two token
 slices, walk the resulting `DiffOp`s to get `inserted_tokens`,
 `deleted_tokens`, `equal_tokens` counts *and* which concrete tokens they
@@ -322,7 +322,7 @@ non-empty block, but defensive) by routing to "no content, skip".
 Empty-pair routing: if `old_text` is empty (pure addition) or `new_text`
 is empty (pure deletion), do **not** compute `edit_fraction` here at all —
 emit the whole new/old token run as a `new_tokens_leftover`/
-`old_tokens_leftover` and let Phase 5 decide New vs Moved. This is the
+`old_tokens_leftover` and let Step 5 decide New vs Moved. This is the
 "pure insertions/deletions are routed through Stage 2 before final
 classification" rule.
 
@@ -337,8 +337,8 @@ replacement), not emitted as a leftover, so Stage 2 can never double-count
 them as an independent deletion.
 
 Formatting-only: compare *normalized* token streams for equality (strip
-only whitespace-run tokens / insignificant structural tokens per Phase
-2's rules) **and** require `!needs_context` from Phase 3. If
+only whitespace-run tokens / insignificant structural tokens per Step
+2's rules) **and** require `!needs_context` from Step 3. If
 `needs_context` is true, do not claim formatting-only even if the raw
 comparison looks equal — label the block's normalization outcome
 "uncertain" in its evidence rather than asserting zero change.
@@ -357,11 +357,11 @@ Size units:
 ```text
 size_units = max(old_scored_tokens, new_scored_tokens) / tokens_per_unit
 ```
-where `*_scored_tokens` excludes tokens Phase 2 marked purely
+where `*_scored_tokens` excludes tokens Step 2 marked purely
 layout/insignificant, but **retains** a Python INDENT/DEDENT token when it
 represents a real statement-grouping change (not a reflow) — this is the
 one place a `Structural` token contributes to size; plumb a
-`significant: bool` flag onto `Structural` tokens in Phase 2 rather than
+`significant: bool` flag onto `Structural` tokens in Step 2 rather than
 re-deriving it here.
 
 Tests: every bucket boundary (`edit_fraction` exactly at 0.2/0.5/0.8);
@@ -371,12 +371,12 @@ critical-correction case; Python indentation-changes-grouping case keeps
 nonzero `size_units`; empty-pair blocks produce no `ChangeUnit` directly
 (pure leftovers only).
 
-## Phase 5 — Stage 2: whole-PR move detection
+## Step 5 — Stage 2: whole-PR move detection
 
 File: `weighted_loc/move_detect.rs`.
 
 Input: every block's `old_tokens_leftover`/`new_tokens_leftover` from
-Phase 4, across **every file in the PR**, collected into one flat list of
+Step 4, across **every file in the PR**, collected into one flat list of
 `LeftoverSpan { origin: OldOrNew, file_path, tokens: Vec<Token>, block_id }`.
 
 Pipeline:
@@ -419,7 +419,7 @@ Pipeline:
    becomes its own `ChangeUnit` at the normal edit-fraction bucket, not
    re-labelled as moved. A span with no acceptable match anywhere ⇒ `New`
    (bucket weight 1.0) if it was a new-side leftover, or scored via
-   `removed_content_weight` (Phase 7) if it was an old-side leftover.
+   `removed_content_weight` (Step 7) if it was an old-side leftover.
 
 Tests (verbatim from the design doc's list): cross-file exact move;
 adapted move with residual edit scored once, not twice; repeated-copy
@@ -432,7 +432,7 @@ Add a benchmark-style test (`#[ignore]`-gated or a `benches/` entry) over a
 large synthetic repetitive diff to catch pathological O(n²) blowups before
 they reach real PRs.
 
-## Phase 6 — Stage 3: complexity multiplier
+## Step 6 — Stage 3: complexity multiplier
 
 File: `weighted_loc/complexity.rs`.
 
@@ -448,9 +448,9 @@ pub(crate) struct LanguageComplexityRules {
 }
 ```
 
-For each `ChangeUnit` (and each move/new/deletion unit from Phases 4/5/7),
+For each `ChangeUnit` (and each move/new/deletion unit from Steps 4/5/7),
 look at the *union* of old-side and new-side tokens already classified
-`Source` by Phase 2 (never `Comment`/`DocComment`/`DocString`/literal
+`Source` by Step 2 (never `Comment`/`DocComment`/`DocString`/literal
 spans), and compute a shape level:
 - `Plain` (×1.0): no family `branch_keywords` token present, at most one
   `bool_operators` token.
@@ -479,7 +479,7 @@ content_factor * test_factor`, with `complexity_multiplier` capped at
 `EffortWeights.complexity_cap` (1.6 default) — apply the cap once here,
 not again downstream.
 
-Tests: keyword-in-string/comment has zero effect (reuses Phase 2's span
+Tests: keyword-in-string/comment has zero effect (reuses Step 2's span
 tags); C `&&`/`||` vs Python `and`/`or` never cross-recognized; bare
 parentheses without a branch/loop keyword stay `Plain`; old-side shape
 retained after the construct is deleted; insufficient context →
@@ -487,9 +487,9 @@ retained after the construct is deleted; insufficient context →
 unsupported-language file (not C/C++/Python) gets `complexity_multiplier =
 1.0` and an explicit "unsupported language" tag, not a guessed value.
 
-## Phase 7 — Content-type and artifact scoring (docs/traceability)
+## Step 7 — Content-type and artifact scoring (docs/traceability)
 
-Files: `weighted_loc/classify.rs` (extend Phase 2's output), new
+Files: `weighted_loc/classify.rs` (extend Step 2's output), new
 `weighted_loc/traceability.rs`.
 
 Content-factor lookup table, straight from the design doc:
@@ -522,7 +522,7 @@ comment spans for tag occurrences; for each occurrence record
   occurrence, not two.
 - The same tag text appearing at two different locations in the diff =
   two separate occurrences (never merged).
-- An annotation that Stage 2 (Phase 5) confidently move-matched with an
+- An annotation that Stage 2 (Step 5) confidently move-matched with an
   **unchanged** target value = `Relocated`, scored via `bucket_move`
   (0.2), not as a fresh `Added`.
 - Traceability spans are carved out of the surrounding comment's ordinary
@@ -542,10 +542,10 @@ bucket-weight mechanics as code; traceability update counts once, not
 twice; relocation vs. new distinguished; generated/vendor files excluded
 and counted, never silently scored or silently dropped without a count.
 
-## Phase 8 — Aggregation, provenance, summary assembly
+## Step 8 — Aggregation, provenance, summary assembly
 
 File: `weighted_loc/summary.rs`, finalizing `types.rs`'s
-`WeightedLocSummary`/`WeightedLocError` from Phase 1's sketch.
+`WeightedLocSummary`/`WeightedLocError` from Step 1's sketch.
 
 ```rust
 pub(crate) fn score_pr_diff(
@@ -556,19 +556,19 @@ pub(crate) fn score_pr_diff(
     exclude_matcher: &ExcludeMatcher,
     weights: &EffortWeights,
 ) -> Result<WeightedLocSummary, WeightedLocError> {
-    // 1. parse replace blocks (Phase 3) per non-excluded file
-    // 2. Stage 1 per block (Phase 4)
-    // 3. Stage 2 across all leftovers (Phase 5)
-    // 4. Stage 3 complexity (Phase 6) applied to every ChangeUnit incl. move/new/removed units
-    // 5. content-type/traceability (Phase 7)
+    // 1. parse replace blocks (Step 3) per non-excluded file
+    // 2. Stage 1 per block (Step 4)
+    // 3. Stage 2 across all leftovers (Step 5)
+    // 4. Stage 3 complexity (Step 6) applied to every ChangeUnit incl. move/new/removed units
+    // 5. content-type/traceability (Step 7)
     // 6. fold everything into WeightedLocSummary, compute fingerprints
 }
 ```
 
 Pure, synchronous, no I/O — `DiffAnalysisInput` already carries everything
-needed (diff text + any original snapshots Phase 9 fetched). Malformed
+needed (diff text + any original snapshots Step 9 fetched). Malformed
 *required* input (e.g. diff text that doesn't parse as a unified diff at
-all) returns `Err(WeightedLocError::...)`; the caller (Phase 10's
+all) returns `Err(WeightedLocError::...)`; the caller (Step 10's
 `fetch_weighted_loc`) decides whether that PR's `weighted_loc` field stays
 `None` with a recorded reason — it must never become a silent `Some(score:
 0)`.
@@ -598,16 +598,16 @@ that walks a nontrivial synthetic diff and asserts token-count
 reconciliation across `evidence` sums to the diff's raw added/removed
 counts.
 
-Round only at the final display step (emitters, Phase 11) — keep full
+Round only at the final display step (emitters, Step 11) — keep full
 `f64` precision through every internal aggregation.
 
-## Phase 9 — Original/final baseline counts and snapshot fetch
+## Step 9 — Original/final baseline counts and snapshot fetch
 
 Reuse the existing pre-PR raw-content mechanism
 (`fetch::fetch_churn_file_content`, `fetch.rs:208-287`, already fetches a
 file's pre-PR line count via `DiffstatFile::pre_pr_lines` using
 `old_path` for renames) as the template, but note it currently only
-returns a *count*, not full content — Phase 9 needs actual file text when
+returns a *count*, not full content — Step 9 needs actual file text when
 Stage 1/2 needs lexical context beyond the diff hunk (e.g.
 `needs_context: true` blocks, or computing true original comment/source/
 blank baselines). Add a parallel fetch (reusing the same underlying
@@ -617,8 +617,8 @@ block flagged `needs_context`**, retrieves the full old-side and/or
 new-side file text and stores it in `DiffAnalysisInput.original_snapshots`.
 
 Decide and document explicitly (this is a real open question, not a
-mechanical detail — flag it to the user before Phase 9 starts if the
-Phase-0 Bitbucket-edition check doesn't resolve it cleanly):
+mechanical detail — flag it to the user before Step 9 starts if the
+Step-0 Bitbucket-edition check doesn't resolve it cleanly):
 - Comparison baseline = PR's merge-base (preferred, design doc's stated
   preference) vs. destination-branch-tip-at-scan-time
   (`MatchedPr::dest_commit_hash`, already used elsewhere, e.g.
@@ -637,7 +637,7 @@ needing context successfully resolves its in-comment/in-string state once
 the snapshot is available, and stays `uncertain` (never guesses) when the
 snapshot fetch itself failed.
 
-## Phase 10 — Wiring: stats / fetch / cache / cli / scan / rows / row_builders
+## Step 10 — Wiring: stats / fetch / cache / cli / scan / rows / row_builders
 
 Mirrors `--line-stats`'s existing wiring exactly; every touch point below
 has a direct existing analog.
@@ -664,7 +664,7 @@ has a direct existing analog.
   accepts a double-fetch of the same diff (explicit, documented
   trade-off per the design doc) rather than threading shared state
   through two independently-opt-in features. Resolve comparison identity
-  (Phase 9), call `weighted_loc::score_pr_diff`, and on `Err(..)` store
+  (Step 9), call `weighted_loc::score_pr_diff`, and on `Err(..)` store
   `PrDetail.weighted_loc = None` plus a per-PR reason logged via
   `progress`/`verbose` (`fetch.rs` already imports these at
   `fetch.rs:11`) — never silently coerce an error into a zero score.
@@ -683,7 +683,7 @@ has a direct existing analog.
   change from a config edit *or* an algorithm version bump, so key
   presence alone is insufficient). Document this divergence in the
   `CacheEntry` doc comment (`cache.rs:9-19`) when adding the field.
-- **`cli.rs`**: `--weighted-loc` (Phase 1, already added). Optionally add
+- **`cli.rs`**: `--weighted-loc` (Step 1, already added). Optionally add
   `--weighted-loc-detail <path>`: when set, write each covered PR's full
   `evidence`/breakdown as JSON to `<path>` (serde_json, already a
   dependency) — the per-change evidence list is too large for table/csv
@@ -713,13 +713,13 @@ has a direct existing analog.
   to `None` — purely mechanical, same pattern the original `pre_pr_lines`/
   `churn_pct` addition already established across this exact file.
 
-Tests this phase: cache fingerprint mismatch forces re-score (not a
+Tests this step: cache fingerprint mismatch forces re-score (not a
 silent stale hit); every `Row` literal still compiles with the three new
 fields (compiler enforces completeness, no behavior test needed beyond
 existing suite passing); CLI flag parsing; open/dashboard paths never
 populate `weighted_loc` (assert `None`/absent in their existing tests).
 
-## Phase 11 — Emitters and legend
+## Step 11 — Emitters and legend
 
 Touch `emit/table.rs`, `emit/markdown.rs`, `emit/html.rs`,
 `emit/xlsx/mod.rs`, `emit/csv.rs`, `emit/legend.rs` — same conditional-
@@ -739,7 +739,7 @@ for the exact per-emitter shape to mirror field-for-field).
   - csv (`emit/csv.rs:73,166,186`): add the compatibility rollup columns
     only to the fixed header list; evidence/breakdown detail is not a csv
     concern — it goes through `--weighted-loc-detail`'s separate JSON
-    export (Phase 10).
+    export (Step 10).
   - xlsx: give the category/artifact breakdown its own sheet (mirror
     however the High-Churn Files sheet is set up in `emit/xlsx/mod.rs`),
     not just extra columns on the main sheet, since the breakdown has
@@ -763,9 +763,9 @@ legend text contains the required caveat strings verbatim (a simple
 `assert!(legend.contains(...))` per required phrase is enough — this is
 a compliance/documentation requirement, not a behavior to over-engineer).
 
-## Phase 12 — Full verification gate
+## Step 12 — Full verification gate
 
-Run every test named across Phases 2–11 (they total to the design doc's
+Run every test named across Steps 2–11 (they total to the design doc's
 "Core scoring and conservation tests" + "Completeness, reproducibility,
 and integration tests" lists in full — treat those two lists as the
 acceptance checklist, not a subset to sample from), then:
@@ -779,35 +779,35 @@ cargo clippy --all-features --all-targets
 All three clean, matching every prior feature's verification gate in this
 codebase.
 
-## Phase 13 — Calibration pilot (process, not code; out of this plan's scope)
+## Step 13 — Calibration pilot (process, not code; out of this plan's scope)
 
 Select 15–20 merged PRs per the design doc's mix (small edits, new
 functionality, refactor/move, deletion-heavy, documentation-only,
 traceability-only), run with `--weighted-loc --weighted-loc-detail
 pilot.json`, inspect classification manually before fitting any rate.
 Tracked as a follow-up activity; no additional source changes are implied
-by this phase.
+by this step.
 
 ## Open questions to resolve before or during implementation
 
 These are genuine decisions the design doc leaves to implementation time,
 not items to silently pick without flagging:
 
-1. **Comparison baseline** (Phase 9): true PR merge-base vs. the already-
-   available `dest_commit_hash`. Needs the Phase 0 Bitbucket-edition check
+1. **Comparison baseline** (Step 9): true PR merge-base vs. the already-
+   available `dest_commit_hash`. Needs the Step 0 Bitbucket-edition check
    and, likely, a direct question to the user given it trades off an
    extra API call per PR against baseline accuracy.
-2. **Move-matching algorithm** (Phase 5): greedy one-to-one vs. a true
+2. **Move-matching algorithm** (Step 5): greedy one-to-one vs. a true
    optimal bipartite matching (e.g. Hungarian algorithm) if greedy proves
    too eager/wrong in practice during the calibration pilot — ship greedy
-   first, revisit only if Phase 13 surfaces real mismatches.
+   first, revisit only if Step 13 surfaces real mismatches.
 3. **Traceability tag pattern config schema**: substring/glob (via
    existing `globset`) vs. full regex (new `regex` dependency) — default
    to globset-based unless a concrete pilot PR needs true regex.
 4. **`--weighted-loc-detail` JSON shape**: not specified by the design
-   doc beyond "retained evidence" — finalize the schema during Phase 10,
-   informed by what Phase 13's manual inspection actually needs to see.
+   doc beyond "retained evidence" — finalize the schema during Step 10,
+   informed by what Step 13's manual inspection actually needs to see.
 5. **Column header wording**: design doc explicitly allows "Weighted
    Change Score" or, for compatibility, "Effort Score" with a unit
-   caveat in the legend — confirm with the user before Phase 11 if not
+   caveat in the legend — confirm with the user before Step 11 if not
    already settled by then.

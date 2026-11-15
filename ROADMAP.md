@@ -138,7 +138,7 @@ merged in each calendar month, across all tracked users — "PRs
 opened/month" and "PRs merged/month" as two time series, not a user ×
 bucket matrix. Feeds both the CLI report (new section, all four
 emitters) and a new dashboard chart panel (`DASHBOARD_DESIGN.md` §10
-phase 9), from the same underlying bucketing logic.
+step 9), from the same underlying bucketing logic.
 
 **Implemented as (final shape, deviates from the design sketch below in
 one respect — see "Design sketch" for what changed):**

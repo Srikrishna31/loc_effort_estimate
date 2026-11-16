@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence, MoveDetectParams};
+use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence, MoveDetectParams, SpanOrigin};
 use std::collections::HashMap as StdHashMap;
 
 fn diff(lines: &[&str]) -> String {
@@ -149,6 +149,55 @@ fn pure_deletion_scores_as_removed_points_with_no_evidence_row() {
     assert!(summary.provenance.evidence.is_empty());
     assert_eq!(summary.result.added_points, 0.0);
     assert!(summary.result.removed_points > 0.0);
+}
+
+#[test]
+fn unresolved_spans_capture_unmatched_new_and_old_leftovers() {
+    // Both blocks are well under `move_min_tokens` (10), so Stage 2 never
+    // even attempts to match them to each other -- both land `TooSmall`
+    // and must flow into `metadata.unresolved_spans` (Step 1 of
+    // `CROSS_PR_MOVE_DETECTION_PLAN.md`), not just score-and-discard.
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = diff(&[
+        "diff --git a/f.c b/f.c",
+        "--- a/f.c",
+        "+++ b/f.c",
+        "@@ -1,1 +1,2 @@",
+        " int b;",
+        "+int totally_new_function_body_marker = 99;",
+        "diff --git a/g.c b/g.c",
+        "--- a/g.c",
+        "+++ b/g.c",
+        "@@ -1,2 +1,1 @@",
+        "-int totally_removed_function_body_marker = 99;",
+        " int b;",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.metadata.unresolved_spans.len(), 2);
+
+    let new_span = summary
+        .metadata
+        .unresolved_spans
+        .iter()
+        .find(|s| s.origin == SpanOrigin::New)
+        .expect("new-origin span present");
+    assert_eq!(new_span.file_path, "f.c");
+    assert_eq!(new_span.bucket, Some(Bucket::New));
+    assert!(new_span.charged_points > 0.0);
+    assert_eq!(new_span.charged_points, summary.result.added_points);
+    assert!(!new_span.tokens.is_empty());
+
+    let old_span = summary
+        .metadata
+        .unresolved_spans
+        .iter()
+        .find(|s| s.origin == SpanOrigin::Old)
+        .expect("old-origin span present");
+    assert_eq!(old_span.file_path, "g.c");
+    assert_eq!(old_span.bucket, None);
+    assert!(old_span.charged_points > 0.0);
+    assert_eq!(old_span.charged_points, summary.result.removed_points);
+    assert!(!old_span.tokens.is_empty());
 }
 
 #[test]

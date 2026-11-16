@@ -29,7 +29,16 @@
 //!   `(file_path, block_id, old_index, new_index)` is used instead --
 //!   `block_id`/index order follows the same diff-hunk order a line
 //!   range would, and the final two members make the sort a true total
-//!   order (see `MoveConfidence::Ambiguous`'s doc comment below).
+//!   order (see `MoveConfidence::Ambiguous`'s doc comment below). As of
+//!   the cross-PR move detection work (`CROSS_PR_MOVE_DETECTION_PLAN.md`
+//!   step 2), this key is no longer hardcoded to `LeftoverSpan`'s own
+//!   fields: `detect_moves` is generic over any `MatchSpan`, and each
+//!   implementer supplies its own `sort_key()` -- `LeftoverSpan`'s is
+//!   `(file_path, block_id)`, identical to the key used here before this
+//!   generalization, so the PR-local call site's behavior is unchanged.
+//!   The cross-PR matcher's own span type additionally folds repo/PR
+//!   identity into its `sort_key()` so two different PRs' candidates
+//!   sharing a `file_path` still sort deterministically.
 //! - **Adapted-move residual accounting**: an approximate match's
 //!   *reused* portion (the diff's `Equal` run) scores `bucket_move`
 //!   sized by its own substantive token count; its *residual* portion
@@ -73,6 +82,42 @@ pub(crate) struct LeftoverSpan {
     /// for a later phase to trace a match back to its source location.
     pub block_id: usize,
     pub tokens: Vec<Token>,
+}
+
+/// What `detect_moves` needs from one candidate span, independent of
+/// which phase produced it -- lets the same exact-match/fingerprint/
+/// budgeted-approximate matching logic run over `LeftoverSpan` (the
+/// existing in-PR call site, `collect_leftover_spans`) and, later, over
+/// the cross-PR matcher's own span type (`CROSS_PR_MOVE_DETECTION_PLAN.md`
+/// step 2/3), without either call site's shape leaking into the other.
+pub(crate) trait MatchSpan {
+    /// Deterministic identity used only for step 4's tie-break (see the
+    /// module doc comment's "Tie-break substrate" note) -- never for
+    /// matching itself. Must combine with `(old_idx, new_idx)` to form a
+    /// true total order, since two distinct candidate pairs comparing
+    /// equal here would silently make `MoveConfidence::Ambiguous`
+    /// reachable (it currently is not; see `detect_moves`'s doc comment).
+    type SortKey: Ord;
+
+    fn origin(&self) -> SpanOrigin;
+    fn tokens(&self) -> &[Token];
+    fn sort_key(&self) -> Self::SortKey;
+}
+
+impl MatchSpan for LeftoverSpan {
+    type SortKey = (String, usize);
+
+    fn origin(&self) -> SpanOrigin {
+        self.origin
+    }
+
+    fn tokens(&self) -> &[Token] {
+        &self.tokens
+    }
+
+    fn sort_key(&self) -> (String, usize) {
+        (self.file_path.clone(), self.block_id)
+    }
 }
 
 /// One file's Stage 1 result, keyed by path -- the shape
@@ -337,32 +382,38 @@ struct Candidate {
 /// Run Stage 2 over every span Phase 4 left over. Returns one
 /// `SpanOutcome` per input span, in input order.
 ///
+/// Generic over `S: MatchSpan` so the same exact-match/fingerprint/
+/// budgeted-approximate logic serves both the in-PR call site
+/// (`S = LeftoverSpan`, via `collect_leftover_spans`) and the cross-PR
+/// matcher's own span type -- see the module doc comment's "Tie-break
+/// substrate" note and `MatchSpan`'s own doc comment.
+///
 /// `MoveConfidence::Ambiguous` is never constructed by this
 /// implementation: step 4's tie-break chain --
-/// `(edit_fraction, file_path, block_id, old_index, new_index)` -- is a
-/// true total order (the final two members are unique per span), so two
-/// distinct candidate pairs can never compare equal. The design doc
-/// calls this case out as "shouldn't happen given a total order, but
-/// guard it"; the guard here *is* having a genuinely total order, kept
-/// available in `MoveConfidence` for a future globally-optimal (rather
-/// than greedy) assignment strategy that might need it.
-pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> Vec<SpanOutcome> {
+/// `(edit_fraction, sort_key, old_index, new_index)` -- is a true total
+/// order (the final two members are unique per span), so two distinct
+/// candidate pairs can never compare equal. The design doc calls this
+/// case out as "shouldn't happen given a total order, but guard it";
+/// the guard here *is* having a genuinely total order, kept available
+/// in `MoveConfidence` for a future globally-optimal (rather than
+/// greedy) assignment strategy that might need it.
+pub(crate) fn detect_moves<S: MatchSpan>(spans: &[S], weights: &EffortWeights) -> Vec<SpanOutcome> {
     let n = spans.len();
     let mut outcomes: Vec<Option<SpanOutcome>> = vec![None; n];
     let mut too_small = vec![false; n];
 
     for (i, span) in spans.iter().enumerate() {
-        if is_too_small(&span.tokens, weights) {
+        if is_too_small(span.tokens(), weights) {
             too_small[i] = true;
             outcomes[i] = Some(SpanOutcome::TooSmall);
         }
     }
 
     let eligible_old: Vec<usize> = (0..n)
-        .filter(|&i| !too_small[i] && spans[i].origin == SpanOrigin::Old)
+        .filter(|&i| !too_small[i] && spans[i].origin() == SpanOrigin::Old)
         .collect();
     let eligible_new: Vec<usize> = (0..n)
-        .filter(|&i| !too_small[i] && spans[i].origin == SpanOrigin::New)
+        .filter(|&i| !too_small[i] && spans[i].origin() == SpanOrigin::New)
         .collect();
 
     let mut consumed_old: HashSet<usize> = HashSet::new();
@@ -373,12 +424,12 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
     let mut exact_buckets: HashMap<String, Vec<usize>> = HashMap::new();
     for &i in &eligible_old {
         exact_buckets
-            .entry(exact_match_key(&spans[i].tokens))
+            .entry(exact_match_key(spans[i].tokens()))
             .or_default()
             .push(i);
     }
     for &j in &eligible_new {
-        let key = exact_match_key(&spans[j].tokens);
+        let key = exact_match_key(spans[j].tokens());
         let Some(candidates) = exact_buckets.get_mut(&key) else {
             continue;
         };
@@ -392,8 +443,8 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
         let i = candidates.remove(0);
         consumed_old.insert(i);
         consumed_new.insert(j);
-        let reused =
-            substantive_pairs(&spans[i].tokens).1.len() as f64 / weights.complexity.tokens_per_unit;
+        let reused = substantive_pairs(spans[i].tokens()).1.len() as f64
+            / weights.complexity.tokens_per_unit;
         outcomes[i] = Some(SpanOutcome::Matched {
             other_index: j,
             confidence: MoveConfidence::Exact,
@@ -426,14 +477,14 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
     let mut fingerprint_buckets: BTreeMap<(usize, String), (Vec<usize>, Vec<usize>)> = BTreeMap::new();
     for &i in &remaining_old {
         fingerprint_buckets
-            .entry(bucket_key(&spans[i].tokens))
+            .entry(bucket_key(spans[i].tokens()))
             .or_default()
             .0
             .push(i);
     }
     for &j in &remaining_new {
         fingerprint_buckets
-            .entry(bucket_key(&spans[j].tokens))
+            .entry(bucket_key(spans[j].tokens()))
             .or_default()
             .1
             .push(j);
@@ -451,7 +502,7 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
                     break 'buckets;
                 }
                 budget -= 1;
-                let diff = diff_pair(&spans[i].tokens, &spans[j].tokens);
+                let diff = diff_pair(spans[i].tokens(), spans[j].tokens());
                 if diff.edit_fraction <= weights.move_detect.move_match_threshold {
                     candidates.push(Candidate {
                         old_idx: i,
@@ -475,8 +526,7 @@ pub(crate) fn detect_moves(spans: &[LeftoverSpan], weights: &EffortWeights) -> V
             .edit_fraction
             .partial_cmp(&b.diff.edit_fraction)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| spans[a.old_idx].file_path.cmp(&spans[b.old_idx].file_path))
-            .then_with(|| spans[a.old_idx].block_id.cmp(&spans[b.old_idx].block_id))
+            .then_with(|| spans[a.old_idx].sort_key().cmp(&spans[b.old_idx].sort_key()))
             .then_with(|| a.old_idx.cmp(&b.old_idx))
             .then_with(|| a.new_idx.cmp(&b.new_idx))
     });
@@ -838,5 +888,68 @@ mod tests {
             start.elapsed() < std::time::Duration::from_secs(30),
             "move detection took too long on a large repetitive bucket"
         );
+    }
+
+    // A minimal, independent `MatchSpan` implementor -- stands in for
+    // the cross-PR matcher's own span type (`CROSS_PR_MOVE_DETECTION_PLAN.md`
+    // step 3), folding a repo/PR identity into `sort_key()` that
+    // `LeftoverSpan` has no notion of. Exists only to prove `detect_moves`
+    // is genuinely generic, not just that `LeftoverSpan` still compiles.
+    struct FakeCrossPrSpan {
+        origin: SpanOrigin,
+        repo: &'static str,
+        pr_id: u64,
+        file_path: &'static str,
+        tokens: Vec<Token>,
+    }
+
+    impl MatchSpan for FakeCrossPrSpan {
+        type SortKey = (String, u64, String);
+
+        fn origin(&self) -> SpanOrigin {
+            self.origin
+        }
+
+        fn tokens(&self) -> &[Token] {
+            &self.tokens
+        }
+
+        fn sort_key(&self) -> Self::SortKey {
+            (self.repo.to_string(), self.pr_id, self.file_path.to_string())
+        }
+    }
+
+    #[test]
+    fn detect_moves_is_generic_over_non_leftover_span_types() {
+        let spans = vec![
+            FakeCrossPrSpan {
+                origin: SpanOrigin::Old,
+                repo: "repo-a",
+                pr_id: 100,
+                file_path: "a.c",
+                tokens: tokens(&FN_WORDS),
+            },
+            FakeCrossPrSpan {
+                origin: SpanOrigin::New,
+                repo: "repo-b",
+                pr_id: 200,
+                file_path: "b.c",
+                tokens: tokens(&FN_WORDS),
+            },
+        ];
+        let outcomes = detect_moves(&spans, &EffortWeights::default());
+
+        let SpanOutcome::Matched {
+            other_index,
+            confidence,
+            edit_fraction,
+            ..
+        } = &outcomes[0]
+        else {
+            panic!("expected old span to match, got {:?}", outcomes[0]);
+        };
+        assert_eq!(*other_index, 1);
+        assert_eq!(*confidence, MoveConfidence::Exact);
+        assert_eq!(*edit_fraction, 0.0);
     }
 }

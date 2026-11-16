@@ -32,6 +32,8 @@
 //! `lang_for_path` and to this module's `tokenize` dispatcher below --
 //! no existing language's file needs to change.
 
+use serde::{Deserialize, Serialize};
+
 mod c_family;
 mod common;
 mod other;
@@ -69,7 +71,7 @@ pub(crate) fn lang_for_path(path: &str) -> Lang {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum TokenKind {
     Identifier,
     Keyword,
@@ -82,7 +84,7 @@ pub(crate) enum TokenKind {
     Structural,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Token {
     pub text: String,
     pub kind: TokenKind,

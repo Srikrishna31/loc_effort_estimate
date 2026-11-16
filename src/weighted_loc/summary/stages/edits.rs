@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::{
     Bucket, CategoryTotals, ChangeEvidence, ComplexityStyleTable, EffortWeights, LeftoverSpan,
     MovePairing, ReplaceBlock, ScoredFileBlock, ScoringAccumulator, SpanOrigin, SpanOutcome, Token,
-    lang_for_path, score_complexity, substantive_count,
+    UnresolvedSpan, lang_for_path, score_complexity, substantive_count,
 };
 
 /// Step A: mixed (in-place edit) blocks -- Stage 1 already produced a
@@ -131,6 +131,7 @@ pub(crate) fn score_pure_block_spans(
                         &mut acc.totals.by_category,
                         &mut acc.totals.block_added_points,
                         &mut acc.totals.evidence,
+                        &mut acc.totals.unresolved_spans,
                     );
                     continue;
                 }
@@ -239,6 +240,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
                     &mut acc.totals.evidence,
+                    &mut acc.totals.unresolved_spans,
                 );
             }
             SpanOutcome::MatchingLimited => {
@@ -253,6 +255,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
                     &mut acc.totals.evidence,
+                    &mut acc.totals.unresolved_spans,
                 );
             }
         }
@@ -273,7 +276,7 @@ pub(crate) fn score_pure_block_spans(
 /// standalone rollup, and (Option A) it never feeds `block_added_points`
 /// either, so this content routes 0.0 to Production/Test just as it
 /// already contributes 0.0 to Added Points.
-// The 5 trailing `&mut` outputs are individual `ScoringAccumulator`
+// The 6 trailing `&mut` outputs are individual `ScoringAccumulator`
 // fields rather than the whole accumulator, keeping this leaf scorer's
 // effect on each field explicit at its one call site -- not accidental
 // parameter bloat.
@@ -288,6 +291,7 @@ fn score_unmatched_pure_span(
     by_category: &mut HashMap<Bucket, CategoryTotals>,
     block_added_points: &mut HashMap<usize, f64>,
     evidence: &mut Vec<ChangeEvidence>,
+    unresolved_spans: &mut Vec<UnresolvedSpan>,
 ) {
     let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
     let lang = lang_for_path(&block.file_path);
@@ -320,6 +324,14 @@ fn score_unmatched_pure_span(
                 complexity_multiplier: complexity.multiplier,
                 move_pairing: None,
             });
+            unresolved_spans.push(UnresolvedSpan {
+                file_path: block.file_path.clone(),
+                line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+                origin: SpanOrigin::New,
+                tokens: span.tokens.clone(),
+                charged_points: points,
+                bucket: Some(Bucket::New),
+            });
         }
         SpanOrigin::Old => {
             let complexity = score_complexity(
@@ -330,8 +342,17 @@ fn score_unmatched_pure_span(
                 block.needs_context,
                 weights,
             );
-            *removed_points +=
+            let points =
                 size_units * weights.content.removed_content_weight * complexity.multiplier;
+            *removed_points += points;
+            unresolved_spans.push(UnresolvedSpan {
+                file_path: block.file_path.clone(),
+                line_range: (u64::from(block.old_range.0), u64::from(block.old_range.1)),
+                origin: SpanOrigin::Old,
+                tokens: span.tokens.clone(),
+                charged_points: points,
+                bucket: None,
+            });
         }
     }
 }

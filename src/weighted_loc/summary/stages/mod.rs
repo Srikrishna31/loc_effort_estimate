@@ -14,9 +14,9 @@ pub(super) use super::super::{
     CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts,
     FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawCounts,
     ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction,
-    classify_span, collect_leftover_spans, content_factor, detect_moves, diff_tag_occurrences,
-    lang_for_path, parse_replace_blocks, resolve_relocated, score_block, score_complexity,
-    tokenize,
+    UnresolvedSpan, classify_span, collect_leftover_spans, content_factor, detect_moves,
+    diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
+    score_complexity, tokenize,
 };
 pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
 pub(super) use crate::filters::ExcludeMatcher;
@@ -183,6 +183,11 @@ pub(super) struct ScoreTotals {
     pub(super) added_points: f64,
     pub(super) removed_points: f64,
     pub(super) block_added_points: HashMap<usize, f64>,
+    /// Step B's never-matched/too-small/matching-limited spans, plus any
+    /// pure span matched only to a mixed block's leftover -- see
+    /// `UnresolvedSpan`'s own doc comment. Folded straight into
+    /// `ScoringMetadata.unresolved_spans`.
+    pub(super) unresolved_spans: Vec<UnresolvedSpan>,
 }
 
 /// Content-type/traceability rollup Steps C/D/D2 accumulate into --

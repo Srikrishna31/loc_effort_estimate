@@ -7,6 +7,14 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+// `types` is otherwise a "Phase 1, no scoring behavior" module (see the
+// module doc) with no deps on its sibling modules; `UnresolvedSpan` is
+// the one deliberate exception, since `ScoringMetadata` -- defined here
+// -- must carry it as part of the cached-summary output contract (see
+// `UnresolvedSpan`'s own doc comment for why it has to survive a cache
+// round-trip).
+use super::move_detect::UnresolvedSpan;
+
 /// Stage 1 discrete bucket weights, keyed by `edit_fraction`, plus the
 /// `threshold_*` boundaries separating them. See
 /// `WEIGHTED_LOC_PLAN_UPDATED.md`'s "Discrete bucket weights" table for the
@@ -917,6 +925,20 @@ pub(crate) struct ScoringMetadata {
     /// budget exceeded for 3 files") -- must surface here, not just in
     /// logs, whenever scoring was less than fully exhaustive.
     pub limitations: Vec<String>,
+    /// Every pure-block leftover span this PR's own Stage 2 could not
+    /// resolve to an in-PR move partner -- retained so a later, global
+    /// cross-PR pass can attempt to pair it against another PR's own
+    /// unresolved spans instead of it silently vanishing once this PR's
+    /// own scoring is done. See `UnresolvedSpan`'s doc comment for the
+    /// full rationale, including why this is cached rather than
+    /// recomputed. `#[serde(default)]` so an existing cache entry from
+    /// before this field existed still deserializes (as `Vec::new()`,
+    /// meaning "not yet available for cross-PR matching", not "PR had no
+    /// unresolved content" -- a cache written before Step 1 landed will
+    /// need one more fetch/rescore before its PR takes part in any
+    /// cross-PR match).
+    #[serde(default)]
+    pub unresolved_spans: Vec<UnresolvedSpan>,
 }
 
 /// Full scoring result for one PR's diff -- field names are illustrative

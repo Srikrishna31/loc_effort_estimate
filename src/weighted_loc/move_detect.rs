@@ -41,17 +41,18 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use similar::{capture_diff_slices, Algorithm, DiffOp};
 
 use super::{
-    BlockScore, ChangeUnit, EffortWeights, LeftoverIndexes, MoveConfidence, ScoredBlock, Token,
-    TokenId, TokenKind, bucket_for_edit_fraction,
+    BlockScore, Bucket, ChangeUnit, EffortWeights, LeftoverIndexes, MoveConfidence, ScoredBlock,
+    Token, TokenId, TokenKind, bucket_for_edit_fraction,
 };
 
 /// Which side of a `ScoredBlock`'s Stage 1 diff a `LeftoverSpan` came
 /// from. A valid move match is always `Old` paired with `New` -- two
 /// spans from the same side never match each other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SpanOrigin {
     Old,
     New,
@@ -112,6 +113,49 @@ pub(crate) enum SpanOutcome {
     /// `WeightedLocSummary.limitations`, not just drop silently to
     /// `Unmatched`.
     MatchingLimited,
+}
+
+/// A `LeftoverSpan` this PR's own Stage 2 could not pair with an in-PR
+/// move partner (`SpanOutcome::TooSmall`/`Unmatched`/`MatchingLimited`),
+/// or that matched only a *mixed* block's leftover (priced once already
+/// via that mixed block, per `summary.rs`'s doc -- so this pure side
+/// still counts as unresolved for move-matching purposes). Retained past
+/// `score_unmatched_pure_span`'s own scoring (`summary/stages/edits.rs`)
+/// so a later, PR-external pass -- the cross-PR move detector,
+/// `CROSS_PR_MOVE_DETECTION_PLAN.md` -- can attempt to pair it against
+/// another PR's own unresolved spans, instead of that information simply
+/// disappearing once this PR's own scoring is done.
+///
+/// Always populated, not gated behind `--cross-pr-move-detect`: cheap
+/// relative to the scoring it rides along with, and it must already be
+/// present in a *cached* `WeightedLocSummary` for the cross-PR pass to
+/// use on a cache-hit run, not only on a freshly-scored one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UnresolvedSpan {
+    pub file_path: String,
+    /// New-side line range for `SpanOrigin::New`, old-side for
+    /// `SpanOrigin::Old` -- whichever side `tokens` actually came from,
+    /// mirroring `ChangeEvidence::line_range`'s own convention.
+    pub line_range: (u64, u64),
+    pub origin: SpanOrigin,
+    /// Same substantive-token substrate Stage 2's own matching runs
+    /// over (see this module's doc comment) -- so a later cross-PR pass
+    /// can re-run the identical fingerprint/diff machinery, not a
+    /// weaker approximation of it.
+    pub tokens: Vec<Token>,
+    /// Points this span already contributed under ordinary (non-move)
+    /// scoring: `added_points` (and `by_category[Bucket::New]`, see
+    /// `bucket`) for `SpanOrigin::New`, `removed_points` alone for
+    /// `SpanOrigin::Old`. A correction pass must subtract exactly this
+    /// much from exactly those totals before adding the `Bucket::Move`
+    /// replacement its own match produces.
+    pub charged_points: f64,
+    /// `Some(Bucket::New)` for `SpanOrigin::New` (the only bucket
+    /// `score_unmatched_pure_span` ever assigns a pure span); `None` for
+    /// `SpanOrigin::Old` -- there is no `Bucket::Removed` and no
+    /// `by_category` entry to undo for independently-removed content,
+    /// per `types.rs`'s `ScoringResult` doc.
+    pub bucket: Option<Bucket>,
 }
 
 /// Whether `token` counts toward a span's size/distinctness/matching --

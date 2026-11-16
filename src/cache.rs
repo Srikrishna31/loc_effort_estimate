@@ -244,6 +244,7 @@ mod tests {
                 completeness: InputCompleteness::default(),
                 excluded_counts: ExcludedCounts::default(),
                 limitations: Vec::new(),
+                unresolved_spans: Vec::new(),
             },
         }
     }

@@ -50,7 +50,8 @@ pub(crate) use edit_score::{
 };
 
 pub(crate) use move_detect::{
-    LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome, collect_leftover_spans, detect_moves,
+    LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome, UnresolvedSpan,
+    collect_leftover_spans, detect_moves,
 };
 
 pub(crate) use complexity::{ComplexityStyleTable, score_complexity};

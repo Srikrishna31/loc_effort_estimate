@@ -257,6 +257,7 @@ pub(crate) fn score_pr_diff(
             completeness,
             excluded_counts,
             limitations,
+            unresolved_spans: acc.totals.unresolved_spans,
         },
     })
 }
@@ -287,6 +288,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
             completeness: input.completeness.clone(),
             excluded_counts: ExcludedCounts::default(),
             limitations: Vec::new(),
+            unresolved_spans: Vec::new(),
         },
     }
 }

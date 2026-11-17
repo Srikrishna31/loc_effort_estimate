@@ -225,6 +225,110 @@ impl CrossPrMoveDetectParams {
     }
 }
 
+/// Copy-from-untouched-code detection parameters
+/// (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`) -- the follow-on
+/// feature to `CrossPrMoveDetectParams` above, matching a PR's `New`-side
+/// unresolved spans (above `copy_detect_min_tokens`) against a
+/// shingled/MinHashed/LSH-banded index of the *whole repo tree* at scan
+/// time (`RepoTreeIndex`, built once per `(workspace, repo, commit)`),
+/// rather than against other PRs' leftover spans. A separate struct from
+/// `CrossPrMoveDetectParams` per that plan's decision B: a dedicated
+/// near-duplicate index, independently tunable from the cross-PR-move
+/// matcher's own thresholds. Only consulted when `--copy-detect` is
+/// passed; an absent config section/CLI flag means the tree-index build
+/// and matching pass never run at all, independent of these defaults --
+/// same opt-in spirit as `cross_pr_move`.
+#[derive(Debug, Clone)]
+pub struct CopyDetectParams {
+    /// Token-count width of each shingle fed into MinHash -- the
+    /// substrate is the same per-language `tokenize` module `move_detect.rs`
+    /// already uses, not a separate tokenizer.
+    pub copy_detect_shingle_size: usize,
+    /// Number of MinHash permutations (signature length) per shingled
+    /// span/file. Must equal `copy_detect_lsh_bands *
+    /// copy_detect_lsh_rows` (enforced by `validate`) -- the LSH banding
+    /// step partitions the full signature with no leftover or overlap.
+    pub copy_detect_minhash_count: usize,
+    /// Number of LSH bands the MinHash signature is partitioned into.
+    pub copy_detect_lsh_bands: usize,
+    /// Number of signature rows per LSH band.
+    pub copy_detect_lsh_rows: usize,
+    /// Minimum substantive token count for a `New`-origin unresolved
+    /// span to be evaluated for copy-detection at all -- deliberately
+    /// higher than `cross_pr_move_min_tokens`: whole-tree-scale candidate
+    /// volume makes small spans both noisier and costlier to evaluate.
+    pub copy_detect_min_tokens: usize,
+    /// Minimum Jaccard similarity estimate for a span/file candidate
+    /// pair to be accepted as a copy -- deliberately stricter than
+    /// `cross_pr_move_match_threshold`, same reasoning as
+    /// `copy_detect_min_tokens`.
+    pub copy_detect_match_threshold: f64,
+    /// Hard cap on the number of files indexed per repo tree
+    /// (sub-decision E's cost ceiling) -- a repo whose tree exceeds this
+    /// is skipped for copy-detection and logged as a documented
+    /// limitation (`ScoringMetadata.limitations`), not a run failure.
+    /// Provisional value pending empirical tuning, same caveat as
+    /// `move_candidate_budget`.
+    pub copy_detect_max_tree_files: u64,
+}
+
+impl Default for CopyDetectParams {
+    fn default() -> Self {
+        CopyDetectParams {
+            copy_detect_shingle_size: 8,
+            copy_detect_minhash_count: 128,
+            copy_detect_lsh_bands: 32,
+            copy_detect_lsh_rows: 4,
+            copy_detect_min_tokens: 40,
+            copy_detect_match_threshold: 0.5,
+            copy_detect_max_tree_files: 20_000,
+        }
+    }
+}
+
+impl CopyDetectParams {
+    /// Mirrors `CrossPrMoveDetectParams::validate`'s shape for the
+    /// threshold/budget fields, plus the LSH banding cross-field
+    /// invariant the plan doc's sub-decision C flagged as needing
+    /// verification rather than being assumed correct from a table.
+    fn validate(&self) -> Result<(), String> {
+        if !self.copy_detect_match_threshold.is_finite()
+            || !(0.0..=1.0).contains(&self.copy_detect_match_threshold)
+        {
+            return Err(format!(
+                "copy_detect_match_threshold: must be finite and in [0, 1], got {}",
+                self.copy_detect_match_threshold
+            ));
+        }
+        if self.copy_detect_shingle_size == 0 {
+            return Err("copy_detect_shingle_size: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_minhash_count == 0 {
+            return Err("copy_detect_minhash_count: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_lsh_bands == 0 || self.copy_detect_lsh_rows == 0 {
+            return Err(format!(
+                "copy_detect_lsh_bands and copy_detect_lsh_rows must both be > 0, got {} / {}",
+                self.copy_detect_lsh_bands, self.copy_detect_lsh_rows
+            ));
+        }
+        if self.copy_detect_lsh_bands * self.copy_detect_lsh_rows != self.copy_detect_minhash_count
+        {
+            return Err(format!(
+                "copy_detect_lsh_bands * copy_detect_lsh_rows must equal copy_detect_minhash_count, got {} * {} = {} != {}",
+                self.copy_detect_lsh_bands,
+                self.copy_detect_lsh_rows,
+                self.copy_detect_lsh_bands * self.copy_detect_lsh_rows,
+                self.copy_detect_minhash_count
+            ));
+        }
+        if self.copy_detect_max_tree_files == 0 {
+            return Err("copy_detect_max_tree_files: must be > 0, got 0".to_string());
+        }
+        Ok(())
+    }
+}
+
 /// Stage 3 (Phase 6) complexity multiplier, applied on top of a
 /// `ChangeUnit`'s bucket weight.
 #[derive(Debug, Clone)]
@@ -384,6 +488,11 @@ pub struct EffortWeights {
     /// -- an absent config section/CLI flag means `cross_pr_move.rs`'s
     /// matching pass never runs at all, independent of these defaults.
     pub cross_pr_move: CrossPrMoveDetectParams,
+    /// Copy-from-untouched-code detection knobs
+    /// (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`); only consulted
+    /// when `--copy-detect` is passed (`cli.rs`) -- same opt-in spirit
+    /// as `cross_pr_move` above.
+    pub copy_detect: CopyDetectParams,
     pub complexity: ComplexityWeights,
     pub content: ContentFactors,
     pub traceability: TraceabilityConfig,
@@ -402,6 +511,7 @@ impl EffortWeights {
         self.buckets.validate()?;
         self.move_detect.validate()?;
         self.cross_pr_move.validate()?;
+        self.copy_detect.validate()?;
         self.complexity.validate()?;
         self.content.validate()?;
         self.traceability.validate()?;
@@ -557,6 +667,76 @@ impl CrossPrMoveDetectParamsOverride {
     }
 }
 
+/// Partial override of `CopyDetectParams`, every field `Option<T>`.
+/// Mirrors `CopyDetectParams`'s own field set exactly; the LSH banding
+/// cross-field invariant (`bands * rows == minhash_count`) is checked on
+/// the merged result (`CopyDetectParams::validate`), not here -- same
+/// convention as `BucketWeightsOverride`'s threshold ordering check.
+#[derive(Debug, Clone, Default)]
+pub struct CopyDetectParamsOverride {
+    pub copy_detect_shingle_size: Option<usize>,
+    pub copy_detect_minhash_count: Option<usize>,
+    pub copy_detect_lsh_bands: Option<usize>,
+    pub copy_detect_lsh_rows: Option<usize>,
+    pub copy_detect_min_tokens: Option<usize>,
+    pub copy_detect_match_threshold: Option<f64>,
+    pub copy_detect_max_tree_files: Option<u64>,
+}
+
+impl CopyDetectParamsOverride {
+    fn validate(&self) -> Result<(), String> {
+        if let Some(value) = self.copy_detect_match_threshold
+            && (!value.is_finite() || !(0.0..=1.0).contains(&value))
+        {
+            return Err(format!(
+                "copy_detect_match_threshold: must be finite and in [0, 1], got {value}"
+            ));
+        }
+        if self.copy_detect_shingle_size == Some(0) {
+            return Err("copy_detect_shingle_size: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_minhash_count == Some(0) {
+            return Err("copy_detect_minhash_count: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_lsh_bands == Some(0) {
+            return Err("copy_detect_lsh_bands: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_lsh_rows == Some(0) {
+            return Err("copy_detect_lsh_rows: must be > 0, got 0".to_string());
+        }
+        if self.copy_detect_max_tree_files == Some(0) {
+            return Err("copy_detect_max_tree_files: must be > 0, got 0".to_string());
+        }
+        Ok(())
+    }
+
+    fn apply_to(self, base: CopyDetectParams) -> CopyDetectParams {
+        CopyDetectParams {
+            copy_detect_shingle_size: self
+                .copy_detect_shingle_size
+                .unwrap_or(base.copy_detect_shingle_size),
+            copy_detect_minhash_count: self
+                .copy_detect_minhash_count
+                .unwrap_or(base.copy_detect_minhash_count),
+            copy_detect_lsh_bands: self
+                .copy_detect_lsh_bands
+                .unwrap_or(base.copy_detect_lsh_bands),
+            copy_detect_lsh_rows: self
+                .copy_detect_lsh_rows
+                .unwrap_or(base.copy_detect_lsh_rows),
+            copy_detect_min_tokens: self
+                .copy_detect_min_tokens
+                .unwrap_or(base.copy_detect_min_tokens),
+            copy_detect_match_threshold: self
+                .copy_detect_match_threshold
+                .unwrap_or(base.copy_detect_match_threshold),
+            copy_detect_max_tree_files: self
+                .copy_detect_max_tree_files
+                .unwrap_or(base.copy_detect_max_tree_files),
+        }
+    }
+}
+
 /// Partial override of `ComplexityWeights`, every field `Option<T>`.
 #[derive(Debug, Clone, Default)]
 pub struct ComplexityWeightsOverride {
@@ -694,12 +874,13 @@ pub struct EffortWeightsOverride {
     pub buckets: BucketWeightsOverride,
     pub move_detect: MoveDetectParamsOverride,
     pub cross_pr_move: CrossPrMoveDetectParamsOverride,
+    pub copy_detect: CopyDetectParamsOverride,
     pub complexity: ComplexityWeightsOverride,
     pub content: ContentFactorsOverride,
     pub traceability: TraceabilityConfigOverride,
 }
 
-/// Flat wire-format mirror of `EffortWeightsOverride`'s 32 fields -- see
+/// Flat wire-format mirror of `EffortWeightsOverride`'s 39 fields -- see
 /// `EffortWeightsOverride`'s doc for why this stays flat instead of using
 /// `#[serde(flatten)]` directly on the public, grouped type.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -743,6 +924,20 @@ struct RawEffortWeightsOverride {
     cross_pr_move_candidate_budget: Option<u64>,
     #[serde(default)]
     cross_pr_move_max_days: Option<i64>,
+    #[serde(default)]
+    copy_detect_shingle_size: Option<usize>,
+    #[serde(default)]
+    copy_detect_minhash_count: Option<usize>,
+    #[serde(default)]
+    copy_detect_lsh_bands: Option<usize>,
+    #[serde(default)]
+    copy_detect_lsh_rows: Option<usize>,
+    #[serde(default)]
+    copy_detect_min_tokens: Option<usize>,
+    #[serde(default)]
+    copy_detect_match_threshold: Option<f64>,
+    #[serde(default)]
+    copy_detect_max_tree_files: Option<u64>,
     #[serde(default)]
     complexity_plain: Option<f64>,
     #[serde(default)]
@@ -799,6 +994,15 @@ impl From<RawEffortWeightsOverride> for EffortWeightsOverride {
                 cross_pr_move_candidate_budget: raw.cross_pr_move_candidate_budget,
                 cross_pr_move_max_days: raw.cross_pr_move_max_days,
             },
+            copy_detect: CopyDetectParamsOverride {
+                copy_detect_shingle_size: raw.copy_detect_shingle_size,
+                copy_detect_minhash_count: raw.copy_detect_minhash_count,
+                copy_detect_lsh_bands: raw.copy_detect_lsh_bands,
+                copy_detect_lsh_rows: raw.copy_detect_lsh_rows,
+                copy_detect_min_tokens: raw.copy_detect_min_tokens,
+                copy_detect_match_threshold: raw.copy_detect_match_threshold,
+                copy_detect_max_tree_files: raw.copy_detect_max_tree_files,
+            },
             complexity: ComplexityWeightsOverride {
                 complexity_plain: raw.complexity_plain,
                 complexity_branch: raw.complexity_branch,
@@ -841,6 +1045,7 @@ impl EffortWeightsOverride {
         self.buckets.validate()?;
         self.move_detect.validate()?;
         self.cross_pr_move.validate()?;
+        self.copy_detect.validate()?;
         self.complexity.validate()?;
         self.content.validate()?;
         self.traceability.validate()?;
@@ -854,6 +1059,7 @@ impl EffortWeightsOverride {
             buckets: self.buckets.apply_to(base.buckets),
             move_detect: self.move_detect.apply_to(base.move_detect),
             cross_pr_move: self.cross_pr_move.apply_to(base.cross_pr_move),
+            copy_detect: self.copy_detect.apply_to(base.copy_detect),
             complexity: self.complexity.apply_to(base.complexity),
             content: self.content.apply_to(base.content),
             traceability: self.traceability.apply_to(base.traceability),
@@ -1263,6 +1469,84 @@ mod tests {
             ..EffortWeights::default()
         };
         weights.validate().unwrap();
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_copy_detect_match_threshold() {
+        let weights = EffortWeights {
+            copy_detect: CopyDetectParams {
+                copy_detect_match_threshold: 1.5,
+                ..CopyDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        let err = weights.validate().unwrap_err();
+        assert!(err.contains("copy_detect_match_threshold"));
+    }
+
+    #[test]
+    fn validate_rejects_zero_copy_detect_max_tree_files() {
+        let weights = EffortWeights {
+            copy_detect: CopyDetectParams {
+                copy_detect_max_tree_files: 0,
+                ..CopyDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        let err = weights.validate().unwrap_err();
+        assert!(err.contains("copy_detect_max_tree_files"));
+    }
+
+    #[test]
+    fn validate_rejects_lsh_bands_rows_mismatched_with_minhash_count() {
+        let weights = EffortWeights {
+            copy_detect: CopyDetectParams {
+                copy_detect_lsh_bands: 10,
+                copy_detect_lsh_rows: 10,
+                ..CopyDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        let err = weights.validate().unwrap_err();
+        assert!(err.contains("copy_detect_lsh_bands"));
+        assert!(err.contains("copy_detect_minhash_count"));
+    }
+
+    #[test]
+    fn validate_accepts_default_copy_detect_lsh_banding() {
+        EffortWeights::default().validate().unwrap();
+    }
+
+    #[test]
+    fn copy_detect_override_apply_to_overrides_only_set_fields() {
+        let over = EffortWeightsOverride {
+            copy_detect: CopyDetectParamsOverride {
+                copy_detect_max_tree_files: Some(5_000),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let merged = over.apply_to(EffortWeights::default());
+        assert_eq!(merged.copy_detect.copy_detect_max_tree_files, 5_000);
+        assert_eq!(
+            merged.copy_detect.copy_detect_match_threshold,
+            EffortWeights::default()
+                .copy_detect
+                .copy_detect_match_threshold
+        );
+    }
+
+    #[test]
+    fn copy_detect_override_validate_rejects_out_of_range_set_field() {
+        let over = EffortWeightsOverride {
+            copy_detect: CopyDetectParamsOverride {
+                copy_detect_match_threshold: Some(2.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let err = over.validate().unwrap_err();
+        assert!(err.contains("copy_detect_match_threshold"));
     }
 
     #[test]

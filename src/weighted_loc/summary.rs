@@ -319,6 +319,7 @@ pub(crate) fn hash_weights(weights: &EffortWeights) -> u64 {
         weights.buckets.threshold_medium_high,
         weights.move_detect.move_match_threshold,
         weights.cross_pr_move.cross_pr_move_match_threshold,
+        weights.copy_detect.copy_detect_match_threshold,
         weights.complexity.complexity_plain,
         weights.complexity.complexity_branch,
         weights.complexity.complexity_nested,
@@ -356,6 +357,21 @@ pub(crate) fn hash_weights(weights: &EffortWeights) -> u64 {
     weights
         .cross_pr_move
         .cross_pr_move_max_days
+        .hash(&mut hasher);
+    weights
+        .copy_detect
+        .copy_detect_shingle_size
+        .hash(&mut hasher);
+    weights
+        .copy_detect
+        .copy_detect_minhash_count
+        .hash(&mut hasher);
+    weights.copy_detect.copy_detect_lsh_bands.hash(&mut hasher);
+    weights.copy_detect.copy_detect_lsh_rows.hash(&mut hasher);
+    weights.copy_detect.copy_detect_min_tokens.hash(&mut hasher);
+    weights
+        .copy_detect
+        .copy_detect_max_tree_files
         .hash(&mut hasher);
     weights
         .traceability

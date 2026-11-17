@@ -248,6 +248,10 @@ fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
     // a.c deletion and the b.c insertion -- see `types.rs`'s
     // `moved_lines`/`pr_touched_lines` doc.
     assert_eq!(summary.metadata.moved_lines, 1);
+    assert_eq!(
+        summary.metadata.moved_lines_cross_pr, 0,
+        "Stage 2's in-PR match must never attribute to the cross-PR pass"
+    );
     assert_eq!(summary.metadata.pr_touched_lines, 2);
 }
 

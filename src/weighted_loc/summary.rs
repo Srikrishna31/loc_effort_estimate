@@ -252,6 +252,11 @@ pub(crate) fn score_pr_diff(
         metadata: ScoringMetadata {
             raw_counts,
             moved_lines: acc.diag.moved_lines,
+            // In-PR (Stage 2) scoring never attributes any of its own
+            // moved_lines to the cross-PR pass -- only
+            // `apply_cross_pr_corrections` does that, after this summary
+            // already exists (see `cross_pr_move.rs`).
+            moved_lines_cross_pr: 0,
             pr_touched_lines: acc.diag.pr_touched_lines,
             baseline_scope,
             completeness,
@@ -283,6 +288,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
         metadata: ScoringMetadata {
             raw_counts: RawCounts::default(),
             moved_lines: 0,
+            moved_lines_cross_pr: 0,
             pr_touched_lines: 0,
             baseline_scope: BaselineScope::default(),
             completeness: input.completeness.clone(),

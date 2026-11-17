@@ -1078,6 +1078,18 @@ pub(crate) struct ScoringMetadata {
     /// field is to show "high volume, low cost" side by side with it.
     #[serde(default)]
     pub moved_lines: u64,
+    /// The subset of `moved_lines` that came from the global cross-PR
+    /// pass (`cross_pr_move.rs`'s `apply_cross_pr_corrections`), same-repo
+    /// or cross-repo -- never incremented by Stage 2's in-PR matching.
+    /// `moved_lines - moved_lines_cross_pr` is this PR's in-PR-only moved
+    /// volume (not stored separately, to avoid a redundant invariant).
+    /// Always `0` when `--cross-pr-move-detect` is off, matching that
+    /// flag's zero-default-behavior-change requirement. `#[serde(default)]`
+    /// so a cache entry written before this field existed deserializes as
+    /// `0`, i.e. "no cross-PR correction was ever applied" -- correct,
+    /// since cross-PR summaries are never cached (see `cache.rs`).
+    #[serde(default)]
+    pub moved_lines_cross_pr: u64,
     /// Total raw (unweighted) line volume this PR touched -- every
     /// scored block's old+new line counts, plus every successfully
     /// snapshotted pure rename's whole-file line count (same scope

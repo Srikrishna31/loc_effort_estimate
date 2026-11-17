@@ -360,7 +360,9 @@ fn correct_new_side(
     } else {
         span_lines
     };
-    summary.metadata.moved_lines += reused_lines.round() as u64;
+    let reused_lines_rounded = reused_lines.round() as u64;
+    summary.metadata.moved_lines += reused_lines_rounded;
+    summary.metadata.moved_lines_cross_pr += reused_lines_rounded;
 
     if let Some(residual) = residual {
         let residual_bucket = residual.score.category.unwrap_or(Bucket::Low);
@@ -479,6 +481,7 @@ mod tests {
             metadata: ScoringMetadata {
                 raw_counts: RawCounts::default(),
                 moved_lines: 0,
+                moved_lines_cross_pr: 0,
                 pr_touched_lines: 0,
                 baseline_scope: BaselineScope::default(),
                 completeness: InputCompleteness::default(),
@@ -647,6 +650,11 @@ mod tests {
                 .any(|e| e.bucket == Bucket::Move && e.move_pairing.is_some())
         );
         assert!(new_summary.metadata.moved_lines > 0);
+        assert_eq!(
+            new_summary.metadata.moved_lines_cross_pr,
+            new_summary.metadata.moved_lines,
+            "every moved line here came from the cross-PR pass, not Stage 2"
+        );
 
         let pairing = new_summary
             .provenance

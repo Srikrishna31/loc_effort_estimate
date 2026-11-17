@@ -388,6 +388,13 @@ pub struct WeightedLocBreakdown {
     /// Move" figure; renderers must treat `pr_touched_lines == 0` (a
     /// genuinely empty diff) as 0%, never divide by it.
     pub moved_lines: u64,
+    /// The subset of `moved_lines` the global cross-PR pass found
+    /// (same-repo or cross-repo), mirroring
+    /// `weighted_loc::types::ScoringMetadata::moved_lines_cross_pr` --
+    /// `moved_lines - moved_lines_cross_pr` is this row's in-PR-only
+    /// moved volume (not stored separately). Always `0` when
+    /// `--cross-pr-move-detect` was not passed for this run.
+    pub moved_lines_cross_pr: u64,
     pub pr_touched_lines: u64,
 }
 

@@ -239,6 +239,7 @@ mod tests {
             metadata: ScoringMetadata {
                 raw_counts: RawCounts::default(),
                 moved_lines: 0,
+                moved_lines_cross_pr: 0,
                 pr_touched_lines: 0,
                 baseline_scope: BaselineScope::default(),
                 completeness: InputCompleteness::default(),

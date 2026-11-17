@@ -107,6 +107,7 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.artifact.doc_points += b.artifact.doc_points;
         total.artifact.traceability_points += b.artifact.traceability_points;
         total.moved_lines += b.moved_lines;
+        total.moved_lines_cross_pr += b.moved_lines_cross_pr;
         total.pr_touched_lines += b.pr_touched_lines;
     }
     total

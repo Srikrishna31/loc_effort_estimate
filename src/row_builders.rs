@@ -43,6 +43,7 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
             traceability_points: summary.result.by_artifact.traceability,
         },
         moved_lines: summary.metadata.moved_lines,
+        moved_lines_cross_pr: summary.metadata.moved_lines_cross_pr,
         pr_touched_lines: summary.metadata.pr_touched_lines,
     }
 }

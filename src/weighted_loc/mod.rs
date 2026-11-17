@@ -22,6 +22,7 @@
 //! `similar`'s internals).
 mod classify;
 mod complexity;
+mod copy_detect;
 mod cross_pr_move;
 mod diff_blocks;
 mod edit_score;

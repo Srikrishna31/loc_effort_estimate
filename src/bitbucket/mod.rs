@@ -11,7 +11,7 @@ use reqwest::StatusCode;
 use reqwest::blocking::Client;
 use std::time::Duration;
 
-pub use prs::DiffstatFile;
+pub use prs::{DiffstatFile, TreeEntryKind};
 
 pub const API_ROOT: &str = "https://api.bitbucket.org/2.0";
 pub const PAGELEN: u32 = 50;

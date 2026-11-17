@@ -177,6 +177,90 @@ impl BitbucketClient {
             }
         }
     }
+
+    /// List the direct (non-recursive) children of `path` in `repo`'s
+    /// tree at `commit` -- the directory-listing form of the same `GET
+    /// /repositories/{ws}/{repo}/src/{commit}/{path}` endpoint
+    /// `fetch_file_content_at` uses for file content; Bitbucket picks
+    /// which form to serve based on whether `path` resolves to a file or
+    /// a directory. For `COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`'s
+    /// tree-walk (`weighted_loc::copy_detect`). Recursing into
+    /// subdirectories is deliberately the caller's job, not this
+    /// endpoint's own `max_depth` query param -- Bitbucket's own docs
+    /// warn that a `max_depth` set too high can time out (`555`) on a
+    /// large repo, so the copy-detect walk always lists one directory
+    /// at a time and follows each `commit_directory` entry's own `path`
+    /// back into another call.
+    #[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not called from the scan pipeline yet
+    pub fn fetch_tree_entries(
+        &self,
+        workspace: &str,
+        repo: &str,
+        commit: &str,
+        path: &str,
+    ) -> Result<Vec<TreeEntry>> {
+        // Bitbucket requires a trailing slash to get the directory form
+        // of this endpoint, including at the repo root (`path` empty)
+        // -- without one, the same URL is instead treated as a file path
+        // and 404s.
+        let path = if path.is_empty() || path.ends_with('/') {
+            path.to_string()
+        } else {
+            format!("{path}/")
+        };
+        let url = format!(
+            "{}/repositories/{workspace}/{repo}/src/{commit}/{path}",
+            self.base_url
+        );
+        let params = [("pagelen", PAGELEN.to_string())];
+        let entries = self.paginate(&url, &params, |_, _| {})?;
+        Ok(entries.iter().filter_map(extract_tree_entry).collect())
+    }
+}
+
+/// One entry (file or directory) from a repo tree directory listing --
+/// normalized down to the fields `weighted_loc::copy_detect`'s tree walk
+/// needs. See `BitbucketClient::fetch_tree_entries`.
+#[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not constructed outside tests yet
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// Full path from the repo root (e.g. `"aeva/math/vec3.rs"`), not
+    /// just the basename -- what `ExcludeMatcher::is_excluded` and the
+    /// next recursive `fetch_tree_entries` call both expect.
+    pub path: String,
+    pub kind: TreeEntryKind,
+    /// `true` when Bitbucket's own per-entry `attributes` list tags this
+    /// file `"binary"` -- checked before any content fetch is attempted,
+    /// since MinHashing binary content is meaningless and the content
+    /// fetch itself is the expensive part of the tree walk.
+    pub is_binary: bool,
+}
+
+#[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not matched on outside tests yet
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeEntryKind {
+    File,
+    Directory,
+}
+
+fn extract_tree_entry(entry: &Value) -> Option<TreeEntry> {
+    let path = entry.get("path").and_then(|v| v.as_str())?.to_string();
+    let kind = match entry.get("type").and_then(|v| v.as_str())? {
+        "commit_directory" => TreeEntryKind::Directory,
+        "commit_file" => TreeEntryKind::File,
+        // "commit_symlink" and anything else Bitbucket might add aren't
+        // indexable content -- skipped rather than mis-filed as a file.
+        _ => return None,
+    };
+    let is_binary = entry
+        .get("attributes")
+        .and_then(|v| v.as_array())
+        .is_some_and(|attrs| attrs.iter().any(|a| a.as_str() == Some("binary")));
+    Some(TreeEntry {
+        path,
+        kind,
+        is_binary,
+    })
 }
 
 #[cfg(test)]
@@ -313,5 +397,119 @@ mod tests {
             .fetch_file_content_at("ws", "repo", "", "src/foo.py")
             .unwrap();
         assert_eq!(text, None);
+    }
+
+    #[test]
+    fn fetch_tree_entries_normalizes_files_and_directories() {
+        use super::TreeEntryKind;
+
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/aeva/")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"type": "commit_directory", "path": "aeva/math"},
+                    {"type": "commit_file", "path": "aeva/README.md"},
+                    {"type": "commit_file", "path": "aeva/logo.png", "attributes": ["binary"]}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let entries = client
+            .fetch_tree_entries("ws", "repo", "abc123", "aeva")
+            .unwrap();
+
+        mock.assert();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].path, "aeva/math");
+        assert_eq!(entries[0].kind, TreeEntryKind::Directory);
+        assert!(!entries[0].is_binary);
+        assert_eq!(entries[1].path, "aeva/README.md");
+        assert_eq!(entries[1].kind, TreeEntryKind::File);
+        assert!(!entries[1].is_binary);
+        assert_eq!(entries[2].path, "aeva/logo.png");
+        assert_eq!(entries[2].kind, TreeEntryKind::File);
+        assert!(entries[2].is_binary);
+    }
+
+    #[test]
+    fn fetch_tree_entries_requests_trailing_slash_for_the_root_path() {
+        // Root path is "" -- must still request a trailing-slash URL
+        // (`.../src/{commit}/`), not a bare `.../src/{commit}` (which
+        // Bitbucket would 404 against, since without the slash it's
+        // treated as a file path).
+        let mut server = Server::new();
+        let mock = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(r#"{"values": []}"#)
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let entries = client
+            .fetch_tree_entries("ws", "repo", "abc123", "")
+            .unwrap();
+
+        mock.assert();
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn fetch_tree_entries_merges_across_pages() {
+        let mut server = Server::new();
+        let page1 = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/aeva/")
+            .match_query(mockito::Matcher::UrlEncoded("pagelen".into(), "50".into()))
+            .with_status(200)
+            .with_body(format!(
+                r#"{{"values": [{{"type": "commit_file", "path": "aeva/a.rs"}}], "next": "{}/repositories/ws/repo/src/abc123/aeva/?page=2"}}"#,
+                server.url()
+            ))
+            .create();
+        let page2 = server
+            .mock("GET", "/repositories/ws/repo/src/abc123/aeva/")
+            .match_query(mockito::Matcher::UrlEncoded("page".into(), "2".into()))
+            .with_status(200)
+            .with_body(r#"{"values": [{"type": "commit_file", "path": "aeva/b.rs"}]}"#)
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let entries = client
+            .fetch_tree_entries("ws", "repo", "abc123", "aeva")
+            .unwrap();
+
+        page1.assert();
+        page2.assert();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].path, "aeva/a.rs");
+        assert_eq!(entries[1].path, "aeva/b.rs");
+    }
+
+    #[test]
+    fn fetch_tree_entries_skips_unrecognized_entry_types() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repositories/ws/repo/src/abc123/aeva/")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body(
+                r#"{"values": [
+                    {"type": "commit_symlink", "path": "aeva/link"},
+                    {"type": "commit_file", "path": "aeva/a.rs"}
+                ]}"#,
+            )
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let entries = client
+            .fetch_tree_entries("ws", "repo", "abc123", "aeva")
+            .unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "aeva/a.rs");
     }
 }

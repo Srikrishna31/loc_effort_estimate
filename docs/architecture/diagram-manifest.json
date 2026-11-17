@@ -11,7 +11,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "c3b16316598ea7e861a1462d1ecfe1579456ff59453fa2848c020a1ee0f9add7"
+      "reviewed_hash": "37379113fe8d898f943e3b213e7b4347fe13c83300e07906f190446a82e37b6c"
     },
     {
       "file": "diagrams/c4-container.mmd",
@@ -69,7 +69,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "214f5b0f351af72766e9b1ffd6e3fa01d84e2a2c1106ff66ee860fa1baecec9d"
+      "reviewed_hash": "a5c1a2906696ccccfcd56476cf7a0a4f528485589fb83020387acace3e3ebe6a"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -89,7 +89,7 @@
         "src/module_stats.rs",
         "src/monthly_stats.rs"
       ],
-      "reviewed_hash": "84eb60c784532477ef682f22f51d49eb3fd7fa67ed063130aa721ca508c3e9d1"
+      "reviewed_hash": "c6da743871293b7537bf39d6b106cf8c0ba7c98cca5b0049a9d9bbd54f3d222e"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -111,7 +111,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "2f6f3a3258be193cbce5fe50d76f826c3bb91136b52a096fcbbbe651dfd416ac"
+      "reviewed_hash": "f19a02ebf8723f1a3607dafdc6d098b02b2d7124a66abf8177ad7ef8459f8105"
     }
   ]
 }

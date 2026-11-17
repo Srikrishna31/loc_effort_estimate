@@ -55,6 +55,10 @@ pub(crate) use move_detect::{
     collect_leftover_spans, detect_moves,
 };
 
+pub(crate) use cross_pr_move::{
+    apply_cross_pr_corrections, collect_cross_pr_spans, detect_cross_pr_moves,
+};
+
 pub(crate) use complexity::{ComplexityStyleTable, score_complexity};
 
 pub(crate) use traceability::{

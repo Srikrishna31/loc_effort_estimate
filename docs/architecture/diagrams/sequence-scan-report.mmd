@@ -64,6 +64,15 @@ sequenceDiagram
   Scan-->>Main: results, pr_details (merged+closed)
   end
 
+  opt --cross-pr-move-detect (requires --weighted-loc; never the open-PR pass)
+    Main->>WLoc: collect_cross_pr_spans(pr_details)
+    WLoc-->>Main: Vec<CrossPrSpan> (every PR's UnresolvedSpan, pooled across repos)
+    Main->>WLoc: detect_cross_pr_moves(spans, cross_pr_move params, weights)
+    WLoc-->>Main: Vec<SpanOutcome> (reuses move_detect's matcher; day-window post-filter)
+    Main->>WLoc: apply_cross_pr_corrections(pr_details, spans, outcomes, weights)
+    WLoc-->>Main: matched PRs' WeightedLocSummary totals adjusted in place
+  end
+
   Main->>Build: build_rows(uuid_to_name, results, pr_details, file_details, line_stats, weighted_loc)
   Build-->>Main: Vec<Row> (Pr/File/Subtotal/Total/GrandTotal; Pr rows carry weighted_loc_breakdown when scored)
   opt --weighted-loc-detail PATH

@@ -48,7 +48,10 @@ use stats::{PrDetail, RepoStats};
 use std::collections::HashMap;
 use std::time::Instant;
 use threadpool::ThreadPool;
-use weighted_loc::{EffortWeights, WeightedLocConfig};
+use weighted_loc::{
+    EffortWeights, WeightedLocConfig, apply_cross_pr_corrections, collect_cross_pr_spans,
+    detect_cross_pr_moves,
+};
 
 fn main() {
     if let Err(e) = run() {
@@ -180,6 +183,22 @@ fn run() -> Result<()> {
         args.connection.repo_concurrency,
         |cache| cache::save_cache(args.connection.cache.as_deref(), cache),
     )?;
+
+    // Global, post-scan cross-PR move detection (opt-in --cross-pr-move-detect,
+    // CROSS_PR_MOVE_DETECTION_PLAN.md step 5): must run after scan_all_repos
+    // has filled in every PR's weighted_loc summary (UnresolvedSpans only
+    // exist once scoring has happened) and before build_rows consumes
+    // pr_details, since this mutates the matched PRs' WeightedLocSummary
+    // totals in place. clap's `requires = "weighted_loc"` on the CLI flag
+    // means this is unreachable without --weighted-loc also being set;
+    // never runs over the open-PR scan (that pass never scores weighted-loc
+    // at all, see weighted_loc/mod.rs's module doc).
+    if args.features.cross_pr_move_detect {
+        let spans = collect_cross_pr_spans(&pr_details);
+        let outcomes =
+            detect_cross_pr_moves(&spans, &weighted_loc.weights.cross_pr_move, &weighted_loc.weights);
+        apply_cross_pr_corrections(&mut pr_details, &spans, &outcomes, &weighted_loc.weights);
+    }
 
     // Any UUID with zero matching merged PRs never got a display_name from
     // an author object. Try one best-effort lookup (needs the 'account'

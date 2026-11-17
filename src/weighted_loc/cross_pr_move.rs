@@ -37,6 +37,11 @@
 //! `UnresolvedSpan` does not retain (only `charged_points`+`bucket`, by
 //! design -- see that type's own doc comment). Left as a known,
 //! documented gap rather than a fabricated rebalancing.
+//!
+//! Wired in from `main.rs` (step 5) as one extra pass between the
+//! merged+closed scan (`scan_all_repos`) and `build_rows`, gated on
+//! `--cross-pr-move-detect` so passing only `--weighted-loc` is
+//! byte-identical to today's output.
 
 use std::collections::HashMap;
 
@@ -116,7 +121,11 @@ impl MatchSpan for CrossPrSpan {
 /// crosses repos or just crosses PRs within the same repo
 /// (`CROSS_PR_MOVE_DETECTION_PLAN.md`'s scope broadening), and code
 /// moves are not scoped to one author either.
-#[allow(dead_code)] // reserved for step 5 (CROSS_PR_MOVE_DETECTION_PLAN.md); not wired into main.rs yet
+///
+/// Called from `main.rs` only when `--cross-pr-move-detect` was passed
+/// (step 5); the merged+closed `pr_details` map is the only one ever
+/// passed in, since `--weighted-loc` itself never scores the open-PR
+/// pass (see this module's own doc comment).
 pub(crate) fn collect_cross_pr_spans(
     pr_details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
 ) -> Vec<CrossPrSpan> {
@@ -157,11 +166,10 @@ pub(crate) fn collect_cross_pr_spans(
 /// (or either side's timestamp is unknown) is demoted back to
 /// `Unmatched` for *both* sides, since a match is only ever meaningful
 /// as a pair. A negative `cross_pr_move_max_days` disables the window
-/// entirely (documented as an escape hatch, not the expected/validated
-/// range -- `CrossPrMoveDetectParams::validate`, once step 4 adds it,
-/// should reject negative values at config-load time; this function
-/// stays defensive regardless of whether that validation ran).
-#[allow(dead_code)] // reserved for step 5 (CROSS_PR_MOVE_DETECTION_PLAN.md); not wired into main.rs yet
+/// entirely -- a deliberate escape hatch `CrossPrMoveDetectParams::validate`
+/// does *not* reject (see that method's own doc comment), so this
+/// function must keep handling it rather than assuming validation ruled
+/// it out.
 pub(crate) fn detect_cross_pr_moves(
     spans: &[CrossPrSpan],
     params: &CrossPrMoveDetectParams,
@@ -381,7 +389,6 @@ fn correct_new_side(
 /// matched PRs' already-built `WeightedLocSummary`s in place -- the
 /// "adjust totals" approach the plan's sign-off chose, over e.g.
 /// rescoring either PR from scratch.
-#[allow(dead_code)] // reserved for step 5 (CROSS_PR_MOVE_DETECTION_PLAN.md); not wired into main.rs yet
 pub(crate) fn apply_cross_pr_corrections(
     pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     spans: &[CrossPrSpan],

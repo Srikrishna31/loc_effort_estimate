@@ -145,6 +145,65 @@ impl MoveDetectParams {
     }
 }
 
+/// Cross-PR move-detection parameters (`CROSS_PR_MOVE_DETECTION_PLAN.md`
+/// step 3+) -- the sibling of `MoveDetectParams` above for the global,
+/// post-scan matching pass (`cross_pr_move.rs`) that pairs one PR's
+/// `UnresolvedSpan`s against every *other* scanned PR's. A separate
+/// struct rather than reusing `MoveDetectParams` directly: the plan's
+/// sign-off keeps the in-PR and cross-PR thresholds independently
+/// tunable (no forced same-repo-vs-cross-repo confidence split, but the
+/// two match thresholds are free to diverge), and
+/// `cross_pr_move_max_days` has no in-PR analog at all -- every in-PR
+/// candidate pair comes from the same diff by construction, so there is
+/// nothing to window there.
+///
+/// Not yet wired into `EffortWeights`/`EffortWeightsOverride`/
+/// `validate()`/`hash_weights`/the CLI/YAML config surface -- that is
+/// step 4's "config plumbing" work. This struct exists now so step 3's
+/// matcher (`cross_pr_move::detect_cross_pr_moves`) and its tests have a
+/// real, typed parameter to take instead of four bare scalars, without a
+/// signature rewrite once step 4 lands. `validate()` is deferred to that
+/// same step, for the same reason `MoveDetectParams::validate` is only
+/// ever called from `EffortWeights::validate` -- there is no real config
+/// entry point yet to call it from.
+#[derive(Debug, Clone)]
+pub struct CrossPrMoveDetectParams {
+    /// Maximum bidirectional `edit_fraction` for a cross-PR approximate
+    /// match to be accepted as a move -- the cross-PR analog of
+    /// `MoveDetectParams::move_match_threshold`.
+    pub cross_pr_move_match_threshold: f64,
+    /// The cross-PR analog of `MoveDetectParams::move_min_tokens`.
+    pub cross_pr_move_min_tokens: usize,
+    /// The cross-PR analog of `MoveDetectParams::move_min_distinct_tokens`.
+    pub cross_pr_move_min_distinct_tokens: usize,
+    /// The cross-PR analog of `MoveDetectParams::move_candidate_budget` --
+    /// likely needs a larger provisional value than the in-PR default
+    /// given the much larger candidate pool a whole scan run pools
+    /// together, pending the same empirical tuning note as its in-PR
+    /// sibling.
+    pub cross_pr_move_candidate_budget: u64,
+    /// Maximum days between the two PRs' `merged_on` timestamps for a
+    /// candidate match to be accepted. Applied as a post-filter over
+    /// `detect_moves`'s own output (`cross_pr_move.rs`), not folded into
+    /// the matcher itself -- `detect_moves` has no notion of per-span
+    /// metadata beyond tokens/origin, and giving it one just for this
+    /// single cross-PR-only concern would leak cross-PR shape into the
+    /// shared in-PR/cross-PR matcher.
+    pub cross_pr_move_max_days: i64,
+}
+
+impl Default for CrossPrMoveDetectParams {
+    fn default() -> Self {
+        CrossPrMoveDetectParams {
+            cross_pr_move_match_threshold: 0.3,
+            cross_pr_move_min_tokens: 10,
+            cross_pr_move_min_distinct_tokens: 3,
+            cross_pr_move_candidate_budget: 50_000,
+            cross_pr_move_max_days: 180,
+        }
+    }
+}
+
 /// Stage 3 (Phase 6) complexity multiplier, applied on top of a
 /// `ChangeUnit`'s bucket weight.
 #[derive(Debug, Clone)]

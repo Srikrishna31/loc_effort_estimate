@@ -22,6 +22,7 @@
 //! `similar`'s internals).
 mod classify;
 mod complexity;
+mod cross_pr_move;
 mod diff_blocks;
 mod edit_score;
 mod move_detect;
@@ -62,17 +63,21 @@ pub(crate) use traceability::{
 
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
-    ComparisonMode, DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence,
-    MovePairing, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError,
-    WeightedLocSummary,
+    ComparisonMode, CrossPrMoveDetectParams, DiffAnalysisInput, ExcludedCounts,
+    InputCompleteness, MoveConfidence, MoveDetectParams, MovePairing, RawCounts, ScoringMetadata,
+    ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
 };
 pub use types::{EffortWeights, EffortWeightsOverride};
-// `BucketWeights`/`ComplexityWeights`/`MoveDetectParams` are only named
-// from outside this module by tests (constructing a partial-override
-// `EffortWeights` literal); gate the re-export accordingly so a
-// non-test build doesn't warn about them as unused.
+// `BucketWeights`/`ComplexityWeights` are only named from outside this
+// module by tests (constructing a partial-override `EffortWeights`
+// literal); gate the re-export accordingly so a non-test build doesn't
+// warn about them as unused. `MoveDetectParams` moved out of this gate
+// in the cross-PR move detection work (`CROSS_PR_MOVE_DETECTION_PLAN.md`
+// step 3): `cross_pr_move.rs` now constructs one directly in production
+// code (not just tests), to fold `CrossPrMoveDetectParams`'s cross-PR
+// knobs into a throwaway `EffortWeights` clone for `detect_moves`.
 #[cfg(test)]
-pub use types::{BucketWeights, ComplexityWeights, MoveDetectParams};
+pub use types::{BucketWeights, ComplexityWeights};
 
 /// Bundled scan-time extras `--weighted-loc` needs beyond what `scan.rs`
 /// already threads through every repo scan (`comment_styles`,

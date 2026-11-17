@@ -1712,6 +1712,7 @@ fn write_weighted_loc_breakdown_table(
         "Move Pts",
         "Moved Lines",
         "% PR Moved",
+        "Cross-PR Moved Lines",
         "New Pts",
         "Comment Pts",
         "Doc Pts",
@@ -1812,49 +1813,50 @@ fn write_weighted_loc_breakdown_table(
         )?;
         write_cell_opt_u64(sheet, row, 10, Some(b.moved_lines), None)?;
         write_cell_opt_f64(sheet, row, 11, Some(b.move_pct()), Some(&pct_fmt))?;
+        write_cell_opt_u64(sheet, row, 12, Some(b.moved_lines_cross_pr), None)?;
         write_cell_opt_f64(
             sheet,
             row,
-            12,
+            13,
             Some(b.novelty.new_points),
             Some(&points_fmt),
         )?;
         write_cell_opt_f64(
             sheet,
             row,
-            13,
+            14,
             Some(b.artifact.comment_points),
             Some(&points_fmt),
         )?;
         write_cell_opt_f64(
             sheet,
             row,
-            14,
+            15,
             Some(b.artifact.doc_points),
             Some(&points_fmt),
         )?;
         write_cell_opt_f64(
             sheet,
             row,
-            15,
+            16,
             Some(b.artifact.traceability_points),
             Some(&points_fmt),
         )?;
         write_cell_opt_f64(
             sheet,
             row,
-            16,
+            17,
             Some(b.rollup.added_points),
             Some(&points_fmt),
         )?;
         write_cell_opt_f64(
             sheet,
             row,
-            17,
+            18,
             Some(b.rollup.removed_points),
             Some(&points_fmt),
         )?;
-        write_cell_str(sheet, row, 18, &r.identity.repo, None)?;
+        write_cell_str(sheet, row, 19, &r.identity.repo, None)?;
     }
 
     // Data bars on "Added Points"/"Removed Points" -- the two rollup
@@ -1866,8 +1868,8 @@ fn write_weighted_loc_breakdown_table(
         let last_data_row = header_row_idx + breakdown_rows.len() as u32;
         let added_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0x638EC6));
         let removed_bar = ConditionalFormatDataBar::new().set_fill_color(Color::RGB(0xE06666));
-        sheet.add_conditional_format(first_data_row, 16, last_data_row, 16, &added_bar)?;
-        sheet.add_conditional_format(first_data_row, 17, last_data_row, 17, &removed_bar)?;
+        sheet.add_conditional_format(first_data_row, 17, last_data_row, 17, &added_bar)?;
+        sheet.add_conditional_format(first_data_row, 18, last_data_row, 18, &removed_bar)?;
     }
 
     // Trailing "GRAND TOTAL" row, same convention/format as the Delivered
@@ -1953,49 +1955,56 @@ fn write_weighted_loc_breakdown_table(
         Some(g.move_pct()),
         Some(&grand_total_pct_fmt),
     )?;
-    write_cell_opt_f64(
+    write_cell_opt_u64(
         sheet,
         grand_total_row,
         12,
+        Some(g.moved_lines_cross_pr),
+        Some(grand_total_fmt),
+    )?;
+    write_cell_opt_f64(
+        sheet,
+        grand_total_row,
+        13,
         Some(g.novelty.new_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        13,
+        14,
         Some(g.artifact.comment_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        14,
+        15,
         Some(g.artifact.doc_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        15,
+        16,
         Some(g.artifact.traceability_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        16,
+        17,
         Some(g.rollup.added_points),
         Some(&grand_total_points_fmt),
     )?;
     write_cell_opt_f64(
         sheet,
         grand_total_row,
-        17,
+        18,
         Some(g.rollup.removed_points),
         Some(grand_total_fmt),
     )?;
-    write_cell_str(sheet, grand_total_row, 18, "", Some(grand_total_fmt))?;
+    write_cell_str(sheet, grand_total_row, 19, "", Some(grand_total_fmt))?;
 
     Ok(grand_total_row + 1)
 }

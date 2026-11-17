@@ -348,6 +348,39 @@ mod tests {
     }
 
     #[test]
+    fn loads_cross_pr_move_override_fields_when_present() {
+        let path = write_temp(
+            "bb_loc_report_test_config_cross_pr_move.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  cross_pr_move_match_threshold: 0.2\n  \
+             cross_pr_move_max_days: 90\n",
+        );
+        let config = load_config(path.to_str().unwrap()).unwrap();
+        let over = config.output.effort_weights.unwrap();
+        assert_eq!(
+            over.cross_pr_move.cross_pr_move_match_threshold,
+            Some(0.2)
+        );
+        assert_eq!(over.cross_pr_move.cross_pr_move_max_days, Some(90));
+        assert_eq!(over.cross_pr_move.cross_pr_move_min_tokens, None);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn cross_pr_move_match_threshold_out_of_range_is_rejected_with_field_name() {
+        let path = write_temp(
+            "bb_loc_report_test_config_cross_pr_move_invalid.yaml",
+            "workspace: aevainc\nrepos:\n  - eve\nusers:\n  - alice\n\
+             effort_weights:\n  cross_pr_move_match_threshold: 1.5\n",
+        );
+        let err = load_config(path.to_str().unwrap()).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("effort_weights"));
+        assert!(msg.contains("cross_pr_move_match_threshold"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
     fn effort_weights_unordered_thresholds_after_merge_is_rejected() {
         let path = write_temp(
             "bb_loc_report_test_config_effort_weights_unordered.yaml",

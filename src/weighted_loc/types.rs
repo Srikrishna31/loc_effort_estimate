@@ -157,15 +157,13 @@ impl MoveDetectParams {
 /// candidate pair comes from the same diff by construction, so there is
 /// nothing to window there.
 ///
-/// Not yet wired into `EffortWeights`/`EffortWeightsOverride`/
-/// `validate()`/`hash_weights`/the CLI/YAML config surface -- that is
-/// step 4's "config plumbing" work. This struct exists now so step 3's
-/// matcher (`cross_pr_move::detect_cross_pr_moves`) and its tests have a
-/// real, typed parameter to take instead of four bare scalars, without a
-/// signature rewrite once step 4 lands. `validate()` is deferred to that
-/// same step, for the same reason `MoveDetectParams::validate` is only
-/// ever called from `EffortWeights::validate` -- there is no real config
-/// entry point yet to call it from.
+/// Wired into `EffortWeights`/`EffortWeightsOverride`/`validate()`/
+/// `hash_weights` as of step 4 ("config plumbing"); see
+/// `EffortWeights::cross_pr_move` and
+/// `EffortWeightsOverride::cross_pr_move`. The CLI/YAML surface
+/// (`--cross-pr-move-detect`, `effort_weights.cross_pr_move_*` in
+/// `report_settings.yaml`) is this same step's `cli.rs`/`config.rs`
+/// changes -- see those modules' own doc comments.
 #[derive(Debug, Clone)]
 pub struct CrossPrMoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for a cross-PR approximate
@@ -201,6 +199,29 @@ impl Default for CrossPrMoveDetectParams {
             cross_pr_move_candidate_budget: 50_000,
             cross_pr_move_max_days: 180,
         }
+    }
+}
+
+impl CrossPrMoveDetectParams {
+    /// Mirrors `MoveDetectParams::validate` for the three fields it
+    /// shares the same shape as, plus `cross_pr_move_max_days`.
+    /// Negative `cross_pr_move_max_days` is accepted, not rejected:
+    /// `cross_pr_move.rs`'s own doc documents it as a deliberate escape
+    /// hatch (disables the day-window filter entirely) rather than a
+    /// configuration mistake.
+    fn validate(&self) -> Result<(), String> {
+        if !self.cross_pr_move_match_threshold.is_finite()
+            || !(0.0..=1.0).contains(&self.cross_pr_move_match_threshold)
+        {
+            return Err(format!(
+                "cross_pr_move_match_threshold: must be finite and in [0, 1], got {}",
+                self.cross_pr_move_match_threshold
+            ));
+        }
+        if self.cross_pr_move_candidate_budget == 0 {
+            return Err("cross_pr_move_candidate_budget: must be > 0, got 0".to_string());
+        }
+        Ok(())
     }
 }
 
@@ -358,6 +379,11 @@ impl TraceabilityConfig {
 pub struct EffortWeights {
     pub buckets: BucketWeights,
     pub move_detect: MoveDetectParams,
+    /// Cross-PR move-detection knobs (`CROSS_PR_MOVE_DETECTION_PLAN.md`);
+    /// only consulted when `--cross-pr-move-detect` is passed (`cli.rs`)
+    /// -- an absent config section/CLI flag means `cross_pr_move.rs`'s
+    /// matching pass never runs at all, independent of these defaults.
+    pub cross_pr_move: CrossPrMoveDetectParams,
     pub complexity: ComplexityWeights,
     pub content: ContentFactors,
     pub traceability: TraceabilityConfig,
@@ -375,6 +401,7 @@ impl EffortWeights {
     pub fn validate(&self) -> Result<(), String> {
         self.buckets.validate()?;
         self.move_detect.validate()?;
+        self.cross_pr_move.validate()?;
         self.complexity.validate()?;
         self.content.validate()?;
         self.traceability.validate()?;
@@ -477,6 +504,55 @@ impl MoveDetectParamsOverride {
             move_candidate_budget: self
                 .move_candidate_budget
                 .unwrap_or(base.move_candidate_budget),
+        }
+    }
+}
+
+/// Partial override of `CrossPrMoveDetectParams`, every field
+/// `Option<T>` -- mirrors `MoveDetectParamsOverride` above exactly,
+/// field-for-field, with the addition of `cross_pr_move_max_days` (no
+/// in-PR analog to mirror).
+#[derive(Debug, Clone, Default)]
+pub struct CrossPrMoveDetectParamsOverride {
+    pub cross_pr_move_match_threshold: Option<f64>,
+    pub cross_pr_move_min_tokens: Option<usize>,
+    pub cross_pr_move_min_distinct_tokens: Option<usize>,
+    pub cross_pr_move_candidate_budget: Option<u64>,
+    pub cross_pr_move_max_days: Option<i64>,
+}
+
+impl CrossPrMoveDetectParamsOverride {
+    fn validate(&self) -> Result<(), String> {
+        if let Some(value) = self.cross_pr_move_match_threshold
+            && (!value.is_finite() || !(0.0..=1.0).contains(&value))
+        {
+            return Err(format!(
+                "cross_pr_move_match_threshold: must be finite and in [0, 1], got {value}"
+            ));
+        }
+        if self.cross_pr_move_candidate_budget == Some(0) {
+            return Err("cross_pr_move_candidate_budget: must be > 0, got 0".to_string());
+        }
+        Ok(())
+    }
+
+    fn apply_to(self, base: CrossPrMoveDetectParams) -> CrossPrMoveDetectParams {
+        CrossPrMoveDetectParams {
+            cross_pr_move_match_threshold: self
+                .cross_pr_move_match_threshold
+                .unwrap_or(base.cross_pr_move_match_threshold),
+            cross_pr_move_min_tokens: self
+                .cross_pr_move_min_tokens
+                .unwrap_or(base.cross_pr_move_min_tokens),
+            cross_pr_move_min_distinct_tokens: self
+                .cross_pr_move_min_distinct_tokens
+                .unwrap_or(base.cross_pr_move_min_distinct_tokens),
+            cross_pr_move_candidate_budget: self
+                .cross_pr_move_candidate_budget
+                .unwrap_or(base.cross_pr_move_candidate_budget),
+            cross_pr_move_max_days: self
+                .cross_pr_move_max_days
+                .unwrap_or(base.cross_pr_move_max_days),
         }
     }
 }
@@ -617,12 +693,13 @@ impl TraceabilityConfigOverride {
 pub struct EffortWeightsOverride {
     pub buckets: BucketWeightsOverride,
     pub move_detect: MoveDetectParamsOverride,
+    pub cross_pr_move: CrossPrMoveDetectParamsOverride,
     pub complexity: ComplexityWeightsOverride,
     pub content: ContentFactorsOverride,
     pub traceability: TraceabilityConfigOverride,
 }
 
-/// Flat wire-format mirror of `EffortWeightsOverride`'s 27 fields -- see
+/// Flat wire-format mirror of `EffortWeightsOverride`'s 32 fields -- see
 /// `EffortWeightsOverride`'s doc for why this stays flat instead of using
 /// `#[serde(flatten)]` directly on the public, grouped type.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -656,6 +733,16 @@ struct RawEffortWeightsOverride {
     move_min_distinct_tokens: Option<usize>,
     #[serde(default)]
     move_candidate_budget: Option<u64>,
+    #[serde(default)]
+    cross_pr_move_match_threshold: Option<f64>,
+    #[serde(default)]
+    cross_pr_move_min_tokens: Option<usize>,
+    #[serde(default)]
+    cross_pr_move_min_distinct_tokens: Option<usize>,
+    #[serde(default)]
+    cross_pr_move_candidate_budget: Option<u64>,
+    #[serde(default)]
+    cross_pr_move_max_days: Option<i64>,
     #[serde(default)]
     complexity_plain: Option<f64>,
     #[serde(default)]
@@ -705,6 +792,13 @@ impl From<RawEffortWeightsOverride> for EffortWeightsOverride {
                 move_min_distinct_tokens: raw.move_min_distinct_tokens,
                 move_candidate_budget: raw.move_candidate_budget,
             },
+            cross_pr_move: CrossPrMoveDetectParamsOverride {
+                cross_pr_move_match_threshold: raw.cross_pr_move_match_threshold,
+                cross_pr_move_min_tokens: raw.cross_pr_move_min_tokens,
+                cross_pr_move_min_distinct_tokens: raw.cross_pr_move_min_distinct_tokens,
+                cross_pr_move_candidate_budget: raw.cross_pr_move_candidate_budget,
+                cross_pr_move_max_days: raw.cross_pr_move_max_days,
+            },
             complexity: ComplexityWeightsOverride {
                 complexity_plain: raw.complexity_plain,
                 complexity_branch: raw.complexity_branch,
@@ -746,6 +840,7 @@ impl EffortWeightsOverride {
     pub fn validate(&self) -> Result<(), String> {
         self.buckets.validate()?;
         self.move_detect.validate()?;
+        self.cross_pr_move.validate()?;
         self.complexity.validate()?;
         self.content.validate()?;
         self.traceability.validate()?;
@@ -758,6 +853,7 @@ impl EffortWeightsOverride {
         EffortWeights {
             buckets: self.buckets.apply_to(base.buckets),
             move_detect: self.move_detect.apply_to(base.move_detect),
+            cross_pr_move: self.cross_pr_move.apply_to(base.cross_pr_move),
             complexity: self.complexity.apply_to(base.complexity),
             content: self.content.apply_to(base.content),
             traceability: self.traceability.apply_to(base.traceability),
@@ -1103,6 +1199,63 @@ mod tests {
         };
         let err = weights.validate().unwrap_err();
         assert!(err.contains("move_candidate_budget"));
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_cross_pr_move_match_threshold() {
+        let weights = EffortWeights {
+            cross_pr_move: CrossPrMoveDetectParams {
+                cross_pr_move_match_threshold: 1.5,
+                ..CrossPrMoveDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        let err = weights.validate().unwrap_err();
+        assert!(err.contains("cross_pr_move_match_threshold"));
+    }
+
+    #[test]
+    fn validate_rejects_zero_cross_pr_move_candidate_budget() {
+        let weights = EffortWeights {
+            cross_pr_move: CrossPrMoveDetectParams {
+                cross_pr_move_candidate_budget: 0,
+                ..CrossPrMoveDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        let err = weights.validate().unwrap_err();
+        assert!(err.contains("cross_pr_move_candidate_budget"));
+    }
+
+    #[test]
+    fn validate_accepts_negative_cross_pr_move_max_days_as_escape_hatch() {
+        let weights = EffortWeights {
+            cross_pr_move: CrossPrMoveDetectParams {
+                cross_pr_move_max_days: -1,
+                ..CrossPrMoveDetectParams::default()
+            },
+            ..EffortWeights::default()
+        };
+        weights.validate().unwrap();
+    }
+
+    #[test]
+    fn cross_pr_move_override_apply_to_overrides_only_set_fields() {
+        let over = EffortWeightsOverride {
+            cross_pr_move: CrossPrMoveDetectParamsOverride {
+                cross_pr_move_max_days: Some(30),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let merged = over.apply_to(EffortWeights::default());
+        assert_eq!(merged.cross_pr_move.cross_pr_move_max_days, 30);
+        assert_eq!(
+            merged.cross_pr_move.cross_pr_move_match_threshold,
+            EffortWeights::default()
+                .cross_pr_move
+                .cross_pr_move_match_threshold
+        );
     }
 
     #[test]

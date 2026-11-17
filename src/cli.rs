@@ -260,6 +260,17 @@ pub struct FeatureFlags {
     #[arg(long = "weighted-loc-detail")]
     pub weighted_loc_detail: Option<String>,
 
+    /// with --weighted-loc: also run the global, post-scan cross-PR move
+    /// detector (`CROSS_PR_MOVE_DETECTION_PLAN.md`) -- a block of code
+    /// deleted in one PR and re-added near-verbatim in a *different* PR
+    /// (same-repo or cross-repo) scores once as a move instead of
+    /// double-counting as New in one PR and independently-removed in the
+    /// other. Off by default (zero behavior change unless opted in);
+    /// rejected at arg-parsing time without --weighted-loc, since there
+    /// is nothing for it to run over
+    #[arg(long = "cross-pr-move-detect", requires = "weighted_loc")]
+    pub cross_pr_move_detect: bool,
+
     /// skip the "Module Summary" section/sheet even when `modules:` is
     /// configured; the module summary is built and rendered by default
     /// whenever `modules:` is present, so this is the opt-out
@@ -372,6 +383,7 @@ mod tests {
         assert!(!args.features.line_stats);
         assert!(!args.features.file_churn);
         assert!(!args.features.weighted_loc);
+        assert!(!args.features.cross_pr_move_detect);
         assert!(!args.output.charts);
         assert!(!args.features.no_module_summary);
         assert!(!args.features.no_open_prs);
@@ -464,6 +476,19 @@ mod tests {
     fn weighted_loc_detail_defaults_to_none_when_absent() {
         let args = Args::parse_from(["bb_loc_report"]);
         assert!(args.features.weighted_loc_detail.is_none());
+    }
+
+    #[test]
+    fn parses_cross_pr_move_detect_flag_alongside_weighted_loc() {
+        let args = Args::parse_from(["bb_loc_report", "--weighted-loc", "--cross-pr-move-detect"]);
+        assert!(args.features.weighted_loc);
+        assert!(args.features.cross_pr_move_detect);
+    }
+
+    #[test]
+    fn cross_pr_move_detect_without_weighted_loc_is_rejected() {
+        let result = Args::try_parse_from(["bb_loc_report", "--cross-pr-move-detect"]);
+        assert!(result.is_err());
     }
 
     #[test]

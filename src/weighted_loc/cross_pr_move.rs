@@ -778,4 +778,117 @@ mod tests {
         let outcomes = detect_cross_pr_moves(&spans, &params, &weights);
         assert!(outcomes.iter().all(|o| matches!(o, SpanOutcome::TooSmall)));
     }
+
+    /// Mirrors `move_detect.rs`'s own
+    /// `changed_first_token_still_matches_via_fingerprinting`, through
+    /// this module's `CrossPrMoveDetectParams` -> `detect_moves` wiring
+    /// rather than calling `detect_moves` directly -- confirms the
+    /// fingerprint/approximate-match path (not just exact-match) survives
+    /// the cross-PR params mapping (`detect_cross_pr_moves`'s
+    /// `effective_weights` construction).
+    #[test]
+    fn approximate_match_within_threshold_still_matches_across_prs() {
+        let old_words = [
+            "int", "compute", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";",
+        ];
+        // Only the function name changes -- same shape as move_detect.rs's
+        // FN_WORDS/renamed-function fixture.
+        let new_words = [
+            "int", "computeRenamed", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";",
+        ];
+        let old_pr = pr_with_unresolved_span(
+            1,
+            "2024-01-01T00:00:00+00:00",
+            SpanOrigin::Old,
+            &old_words,
+            3.0,
+        );
+        let new_pr = pr_with_unresolved_span(
+            2,
+            "2024-01-15T00:00:00+00:00",
+            SpanOrigin::New,
+            &new_words,
+            10.0,
+        );
+        let mut pr_details = one_pr_map("repo-a", old_pr);
+        pr_details
+            .get_mut("author-1")
+            .unwrap()
+            .get_mut("repo-a")
+            .unwrap()
+            .push(new_pr);
+
+        let spans = collect_cross_pr_spans(&pr_details);
+        let weights = EffortWeights::default();
+        let params = CrossPrMoveDetectParams::default();
+        let outcomes = detect_cross_pr_moves(&spans, &params, &weights);
+        assert!(
+            outcomes
+                .iter()
+                .any(|o| matches!(o, SpanOutcome::Matched { confidence: MoveConfidence::Approximate, .. })),
+            "expected an Approximate match, got {outcomes:?}"
+        );
+    }
+
+    /// Mirrors `move_detect.rs`'s own
+    /// `budget_exhaustion_leaves_content_matching_limited`: four distinct
+    /// (non-exact) spans across four different PRs sharing one
+    /// fingerprint bucket, with `cross_pr_move_candidate_budget` capped
+    /// at 1 -- confirms the cross-PR candidate budget (a separate knob
+    /// from the in-PR `move_candidate_budget`, per the plan's "Weighting/
+    /// risk" section) actually reaches `detect_moves` and produces its
+    /// own `MatchingLimited` diagnostic rather than silently matching
+    /// everything or panicking.
+    #[test]
+    fn budget_exhaustion_leaves_cross_pr_matching_limited() {
+        let old1 = pr_with_unresolved_span(
+            1,
+            "2024-01-01T00:00:00+00:00",
+            SpanOrigin::Old,
+            &["int", "alpha", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";"],
+            3.0,
+        );
+        let old2 = pr_with_unresolved_span(
+            2,
+            "2024-01-02T00:00:00+00:00",
+            SpanOrigin::Old,
+            &["int", "beta", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";"],
+            3.0,
+        );
+        let new1 = pr_with_unresolved_span(
+            3,
+            "2024-01-03T00:00:00+00:00",
+            SpanOrigin::New,
+            &["int", "gamma", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";"],
+            10.0,
+        );
+        let new2 = pr_with_unresolved_span(
+            4,
+            "2024-01-04T00:00:00+00:00",
+            SpanOrigin::New,
+            &["int", "delta", "(", "a", ",", "b", ")", "return", "a", "+", "b", ";"],
+            10.0,
+        );
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.insert(
+            "author-1".to_string(),
+            HashMap::from([("repo-a".to_string(), vec![old1, old2, new1, new2])]),
+        );
+
+        let spans = collect_cross_pr_spans(&pr_details);
+        let weights = EffortWeights::default();
+        let params = CrossPrMoveDetectParams {
+            cross_pr_move_candidate_budget: 1,
+            ..CrossPrMoveDetectParams::default()
+        };
+        let outcomes = detect_cross_pr_moves(&spans, &params, &weights);
+        let limited_count = outcomes
+            .iter()
+            .filter(|o| matches!(o, SpanOutcome::MatchingLimited))
+            .count();
+        assert!(
+            limited_count > 0,
+            "expected at least one MatchingLimited outcome, got {outcomes:?}"
+        );
+    }
 }

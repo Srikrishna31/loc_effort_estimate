@@ -442,4 +442,39 @@ mod tests {
         assert!(hit.is_some());
         assert_eq!(hit.unwrap().provenance.config_fingerprint, 42);
     }
+
+    /// `CROSS_PR_MOVE_DETECTION_PLAN.md`'s testing plan: `cached_weighted_loc`
+    /// round-trips must stay unaffected by the optional cross-PR
+    /// correction pass. `main.rs` caches each PR's summary inside
+    /// `scan_all_repos`, strictly *before* `apply_cross_pr_corrections`
+    /// (gated on `--cross-pr-move-detect`) ever runs over the live,
+    /// in-memory `pr_details` map -- see `cross_pr_move.rs`'s module doc.
+    /// `store_cache_weighted_loc` takes `summary` by value (a clone of
+    /// what's live at cache-write time, not a shared reference), so a
+    /// later in-place mutation of that same live summary -- exactly what
+    /// `apply_cross_pr_corrections` does to a matched PR's totals -- can
+    /// never leak backward into the cached copy. This test proves that
+    /// invariant directly rather than assuming it from the call order.
+    #[test]
+    fn cached_weighted_loc_is_unaffected_by_later_mutation_of_the_live_summary() {
+        let mut cache = Cache::new();
+        let mut live_summary = sample_weighted_loc_summary(42);
+        store_cache_weighted_loc(&mut cache, "ws/repo/4".to_string(), live_summary.clone(), 42);
+
+        // Simulate what `apply_cross_pr_corrections` does to a PR the
+        // cross-PR pass matched: zero out `removed_points` and bump
+        // `moved_lines_cross_pr`, same two fields that test asserts on.
+        live_summary.result.removed_points = 5.0;
+        live_summary.metadata.moved_lines_cross_pr = 999;
+
+        let cached = cached_weighted_loc(&cache, "ws/repo/4", 42).unwrap();
+        assert_eq!(
+            cached.result.removed_points, 0.0,
+            "cache must keep the pre-correction removed_points, not the live mutation"
+        );
+        assert_eq!(
+            cached.metadata.moved_lines_cross_pr, 0,
+            "cache must keep the pre-correction moved_lines_cross_pr, not the live mutation"
+        );
+    }
 }

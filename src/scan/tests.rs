@@ -576,3 +576,298 @@ fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
         );
     }
 }
+
+/// End-to-end regression for `CROSS_PR_MOVE_DETECTION_PLAN.md`'s two
+/// remaining testing-plan items together: this drives two real PRs
+/// through `scan_all_repos` (i.e. through `score_pr_diff`, exactly like
+/// `main.rs` does) so one PR's deleted block and the other's
+/// near-verbatim re-added block each become a genuine
+/// `UnresolvedSpan` -- not hand-built like `cross_pr_move.rs`'s own
+/// unit tests -- then proves both halves of the `--cross-pr-move-detect`
+/// contract documented on `cross_pr_move`'s module doc comment
+/// ("passing only `--weighted-loc` is byte-identical to today's
+/// output"):
+///   1. with the correction pass never invoked (flag absent), the
+///      scored output is exactly what plain `scan_all_repos` +
+///      `build_rows` always produced -- deterministic, un-adjusted
+///      New/Removed points on both PRs;
+///   2. with the correction pass invoked (flag present) on an
+///      independently re-scanned `pr_details` (same mock server, same
+///      two PRs -- `PrDetail` carries no `Clone`, so each branch below
+///      re-runs `scan_all_repos` rather than cloning one scan's
+///      output), the pair resolves to a move: the deletion's
+///      `removed_points` drops to 0 and both sides carry a non-zero
+///      `moved_lines_cross_pr`, and the serialized row output differs
+///      from (1).
+#[test]
+fn cross_pr_move_detect_flag_off_is_byte_identical_flag_on_resolves_the_move() {
+    let mut server = Server::new();
+    let _probe = server
+        .mock("GET", "/repositories/ws/repo/pullrequests")
+        .match_query(mockito::Matcher::UrlEncoded(
+            "q".into(),
+            "author.uuid=\"{alice}\"".into(),
+        ))
+        .with_status(400)
+        .with_body("BBQL not supported")
+        .create();
+    let _list = server
+        .mock("GET", "/repositories/ws/repo/pullrequests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"id": 1, "state": "MERGED", "title": "drop the shipping helper",
+                 "updated_on": "2026-01-01T00:00:00Z",
+                 "author": {"uuid": "{alice}", "display_name": "Alice"},
+                 "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst1"}}},
+                {"id": 2, "state": "MERGED", "title": "add shipping helper elsewhere",
+                 "updated_on": "2026-01-15T00:00:00Z",
+                 "author": {"uuid": "{alice}", "display_name": "Alice"},
+                 "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst2"}}}
+            ]}"#,
+        )
+        .create();
+
+    // PR 1: deletes the `compute_shipping_cost` block from `shipping.py`,
+    // leaving its unrelated neighbour untouched.
+    let _diffstat1 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/1/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "modified", "lines_added": 0, "lines_removed": 5,
+                 "old": {"path": "shipping.py"}, "new": {"path": "shipping.py"}}
+            ]}"#,
+        )
+        .create();
+    let _diff1 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/1/diff")
+        .with_status(200)
+        .with_body(
+            "diff --git a/shipping.py b/shipping.py\n\
+             --- a/shipping.py\n\
+             +++ b/shipping.py\n\
+             @@ -1,7 +1,2 @@\n\
+             -def compute_shipping_cost(weight, distance):\n\
+             -    base_fee = 5.0\n\
+             -    rate_per_unit = 0.75\n\
+             -    return base_fee + rate_per_unit * weight * distance\n\
+             -\n\
+             \u{20}def unrelated_helper():\n\
+             \u{20}    return 42\n",
+        )
+        .create();
+    // Pre-PR snapshot of `shipping.py`, fetched because `fetch_weighted_loc_snapshots`
+    // always fetches non-"added" files regardless of `needs_context`.
+    let _snapshot1 = server
+        .mock("GET", "/repositories/ws/repo/src/dst1/shipping.py")
+        .with_status(200)
+        .with_body(
+            "def compute_shipping_cost(weight, distance):\n\
+             \u{20}   base_fee = 5.0\n\
+             \u{20}   rate_per_unit = 0.75\n\
+             \u{20}   return base_fee + rate_per_unit * weight * distance\n\
+             \n\
+             def unrelated_helper():\n\
+             \u{20}   return 42\n",
+        )
+        .create();
+
+    // PR 2: adds the identical `compute_shipping_cost` block, verbatim, in
+    // a brand-new file -- a classic cross-PR move.
+    let _diffstat2 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/2/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 4, "lines_removed": 0,
+                 "new": {"path": "new_shipping.py"}}
+            ]}"#,
+        )
+        .create();
+    let _diff2 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/2/diff")
+        .with_status(200)
+        .with_body(
+            "diff --git a/new_shipping.py b/new_shipping.py\n\
+             new file mode 100644\n\
+             --- /dev/null\n\
+             +++ b/new_shipping.py\n\
+             @@ -0,0 +1,4 @@\n\
+             +def compute_shipping_cost(weight, distance):\n\
+             +    base_fee = 5.0\n\
+             +    rate_per_unit = 0.75\n\
+             +    return base_fee + rate_per_unit * weight * distance\n",
+        )
+        .create();
+
+    let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+    let weights = crate::weighted_loc::EffortWeights::default();
+    let weighted_loc = WeightedLocConfig::new(true, weights).unwrap();
+
+    // `PrDetail` carries no `Clone`, so each flag on/off branch gets its
+    // own fresh scan against the same mock server (mockito mocks match
+    // any number of requests by default) rather than cloning one scan's
+    // `pr_details`.
+    type ScanOutput = (
+        HashMap<String, String>,
+        HashMap<String, HashMap<String, RepoStats>>,
+        HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    );
+    let run_scan = |client: &BitbucketClient, weighted_loc: &WeightedLocConfig| -> ScanOutput {
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+        let matcher = ExcludeMatcher::new(&[]).unwrap();
+        let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+        let styles = CommentStyleTable::built_in();
+        let mut cache: Cache = HashMap::new();
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        let repos = vec!["repo".to_string()];
+
+        scan_all_repos(
+            client,
+            "ws",
+            &repos,
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            &matcher,
+            &test_matcher,
+            None,
+            &styles,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            false,
+            false,
+            weighted_loc,
+            &ThreadPool::new(2),
+            1,
+            |_c| Ok(()),
+        )
+        .unwrap();
+
+        (uuid_to_name, results, pr_details)
+    };
+
+    // --- Sanity: before any correction, PR 1's deletion scores as a
+    // plain Removed charge and PR 2's addition as a plain New charge. ---
+    let (_, _, sanity_pr_details) = run_scan(&client, &weighted_loc);
+    let scored = &sanity_pr_details["{alice}"]["repo"];
+    assert_eq!(scored.len(), 2);
+    assert!(
+        scored.iter().find(|p| p.id == 1).unwrap().weighted_loc.as_ref().unwrap().result.removed_points > 0.0,
+        "sanity: PR 1's deletion must have scored as Removed before any correction"
+    );
+    assert!(
+        scored.iter().find(|p| p.id == 2).unwrap().weighted_loc.as_ref().unwrap().result.added_points > 0.0,
+        "sanity: PR 2's addition must have scored as New before any correction"
+    );
+
+    // --- Flag absent: never call the correction pass at all. ---
+    let (uuid_to_name, results, mut pr_details_flag_off) = run_scan(&client, &weighted_loc);
+    let rows_flag_off = crate::build_rows::build_rows(
+        &uuid_to_name,
+        &results,
+        &mut pr_details_flag_off,
+        false,
+        false,
+        true,
+    );
+    let json_flag_off = serde_json::to_string(&rows_flag_off).unwrap();
+
+    // A second, fully independent re-scan with the correction pass still
+    // never invoked must be byte-identical: nothing about skipping
+    // `--cross-pr-move-detect` is nondeterministic.
+    let (uuid_to_name_again, results_again, mut pr_details_flag_off_again) =
+        run_scan(&client, &weighted_loc);
+    let rows_flag_off_again = crate::build_rows::build_rows(
+        &uuid_to_name_again,
+        &results_again,
+        &mut pr_details_flag_off_again,
+        false,
+        false,
+        true,
+    );
+    assert_eq!(
+        json_flag_off,
+        serde_json::to_string(&rows_flag_off_again).unwrap(),
+        "with --cross-pr-move-detect absent, output must be byte-identical across runs"
+    );
+
+    let unflagged_removed = pr_details_flag_off["{alice}"]["repo"]
+        .iter()
+        .find(|p| p.id == 1)
+        .unwrap()
+        .weighted_loc
+        .as_ref()
+        .unwrap();
+    assert!(
+        unflagged_removed.result.removed_points > 0.0,
+        "flag absent: PR 1's removed_points must stay a plain Removed charge"
+    );
+    assert_eq!(
+        unflagged_removed.metadata.moved_lines_cross_pr, 0,
+        "flag absent: moved_lines_cross_pr must stay 0 with the pass never invoked"
+    );
+
+    // --- Flag present: run the correction pass on its own fresh scan. ---
+    let (uuid_to_name_on, results_on, mut pr_details_flag_on) = run_scan(&client, &weighted_loc);
+    let spans = crate::weighted_loc::collect_cross_pr_spans(&pr_details_flag_on);
+    let outcomes = crate::weighted_loc::detect_cross_pr_moves(
+        &spans,
+        &weighted_loc.weights.cross_pr_move,
+        &weighted_loc.weights,
+    );
+    crate::weighted_loc::apply_cross_pr_corrections(
+        &mut pr_details_flag_on,
+        &spans,
+        &outcomes,
+        &weighted_loc.weights,
+    );
+
+    let corrected_removed = pr_details_flag_on["{alice}"]["repo"]
+        .iter()
+        .find(|p| p.id == 1)
+        .unwrap()
+        .weighted_loc
+        .as_ref()
+        .unwrap();
+    let corrected_added = pr_details_flag_on["{alice}"]["repo"]
+        .iter()
+        .find(|p| p.id == 2)
+        .unwrap()
+        .weighted_loc
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        corrected_removed.result.removed_points, 0.0,
+        "flag present: the matched deletion's removed_points must resolve to a move, not a Removed charge"
+    );
+    assert!(
+        corrected_removed.metadata.moved_lines_cross_pr > 0
+            || corrected_added.metadata.moved_lines_cross_pr > 0,
+        "flag present: at least one side of the matched pair must carry moved_lines_cross_pr"
+    );
+
+    let rows_flag_on = crate::build_rows::build_rows(
+        &uuid_to_name_on,
+        &results_on,
+        &mut pr_details_flag_on,
+        false,
+        false,
+        true,
+    );
+    let json_flag_on = serde_json::to_string(&rows_flag_on).unwrap();
+    assert_ne!(
+        json_flag_off, json_flag_on,
+        "flag present must visibly change rendered output versus flag absent"
+    );
+}

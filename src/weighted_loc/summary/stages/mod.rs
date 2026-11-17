@@ -166,6 +166,8 @@ pub(super) fn build_mixed_block_pairing(
                     .or_insert_with(|| MovePairing {
                         other_path: spans[*other_index].file_path.clone(),
                         confidence: *confidence,
+                        other_repo: None,
+                        other_pr_id: None,
                     });
             }
         }

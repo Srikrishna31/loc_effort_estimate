@@ -957,6 +957,20 @@ pub(crate) enum MoveConfidence {
 pub(crate) struct MovePairing {
     pub other_path: String,
     pub confidence: MoveConfidence,
+    /// The other side's repo and PR id, populated only by the global
+    /// cross-PR pass (`cross_pr_move.rs`) -- `None` for every in-PR match
+    /// (Stage 2, pure renames, mixed-block pairing), which has no notion
+    /// of "another PR" at all. When `other_pr_id` is `Some`, `other_repo`
+    /// is always `Some` too: equal to the current PR's own repo for a
+    /// same-repo cross-PR match, or a different repo for a literal
+    /// cross-repo match (`CROSS_PR_MOVE_DETECTION_PLAN.md`'s "New/changed
+    /// types" table). `#[serde(default)]` so a cache entry written before
+    /// this field existed still deserializes, as `None` -- "in-PR or
+    /// unknown", never misread as a cross-PR match.
+    #[serde(default)]
+    pub other_repo: Option<String>,
+    #[serde(default)]
+    pub other_pr_id: Option<u64>,
 }
 
 /// One scored `ChangeUnit`'s retained evidence -- the design doc's

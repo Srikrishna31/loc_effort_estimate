@@ -234,6 +234,11 @@ fn pure_to_pure_exact_move_scores_bucket_move_with_pairing() {
         .expect("move has pairing");
     assert_eq!(pairing.other_path, "a.c");
     assert_eq!(move_rows[0].path, "b.c");
+    assert_eq!(
+        pairing.other_pr_id, None,
+        "in-PR move has no other PR to point at"
+    );
+    assert_eq!(pairing.other_repo, None);
     assert!(
         summary.result.removed_points == 0.0
             || summary.result.removed_points < summary.result.added_points

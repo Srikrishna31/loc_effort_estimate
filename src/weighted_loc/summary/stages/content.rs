@@ -188,6 +188,8 @@ pub(crate) fn score_pure_renames(
             move_pairing: Some(MovePairing {
                 other_path: rename.old_path.clone(),
                 confidence: MoveConfidence::Exact,
+                other_repo: None,
+                other_pr_id: None,
             }),
         });
 
@@ -330,6 +332,8 @@ pub(crate) fn score_renamed_with_edits(
             move_pairing: Some(MovePairing {
                 other_path: old_path.to_string(),
                 confidence: MoveConfidence::Exact,
+                other_repo: None,
+                other_pr_id: None,
             }),
         });
 

@@ -347,6 +347,8 @@ fn correct_new_side(
         move_pairing: Some(MovePairing {
             other_path: old.span.file_path.clone(),
             confidence,
+            other_repo: Some(old.locator.repo.clone()),
+            other_pr_id: Some(old.pr_id),
         }),
     });
 
@@ -380,6 +382,8 @@ fn correct_new_side(
             move_pairing: Some(MovePairing {
                 other_path: old.span.file_path.clone(),
                 confidence,
+                other_repo: Some(old.locator.repo.clone()),
+                other_pr_id: Some(old.pr_id),
             }),
         });
     }
@@ -643,6 +647,22 @@ mod tests {
                 .any(|e| e.bucket == Bucket::Move && e.move_pairing.is_some())
         );
         assert!(new_summary.metadata.moved_lines > 0);
+
+        let pairing = new_summary
+            .provenance
+            .evidence
+            .iter()
+            .find(|e| e.bucket == Bucket::Move)
+            .unwrap()
+            .move_pairing
+            .as_ref()
+            .unwrap();
+        assert_eq!(pairing.other_pr_id, Some(1));
+        assert_eq!(
+            pairing.other_repo.as_deref(),
+            Some("repo-a"),
+            "same-repo cross-PR match: other_repo must equal the matched PR's own repo"
+        );
     }
 
     #[test]
@@ -675,6 +695,22 @@ mod tests {
 
         let new_summary = pr_details["author-1"]["repo-b"][0].weighted_loc.as_ref().unwrap();
         assert!(new_summary.result.by_category.contains_key(&Bucket::Move));
+
+        let pairing = new_summary
+            .provenance
+            .evidence
+            .iter()
+            .find(|e| e.bucket == Bucket::Move)
+            .unwrap()
+            .move_pairing
+            .as_ref()
+            .unwrap();
+        assert_eq!(pairing.other_pr_id, Some(1));
+        assert_eq!(
+            pairing.other_repo.as_deref(),
+            Some("repo-a"),
+            "literal cross-repo match: other_repo must differ from the matched PR's own repo (repo-b)"
+        );
     }
 
     #[test]

@@ -196,6 +196,8 @@ pub(crate) fn score_pure_block_spans(
                     move_pairing: Some(MovePairing {
                         other_path: old_block.file_path.clone(),
                         confidence: *confidence,
+                        other_repo: None,
+                        other_pr_id: None,
                     }),
                 });
 
@@ -225,6 +227,8 @@ pub(crate) fn score_pure_block_spans(
                         move_pairing: Some(MovePairing {
                             other_path: old_block.file_path.clone(),
                             confidence: *confidence,
+                            other_repo: None,
+                            other_pr_id: None,
                         }),
                     });
                 }

@@ -24,10 +24,17 @@
 //! k-token shingle set, hashed to `u64`s, plus a `copy_detect_minhash_count`-
 //! long MinHash signature over that set), banded into
 //! `copy_detect_lsh_bands` LSH buckets of `copy_detect_lsh_rows` rows
-//! each. Step 5's matching pass will probe those buckets for a new
-//! span's own candidate files in sub-linear time, then Jaccard-verify
-//! survivors against the real shingle sets (not just the MinHash
-//! estimate) before accepting a copy. All hashing here is a plain,
+//! each.
+//!
+//! `find_copy_candidates` (Step 5, the matching pass) takes it from
+//! there: shingles/MinHashes a `New`-origin `UnresolvedSpan`'s own
+//! tokens the identical way, probes `RepoTreeIndex::lsh_buckets` for a
+//! sub-linear candidate set instead of a pairwise scan of every indexed
+//! file, then Jaccard-verifies each survivor against its real shingle
+//! set (not the MinHash estimate) before accepting a copy. Also not yet
+//! wired -- no caller outside this module's own tests yet; Step 6 will
+//! consume its `CopyMatch` results for the `Bucket::Copy` scoring
+//! correction. All hashing here is a plain,
 //! explicitly-specified FNV-1a/splitmix64 mix -- deliberately not
 //! Rust's default `HashMap` hasher (randomized per-process), since a
 //! `RepoTreeIndex` is meant to round-trip through `CacheEntry::TreeIndex`
@@ -36,11 +43,11 @@ use crate::bitbucket::{BitbucketClient, TreeEntryKind};
 use crate::filters::ExcludeMatcher;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
 
-use super::{CopyDetectParams, Token, TokenKind, lang_for_path, tokenize};
+use super::{CopyDetectParams, Token, TokenKind, UnresolvedSpan, lang_for_path, tokenize};
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
 /// attributed and `ExcludeMatcher`-matched entries already dropped), or
@@ -267,11 +274,19 @@ fn lsh_bucket_keys(signature: &[u64], bands: usize, rows: usize) -> Vec<String> 
 }
 
 /// Fraction of `a`/`b`'s matching signature positions -- the standard
-/// MinHash Jaccard estimator, used by Step 5 as a cheap pre-filter
-/// before the real shingle-set Jaccard check. `a`/`b` are expected to be
-/// the same length (both built from the same `copy_detect_minhash_count`);
-/// a length mismatch is treated as no overlap rather than a panic.
-#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired
+/// MinHash Jaccard estimator. Not actually called by `find_copy_candidates`
+/// (its LSH bucket lookup is pre-filter enough at that candidate volume,
+/// and this estimator's own sampling variance -- see
+/// `estimate_jaccard_from_signatures_matches_true_jaccard_within_tolerance`'s
+/// 0.15 tolerance -- makes it unsafe as a second accept/reject gate: it
+/// could underestimate a true match's similarity below
+/// `copy_detect_match_threshold` and silently drop it). Kept as a
+/// general-purpose utility for validating/calibrating the MinHash
+/// signature itself against the real shingle-set Jaccard it is meant to
+/// approximate. `a`/`b` are expected to be the same length (both built
+/// from the same `copy_detect_minhash_count`); a length mismatch is
+/// treated as no overlap rather than a panic.
+#[allow(dead_code)] // general-purpose signature-accuracy utility, exercised only by its own unit tests today
 pub(crate) fn estimate_jaccard_from_signatures(a: &[u64], b: &[u64]) -> f64 {
     if a.is_empty() || a.len() != b.len() {
         return 0.0;
@@ -351,11 +366,103 @@ pub(crate) fn build_repo_tree_index(
     }
 }
 
+/// Real (not MinHash-estimated) shingle-set Jaccard similarity --
+/// `find_copy_candidates`'s acceptance test, run only against the small
+/// number of survivors an LSH bucket lookup returns, never pairwise
+/// against every indexed file.
+fn jaccard_similarity(a: &HashSet<u64>, b: &HashSet<u64>) -> f64 {
+    let union = a.union(b).count();
+    if union == 0 {
+        return 0.0;
+    }
+    a.intersection(b).count() as f64 / union as f64
+}
+
+/// One candidate copy match: an indexed tree file whose real Jaccard
+/// similarity to a span's own shingle set met `params.
+/// copy_detect_match_threshold`. `jaccard` is retained (not just the
+/// path) so a later scoring pass (Step 6) can prefer the single best
+/// match when a span collides with more than one tree file.
+#[allow(dead_code)] // consumed by Step 6's scoring wiring, not yet constructed outside copy_detect's own tests
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CopyMatch {
+    pub(crate) path: String,
+    pub(crate) jaccard: f64,
+}
+
+/// Step 5's matching pass: finds every `index`-ed tree file that is a
+/// near-verbatim copy source for `span`'s own tokens. Shingles and
+/// MinHashes `span` the identical way `build_repo_tree_index` indexed
+/// every tree file, probes `index.lsh_buckets` for the (sub-linear)
+/// candidate set instead of comparing against every indexed file
+/// pairwise, then Jaccard-verifies each survivor against its real
+/// shingle set (not the MinHash estimate -- LSH banding only bounds the
+/// *candidate* set, it is not itself the acceptance test). Returns an
+/// empty `Vec`, not an error, for a span with fewer than `params.
+/// copy_detect_min_tokens` substantive tokens or whose shingle set is
+/// empty outright (shorter than one shingle) -- both "too small to
+/// safely call a copy", mirroring `move_detect.rs`'s own
+/// `move_min_tokens` floor. Matches are sorted by descending Jaccard,
+/// then by path, so a span with several surviving candidates has a
+/// deterministic best-match order for Step 6 to consume.
+#[allow(dead_code)] // wired by Step 6's scoring correction, not yet called from the scan pipeline
+pub(crate) fn find_copy_candidates(
+    span: &UnresolvedSpan,
+    index: &RepoTreeIndex,
+    params: &CopyDetectParams,
+) -> Vec<CopyMatch> {
+    let substantive_count = span.tokens.iter().filter(|token| is_substantive(token)).count();
+    if substantive_count < params.copy_detect_min_tokens {
+        return Vec::new();
+    }
+
+    let span_shingles = shingle_hashes(&span.tokens, params.copy_detect_shingle_size);
+    if span_shingles.is_empty() {
+        return Vec::new();
+    }
+    let span_signature = minhash_signature(&span_shingles, params.copy_detect_minhash_count);
+
+    let mut candidate_indexes: BTreeSet<usize> = BTreeSet::new();
+    for key in lsh_bucket_keys(
+        &span_signature,
+        params.copy_detect_lsh_bands,
+        params.copy_detect_lsh_rows,
+    ) {
+        if let Some(members) = index.lsh_buckets.get(&key) {
+            candidate_indexes.extend(members.iter().copied());
+        }
+    }
+
+    let mut matches: Vec<CopyMatch> = candidate_indexes
+        .into_iter()
+        .filter_map(|idx| {
+            let fingerprint = index.fingerprints.get(idx)?;
+            let jaccard = jaccard_similarity(&span_shingles, &fingerprint.shingles);
+            if jaccard >= params.copy_detect_match_threshold {
+                Some(CopyMatch {
+                    path: fingerprint.path.clone(),
+                    jaccard,
+                })
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    matches.sort_by(|a, b| {
+        b.jaccard
+            .partial_cmp(&a.jaccard)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    matches
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
-    use super::super::Lang;
+    use super::super::{Lang, SpanOrigin};
     use mockito::Server;
 
     fn no_excludes() -> ExcludeMatcher {
@@ -668,5 +775,107 @@ mod tests {
             "completely unrelated files must not collide in any LSH bucket, buckets: {:?}",
             index.lsh_buckets
         );
+    }
+
+    const BASE_TEXT: &str = "alpha beta gamma delta epsilon zeta eta theta iota kappa \
+        lambda mu nu xi omicron pi rho sigma tau upsilon";
+    const DISSIMILAR_TEXT: &str = "quokka narwhal platypus axolotl pangolin okapi tapir \
+        capybara wombat dugong manatee gecko iguana chameleon salamander";
+
+    /// Same `small_params()` LSH shape, but with a low enough
+    /// `copy_detect_min_tokens` for these short synthetic texts to clear
+    /// the floor -- `small_params()` alone still carries the production
+    /// default of 40.
+    fn matching_params() -> CopyDetectParams {
+        CopyDetectParams {
+            copy_detect_min_tokens: 5,
+            ..small_params()
+        }
+    }
+
+    fn new_span(text: &str) -> UnresolvedSpan {
+        UnresolvedSpan {
+            file_path: "span.rs".to_string(),
+            line_range: (1, 1),
+            origin: SpanOrigin::New,
+            tokens: tokenize(text, Lang::Other),
+            charged_points: 0.0,
+            bucket: None,
+        }
+    }
+
+    #[test]
+    fn find_copy_candidates_returns_empty_below_the_token_floor() {
+        let index =
+            build_repo_tree_index(vec![("a.rs".to_string(), BASE_TEXT.to_string())], &matching_params());
+        let params = CopyDetectParams {
+            copy_detect_min_tokens: 1000,
+            ..matching_params()
+        };
+        let span = new_span(BASE_TEXT);
+        assert!(find_copy_candidates(&span, &index, &params).is_empty());
+    }
+
+    #[test]
+    fn find_copy_candidates_returns_empty_when_span_shingle_set_is_empty() {
+        let index =
+            build_repo_tree_index(vec![("a.rs".to_string(), BASE_TEXT.to_string())], &matching_params());
+        let params = CopyDetectParams {
+            copy_detect_min_tokens: 0,
+            ..matching_params()
+        };
+        // 2 substantive tokens, one short of `small_params()`'s
+        // `copy_detect_shingle_size: 3` -- clears the (disabled) token
+        // floor but produces no shingles at all.
+        let span = new_span("alpha beta");
+        assert!(find_copy_candidates(&span, &index, &params).is_empty());
+    }
+
+    #[test]
+    fn find_copy_candidates_finds_a_near_duplicate_file_above_threshold() {
+        let near_duplicate = BASE_TEXT.replacen("gamma", "GAMMA2", 1);
+        let index = build_repo_tree_index(
+            vec![
+                ("a.rs".to_string(), BASE_TEXT.to_string()),
+                ("b.rs".to_string(), DISSIMILAR_TEXT.to_string()),
+            ],
+            &matching_params(),
+        );
+        let span = new_span(&near_duplicate);
+        let matches = find_copy_candidates(&span, &index, &matching_params());
+
+        assert_eq!(matches.len(), 1, "matches: {matches:?}");
+        assert_eq!(matches[0].path, "a.rs");
+        assert!(matches[0].jaccard >= matching_params().copy_detect_match_threshold);
+    }
+
+    #[test]
+    fn find_copy_candidates_excludes_dissimilar_files_below_threshold() {
+        let index = build_repo_tree_index(
+            vec![("b.rs".to_string(), DISSIMILAR_TEXT.to_string())],
+            &matching_params(),
+        );
+        let span = new_span(BASE_TEXT);
+        assert!(find_copy_candidates(&span, &index, &matching_params()).is_empty());
+    }
+
+    #[test]
+    fn find_copy_candidates_sorts_by_descending_jaccard_then_path() {
+        let near_duplicate = BASE_TEXT.replacen("gamma", "GAMMA2", 1);
+        let index = build_repo_tree_index(
+            vec![
+                ("exact.rs".to_string(), BASE_TEXT.to_string()),
+                ("near.rs".to_string(), near_duplicate),
+            ],
+            &matching_params(),
+        );
+        let span = new_span(BASE_TEXT);
+        let matches = find_copy_candidates(&span, &index, &matching_params());
+
+        assert_eq!(matches.len(), 2, "matches: {matches:?}");
+        assert_eq!(matches[0].path, "exact.rs");
+        assert_eq!(matches[0].jaccard, 1.0);
+        assert_eq!(matches[1].path, "near.rs");
+        assert!(matches[0].jaccard > matches[1].jaccard);
     }
 }

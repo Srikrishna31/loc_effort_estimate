@@ -31,10 +31,18 @@
 //! tokens the identical way, probes `RepoTreeIndex::lsh_buckets` for a
 //! sub-linear candidate set instead of a pairwise scan of every indexed
 //! file, then Jaccard-verifies each survivor against its real shingle
-//! set (not the MinHash estimate) before accepting a copy. Also not yet
-//! wired -- no caller outside this module's own tests yet; Step 6 will
-//! consume its `CopyMatch` results for the `Bucket::Copy` scoring
-//! correction. All hashing here is a plain,
+//! set (not the MinHash estimate) before accepting a copy.
+//!
+//! `apply_copy_detect_corrections`/`correct_span_to_copy` (Step 6, the
+//! scoring correction) consume `find_copy_candidates`'s `CopyMatch`
+//! results: a matched `New`-origin span is reclassified to the new
+//! `Bucket::Copy`/`bucket_copy` weight (`types.rs`), mirroring
+//! `cross_pr_move.rs`'s own "adjust totals in place" correction, scoped
+//! to one `WeightedLocSummary` at a time since a copy's source stays put
+//! (no second PR/side to also correct, unlike a move). Still not wired
+//! into the scan pipeline -- no caller outside this module's own tests
+//! yet; Step 7 adds the `--copy-detect` CLI flag and the `main.rs` pass
+//! that calls both functions per repo/PR. All hashing here is a plain,
 //! explicitly-specified FNV-1a/splitmix64 mix -- deliberately not
 //! Rust's default `HashMap` hasher (randomized per-process), since a
 //! `RepoTreeIndex` is meant to round-trip through `CacheEntry::TreeIndex`
@@ -47,7 +55,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
 
-use super::{CopyDetectParams, Token, TokenKind, UnresolvedSpan, lang_for_path, tokenize};
+use super::{
+    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, Token, TokenKind, UnresolvedSpan,
+    WeightedLocSummary, lang_for_path, tokenize,
+};
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
 /// attributed and `ExcludeMatcher`-matched entries already dropped), or
@@ -458,11 +469,126 @@ pub(crate) fn find_copy_candidates(
     matches
 }
 
+/// Substantive (non-`Structural`) token count, as `f64` -- duplicated
+/// from `summary/stages/mod.rs`'s own `substantive_count`
+/// (`cross_pr_move.rs` carries its own copy for the same reason) rather
+/// than plumbing a new cross-module export for one call site.
+fn substantive_count(tokens: &[Token]) -> f64 {
+    tokens
+        .iter()
+        .filter(|t| t.kind != TokenKind::Structural)
+        .count() as f64
+}
+
+/// Physical line count a token span covers -- duplicated from
+/// `summary/stages/edits.rs`'s own `span_line_count` for the same
+/// module-boundary reason as `substantive_count` above.
+fn span_line_count(tokens: &[Token]) -> u64 {
+    tokens
+        .iter()
+        .map(|t| t.line_offset)
+        .collect::<HashSet<_>>()
+        .len() as u64
+}
+
+/// One accepted copy match for one of this PR's own `New`-origin
+/// `UnresolvedSpan`s -- pairs the span back with `find_copy_candidates`'s
+/// own best (highest-Jaccard, ties broken by path) survivor, so
+/// `apply_copy_detect_corrections` knows which span to reclassify.
+/// `best_match` is retained for traceability/future reporting use (Step
+/// 8) even though today's correction logic only needs `span`'s own
+/// charged-points/token data to compute the `Bucket::Copy` replacement
+/// charge -- see `correct_span_to_copy`'s own doc for why no per-match
+/// detail (path, Jaccard) is folded into scoring itself.
+#[allow(dead_code)] // constructed by Step 7's scan-pipeline wiring, exercised only by this module's own tests today
+pub(crate) struct CopyCorrection<'a> {
+    pub span: &'a UnresolvedSpan,
+    pub best_match: &'a CopyMatch,
+}
+
+/// Apply every accepted copy match against a single PR's own already-
+/// built `WeightedLocSummary`, mutating it in place -- the "adjust
+/// totals" approach `cross_pr_move.rs`'s `apply_cross_pr_corrections`
+/// uses, scoped to one side only: unlike a move, a copy's source stays
+/// in place and untouched (it is not "relocated"), so there is no second
+/// PR/side to also correct here -- no `correct_old_side` analog needed.
+#[allow(dead_code)] // called by Step 7's scan-pipeline wiring, exercised only by this module's own tests today
+pub(crate) fn apply_copy_detect_corrections(
+    summary: &mut WeightedLocSummary,
+    corrections: &[CopyCorrection],
+    weights: &EffortWeights,
+) {
+    for correction in corrections {
+        correct_span_to_copy(summary, correction.span, weights);
+    }
+}
+
+/// Subtract a matched `New`-origin span's already-charged `New`-bucket
+/// points from `summary`, then add the `Copy`-bucket replacement --
+/// mirrors `cross_pr_move.rs`'s `correct_new_side` move-side half
+/// exactly, including its algebraic back-derivation of
+/// `complexity_multiplier` from `charged_points` (see that function's own
+/// doc for the full rationale: `size_units` is independently
+/// reproducible from `span.tokens`, so `complexity_multiplier` falls out
+/// without needing the span's original raw source text, which
+/// `UnresolvedSpan` never retained). Simpler than `correct_new_side` in
+/// one respect: a copy has no "residual" concept (`find_copy_candidates`
+/// verifies the whole span's shingle set against one tree file, not a
+/// partial match), so there is nothing to additionally charge beyond the
+/// single `Bucket::Copy` replacement.
+///
+/// Known, deliberate limitation: the pushed `ChangeEvidence` row's
+/// `move_pairing` stays `None`. `MovePairing`'s shape (confidence tiers,
+/// another PR's id) is specific to a move's "other side" and does not
+/// fit a copy's untouched-tree source; adding a parallel pairing type
+/// is deferred rather than forcing an awkward reuse.
+fn correct_span_to_copy(summary: &mut WeightedLocSummary, span: &UnresolvedSpan, weights: &EffortWeights) {
+    let charged = span.charged_points;
+    let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
+    let denom = size_units * weights.buckets.bucket_new;
+    let complexity_multiplier = if denom > 0.0 { charged / denom } else { 1.0 };
+
+    summary.result.added_points = (summary.result.added_points - charged).max(0.0);
+    {
+        let totals = summary.result.by_category.entry(Bucket::New).or_default();
+        totals.points = (totals.points - charged).max(0.0);
+        totals.unit_count = totals.unit_count.saturating_sub(1);
+    }
+    if let Some(idx) = summary.provenance.evidence.iter().position(|e| {
+        e.path == span.file_path && e.line_range == span.line_range && e.bucket == Bucket::New
+    }) {
+        summary.provenance.evidence.remove(idx);
+    }
+
+    let copy_points = size_units * weights.buckets.bucket_copy * complexity_multiplier;
+    summary.result.added_points += copy_points;
+    {
+        let totals = summary.result.by_category.entry(Bucket::Copy).or_default();
+        totals.points += copy_points;
+        totals.unit_count += 1;
+    }
+    summary.provenance.evidence.push(ChangeEvidence {
+        path: span.file_path.clone(),
+        line_range: span.line_range,
+        bucket: Bucket::Copy,
+        size_units,
+        edit_fraction: None,
+        complexity_multiplier,
+        move_pairing: None,
+    });
+
+    summary.metadata.copied_lines += span_line_count(&span.tokens);
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
-    use super::super::{Lang, SpanOrigin};
+    use super::super::{
+        BaselineScope, CategoryTotals, ComparisonIdentity, ComparisonMode, ExcludedCounts,
+        InputCompleteness, Lang, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
+        SpanOrigin,
+    };
     use mockito::Server;
 
     fn no_excludes() -> ExcludeMatcher {
@@ -877,5 +1003,142 @@ mod tests {
         assert_eq!(matches[0].jaccard, 1.0);
         assert_eq!(matches[1].path, "near.rs");
         assert!(matches[0].jaccard > matches[1].jaccard);
+    }
+
+    fn bare_summary() -> WeightedLocSummary {
+        WeightedLocSummary {
+            result: ScoringResult::default(),
+            provenance: ScoringProvenance {
+                evidence: Vec::new(),
+                comparison: ComparisonIdentity {
+                    source_commit_hash: "src".into(),
+                    dest_commit_hash: "dst".into(),
+                    mode: ComparisonMode::DirectDiff,
+                },
+                algorithm_version: 1,
+                config_fingerprint: 0,
+            },
+            metadata: ScoringMetadata {
+                raw_counts: RawCounts::default(),
+                moved_lines: 0,
+                moved_lines_cross_pr: 0,
+                copied_lines: 0,
+                pr_touched_lines: 0,
+                baseline_scope: BaselineScope::default(),
+                completeness: InputCompleteness::default(),
+                excluded_counts: ExcludedCounts::default(),
+                limitations: Vec::new(),
+                unresolved_spans: Vec::new(),
+            },
+        }
+    }
+
+    /// A `New`-origin span already scored into its own fresh
+    /// `bare_summary()` at `charged_points` -- mirrors
+    /// `cross_pr_move.rs`'s own `pr_with_unresolved_span`'s
+    /// `SpanOrigin::New` branch, minus the `PrDetail` wrapper (`copy_detect`'s
+    /// corrections operate directly on a `WeightedLocSummary`, not a whole PR).
+    fn new_span_with_summary(charged_points: f64) -> (UnresolvedSpan, WeightedLocSummary) {
+        let tokens = tokenize(BASE_TEXT, Lang::Other);
+        let line_range = (1, tokens.len() as u64);
+        let mut summary = bare_summary();
+        summary.result.added_points = charged_points;
+        summary
+            .result
+            .by_category
+            .insert(Bucket::New, CategoryTotals { points: charged_points, unit_count: 1 });
+        summary.provenance.evidence.push(ChangeEvidence {
+            path: "src/widget.rs".into(),
+            line_range,
+            bucket: Bucket::New,
+            size_units: tokens.len() as f64 / 10.0,
+            edit_fraction: None,
+            complexity_multiplier: 1.0,
+            move_pairing: None,
+        });
+        let span = UnresolvedSpan {
+            file_path: "src/widget.rs".into(),
+            line_range,
+            origin: SpanOrigin::New,
+            tokens,
+            charged_points,
+            bucket: Some(Bucket::New),
+        };
+        (span, summary)
+    }
+
+    #[test]
+    fn correct_span_to_copy_reclassifies_new_to_bucket_copy() {
+        let weights = EffortWeights::default();
+        let tokens = tokenize(BASE_TEXT, Lang::Other);
+        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
+        // `complexity_multiplier` back-derives to exactly 1.0 by
+        // construction, same trick `cross_pr_move.rs`'s own correction
+        // tests use: charge the span at `size_units * bucket_new`.
+        let charged = size_units * weights.buckets.bucket_new;
+        let (span, mut summary) = new_span_with_summary(charged);
+
+        correct_span_to_copy(&mut summary, &span, &weights);
+
+        let new_totals = summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default();
+        assert_eq!(new_totals.unit_count, 0);
+        assert_eq!(new_totals.points, 0.0);
+
+        let copy_totals = summary
+            .result
+            .by_category
+            .get(&Bucket::Copy)
+            .copied()
+            .expect("Bucket::Copy totals must exist after a correction");
+        assert_eq!(copy_totals.unit_count, 1);
+        let expected_copy_points = size_units * weights.buckets.bucket_copy;
+        assert!((copy_totals.points - expected_copy_points).abs() < 1e-9);
+        assert!((summary.result.added_points - expected_copy_points).abs() < 1e-9);
+
+        assert!(
+            summary.provenance.evidence.iter().all(|e| e.bucket != Bucket::New),
+            "the New-bucket evidence row must be removed, not left stale"
+        );
+        let copy_evidence = summary
+            .provenance
+            .evidence
+            .iter()
+            .find(|e| e.bucket == Bucket::Copy)
+            .expect("a Bucket::Copy evidence row must be pushed");
+        assert_eq!(copy_evidence.path, span.file_path);
+        assert_eq!(copy_evidence.line_range, span.line_range);
+        assert!(copy_evidence.move_pairing.is_none());
+
+        assert_eq!(summary.metadata.copied_lines, span_line_count(&span.tokens));
+    }
+
+    #[test]
+    fn apply_copy_detect_corrections_applies_every_correction() {
+        let weights = EffortWeights::default();
+        let tokens = tokenize(BASE_TEXT, Lang::Other);
+        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
+        let charged = size_units * weights.buckets.bucket_new;
+        let (span, mut summary) = new_span_with_summary(charged);
+        let best_match = CopyMatch { path: "tree/a.rs".to_string(), jaccard: 0.95 };
+        let corrections = vec![CopyCorrection { span: &span, best_match: &best_match }];
+
+        apply_copy_detect_corrections(&mut summary, &corrections, &weights);
+
+        assert_eq!(summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default().unit_count, 0);
+        assert_eq!(summary.result.by_category.get(&Bucket::Copy).copied().unwrap_or_default().unit_count, 1);
+        assert!(summary.metadata.copied_lines > 0);
+    }
+
+    #[test]
+    fn apply_copy_detect_corrections_is_a_noop_on_an_empty_slice() {
+        let weights = EffortWeights::default();
+        let (_span, mut summary) = new_span_with_summary(1.0);
+        let before_points = summary.result.added_points;
+
+        apply_copy_detect_corrections(&mut summary, &[], &weights);
+
+        assert_eq!(summary.result.added_points, before_points);
+        assert_eq!(summary.result.by_category.get(&Bucket::New).unwrap().unit_count, 1);
+        assert_eq!(summary.metadata.copied_lines, 0);
     }
 }

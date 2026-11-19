@@ -251,6 +251,7 @@ fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
         Bucket::MediumHigh => weights.buckets.bucket_medium_high,
         Bucket::High => weights.buckets.bucket_high,
         Bucket::Move => weights.buckets.bucket_move,
+        Bucket::Copy => weights.buckets.bucket_copy,
         Bucket::New => weights.buckets.bucket_new,
     }
 }
@@ -482,6 +483,7 @@ mod tests {
                 raw_counts: RawCounts::default(),
                 moved_lines: 0,
                 moved_lines_cross_pr: 0,
+                copied_lines: 0,
                 pr_touched_lines: 0,
                 baseline_scope: BaselineScope::default(),
                 completeness: InputCompleteness::default(),

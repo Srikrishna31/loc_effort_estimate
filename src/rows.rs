@@ -344,6 +344,14 @@ pub struct NoveltyBucketPoints {
     pub medium_high_points: f64,
     pub high_points: f64,
     pub move_points: f64,
+    /// Points attributed to `weighted_loc::Bucket::Copy`
+    /// (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md` Step 6) -- `New`
+    /// content `apply_copy_detect_corrections` reclassified after
+    /// matching it against untouched repo-tree content. Always `0` when
+    /// `--copy-detect` was not passed for this run, same
+    /// zero-default-behavior-change convention as `move_points`'s own
+    /// `--cross-pr-move-detect` gate.
+    pub copy_points: f64,
     pub new_points: f64,
 }
 
@@ -395,6 +403,13 @@ pub struct WeightedLocBreakdown {
     /// moved volume (not stored separately). Always `0` when
     /// `--cross-pr-move-detect` was not passed for this run.
     pub moved_lines_cross_pr: u64,
+    /// Raw (unweighted) line count behind `copy_points`, independent of
+    /// `bucket_copy`/complexity weighting -- mirrors `moved_lines_cross_pr`'s
+    /// own pattern, see
+    /// `weighted_loc::types::ScoringMetadata::copied_lines` for exactly
+    /// what it counts. Always `0` when `--copy-detect` was not passed for
+    /// this run.
+    pub copied_lines: u64,
     pub pr_touched_lines: u64,
 }
 

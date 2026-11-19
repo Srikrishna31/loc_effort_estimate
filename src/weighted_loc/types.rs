@@ -35,6 +35,18 @@ pub struct BucketWeights {
     /// not new work, and should always score cheaper than even a
     /// trivially-edited line, not just cheaper than `bucket_high`/`bucket_new`.
     pub bucket_move: f64,
+    /// Weight applied to `New`-origin content `find_copy_candidates`
+    /// matched against untouched repo-tree content (`Bucket::Copy`,
+    /// `COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md` Step 6). Deliberately
+    /// kept *above* `bucket_move` (the source here is not relocated -- it
+    /// stays in place and in active use, so "charge once" does not apply
+    /// the same way) and *below* `bucket_low`/`bucket_new` (copying still
+    /// requires finding the source, adapting it, and wiring it into a new
+    /// location -- real but lesser effort than organic new authorship).
+    /// `0.125` is a provisional starting value, same "open to
+    /// recalibration" spirit as `bucket_move`'s own deviation from its
+    /// design-doc original.
+    pub bucket_copy: f64,
     /// Weight for content with no match anywhere (new-side leftover with
     /// no acceptable move candidate).
     pub bucket_new: f64,
@@ -54,6 +66,7 @@ impl Default for BucketWeights {
             bucket_medium_high: 0.7,
             bucket_high: 1.0,
             bucket_move: 0.1,
+            bucket_copy: 0.125,
             bucket_new: 1.0,
             threshold_low: 0.2,
             threshold_medium_low: 0.5,
@@ -64,13 +77,14 @@ impl Default for BucketWeights {
 
 impl BucketWeights {
     fn validate(&self) -> Result<(), String> {
-        let fraction_fields: [(&str, f64); 10] = [
+        let fraction_fields: [(&str, f64); 11] = [
             ("bucket_formatting", self.bucket_formatting),
             ("bucket_low", self.bucket_low),
             ("bucket_medium_low", self.bucket_medium_low),
             ("bucket_medium_high", self.bucket_medium_high),
             ("bucket_high", self.bucket_high),
             ("bucket_move", self.bucket_move),
+            ("bucket_copy", self.bucket_copy),
             ("bucket_new", self.bucket_new),
             ("threshold_low", self.threshold_low),
             ("threshold_medium_low", self.threshold_medium_low),
@@ -528,6 +542,7 @@ pub struct BucketWeightsOverride {
     pub bucket_medium_high: Option<f64>,
     pub bucket_high: Option<f64>,
     pub bucket_move: Option<f64>,
+    pub bucket_copy: Option<f64>,
     pub bucket_new: Option<f64>,
     pub threshold_low: Option<f64>,
     pub threshold_medium_low: Option<f64>,
@@ -536,13 +551,14 @@ pub struct BucketWeightsOverride {
 
 impl BucketWeightsOverride {
     fn validate(&self) -> Result<(), String> {
-        let fraction_fields: [(&str, Option<f64>); 10] = [
+        let fraction_fields: [(&str, Option<f64>); 11] = [
             ("bucket_formatting", self.bucket_formatting),
             ("bucket_low", self.bucket_low),
             ("bucket_medium_low", self.bucket_medium_low),
             ("bucket_medium_high", self.bucket_medium_high),
             ("bucket_high", self.bucket_high),
             ("bucket_move", self.bucket_move),
+            ("bucket_copy", self.bucket_copy),
             ("bucket_new", self.bucket_new),
             ("threshold_low", self.threshold_low),
             ("threshold_medium_low", self.threshold_medium_low),
@@ -566,6 +582,7 @@ impl BucketWeightsOverride {
             bucket_medium_high: self.bucket_medium_high.unwrap_or(base.bucket_medium_high),
             bucket_high: self.bucket_high.unwrap_or(base.bucket_high),
             bucket_move: self.bucket_move.unwrap_or(base.bucket_move),
+            bucket_copy: self.bucket_copy.unwrap_or(base.bucket_copy),
             bucket_new: self.bucket_new.unwrap_or(base.bucket_new),
             threshold_low: self.threshold_low.unwrap_or(base.threshold_low),
             threshold_medium_low: self
@@ -880,7 +897,7 @@ pub struct EffortWeightsOverride {
     pub traceability: TraceabilityConfigOverride,
 }
 
-/// Flat wire-format mirror of `EffortWeightsOverride`'s 39 fields -- see
+/// Flat wire-format mirror of `EffortWeightsOverride`'s 40 fields -- see
 /// `EffortWeightsOverride`'s doc for why this stays flat instead of using
 /// `#[serde(flatten)]` directly on the public, grouped type.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -898,6 +915,8 @@ struct RawEffortWeightsOverride {
     bucket_high: Option<f64>,
     #[serde(default)]
     bucket_move: Option<f64>,
+    #[serde(default)]
+    bucket_copy: Option<f64>,
     #[serde(default)]
     bucket_new: Option<f64>,
     #[serde(default)]
@@ -976,6 +995,7 @@ impl From<RawEffortWeightsOverride> for EffortWeightsOverride {
                 bucket_medium_high: raw.bucket_medium_high,
                 bucket_high: raw.bucket_high,
                 bucket_move: raw.bucket_move,
+                bucket_copy: raw.bucket_copy,
                 bucket_new: raw.bucket_new,
                 threshold_low: raw.threshold_low,
                 threshold_medium_low: raw.threshold_medium_low,
@@ -1097,8 +1117,12 @@ pub(crate) struct DiffAnalysisInput {
 
 /// Discrete Stage 1 novelty/origin bucket a `ChangeUnit` falls into (see
 /// `WEIGHTED_LOC_PLAN_UPDATED.md`'s bucket-weight table). `Formatting`
-/// through `High` are ordered by `edit_fraction`; `Move`/`New` come from
-/// Stage 2 instead of an `edit_fraction` bucket.
+/// through `High` are ordered by `edit_fraction`; `Move`/`Copy`/`New`
+/// come from Stage 2 instead of an `edit_fraction` bucket. `Copy` is a
+/// Step 6 addition (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`):
+/// `New`-origin content `find_copy_candidates` (`copy_detect.rs`)
+/// matched against untouched repo-tree content, reclassified here by
+/// `apply_copy_detect_corrections`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Bucket {
     Formatting,
@@ -1107,6 +1131,7 @@ pub(crate) enum Bucket {
     MediumHigh,
     High,
     Move,
+    Copy,
     New,
 }
 
@@ -1296,6 +1321,19 @@ pub(crate) struct ScoringMetadata {
     /// since cross-PR summaries are never cached (see `cache.rs`).
     #[serde(default)]
     pub moved_lines_cross_pr: u64,
+    /// Raw (unweighted) line count behind every `Bucket::Copy` evidence
+    /// row this PR produced (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`
+    /// Step 6) -- the volume `apply_copy_detect_corrections` reclassified
+    /// from `Bucket::New`, distinct from `moved_lines`/
+    /// `moved_lines_cross_pr` since copy and move are different effort
+    /// semantics (see `BucketWeights::bucket_copy`'s own doc). Always `0`
+    /// when `--copy-detect` is off, matching `moved_lines_cross_pr`'s own
+    /// zero-default-behavior-change convention. `#[serde(default)]` so a
+    /// cache entry written before this field existed still deserializes
+    /// as `0` -- correct, since copy-detect-corrected summaries are never
+    /// cached either (same reasoning as `moved_lines_cross_pr`'s doc).
+    #[serde(default)]
+    pub copied_lines: u64,
     /// Total raw (unweighted) line volume this PR touched -- every
     /// scored block's old+new line counts, plus every successfully
     /// snapshotted pure rename's whole-file line count (same scope

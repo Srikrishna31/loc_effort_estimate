@@ -565,6 +565,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                         medium_high_points: 3.0,
                         high_points: 4.0,
                         move_points: 1.5,
+                        copy_points: 0.0,
                         new_points: 0.5,
                     },
                     artifact: ArtifactBucketPoints {
@@ -576,6 +577,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                     },
                     moved_lines: 8,
                     moved_lines_cross_pr: 0,
+                    copied_lines: 0,
                     pr_touched_lines: 40,
                 }),
             }),
@@ -629,6 +631,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                         medium_high_points: 1.5,
                         high_points: 2.0,
                         move_points: 0.5,
+                        copy_points: 0.0,
                         new_points: 0.3,
                     },
                     artifact: ArtifactBucketPoints {
@@ -640,6 +643,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                     },
                     moved_lines: 2,
                     moved_lines_cross_pr: 0,
+                    copied_lines: 0,
                     pr_touched_lines: 20,
                 }),
             }),

@@ -369,6 +369,7 @@ fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
         Bucket::MediumHigh => weights.buckets.bucket_medium_high,
         Bucket::High => weights.buckets.bucket_high,
         Bucket::Move => weights.buckets.bucket_move,
+        Bucket::Copy => weights.buckets.bucket_copy,
         Bucket::New => weights.buckets.bucket_new,
     }
 }

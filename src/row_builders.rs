@@ -33,6 +33,7 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
             medium_high_points: category_points(&summary.result.by_category, Bucket::MediumHigh),
             high_points: category_points(&summary.result.by_category, Bucket::High),
             move_points: category_points(&summary.result.by_category, Bucket::Move),
+            copy_points: category_points(&summary.result.by_category, Bucket::Copy),
             new_points: category_points(&summary.result.by_category, Bucket::New),
         },
         artifact: ArtifactBucketPoints {
@@ -44,6 +45,7 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
         },
         moved_lines: summary.metadata.moved_lines,
         moved_lines_cross_pr: summary.metadata.moved_lines_cross_pr,
+        copied_lines: summary.metadata.copied_lines,
         pr_touched_lines: summary.metadata.pr_touched_lines,
     }
 }

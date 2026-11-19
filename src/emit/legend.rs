@@ -459,10 +459,12 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         // label into the first bullet would duplicate the heading.
         "How to read this table:".to_string(),
         "Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
-        "Formatting/Low/Medium-Low/Medium-High/High/Move/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
+        "Formatting/Low/Medium-Low/Medium-High/High/Move/Copy/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
         "Move Pts = content matched to another location in this same PR instead of being charged as both a deletion and a fresh addition -- a code block moved/renamed between files, or a whole file renamed with identical content (git mv, no diff hunk at all).".to_string(),
         "Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
-        "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points -- they sum to Added Points exactly (barring float rounding), the same guarantee the seven bucket columns above already give.".to_string(),
+        "Copy Pts = content matched to a file ELSEWHERE in the repo that nobody touched this run (the optional --copy-detect pass) instead of being charged as brand-new work -- e.g. a boilerplate block copy-pasted in from an untouched module.".to_string(),
+        "Copied Lines sits next to Copy Pts and shows the same matches at RAW (unweighted) size, same relationship Moved Lines has to Move Pts.".to_string(),
+        "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points -- they sum to Added Points exactly (barring float rounding), the same guarantee the eight bucket columns above already give.".to_string(),
         "Traceability Pts is the one column on this table that stays independent: it counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
         "Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
         "Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
@@ -477,7 +479,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 /// per PR whose `--weighted-loc` score succeeded or partially succeeded;
 /// PRs scored `"unavailable"` are omitted here, same as they render
 /// Added/Removed as "N/A" on the main Report table rather than a row of
-/// zeros. The seven novelty-bucket columns sum back to that row's own
+/// zeros. The eight novelty-bucket columns sum back to that row's own
 /// Added Points exactly (barring float rounding) -- a reader can
 /// cross-check that breakdown against the headline figure. As of
 /// `ALGORITHM_VERSION` 4, Production/Test/Comment/Doc Pts reconcile to
@@ -487,7 +489,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 /// already-computed bucket-weighted points -- the same points folded
 /// into Added Points -- across these four categories, so they sum back
 /// to Added Points exactly (barring float rounding), the same guarantee
-/// the seven bucket columns already give. Traceability Pts is the one
+/// the eight bucket columns already give. Traceability Pts is the one
 /// remaining genuinely independent column: a parallel add-on never
 /// folded into Added/Removed. See `weighted_loc::summary`'s module doc
 /// and `types.rs`'s `ArtifactTotals` doc for the exact routing.
@@ -502,8 +504,8 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
             "which part of the codebase the change touched, by content type -- each change unit's share of its own Added Points (the same bucket/complexity-weighted figure, routed here instead of a separate flat weight), split by whether its file matched a test-path pattern. A moved file's Production/Test Pts are discounted the same way its Added Points are (bucket_move), rather than being priced at full weight. Zero, never blank, when a category had no matching content.",
         ),
         (
-            "Formatting / Low / Medium-Low / Medium-High / High / Move / New Pts",
-            "points by novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = content the model matched to another location in this same PR rather than charging as both a deletion and a fresh addition -- either a block of code moved/lightly adapted between files (an adapted move's edited remainder is priced separately, under its own edit-fraction bucket, not under Move) or a whole file renamed with byte-identical content (\"git mv\", no diff hunk at all, scored from the pre-PR snapshot) -- see coefficients below for each bucket's weight). These seven columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
+            "Formatting / Low / Medium-Low / Medium-High / High / Move / Copy / New Pts",
+            "points by novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = content the model matched to another location in this same PR rather than charging as both a deletion and a fresh addition -- either a block of code moved/lightly adapted between files (an adapted move's edited remainder is priced separately, under its own edit-fraction bucket, not under Move) or a whole file renamed with byte-identical content (\"git mv\", no diff hunk at all, scored from the pre-PR snapshot); \"Copy\" = content the optional `--copy-detect` pass matched against a file ELSEWHERE in the repo that nobody touched this run, priced like Move rather than New -- see coefficients below for each bucket's weight). These eight columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
         ),
         (
             "Moved Lines / % PR Moved",
@@ -512,6 +514,10 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         (
             "Cross-PR Moved Lines",
             "the subset of this row's own Moved Lines that the optional global cross-PR pass (`--cross-pr-move-detect`) matched against a DIFFERENT PR -- same-repo or cross-repo -- rather than another location within this same PR's own diff; `Moved Lines` minus this column is the in-PR-only (git mv/rename-style) volume. Always 0 when `--cross-pr-move-detect` was not passed for this run. This heuristic match is inherently WEAKER confidence than an in-PR move: it is only a content/token similarity match across two otherwise-unrelated PRs (within a configurable day window), with no guarantee the two edits were actually the same piece of work -- treat a large value here as a signal worth a human second look, not a settled fact, same spirit as this report's other \"not calibrated effort-hours\" caveats.",
+        ),
+        (
+            "Copied Lines",
+            "the RAW (unweighted) magnitude behind this row's Copy Pts -- same relationship Moved Lines has to Move Pts, deliberately not run through bucket_copy/complexity. Always 0 when `--copy-detect` was not passed for this run. Like Cross-PR Moved Lines, this is a heuristic near-duplicate content match (shingled/MinHash-matched against the repo's own tree at scan time) rather than a provenance guarantee -- treat a large value here the same way, as a signal worth a human second look.",
         ),
         (
             "Comment / Doc / Traceability Pts",
@@ -631,6 +637,11 @@ pub(super) fn weighted_loc_coefficients_tables(
                     "Move".to_string(),
                     format!("{:.2}", w.buckets.bucket_move),
                     "Whole-file move/rename, reused content".to_string(),
+                ],
+                vec![
+                    "Copy".to_string(),
+                    format!("{:.2}", w.buckets.bucket_copy),
+                    "Matched verbatim against untouched repo tree (--copy-detect)".to_string(),
                 ],
                 vec![
                     "New".to_string(),

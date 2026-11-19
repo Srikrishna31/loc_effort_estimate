@@ -1335,8 +1335,8 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             .contains(&"Weighted Change Breakdown".to_string())
     );
 
-    // Orientation blurb occupies rows 0-8 (one blank row below it), then
-    // two stacked tables -- "Merged PRs" (row 10 title, row 11 headers, one
+    // Orientation blurb occupies rows 0-10 (one blank row below it), then
+    // two stacked tables -- "Merged PRs" (row 12 title, row 13 headers, one
     // scored PR, GRAND TOTAL), then "Closed PRs" (same shape, one blank
     // separator row above it). PR 202 scored "unavailable" (no
     // breakdown) -- must not appear in either table.
@@ -1346,10 +1346,10 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
     let sheet_rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
 
     assert_eq!(sheet_rows[0][0].to_string(), "How to read this table:");
-    assert_eq!(sheet_rows[10][0].to_string(), "Merged PRs (1)");
-    let merged_headers: Vec<String> = sheet_rows[11]
+    assert_eq!(sheet_rows[12][0].to_string(), "Merged PRs (1)");
+    let merged_headers: Vec<String> = sheet_rows[13]
         .iter()
-        .take(20)
+        .take(22)
         .map(|c| c.to_string())
         .collect();
     assert_eq!(
@@ -1365,9 +1365,11 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
             "Medium-High Pts",
             "High Pts",
             "Move Pts",
+            "Copy Pts",
             "Moved Lines",
             "% PR Moved",
             "Cross-PR Moved Lines",
+            "Copied Lines",
             "New Pts",
             "Comment Pts",
             "Doc Pts",
@@ -1378,51 +1380,59 @@ fn xlsx_weighted_loc_breakdown_sheet_has_one_row_per_scored_pr_only() {
         ]
     );
     assert_eq!(
-        sheet_rows[12][0].to_string(),
+        sheet_rows[14][0].to_string(),
         "Refactor move-detection scoring"
     );
-    assert_eq!(sheet_rows[12][2].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(sheet_rows[12][3].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(sheet_rows[12][4].as_f64(), Some(0.5)); // Formatting Pts
-    assert_eq!(sheet_rows[12][9].as_f64(), Some(1.5)); // Move Pts
-    assert_eq!(sheet_rows[12][10].as_f64(), Some(8.0)); // Moved Lines
-    assert_eq!(sheet_rows[12][11].as_f64(), Some(20.0)); // % PR Moved
-    assert_eq!(sheet_rows[12][12].as_f64(), Some(0.0)); // Cross-PR Moved Lines
-    assert_eq!(sheet_rows[12][17].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(sheet_rows[12][18].as_f64(), Some(2.5)); // Removed Points
-    assert_eq!(sheet_rows[12][19].to_string(), "eve"); // Repo
+    assert_eq!(sheet_rows[14][2].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[14][3].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[14][4].as_f64(), Some(0.5)); // Formatting Pts
+    assert_eq!(sheet_rows[14][9].as_f64(), Some(1.5)); // Move Pts
+    assert_eq!(sheet_rows[14][10].as_f64(), Some(0.0)); // Copy Pts
+    assert_eq!(sheet_rows[14][11].as_f64(), Some(8.0)); // Moved Lines
+    assert_eq!(sheet_rows[14][12].as_f64(), Some(20.0)); // % PR Moved
+    assert_eq!(sheet_rows[14][13].as_f64(), Some(0.0)); // Cross-PR Moved Lines
+    assert_eq!(sheet_rows[14][14].as_f64(), Some(0.0)); // Copied Lines
+    assert_eq!(sheet_rows[14][19].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[14][20].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[14][21].to_string(), "eve"); // Repo
     // GRAND TOTAL row: a single scored PR, so it mirrors that PR's own
     // values (same convention the Module Summary GRAND TOTAL test uses).
-    assert_eq!(sheet_rows[13][0].to_string(), "GRAND TOTAL");
-    assert_eq!(sheet_rows[13][2].as_f64(), Some(10.0)); // Production Pts
-    assert_eq!(sheet_rows[13][3].as_f64(), Some(2.0)); // Test Pts
-    assert_eq!(sheet_rows[13][10].as_f64(), Some(8.0)); // Moved Lines
-    assert_eq!(sheet_rows[13][11].as_f64(), Some(20.0)); // % PR Moved
-    assert_eq!(sheet_rows[13][12].as_f64(), Some(0.0)); // Cross-PR Moved Lines
-    assert_eq!(sheet_rows[13][17].as_f64(), Some(12.5)); // Added Points
-    assert_eq!(sheet_rows[13][18].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(sheet_rows[15][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[15][2].as_f64(), Some(10.0)); // Production Pts
+    assert_eq!(sheet_rows[15][3].as_f64(), Some(2.0)); // Test Pts
+    assert_eq!(sheet_rows[15][10].as_f64(), Some(0.0)); // Copy Pts
+    assert_eq!(sheet_rows[15][11].as_f64(), Some(8.0)); // Moved Lines
+    assert_eq!(sheet_rows[15][12].as_f64(), Some(20.0)); // % PR Moved
+    assert_eq!(sheet_rows[15][13].as_f64(), Some(0.0)); // Cross-PR Moved Lines
+    assert_eq!(sheet_rows[15][14].as_f64(), Some(0.0)); // Copied Lines
+    assert_eq!(sheet_rows[15][19].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(sheet_rows[15][20].as_f64(), Some(2.5)); // Removed Points
 
     // Blank separator row, then "Closed PRs" with PR 203's own entry.
-    assert!(sheet_rows[14][0].to_string().is_empty());
-    assert_eq!(sheet_rows[15][0].to_string(), "Closed PRs (1)");
+    assert!(sheet_rows[16][0].to_string().is_empty());
+    assert_eq!(sheet_rows[17][0].to_string(), "Closed PRs (1)");
     assert_eq!(
-        sheet_rows[17][0].to_string(),
+        sheet_rows[19][0].to_string(),
         "Attempt async retry rework (declined)"
     );
-    assert_eq!(sheet_rows[17][2].as_f64(), Some(5.0)); // Production Pts
-    assert_eq!(sheet_rows[17][10].as_f64(), Some(2.0)); // Moved Lines
-    assert_eq!(sheet_rows[17][11].as_f64(), Some(10.0)); // % PR Moved
-    assert_eq!(sheet_rows[17][12].as_f64(), Some(0.0)); // Cross-PR Moved Lines
-    assert_eq!(sheet_rows[17][17].as_f64(), Some(6.0)); // Added Points
-    assert_eq!(sheet_rows[17][18].as_f64(), Some(1.0)); // Removed Points
-    assert_eq!(sheet_rows[17][19].to_string(), "eve"); // Repo
-    assert_eq!(sheet_rows[18][0].to_string(), "GRAND TOTAL");
-    assert_eq!(sheet_rows[18][2].as_f64(), Some(5.0)); // Production Pts
-    assert_eq!(sheet_rows[18][10].as_f64(), Some(2.0)); // Moved Lines
-    assert_eq!(sheet_rows[18][11].as_f64(), Some(10.0)); // % PR Moved
-    assert_eq!(sheet_rows[18][12].as_f64(), Some(0.0)); // Cross-PR Moved Lines
-    assert_eq!(sheet_rows[18][17].as_f64(), Some(6.0)); // Added Points
-    assert_eq!(sheet_rows[18][18].as_f64(), Some(1.0)); // Removed Points
+    assert_eq!(sheet_rows[19][2].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[19][10].as_f64(), Some(0.0)); // Copy Pts
+    assert_eq!(sheet_rows[19][11].as_f64(), Some(2.0)); // Moved Lines
+    assert_eq!(sheet_rows[19][12].as_f64(), Some(10.0)); // % PR Moved
+    assert_eq!(sheet_rows[19][13].as_f64(), Some(0.0)); // Cross-PR Moved Lines
+    assert_eq!(sheet_rows[19][14].as_f64(), Some(0.0)); // Copied Lines
+    assert_eq!(sheet_rows[19][19].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[19][20].as_f64(), Some(1.0)); // Removed Points
+    assert_eq!(sheet_rows[19][21].to_string(), "eve"); // Repo
+    assert_eq!(sheet_rows[20][0].to_string(), "GRAND TOTAL");
+    assert_eq!(sheet_rows[20][2].as_f64(), Some(5.0)); // Production Pts
+    assert_eq!(sheet_rows[20][10].as_f64(), Some(0.0)); // Copy Pts
+    assert_eq!(sheet_rows[20][11].as_f64(), Some(2.0)); // Moved Lines
+    assert_eq!(sheet_rows[20][12].as_f64(), Some(10.0)); // % PR Moved
+    assert_eq!(sheet_rows[20][13].as_f64(), Some(0.0)); // Cross-PR Moved Lines
+    assert_eq!(sheet_rows[20][14].as_f64(), Some(0.0)); // Copied Lines
+    assert_eq!(sheet_rows[20][19].as_f64(), Some(6.0)); // Added Points
+    assert_eq!(sheet_rows[20][20].as_f64(), Some(1.0)); // Removed Points
     let _ = std::fs::remove_file(&path);
 }
 

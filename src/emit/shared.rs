@@ -100,6 +100,7 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.novelty.medium_high_points += b.novelty.medium_high_points;
         total.novelty.high_points += b.novelty.high_points;
         total.novelty.move_points += b.novelty.move_points;
+        total.novelty.copy_points += b.novelty.copy_points;
         total.novelty.new_points += b.novelty.new_points;
         total.artifact.production_points += b.artifact.production_points;
         total.artifact.test_points += b.artifact.test_points;
@@ -108,6 +109,7 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.artifact.traceability_points += b.artifact.traceability_points;
         total.moved_lines += b.moved_lines;
         total.moved_lines_cross_pr += b.moved_lines_cross_pr;
+        total.copied_lines += b.copied_lines;
         total.pr_touched_lines += b.pr_touched_lines;
     }
     total

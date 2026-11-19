@@ -743,7 +743,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum\">Cross-PR Moved Lines</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table class=\"data-table\">\n<thead><tr><th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum2\">Copy Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum\">Cross-PR Moved Lines</th><th data-agg=\"sum\">Copied Lines</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in breakdown_rows {
         // Callers already filtered to `Some(_)` only.
@@ -760,7 +760,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
+            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
             html_escape(&r.identity.user),
             b.artifact.production_points,
             b.artifact.test_points,
@@ -770,11 +770,13 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             b.novelty.medium_high_points,
             b.novelty.high_points,
             b.novelty.move_points,
+            b.novelty.copy_points,
             b.moved_lines,
             b.moved_lines,
             b.pr_touched_lines,
             b.move_pct(),
             b.moved_lines_cross_pr,
+            b.copied_lines,
             b.novelty.new_points,
             b.artifact.comment_points,
             b.artifact.doc_points,
@@ -786,7 +788,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     }
     let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     out.push_str(&format!(
-        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
+        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
         g.artifact.production_points,
         g.artifact.test_points,
         g.novelty.formatting_points,
@@ -795,9 +797,11 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         g.novelty.medium_high_points,
         g.novelty.high_points,
         g.novelty.move_points,
+        g.novelty.copy_points,
         g.moved_lines,
         g.move_pct(),
         g.moved_lines_cross_pr,
+        g.copied_lines,
         g.novelty.new_points,
         g.artifact.comment_points,
         g.artifact.doc_points,

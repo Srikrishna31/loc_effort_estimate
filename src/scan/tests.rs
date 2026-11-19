@@ -871,3 +871,255 @@ fn cross_pr_move_detect_flag_off_is_byte_identical_flag_on_resolves_the_move() {
         "flag present must visibly change rendered output versus flag absent"
     );
 }
+
+/// `COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`'s `--copy-detect`
+/// analogue of the `--cross-pr-move-detect` test just above: one real PR
+/// adds a brand-new file whose content is a byte-for-byte copy of a file
+/// that already exists elsewhere in the repo tree and that no PR ever
+/// touched, so the addition becomes a genuine `New`-origin
+/// `UnresolvedSpan` (not hand-built) before `run_copy_detect` ever sees
+/// it. Proves `run_copy_detect`'s own zero-default-behavior-change
+/// contract (`ScoringMetadata::copied_lines`'s doc comment):
+///   1. with `run_copy_detect` never invoked (flag absent), the scored
+///      output is exactly what plain `scan_all_repos` + `build_rows`
+///      always produced -- deterministic, un-adjusted New points and
+///      zero `copied_lines`;
+///   2. with `run_copy_detect` invoked (flag present) on an
+///      independently re-scanned `pr_details`, the addition resolves to
+///      a copy: `copied_lines` becomes non-zero and the serialized row
+///      output differs from (1).
+#[test]
+fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
+    let mut server = Server::new();
+    let _probe = server
+        .mock("GET", "/repositories/ws/repo/pullrequests")
+        .match_query(mockito::Matcher::UrlEncoded(
+            "q".into(),
+            "author.uuid=\"{alice}\"".into(),
+        ))
+        .with_status(400)
+        .with_body("BBQL not supported")
+        .create();
+    let _list = server
+        .mock("GET", "/repositories/ws/repo/pullrequests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"id": 1, "state": "MERGED", "title": "add shipping cost helper",
+                 "updated_on": "2026-01-01T00:00:00Z",
+                 "author": {"uuid": "{alice}", "display_name": "Alice"},
+                 "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst1"}}}
+            ]}"#,
+        )
+        .create();
+
+    // PR 1 adds a brand-new file whose content is a verbatim copy of
+    // `shipping_lib.rs`, which already exists in the repo tree at `dst1`
+    // and which this PR's own diff never touches.
+    let copied_text = "fn compute_shipping_cost(weight: f64, distance: f64, surcharge: bool, priority: bool) -> f64 {\n\
+         \u{20}   let base_fee = 5.0;\n\
+         \u{20}   let rate_per_unit = 0.75;\n\
+         \u{20}   let mut total = base_fee + rate_per_unit * weight * distance;\n\
+         \u{20}   if surcharge {\n\
+         \u{20}       total = total + 2.5;\n\
+         \u{20}   }\n\
+         \u{20}   if priority {\n\
+         \u{20}       total = total + 4.0;\n\
+         \u{20}   }\n\
+         \u{20}   if distance > 100.0 {\n\
+         \u{20}       total = total + 1.0;\n\
+         \u{20}   }\n\
+         \u{20}   if weight > 50.0 {\n\
+         \u{20}       total = total + 1.5;\n\
+         \u{20}   }\n\
+         \u{20}   if weight > 200.0 {\n\
+         \u{20}       total = total + 3.25;\n\
+         \u{20}   }\n\
+         \u{20}   return total;\n\
+         }\n";
+    let _diffstat1 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/1/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 21, "lines_removed": 0,
+                 "new": {"path": "new_shipping.rs"}}
+            ]}"#,
+        )
+        .create();
+    let diff_body = format!(
+        "diff --git a/new_shipping.rs b/new_shipping.rs\n\
+         new file mode 100644\n\
+         --- /dev/null\n\
+         +++ b/new_shipping.rs\n\
+         @@ -0,0 +1,21 @@\n{}",
+        copied_text
+            .lines()
+            .map(|line| format!("+{line}\n"))
+            .collect::<String>()
+    );
+    let _diff1 = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/1/diff")
+        .with_status(200)
+        .with_body(diff_body)
+        .create();
+
+    // The repo tree at the PR's destination commit, `dst1`, already
+    // contains the identical content under a different, never-touched
+    // path -- what `walk_repo_tree`/`fetch_tree_file_contents` index.
+    let _tree_root = server
+        .mock("GET", "/repositories/ws/repo/src/dst1/")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(r#"{"values": [{"type": "commit_file", "path": "shipping_lib.rs"}]}"#)
+        .create();
+    let _tree_content = server
+        .mock("GET", "/repositories/ws/repo/src/dst1/shipping_lib.rs")
+        .with_status(200)
+        .with_body(copied_text)
+        .create();
+
+    let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+    let weights = crate::weighted_loc::EffortWeights::default();
+    let weighted_loc = WeightedLocConfig::new(true, weights).unwrap();
+
+    type ScanOutput = (
+        HashMap<String, String>,
+        HashMap<String, HashMap<String, RepoStats>>,
+        HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    );
+    let run_scan = |client: &BitbucketClient, weighted_loc: &WeightedLocConfig| -> ScanOutput {
+        let mut uuid_to_name = HashMap::new();
+        uuid_to_name.insert("{alice}".to_string(), "Alice".to_string());
+        let mut raw_uuid_idents = HashSet::new();
+        let matcher = ExcludeMatcher::new(&[]).unwrap();
+        let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+        let styles = CommentStyleTable::built_in();
+        let mut cache: Cache = HashMap::new();
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        let repos = vec!["repo".to_string()];
+
+        scan_all_repos(
+            client,
+            "ws",
+            &repos,
+            &["{alice}".to_string()],
+            &mut uuid_to_name,
+            &mut raw_uuid_idents,
+            None,
+            None,
+            &matcher,
+            &test_matcher,
+            None,
+            &styles,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            false,
+            false,
+            weighted_loc,
+            &ThreadPool::new(2),
+            1,
+            |_c| Ok(()),
+        )
+        .unwrap();
+
+        (uuid_to_name, results, pr_details)
+    };
+
+    // --- Sanity: before any correction, PR 1's addition scores as a
+    // plain New charge. ---
+    let (_, _, sanity_pr_details) = run_scan(&client, &weighted_loc);
+    let scored = &sanity_pr_details["{alice}"]["repo"];
+    assert_eq!(scored.len(), 1);
+    assert!(
+        scored[0].weighted_loc.as_ref().unwrap().result.added_points > 0.0,
+        "sanity: PR 1's addition must have scored as New before any correction"
+    );
+    assert_eq!(
+        scored[0].weighted_loc.as_ref().unwrap().metadata.copied_lines,
+        0,
+        "sanity: copied_lines must be 0 before any correction"
+    );
+
+    // --- Flag absent: never call `run_copy_detect` at all. ---
+    let (uuid_to_name, results, mut pr_details_flag_off) = run_scan(&client, &weighted_loc);
+    let rows_flag_off = crate::build_rows::build_rows(
+        &uuid_to_name,
+        &results,
+        &mut pr_details_flag_off,
+        false,
+        false,
+        true,
+    );
+    let json_flag_off = serde_json::to_string(&rows_flag_off).unwrap();
+
+    // A second, fully independent re-scan with `run_copy_detect` still
+    // never invoked must be byte-identical: nothing about skipping
+    // `--copy-detect` is nondeterministic.
+    let (uuid_to_name_again, results_again, mut pr_details_flag_off_again) =
+        run_scan(&client, &weighted_loc);
+    let rows_flag_off_again = crate::build_rows::build_rows(
+        &uuid_to_name_again,
+        &results_again,
+        &mut pr_details_flag_off_again,
+        false,
+        false,
+        true,
+    );
+    assert_eq!(
+        json_flag_off,
+        serde_json::to_string(&rows_flag_off_again).unwrap(),
+        "with --copy-detect absent, output must be byte-identical across runs"
+    );
+
+    let unflagged = pr_details_flag_off["{alice}"]["repo"][0].weighted_loc.as_ref().unwrap();
+    assert!(
+        unflagged.result.added_points > 0.0,
+        "flag absent: PR 1's addition must stay a plain New charge"
+    );
+    assert_eq!(
+        unflagged.metadata.copied_lines, 0,
+        "flag absent: copied_lines must stay 0 with run_copy_detect never invoked"
+    );
+
+    // --- Flag present: run `run_copy_detect` on its own fresh scan. ---
+    let (uuid_to_name_on, results_on, mut pr_details_flag_on) = run_scan(&client, &weighted_loc);
+    let pool = ThreadPool::new(2);
+    let mut cache_on: Cache = HashMap::new();
+    let exclude = ExcludeMatcher::new(&[]).unwrap();
+    crate::weighted_loc::run_copy_detect(
+        &client,
+        "ws",
+        &mut pr_details_flag_on,
+        &exclude,
+        &weighted_loc.weights,
+        &pool,
+        &mut cache_on,
+        &HashSet::new(),
+    )
+    .unwrap();
+
+    let corrected = pr_details_flag_on["{alice}"]["repo"][0].weighted_loc.as_ref().unwrap();
+    assert!(
+        corrected.metadata.copied_lines > 0,
+        "flag present: the matched addition must carry a non-zero copied_lines"
+    );
+
+    let rows_flag_on = crate::build_rows::build_rows(
+        &uuid_to_name_on,
+        &results_on,
+        &mut pr_details_flag_on,
+        false,
+        false,
+        true,
+    );
+    let json_flag_on = serde_json::to_string(&rows_flag_on).unwrap();
+    assert_ne!(
+        json_flag_off, json_flag_on,
+        "flag present must visibly change rendered output versus flag absent"
+    );
+}

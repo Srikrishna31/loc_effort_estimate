@@ -7,24 +7,40 @@
 //! `--copy-detect` is passed (`CopyDetectParams`, `types.rs`); not yet
 //! wired into the CLI/scan pipeline.
 //!
-//! This module currently implements the plan's Step 3 ("tree-walk +
-//! fetch"): `walk_repo_tree` recursively lists a repo's tree at one
-//! commit via `BitbucketClient::fetch_tree_entries`, applying the same
+//! This module implements the plan's Step 3 ("tree-walk + fetch") and
+//! Step 4 ("shingle/MinHash/LSH index build"): `walk_repo_tree`
+//! recursively lists a repo's tree at one commit via
+//! `BitbucketClient::fetch_tree_entries`, applying the same
 //! `ExcludeMatcher` used for diffstat filtering and enforcing
 //! `CopyDetectParams::copy_detect_max_tree_files` as a per-repo hard cap
 //! (plan sub-decision E: log + skip the whole repo over the cap, not a
 //! partial index or a hard failure -- see `TreeWalkOutcome::
 //! LimitExceeded`); `fetch_tree_file_contents` then fetches every
 //! surviving file's content concurrently on the shared worker pool, the
-//! same shape as `fetch.rs`'s `fetch_diffstats`/`fetch_line_stats`. Step
-//! 4 (shingle/MinHash/LSH index build over this output) is not
-//! implemented yet.
+//! same shape as `fetch.rs`'s `fetch_diffstats`/`fetch_line_stats`.
+//!
+//! `build_repo_tree_index` turns that `(path, text)` output into a
+//! `RepoTreeIndex`: one `FileFingerprint` per file (its deduplicated
+//! k-token shingle set, hashed to `u64`s, plus a `copy_detect_minhash_count`-
+//! long MinHash signature over that set), banded into
+//! `copy_detect_lsh_bands` LSH buckets of `copy_detect_lsh_rows` rows
+//! each. Step 5's matching pass will probe those buckets for a new
+//! span's own candidate files in sub-linear time, then Jaccard-verify
+//! survivors against the real shingle sets (not just the MinHash
+//! estimate) before accepting a copy. All hashing here is a plain,
+//! explicitly-specified FNV-1a/splitmix64 mix -- deliberately not
+//! Rust's default `HashMap` hasher (randomized per-process), since a
+//! `RepoTreeIndex` is meant to round-trip through `CacheEntry::TreeIndex`
+//! (`cache.rs`) and be reused by a later run without rebuilding.
 use crate::bitbucket::{BitbucketClient, TreeEntryKind};
 use crate::filters::ExcludeMatcher;
 use anyhow::Result;
-use std::collections::VecDeque;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
+
+use super::{CopyDetectParams, Token, TokenKind, lang_for_path, tokenize};
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
 /// attributed and `ExcludeMatcher`-matched entries already dropped), or
@@ -132,10 +148,214 @@ pub(crate) fn fetch_tree_file_contents(
     Ok(contents)
 }
 
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// Plain FNV-1a over raw bytes -- deliberately not Rust's default
+/// per-process-randomized `HashMap` hasher (see module doc: a
+/// `RepoTreeIndex`'s shingle/signature values must be reproducible
+/// across runs/processes to be meaningfully cached).
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+/// Same "ignore pure structure" filter `move_detect.rs`'s own
+/// fingerprinting substrate applies: a `Structural` token (preprocessor
+/// line, Python `INDENT`/`DEDENT`/`NEWLINE`) carries no comparable
+/// lexical content, so it never contributes to a shingle.
+fn is_substantive(token: &Token) -> bool {
+    token.kind != TokenKind::Structural
+}
+
+/// Deduplicated hashed `shingle_size`-token shingle set over `tokens`'
+/// substantive-only text stream. Shorter than one shingle means nothing
+/// is indexable (an empty set, not an error) -- `build_repo_tree_index`
+/// drops such files entirely rather than indexing a signature with no
+/// real content behind it.
+fn shingle_hashes(tokens: &[Token], shingle_size: usize) -> HashSet<u64> {
+    let texts: Vec<&str> = tokens
+        .iter()
+        .filter(|token| is_substantive(token))
+        .map(|token| token.text.as_str())
+        .collect();
+    let mut shingles = HashSet::new();
+    if shingle_size == 0 || texts.len() < shingle_size {
+        return shingles;
+    }
+    for window in texts.windows(shingle_size) {
+        // `\u{1}` is not a legal token character in any of this crate's
+        // tokenizers, so it is a safe join separator: two different
+        // windows can never collide onto the same joined string.
+        let joined = window.join("\u{1}");
+        shingles.insert(fnv1a(joined.as_bytes()));
+    }
+    shingles
+}
+
+/// Derives the `i`-th MinHash permutation's (multiplier, addend) pair
+/// via one splitmix64 step seeded by `i` itself -- "cheap multiplicative
+/// hashes rather than true random permutations" (plan sub-decision C),
+/// reproducible across runs/processes with no seed table to store or
+/// load.
+fn permutation_constants(i: usize) -> (u64, u64) {
+    let mut z = (i as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    let multiplier = (z ^ (z >> 31)) | 1; // force odd for a better mix
+    let addend = z.rotate_left(17);
+    (multiplier, addend)
+}
+
+fn minhash_permute(shingle: u64, i: usize) -> u64 {
+    let (multiplier, addend) = permutation_constants(i);
+    shingle.wrapping_mul(multiplier).wrapping_add(addend)
+}
+
+/// MinHash signature of length `count` over `shingles`: index `i`'s
+/// value is the minimum of permutation `i` applied to every shingle in
+/// the set. An empty `shingles` set signatures to all-`u64::MAX`, but
+/// `build_repo_tree_index` never calls this on one (see
+/// `shingle_hashes`'s doc comment).
+fn minhash_signature(shingles: &HashSet<u64>, count: usize) -> Vec<u64> {
+    (0..count)
+        .map(|i| {
+            shingles
+                .iter()
+                .map(|&shingle| minhash_permute(shingle, i))
+                .min()
+                .unwrap_or(u64::MAX)
+        })
+        .collect()
+}
+
+/// Combines one LSH band's index and its `rows`-wide slice of the
+/// MinHash signature into a single bucket key (FNV-1a over the band
+/// index followed by each row value, formatted as a string) -- lets
+/// `RepoTreeIndex::lsh_buckets` stay a `BTreeMap<String, _>` rather than
+/// needing a tuple key. A `u64` key would be the more natural choice,
+/// but `CacheEntry` is `#[serde(untagged)]` (`cache.rs`): serde's
+/// untagged-enum deserialization buffers each candidate variant through
+/// an intermediate `Content` representation that has already turned a
+/// JSON object's keys into `String`s, and a `BTreeMap<u64, _>` can't
+/// deserialize a `String` key back out of that buffer (confirmed with a
+/// standalone repro -- plain, non-untagged structs deserialize a
+/// `BTreeMap<u64, _>` from the same JSON shape without issue; only the
+/// untagged-enum path breaks). A `String` key sidesteps it entirely. A
+/// same-value collision across two different band indexes is possible
+/// in theory but harmless: it only ever produces one extra candidate for
+/// Step 5's Jaccard-verification to reject, never a false accept.
+fn lsh_bucket_keys(signature: &[u64], bands: usize, rows: usize) -> Vec<String> {
+    let mut keys = Vec::with_capacity(bands);
+    for band in 0..bands {
+        let start = band * rows;
+        let end = (start + rows).min(signature.len());
+        let mut hash = FNV_OFFSET_BASIS;
+        hash ^= band as u64;
+        hash = hash.wrapping_mul(FNV_PRIME);
+        for &value in &signature[start..end] {
+            hash ^= value;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        keys.push(hash.to_string());
+    }
+    keys
+}
+
+/// Fraction of `a`/`b`'s matching signature positions -- the standard
+/// MinHash Jaccard estimator, used by Step 5 as a cheap pre-filter
+/// before the real shingle-set Jaccard check. `a`/`b` are expected to be
+/// the same length (both built from the same `copy_detect_minhash_count`);
+/// a length mismatch is treated as no overlap rather than a panic.
+#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired
+pub(crate) fn estimate_jaccard_from_signatures(a: &[u64], b: &[u64]) -> f64 {
+    if a.is_empty() || a.len() != b.len() {
+        return 0.0;
+    }
+    let matches = a.iter().zip(b.iter()).filter(|(x, y)| x == y).count();
+    matches as f64 / a.len() as f64
+}
+
+/// One file's near-duplicate fingerprint: its deduplicated hashed
+/// shingle set (the Jaccard-verification substrate, Step 5) plus the
+/// MinHash signature banded into `RepoTreeIndex::lsh_buckets` (the
+/// sub-linear candidate-retrieval substrate).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FileFingerprint {
+    pub(crate) path: String,
+    pub(crate) shingles: HashSet<u64>,
+    pub(crate) signature: Vec<u64>,
+}
+
+/// Per-repo-tree near-duplicate index (the plan's `RepoTreeIndex`
+/// architecture sketch): one `FileFingerprint` per indexed file plus an
+/// LSH bucket map from `lsh_bucket_keys`' combined key to every
+/// fingerprint index sharing that bucket. Built once per
+/// `(workspace, repo, commit)` by `build_repo_tree_index`, and meant to
+/// round-trip through `CacheEntry::TreeIndex` (`cache.rs`) so a second
+/// run against an unchanged branch tip can skip rebuilding it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RepoTreeIndex {
+    pub(crate) fingerprints: Vec<FileFingerprint>,
+    pub(crate) lsh_buckets: BTreeMap<String, Vec<usize>>,
+}
+
+/// Builds a `RepoTreeIndex` over `contents` (one `(path, text)` pair per
+/// surviving file, `fetch_tree_file_contents`'s own output shape).
+/// Tokenizes each file per `lang_for_path`, shingles its substantive
+/// tokens at `params.copy_detect_shingle_size`, MinHashes the shingle
+/// set at `params.copy_detect_minhash_count`, and bands the signature
+/// into `params.copy_detect_lsh_bands` buckets of `params.
+/// copy_detect_lsh_rows` rows each. A file whose shingle set is empty
+/// (fewer substantive tokens than one shingle) is skipped entirely --
+/// see `shingle_hashes`'s doc comment.
+#[allow(dead_code)] // consumed by Step 5's matching pass / cache wiring, not yet called from the scan pipeline
+pub(crate) fn build_repo_tree_index(
+    contents: Vec<(String, String)>,
+    params: &CopyDetectParams,
+) -> RepoTreeIndex {
+    let mut fingerprints = Vec::new();
+    for (path, text) in contents {
+        let lang = lang_for_path(&path);
+        let tokens = tokenize(&text, lang);
+        let shingles = shingle_hashes(&tokens, params.copy_detect_shingle_size);
+        if shingles.is_empty() {
+            continue;
+        }
+        let signature = minhash_signature(&shingles, params.copy_detect_minhash_count);
+        fingerprints.push(FileFingerprint {
+            path,
+            shingles,
+            signature,
+        });
+    }
+
+    let mut lsh_buckets: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, fingerprint) in fingerprints.iter().enumerate() {
+        for key in lsh_bucket_keys(
+            &fingerprint.signature,
+            params.copy_detect_lsh_bands,
+            params.copy_detect_lsh_rows,
+        ) {
+            lsh_buckets.entry(key).or_default().push(idx);
+        }
+    }
+
+    RepoTreeIndex {
+        fingerprints,
+        lsh_buckets,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+    use super::super::Lang;
     use mockito::Server;
 
     fn no_excludes() -> ExcludeMatcher {
@@ -305,6 +525,148 @@ mod tests {
                 ("a.rs".to_string(), "fn a() {}".to_string()),
                 ("b.rs".to_string(), "fn b() {}".to_string()),
             ]
+        );
+    }
+
+    fn small_params() -> CopyDetectParams {
+        CopyDetectParams {
+            copy_detect_shingle_size: 3,
+            copy_detect_minhash_count: 16,
+            copy_detect_lsh_bands: 4,
+            copy_detect_lsh_rows: 4,
+            ..CopyDetectParams::default()
+        }
+    }
+
+    #[test]
+    fn shingle_hashes_is_empty_when_shorter_than_one_shingle() {
+        let tokens = tokenize("alpha beta", Lang::Other);
+        assert!(shingle_hashes(&tokens, 8).is_empty());
+    }
+
+    #[test]
+    fn shingle_hashes_of_identical_token_streams_match() {
+        let a = tokenize("alpha beta gamma delta epsilon", Lang::Other);
+        let b = tokenize("alpha beta gamma delta epsilon", Lang::Other);
+        assert_eq!(shingle_hashes(&a, 3), shingle_hashes(&b, 3));
+    }
+
+    #[test]
+    fn shingle_hashes_ignores_structural_tokens() {
+        // A C preprocessor directive line is tokenized as one
+        // `Structural` token -- interleaving one must not change the
+        // shingle set computed from the surrounding substantive tokens.
+        let plain = tokenize("alpha beta gamma delta epsilon", Lang::C);
+        let with_directive =
+            tokenize("alpha beta gamma\n#define X 1\ndelta epsilon", Lang::C);
+        assert_eq!(shingle_hashes(&plain, 3), shingle_hashes(&with_directive, 3));
+    }
+
+    #[test]
+    fn minhash_signature_length_matches_requested_count() {
+        let shingles: HashSet<u64> = [1, 2, 3, 4, 5].into_iter().collect();
+        assert_eq!(minhash_signature(&shingles, 16).len(), 16);
+        assert_eq!(minhash_signature(&shingles, 256).len(), 256);
+    }
+
+    #[test]
+    fn lsh_bucket_keys_returns_one_key_per_band() {
+        let signature: Vec<u64> = (0..16).collect();
+        assert_eq!(lsh_bucket_keys(&signature, 4, 4).len(), 4);
+    }
+
+    #[test]
+    fn estimate_jaccard_from_signatures_matches_true_jaccard_within_tolerance() {
+        let a: HashSet<u64> = (1..=100).collect();
+        let b: HashSet<u64> = (51..=150).collect();
+        let true_jaccard =
+            a.intersection(&b).count() as f64 / a.union(&b).count() as f64;
+
+        let sig_a = minhash_signature(&a, 256);
+        let sig_b = minhash_signature(&b, 256);
+        let estimated = estimate_jaccard_from_signatures(&sig_a, &sig_b);
+
+        assert!(
+            (estimated - true_jaccard).abs() < 0.15,
+            "estimated {estimated} too far from true Jaccard {true_jaccard}"
+        );
+    }
+
+    #[test]
+    fn estimate_jaccard_from_signatures_is_zero_on_length_mismatch() {
+        assert_eq!(estimate_jaccard_from_signatures(&[1, 2], &[1, 2, 3]), 0.0);
+    }
+
+    #[test]
+    fn build_repo_tree_index_skips_files_shorter_than_one_shingle() {
+        // `small_params()` uses `copy_detect_shingle_size: 3`; "a b"
+        // tokenizes to exactly 2 substantive tokens, one short of a
+        // whole shingle.
+        let contents = vec![("tiny.rs".to_string(), "a b".to_string())];
+        let index = build_repo_tree_index(contents, &small_params());
+        assert!(index.fingerprints.is_empty());
+        assert!(index.lsh_buckets.is_empty());
+    }
+
+    #[test]
+    fn build_repo_tree_index_near_duplicate_files_share_an_lsh_bucket() {
+        let base = "fn process(values: Vec<i32>) -> i32 { \
+            let mut total = 0; for value in values.iter() { \
+            total = total + value; if total > 100 { break; } } \
+            return total; }";
+        // Change a single occurrence only, so most of the file's
+        // 3-token shingle windows stay byte-identical between the two
+        // files -- a `.replace` (every occurrence) would change too
+        // large a fraction of the shingle set for this to exercise
+        // "near-duplicate", not "dissimilar".
+        let near_duplicate = base.replacen("total", "sum", 1);
+
+        let contents = vec![
+            ("a.rs".to_string(), base.to_string()),
+            ("b.rs".to_string(), near_duplicate),
+        ];
+        let index = build_repo_tree_index(contents, &small_params());
+        assert_eq!(index.fingerprints.len(), 2);
+
+        let shares_a_bucket = index
+            .lsh_buckets
+            .values()
+            .any(|members| members.contains(&0) && members.contains(&1));
+        assert!(
+            shares_a_bucket,
+            "near-identical files should collide in at least one LSH bucket, buckets: {:?}",
+            index.lsh_buckets
+        );
+    }
+
+    #[test]
+    fn build_repo_tree_index_dissimilar_files_share_no_lsh_bucket() {
+        let contents = vec![
+            (
+                "a.rs".to_string(),
+                "alpha beta gamma delta epsilon zeta eta theta iota kappa \
+                 lambda mu nu xi omicron pi rho sigma tau upsilon"
+                    .to_string(),
+            ),
+            (
+                "b.rs".to_string(),
+                "quokka narwhal platypus axolotl pangolin okapi tapir \
+                 capybara wombat dugong manatee gecko iguana chameleon \
+                 salamander"
+                    .to_string(),
+            ),
+        ];
+        let index = build_repo_tree_index(contents, &small_params());
+        assert_eq!(index.fingerprints.len(), 2);
+
+        let shares_a_bucket = index
+            .lsh_buckets
+            .values()
+            .any(|members| members.contains(&0) && members.contains(&1));
+        assert!(
+            !shares_a_bucket,
+            "completely unrelated files must not collide in any LSH bucket, buckets: {:?}",
+            index.lsh_buckets
         );
     }
 }

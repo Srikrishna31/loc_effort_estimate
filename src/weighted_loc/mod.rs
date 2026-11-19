@@ -68,10 +68,23 @@ pub(crate) use traceability::{
 
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
-    ComparisonMode, CrossPrMoveDetectParams, DiffAnalysisInput, ExcludedCounts,
+    ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams, DiffAnalysisInput, ExcludedCounts,
     InputCompleteness, MoveConfidence, MoveDetectParams, MovePairing, RawCounts, ScoringMetadata,
     ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
 };
+
+// `RepoTreeIndex` is cache.rs's on-disk shape for copy-detect's Step 4
+// index (`CacheEntry::TreeIndex`) -- re-exported crate-wide the same way
+// `WeightedLocSummary` above is, even though nothing else in
+// `weighted_loc` itself constructs one outside `copy_detect`'s own tests
+// yet.
+pub(crate) use copy_detect::RepoTreeIndex;
+// `FileFingerprint` is only named from outside this module by
+// `cache.rs`'s own tests (building a `RepoTreeIndex` fixture by hand) --
+// same "test-only re-export" gating as `BucketWeights`/`ComplexityWeights`
+// below.
+#[cfg(test)]
+pub(crate) use copy_detect::FileFingerprint;
 pub use types::{EffortWeights, EffortWeightsOverride};
 // `BucketWeights`/`ComplexityWeights` are only named from outside this
 // module by tests (constructing a partial-override `EffortWeights`

@@ -2,7 +2,7 @@ use crate::bitbucket::DiffstatFile;
 #[cfg(test)]
 use crate::comments::LineCounts;
 use crate::comments::LineStatsFile;
-use crate::weighted_loc::WeightedLocSummary;
+use crate::weighted_loc::{RepoTreeIndex, WeightedLocSummary};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -40,6 +40,14 @@ pub enum CacheEntry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weighted_loc: Option<Box<WeightedLocCacheEntry>>,
     },
+    /// Copy-detect's Step 4 index (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`),
+    /// keyed separately from a PR's own `cache_key` -- see
+    /// `tree_index_cache_key` -- since a `RepoTreeIndex` is scoped to a
+    /// `(workspace, repo, commit)`, not to one PR. Its JSON shape (an
+    /// object with `v`/`index`, no `files`) never structurally matches
+    /// `V2` (which requires `files`), so adding this variant can't
+    /// change how an existing `V2`/`Legacy` entry round-trips.
+    TreeIndex { v: u8, index: RepoTreeIndex },
     Legacy(i64, i64),
 }
 
@@ -207,6 +215,49 @@ pub(crate) fn store_cache_weighted_loc(
             );
         }
     }
+}
+
+/// `(workspace, repo, commit)` cache key for a `RepoTreeIndex` --
+/// distinct from (and can never collide with) an ordinary PR `cache_key`
+/// (`"{workspace}/{repo}/{pr_id}"`, `pr_id` always numeric) since this
+/// one carries a `tree-index::` prefix.
+fn tree_index_cache_key(workspace: &str, repo: &str, commit: &str) -> String {
+    format!("tree-index::{workspace}/{repo}/{commit}")
+}
+
+/// Returns the cached copy-detect `RepoTreeIndex` for `(workspace, repo,
+/// commit)` if present, else `None` -- a cache miss means the caller
+/// must rebuild it (`build_repo_tree_index`) from a fresh tree walk.
+/// Unlike `cached_weighted_loc`, there is no config-fingerprint
+/// invalidation check here: the key already includes the exact commit,
+/// so a stale entry can only happen if the branch tip moved, which
+/// changes the key itself.
+#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired into the scan pipeline
+pub(crate) fn cached_repo_tree_index(
+    cache: &Cache,
+    workspace: &str,
+    repo: &str,
+    commit: &str,
+) -> Option<RepoTreeIndex> {
+    let key = tree_index_cache_key(workspace, repo, commit);
+    match cache.get(&key) {
+        Some(CacheEntry::TreeIndex { v: 1, index }) => Some(index.clone()),
+        _ => None,
+    }
+}
+
+/// Stores `index` for `(workspace, repo, commit)`, overwriting any
+/// previous entry for that exact key.
+#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired into the scan pipeline
+pub(crate) fn store_repo_tree_index(
+    cache: &mut Cache,
+    workspace: &str,
+    repo: &str,
+    commit: &str,
+    index: RepoTreeIndex,
+) {
+    let key = tree_index_cache_key(workspace, repo, commit);
+    cache.insert(key, CacheEntry::TreeIndex { v: 1, index });
 }
 
 #[cfg(test)]
@@ -420,7 +471,9 @@ mod tests {
             CacheEntry::V2 { weighted_loc, .. } => {
                 *weighted_loc = Some(Box::new(stale_entry));
             }
-            CacheEntry::Legacy(..) => unreachable!("store_cache_files always writes v2"),
+            CacheEntry::Legacy(..) | CacheEntry::TreeIndex { .. } => {
+                unreachable!("store_cache_files always writes v2")
+            }
         }
         assert!(
             cached_weighted_loc(&cache, "ws/repo/2", 42).is_none(),
@@ -476,5 +529,62 @@ mod tests {
             cached.metadata.moved_lines_cross_pr, 0,
             "cache must keep the pre-correction moved_lines_cross_pr, not the live mutation"
         );
+    }
+
+    fn sample_repo_tree_index() -> RepoTreeIndex {
+        RepoTreeIndex {
+            fingerprints: vec![crate::weighted_loc::FileFingerprint {
+                path: "src/a.rs".to_string(),
+                shingles: [1u64, 2, 3].into_iter().collect(),
+                signature: vec![10, 20, 30],
+            }],
+            lsh_buckets: [("42".to_string(), vec![0usize])].into_iter().collect(),
+        }
+    }
+
+    #[test]
+    fn repo_tree_index_round_trips_through_cache_key() {
+        let mut cache = Cache::new();
+        store_repo_tree_index(&mut cache, "ws", "repo", "abc123", sample_repo_tree_index());
+
+        let hit = cached_repo_tree_index(&cache, "ws", "repo", "abc123");
+        assert_eq!(hit, Some(sample_repo_tree_index()));
+    }
+
+    #[test]
+    fn repo_tree_index_cache_key_never_collides_with_a_pr_cache_key() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/123".to_string(), vec![file("a.rs")]);
+        store_repo_tree_index(&mut cache, "ws", "repo", "123", sample_repo_tree_index());
+
+        assert!(cached_files(&cache, "ws/repo/123").is_some());
+        assert!(cached_repo_tree_index(&cache, "ws", "repo", "123").is_some());
+        assert_eq!(cache.len(), 2, "the two keys must land as distinct cache entries");
+    }
+
+    #[test]
+    fn repo_tree_index_cache_miss_on_a_different_commit() {
+        let mut cache = Cache::new();
+        store_repo_tree_index(&mut cache, "ws", "repo", "abc123", sample_repo_tree_index());
+
+        assert!(cached_repo_tree_index(&cache, "ws", "repo", "def456").is_none());
+    }
+
+    #[test]
+    fn repo_tree_index_survives_save_then_load() {
+        let path = std::env::temp_dir().join("bb_loc_report_test_tree_index_cache.json");
+        let path_str = path.to_str().unwrap();
+
+        let mut cache = Cache::new();
+        store_repo_tree_index(&mut cache, "ws", "repo", "abc123", sample_repo_tree_index());
+        save_cache(Some(path_str), &cache).unwrap();
+
+        let loaded = load_cache(Some(path_str)).unwrap();
+        assert_eq!(
+            cached_repo_tree_index(&loaded, "ws", "repo", "abc123"),
+            Some(sample_repo_tree_index())
+        );
+
+        let _ = std::fs::remove_file(path_str);
     }
 }

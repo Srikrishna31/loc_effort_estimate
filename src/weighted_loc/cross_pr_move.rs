@@ -435,6 +435,38 @@ pub(crate) fn apply_cross_pr_corrections(
     }
 }
 
+/// `(author_uuid, repo, pr_index, span_index)` for every `New`-origin
+/// span `detect_cross_pr_moves` matched -- `copy_detect.rs`'s
+/// `run_copy_detect` (Step 7) consults this so a span already resolved
+/// as a cross-PR move is never double-evaluated for copy-detection too
+/// (plan's architecture sketch). `Old`-origin matches are never included:
+/// a copy-detect span is always `New`-origin by construction
+/// (`find_copy_candidates`'s own precondition), so an `Old`-origin
+/// locator could never collide with one anyway. Returns an empty set
+/// (not called at all, in practice) when `--cross-pr-move-detect` was
+/// not passed, since `main.rs` only has `spans`/`outcomes` to pass in
+/// when that pass actually ran.
+pub(crate) fn resolved_new_span_locators(
+    spans: &[CrossPrSpan],
+    outcomes: &[SpanOutcome],
+) -> std::collections::HashSet<(String, String, usize, usize)> {
+    spans
+        .iter()
+        .zip(outcomes.iter())
+        .filter(|(span, outcome)| {
+            span.span.origin == SpanOrigin::New && matches!(outcome, SpanOutcome::Matched { .. })
+        })
+        .map(|(span, _)| {
+            (
+                span.locator.author_uuid.clone(),
+                span.locator.repo.clone(),
+                span.locator.pr_index,
+                span.locator.span_index,
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -673,6 +705,71 @@ mod tests {
             Some("repo-a"),
             "same-repo cross-PR match: other_repo must equal the matched PR's own repo"
         );
+    }
+
+    #[test]
+    fn resolved_new_span_locators_contains_only_the_matched_new_side() {
+        let old_pr = pr_with_unresolved_span(
+            1,
+            "2024-01-01T00:00:00+00:00",
+            SpanOrigin::Old,
+            &["fn", "foo", "(", ")", "{", "bar", "(", ")", ";", "}"],
+            3.0,
+        );
+        let new_pr = pr_with_unresolved_span(
+            2,
+            "2024-02-01T00:00:00+00:00",
+            SpanOrigin::New,
+            &["fn", "foo", "(", ")", "{", "bar", "(", ")", ";", "}"],
+            10.0,
+        );
+        let mut pr_details = one_pr_map("repo-a", old_pr);
+        pr_details
+            .get_mut("author-1")
+            .unwrap()
+            .get_mut("repo-a")
+            .unwrap()
+            .push(new_pr);
+
+        let spans = collect_cross_pr_spans(&pr_details);
+        let weights = EffortWeights::default();
+        let params = CrossPrMoveDetectParams::default();
+        let outcomes = detect_cross_pr_moves(&spans, &params, &weights);
+
+        let resolved = resolved_new_span_locators(&spans, &outcomes);
+        assert_eq!(resolved.len(), 1, "only the New-origin side belongs in the set: {resolved:?}");
+
+        let new_locator = spans
+            .iter()
+            .find(|s| s.span.origin == SpanOrigin::New)
+            .unwrap()
+            .locator
+            .clone();
+        assert!(resolved.contains(&(
+            new_locator.author_uuid.clone(),
+            new_locator.repo.clone(),
+            new_locator.pr_index,
+            new_locator.span_index,
+        )));
+    }
+
+    #[test]
+    fn resolved_new_span_locators_is_empty_when_nothing_matched() {
+        let lone_pr = pr_with_unresolved_span(
+            1,
+            "2024-01-01T00:00:00+00:00",
+            SpanOrigin::New,
+            &["alpha", "beta", "gamma"],
+            5.0,
+        );
+        let pr_details = one_pr_map("repo-a", lone_pr);
+
+        let spans = collect_cross_pr_spans(&pr_details);
+        let weights = EffortWeights::default();
+        let params = CrossPrMoveDetectParams::default();
+        let outcomes = detect_cross_pr_moves(&spans, &params, &weights);
+
+        assert!(resolved_new_span_locators(&spans, &outcomes).is_empty());
     }
 
     #[test]

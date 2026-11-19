@@ -48,16 +48,20 @@
 //! `RepoTreeIndex` is meant to round-trip through `CacheEntry::TreeIndex`
 //! (`cache.rs`) and be reused by a later run without rebuilding.
 use crate::bitbucket::{BitbucketClient, TreeEntryKind};
+use crate::cache::{Cache, cached_repo_tree_index, store_repo_tree_index};
+use crate::dateutil::parse_bb_ts;
 use crate::filters::ExcludeMatcher;
+use crate::stats::PrDetail;
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
 
 use super::{
-    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, Token, TokenKind, UnresolvedSpan,
-    WeightedLocSummary, lang_for_path, tokenize,
+    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, SpanOrigin, Token, TokenKind,
+    UnresolvedSpan, WeightedLocSummary, lang_for_path, tokenize,
 };
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
@@ -66,7 +70,6 @@ use super::{
 /// the configured cap -- the per-repo analogue of `SpanOutcome::
 /// MatchingLimited`'s precedent (`move_detect.rs`): a budget-exhausted
 /// outcome stays visible rather than being silently truncated.
-#[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not constructed outside tests yet
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TreeWalkOutcome {
     Paths(Vec<String>),
@@ -82,7 +85,6 @@ pub(crate) enum TreeWalkOutcome {
 /// without walking any further subdirectories (plan sub-decision E: the
 /// caller logs this as a documented limitation and skips copy-detection
 /// for the whole repo, rather than indexing a silently-partial tree).
-#[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not called from the scan pipeline yet
 pub(crate) fn walk_repo_tree(
     client: &BitbucketClient,
     workspace: &str,
@@ -130,7 +132,6 @@ pub(crate) fn walk_repo_tree(
 /// between the listing call and this fetch) is dropped rather than
 /// erroring the whole walk; any other error still propagates and fails
 /// the whole fetch.
-#[allow(dead_code)] // reserved for copy-detect Step 4/5 wiring, not called from the scan pipeline yet
 pub(crate) fn fetch_tree_file_contents(
     client: &BitbucketClient,
     workspace: &str,
@@ -339,7 +340,6 @@ pub(crate) struct RepoTreeIndex {
 /// copy_detect_lsh_rows` rows each. A file whose shingle set is empty
 /// (fewer substantive tokens than one shingle) is skipped entirely --
 /// see `shingle_hashes`'s doc comment.
-#[allow(dead_code)] // consumed by Step 5's matching pass / cache wiring, not yet called from the scan pipeline
 pub(crate) fn build_repo_tree_index(
     contents: Vec<(String, String)>,
     params: &CopyDetectParams,
@@ -394,7 +394,6 @@ fn jaccard_similarity(a: &HashSet<u64>, b: &HashSet<u64>) -> f64 {
 /// copy_detect_match_threshold`. `jaccard` is retained (not just the
 /// path) so a later scoring pass (Step 6) can prefer the single best
 /// match when a span collides with more than one tree file.
-#[allow(dead_code)] // consumed by Step 6's scoring wiring, not yet constructed outside copy_detect's own tests
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CopyMatch {
     pub(crate) path: String,
@@ -416,7 +415,6 @@ pub(crate) struct CopyMatch {
 /// `move_min_tokens` floor. Matches are sorted by descending Jaccard,
 /// then by path, so a span with several surviving candidates has a
 /// deterministic best-match order for Step 6 to consume.
-#[allow(dead_code)] // wired by Step 6's scoring correction, not yet called from the scan pipeline
 pub(crate) fn find_copy_candidates(
     span: &UnresolvedSpan,
     index: &RepoTreeIndex,
@@ -500,9 +498,9 @@ fn span_line_count(tokens: &[Token]) -> u64 {
 /// charged-points/token data to compute the `Bucket::Copy` replacement
 /// charge -- see `correct_span_to_copy`'s own doc for why no per-match
 /// detail (path, Jaccard) is folded into scoring itself.
-#[allow(dead_code)] // constructed by Step 7's scan-pipeline wiring, exercised only by this module's own tests today
 pub(crate) struct CopyCorrection<'a> {
     pub span: &'a UnresolvedSpan,
+    #[allow(dead_code)] // retained for Step 8's traceability/reporting use, see doc comment above
     pub best_match: &'a CopyMatch,
 }
 
@@ -512,7 +510,6 @@ pub(crate) struct CopyCorrection<'a> {
 /// uses, scoped to one side only: unlike a move, a copy's source stays
 /// in place and untouched (it is not "relocated"), so there is no second
 /// PR/side to also correct here -- no `correct_old_side` analog needed.
-#[allow(dead_code)] // called by Step 7's scan-pipeline wiring, exercised only by this module's own tests today
 pub(crate) fn apply_copy_detect_corrections(
     summary: &mut WeightedLocSummary,
     corrections: &[CopyCorrection],
@@ -578,6 +575,184 @@ fn correct_span_to_copy(summary: &mut WeightedLocSummary, span: &UnresolvedSpan,
     });
 
     summary.metadata.copied_lines += span_line_count(&span.tokens);
+}
+
+/// Picks each scanned repo's tree-index commit: the `dest_commit_hash`
+/// of the chronologically-latest (`merged_on`) PR seen for that repo
+/// across every author this run scanned (plan sub-decision B -- "branch
+/// tip at scan time" is approximated this way rather than a dedicated
+/// API call, since every scanned PR's `dest_commit_hash` already is a
+/// point on that branch). A PR with an empty `dest_commit_hash` or an
+/// unparseable `merged_on` is skipped for this purpose (same "fails
+/// closed" spirit as `cross_pr_move.rs`'s own `merged_on` handling) --
+/// it just never wins the latest-commit comparison, it does not abort
+/// the repo's inclusion outright (another PR for the same repo can
+/// still supply a usable commit).
+fn pick_repo_tree_commits(
+    pr_details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
+) -> HashMap<String, String> {
+    let mut latest: HashMap<String, (String, DateTime<Utc>)> = HashMap::new();
+    for by_repo in pr_details.values() {
+        for (repo, prs) in by_repo {
+            for pr in prs {
+                if pr.dest_commit_hash.is_empty() {
+                    continue;
+                }
+                let Ok(merged) = parse_bb_ts(&pr.merged_on) else {
+                    continue;
+                };
+                match latest.get_mut(repo) {
+                    Some(existing) if merged > existing.1 => {
+                        *existing = (pr.dest_commit_hash.clone(), merged);
+                    }
+                    Some(_) => {}
+                    None => {
+                        latest.insert(repo.clone(), (pr.dest_commit_hash.clone(), merged));
+                    }
+                }
+            }
+        }
+    }
+    latest.into_iter().map(|(repo, (commit, _))| (repo, commit)).collect()
+}
+
+/// Builds (or reuses, via `CacheEntry::TreeIndex`) every repo's own
+/// `RepoTreeIndex` at `pick_repo_tree_commits`' chosen commit. A repo
+/// whose tree walk reports `TreeWalkOutcome::LimitExceeded` (plan
+/// sub-decision E) is left out of the returned map entirely and its
+/// name added to `limited_repos` instead, so `run_copy_detect`'s caller
+/// can log the documented limitation on every one of that repo's PRs
+/// rather than silently skipping them.
+fn build_or_load_indexes(
+    client: &BitbucketClient,
+    workspace: &str,
+    repo_commits: &HashMap<String, String>,
+    exclude: &ExcludeMatcher,
+    params: &CopyDetectParams,
+    pool: &ThreadPool,
+    cache: &mut Cache,
+    limited_repos: &mut HashSet<String>,
+) -> Result<HashMap<String, RepoTreeIndex>> {
+    let mut indexes = HashMap::new();
+    for (repo, commit) in repo_commits {
+        if let Some(cached) = cached_repo_tree_index(cache, workspace, repo, commit) {
+            indexes.insert(repo.clone(), cached);
+            continue;
+        }
+        let paths = match walk_repo_tree(
+            client,
+            workspace,
+            repo,
+            commit,
+            exclude,
+            params.copy_detect_max_tree_files,
+        )? {
+            TreeWalkOutcome::LimitExceeded => {
+                limited_repos.insert(repo.clone());
+                continue;
+            }
+            TreeWalkOutcome::Paths(paths) => paths,
+        };
+        let contents = fetch_tree_file_contents(client, workspace, repo, commit, paths, pool)?;
+        let index = build_repo_tree_index(contents, params);
+        store_repo_tree_index(cache, workspace, repo, commit, index.clone());
+        indexes.insert(repo.clone(), index);
+    }
+    Ok(indexes)
+}
+
+/// Step 7's scan-pipeline orchestration, called from `main.rs` only when
+/// `--copy-detect` was passed: picks each scanned repo's tree commit,
+/// builds/reuses its `RepoTreeIndex`, then matches and corrects every
+/// PR's own `New`-origin `UnresolvedSpan`s against it -- skipping any
+/// span whose `(author_uuid, repo, pr_index, span_index)` locator
+/// already appears in `resolved_by_cross_pr_move`
+/// (`resolved_new_span_locators`, `cross_pr_move.rs`), so a span already
+/// resolved as a cross-PR move is never double-evaluated for
+/// copy-detection too (plan's architecture sketch). A repo whose tree
+/// walk hit `copy_detect_max_tree_files` gets a documented limitation
+/// pushed onto every one of its PRs' `ScoringMetadata.limitations`
+/// instead of a match attempt (plan sub-decision E).
+///
+/// Matches are collected into an owned `Vec` per PR before that PR's
+/// `WeightedLocSummary` is borrowed mutably for
+/// `apply_copy_detect_corrections` -- the same two-phase shape
+/// `cross_pr_move.rs`'s `collect_cross_pr_spans`/
+/// `apply_cross_pr_corrections` split achieves, just scoped to one PR's
+/// inner loop instead of the whole run, since a copy's "other side" is
+/// always the *same* PR's own summary (never a second PR to also look
+/// up).
+pub(crate) fn run_copy_detect(
+    client: &BitbucketClient,
+    workspace: &str,
+    pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    exclude: &ExcludeMatcher,
+    weights: &EffortWeights,
+    pool: &ThreadPool,
+    cache: &mut Cache,
+    resolved_by_cross_pr_move: &HashSet<(String, String, usize, usize)>,
+) -> Result<()> {
+    let repo_commits = pick_repo_tree_commits(pr_details);
+    let mut limited_repos: HashSet<String> = HashSet::new();
+    let indexes = build_or_load_indexes(
+        client,
+        workspace,
+        &repo_commits,
+        exclude,
+        &weights.copy_detect,
+        pool,
+        cache,
+        &mut limited_repos,
+    )?;
+
+    for (author_uuid, by_repo) in pr_details.iter_mut() {
+        for (repo, prs) in by_repo.iter_mut() {
+            if limited_repos.contains(repo) {
+                for pr in prs.iter_mut() {
+                    if let Some(summary) = pr.weighted_loc.as_mut() {
+                        summary.metadata.limitations.push(format!(
+                            "copy-detect skipped: {repo}'s tree exceeds the {}-file cap",
+                            weights.copy_detect.copy_detect_max_tree_files
+                        ));
+                    }
+                }
+                continue;
+            }
+            let Some(index) = indexes.get(repo) else {
+                continue;
+            };
+            for (pr_index, pr) in prs.iter_mut().enumerate() {
+                let Some(summary) = pr.weighted_loc.as_mut() else {
+                    continue;
+                };
+                let mut owned: Vec<(UnresolvedSpan, CopyMatch)> = Vec::new();
+                for (span_index, span) in summary.metadata.unresolved_spans.iter().enumerate() {
+                    if span.origin != SpanOrigin::New {
+                        continue;
+                    }
+                    let key = (author_uuid.clone(), repo.clone(), pr_index, span_index);
+                    if resolved_by_cross_pr_move.contains(&key) {
+                        continue;
+                    }
+                    if let Some(best) =
+                        find_copy_candidates(span, index, &weights.copy_detect).into_iter().next()
+                    {
+                        owned.push((span.clone(), best));
+                    }
+                }
+                if owned.is_empty() {
+                    continue;
+                }
+                let corrections: Vec<CopyCorrection> = owned
+                    .iter()
+                    .map(|(span, best_match)| CopyCorrection { span, best_match })
+                    .collect();
+                apply_copy_detect_corrections(summary, &corrections, weights);
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

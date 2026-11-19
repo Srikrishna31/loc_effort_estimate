@@ -58,6 +58,7 @@ pub(crate) use move_detect::{
 
 pub(crate) use cross_pr_move::{
     apply_cross_pr_corrections, collect_cross_pr_spans, detect_cross_pr_moves,
+    resolved_new_span_locators,
 };
 
 pub(crate) use complexity::{ComplexityStyleTable, score_complexity};
@@ -85,6 +86,7 @@ pub(crate) use copy_detect::RepoTreeIndex;
 // below.
 #[cfg(test)]
 pub(crate) use copy_detect::FileFingerprint;
+pub(crate) use copy_detect::run_copy_detect;
 pub use types::{EffortWeights, EffortWeightsOverride};
 // `BucketWeights`/`ComplexityWeights` are only named from outside this
 // module by tests (constructing a partial-override `EffortWeights`

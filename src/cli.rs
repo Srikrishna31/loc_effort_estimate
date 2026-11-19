@@ -271,6 +271,19 @@ pub struct FeatureFlags {
     #[arg(long = "cross-pr-move-detect", requires = "weighted_loc")]
     pub cross_pr_move_detect: bool,
 
+    /// with --weighted-loc: also run the global, post-scan copy-from-
+    /// untouched-code detector (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`)
+    /// -- near-verbatim `New`-origin content whose source still exists
+    /// elsewhere in the repo tree, untouched by any PR's diff, scores at
+    /// the reduced `bucket_copy` rate instead of full `bucket_new`. Runs
+    /// after `--cross-pr-move-detect`'s own correction pass, if both are
+    /// given, so a span already resolved as a cross-PR move is never
+    /// double-evaluated for copy-detection too. Off by default (zero
+    /// behavior change unless opted in); rejected at arg-parsing time
+    /// without --weighted-loc, since there is nothing for it to run over
+    #[arg(long = "copy-detect", requires = "weighted_loc")]
+    pub copy_detect: bool,
+
     /// skip the "Module Summary" section/sheet even when `modules:` is
     /// configured; the module summary is built and rendered by default
     /// whenever `modules:` is present, so this is the opt-out
@@ -384,6 +397,7 @@ mod tests {
         assert!(!args.features.file_churn);
         assert!(!args.features.weighted_loc);
         assert!(!args.features.cross_pr_move_detect);
+        assert!(!args.features.copy_detect);
         assert!(!args.output.charts);
         assert!(!args.features.no_module_summary);
         assert!(!args.features.no_open_prs);
@@ -488,6 +502,19 @@ mod tests {
     #[test]
     fn cross_pr_move_detect_without_weighted_loc_is_rejected() {
         let result = Args::try_parse_from(["bb_loc_report", "--cross-pr-move-detect"]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn parses_copy_detect_flag_alongside_weighted_loc() {
+        let args = Args::parse_from(["bb_loc_report", "--weighted-loc", "--copy-detect"]);
+        assert!(args.features.weighted_loc);
+        assert!(args.features.copy_detect);
+    }
+
+    #[test]
+    fn copy_detect_without_weighted_loc_is_rejected() {
+        let result = Args::try_parse_from(["bb_loc_report", "--copy-detect"]);
         assert!(result.is_err());
     }
 

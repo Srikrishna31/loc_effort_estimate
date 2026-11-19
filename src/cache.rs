@@ -232,7 +232,6 @@ fn tree_index_cache_key(workspace: &str, repo: &str, commit: &str) -> String {
 /// invalidation check here: the key already includes the exact commit,
 /// so a stale entry can only happen if the branch tip moved, which
 /// changes the key itself.
-#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired into the scan pipeline
 pub(crate) fn cached_repo_tree_index(
     cache: &Cache,
     workspace: &str,
@@ -248,7 +247,6 @@ pub(crate) fn cached_repo_tree_index(
 
 /// Stores `index` for `(workspace, repo, commit)`, overwriting any
 /// previous entry for that exact key.
-#[allow(dead_code)] // consumed by Step 5's matching pass, not yet wired into the scan pipeline
 pub(crate) fn store_repo_tree_index(
     cache: &mut Cache,
     workspace: &str,

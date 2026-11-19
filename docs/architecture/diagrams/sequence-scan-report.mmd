@@ -71,6 +71,22 @@ sequenceDiagram
     WLoc-->>Main: Vec<SpanOutcome> (reuses move_detect's matcher; day-window post-filter)
     Main->>WLoc: apply_cross_pr_corrections(pr_details, spans, outcomes, weights)
     WLoc-->>Main: matched PRs' WeightedLocSummary totals adjusted in place
+    Main->>WLoc: resolved_new_span_locators(spans, outcomes)
+    WLoc-->>Main: set of New-origin span locators already resolved as a move
+  end
+
+  opt --copy-detect (requires --weighted-loc; runs after --cross-pr-move-detect)
+    Main->>WLoc: run_copy_detect(client, workspace, pr_details, exclude, weights, pool, cache, resolved_by_cross_pr_move)
+    WLoc->>Cache: cached_repo_tree_index(workspace, repo, commit) [per scanned repo]
+    alt cache miss
+      WLoc->>BB: fetch_tree_entries / fetch_file_content_at (walk_repo_tree + fetch_tree_file_contents)
+      BB-->>WLoc: repo tree file paths + contents at that repo's latest scanned dest_commit_hash
+      WLoc->>WLoc: build_repo_tree_index(contents, params) (shingle/MinHash/LSH)
+      WLoc->>Cache: store_repo_tree_index(workspace, repo, commit, index)
+    end
+    WLoc->>WLoc: find_copy_candidates(span, index, params) per still-unresolved New-origin span (skips resolved_by_cross_pr_move)
+    WLoc->>WLoc: apply_copy_detect_corrections(summary, corrections, weights)
+    WLoc-->>Main: matched PRs' WeightedLocSummary totals adjusted in place (Bucket::Copy)
   end
 
   Main->>Build: build_rows(uuid_to_name, results, pr_details, file_details, line_stats, weighted_loc)

@@ -45,12 +45,12 @@ use progress::{format_duration, set_verbosity, status};
 use resolve_users::resolve_users;
 use scan::{scan_all_open_repos, scan_all_repos};
 use stats::{PrDetail, RepoStats};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use threadpool::ThreadPool;
 use weighted_loc::{
     EffortWeights, WeightedLocConfig, apply_cross_pr_corrections, collect_cross_pr_spans,
-    detect_cross_pr_moves,
+    detect_cross_pr_moves, resolved_new_span_locators, run_copy_detect,
 };
 
 fn main() {
@@ -193,11 +193,33 @@ fn run() -> Result<()> {
     // means this is unreachable without --weighted-loc also being set;
     // never runs over the open-PR scan (that pass never scores weighted-loc
     // at all, see weighted_loc/mod.rs's module doc).
+    let mut resolved_by_cross_pr_move = HashSet::new();
     if args.features.cross_pr_move_detect {
         let spans = collect_cross_pr_spans(&pr_details);
         let outcomes =
             detect_cross_pr_moves(&spans, &weighted_loc.weights.cross_pr_move, &weighted_loc.weights);
+        resolved_by_cross_pr_move = resolved_new_span_locators(&spans, &outcomes);
         apply_cross_pr_corrections(&mut pr_details, &spans, &outcomes, &weighted_loc.weights);
+    }
+
+    // Global, post-scan copy-from-untouched-code detection (opt-in
+    // --copy-detect, COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md step 7):
+    // must run after the cross-PR-move block above so a span already
+    // resolved as a cross-PR move (`resolved_by_cross_pr_move`) is never
+    // also evaluated for copy-detection -- the plan's documented
+    // ordering requirement. Same `requires = "weighted_loc"` CLI
+    // guarantee as cross-pr-move-detect above.
+    if args.features.copy_detect {
+        run_copy_detect(
+            &client,
+            &config.scope.workspace,
+            &mut pr_details,
+            &matcher,
+            &weighted_loc.weights,
+            &pool,
+            &mut cache,
+            &resolved_by_cross_pr_move,
+        )?;
     }
 
     // Any UUID with zero matching merged PRs never got a display_name from

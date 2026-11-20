@@ -1135,14 +1135,17 @@ fn render_weighted_loc_breakdown_charts_html(merged_rows: &[&Row]) -> String {
         2,
     ));
 
-    out.push_str(&svg_bar_chart(
+    // Grouped/log-scale, same reasoning as Novelty/Move Locality/Artifact:
+    // `removed_points` is routinely a small fraction of `added_points`
+    // for a healthy delivery stream, so a linear or stacked chart can
+    // flatten it to an invisible sliver next to Added.
+    out.push_str(&svg_bar_chart_log(
         "Net Effort Direction (Merged PRs)",
         &cats,
         &[
             ("Added Points", vec![g.rollup.added_points]),
             ("Removed Points", vec![g.rollup.removed_points]),
         ],
-        false,
         "Points",
         2,
     ));

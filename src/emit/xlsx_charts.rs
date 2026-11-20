@@ -581,6 +581,13 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .set_log_base(10);
     sheet.insert_chart(0, chart_col, &novelty)?;
 
+    // Log-scale y-axis, same reasoning as Novelty/Move Locality/Artifact
+    // above: `removed_points` is routinely a small fraction of
+    // `added_points` for a healthy delivery stream, so a linear axis can
+    // flatten it to an invisible sliver next to Added. Same known Excel
+    // log-axis limitation applies: a literal `0.00` series value has no
+    // position on a log axis, so Excel draws no visible column for it,
+    // though its data label still prints "0.00" at the baseline.
     let mut net = Chart::new(ChartType::Column);
     net.add_series()
         .set_name("Added Points")
@@ -594,7 +601,10 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .set_data_label(&points_label);
     net.title().set_name("Net Effort Direction (Merged PRs)");
     net.legend().set_position(ChartLegendPosition::Bottom);
-    net.y_axis().set_name("Points").set_num_format("0.00");
+    net.y_axis()
+        .set_name("Points (log scale)")
+        .set_num_format("0.00")
+        .set_log_base(10);
     sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE, chart_col, &net)?;
 
     let mut reuse = Chart::new(ChartType::Column);

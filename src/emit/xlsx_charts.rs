@@ -4,7 +4,27 @@
 //! mirroring the inline-SVG HTML charts in `charts_svg.rs` exactly (same
 //! titles, same data, GRAND TOTAL/trailing TOTAL row excluded).
 use anyhow::Result;
-use rust_xlsxwriter::{Chart, ChartDataLabel, ChartLegendPosition, ChartType};
+use rust_xlsxwriter::{
+    Chart, ChartDataLabel, ChartFormat, ChartLegendPosition, ChartSolidFill, ChartType,
+};
+
+/// Excel's default theme only has 6 accent colors; left to its own auto-
+/// theming a chart with more than 6 series reuses them (optionally with a
+/// shade variation Excel itself computes, which `rust_xlsxwriter` doesn't
+/// reproduce) -- for the 8-segment Novelty chart below that silently
+/// aliased "Copy"/"New" onto "Formatting"/"Low"'s colors, making the
+/// Novelty chart's legend lie about which segment is which. Pins each
+/// series to the same literal hex values as `charts_svg::CHART_COLORS`
+/// instead of trusting Excel's auto-theme, so this module's doc-comment
+/// claim of "same colors" between the HTML and XLSX charts actually
+/// holds for every series count, not just <=6.
+fn solid_fill(hex: &str) -> ChartFormat {
+    let mut fill = ChartSolidFill::new();
+    fill.set_color(hex);
+    let mut format = ChartFormat::new();
+    format.set_solid_fill(&fill);
+    format
+}
 
 /// Row anchor of the eighth and last chart slot in the Delivered sheet's
 /// stack ("Opened vs Merged PRs by Month", see `write_monthly_trends_chart`),
@@ -468,6 +488,209 @@ pub(super) fn write_loc_velocity_charts(
             .set_num_format("#,##0");
         sheet.insert_chart(row, chart_col2, &lines_by_user)?;
     }
+
+    Ok(())
+}
+
+/// Row stride between each of the "Weighted Change Breakdown" sheet's six
+/// charts (see `write_weighted_loc_breakdown_charts`), same 16-row
+/// spacing convention as every other chart stack in this module.
+pub(super) const WEIGHTED_LOC_CHART_ROW_STRIDE: u32 = 16;
+
+/// The "Weighted Change Breakdown" sheet's own chart gallery (see
+/// `xlsx/mod.rs`'s `write_weighted_loc_breakdown_sheet`): one chart per
+/// dimension of the weighted-LOC model, merged PRs only -- closed/
+/// declined effort stays table-only, same "delivered effort" convention
+/// as every other chart in this workbook -- Novelty, Net Direction, Reuse
+/// Volume, and Move Locality, then Artifact placed last in the sequence
+/// per the user's explicit reconciliation request, followed by a
+/// dedicated Production-vs-Test-only chart as the explicit reconciliation
+/// view tying the whole gallery back to the two headline effort
+/// categories every other dimension here ultimately rolls up into. Since
+/// there is exactly one "category" here (merged PRs as a whole, not
+/// broken out per-PR or per-user -- the two existing tables already cover
+/// that detail), every chart has a single x-axis tick and one stacked/
+/// grouped column per segment, rather than reusing the per-user-row chart
+/// shape the rest of this module uses. `data_row`/`data_col` anchor a
+/// small hidden grid (one row, `data_col..=data_col+19`) that
+/// `write_weighted_loc_breakdown_sheet` writes from the merged-only GRAND
+/// TOTAL just for these charts to point at -- same "a native chart can
+/// only reference real sheet cells" reasoning as every other hidden-grid
+/// chart in this workbook. Column layout relative to `data_col`: +0
+/// category label, +1..=+8 Novelty (Formatting/Low/Medium-Low/
+/// Medium-High/High/Move/Copy/New), +9/+10 Net Direction (Added/Removed
+/// Points), +11/+12 Reuse Volume (Moved/Copied Lines), +13/+14 Move
+/// Locality (Cross-PR/In-PR-only Moved Lines), +15..=+19 Artifact
+/// (Production/Test/Comment/Doc/Traceability Points). The reconciliation
+/// chart reuses the Artifact block's own Production/Test cells (+15/+16)
+/// rather than duplicating them.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_weighted_loc_breakdown_charts(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    sheet_name: &str,
+    data_row: u32,
+    data_col: u16,
+    chart_col: u16,
+) -> Result<()> {
+    let mut points_label = ChartDataLabel::new();
+    points_label.show_value().set_num_format("0.00");
+    let mut lines_label = ChartDataLabel::new();
+    lines_label.show_value().set_num_format("#,##0");
+
+    let cat_range = (sheet_name, data_row, data_col, data_row, data_col);
+    let val_range =
+        |offset: u16| (sheet_name, data_row, data_col + offset, data_row, data_col + offset);
+
+    // Grouped (`Column`, not `ColumnStacked`) with a log-scale y-axis: these
+    // 8 segments routinely span several orders of magnitude (e.g. "Low"
+    // ~970 next to "New" ~110,000), where a linear or stacked chart
+    // reduces the small segments to an invisible sliver -- see
+    // `charts_svg::svg_bar_chart_log`'s doc comment for the HTML mirror of
+    // this same fix. Known Excel log-axis limitation: a literal `0.00`
+    // series value (e.g. "Formatting"/"Copy" on many runs) has no
+    // position on a log axis, so Excel draws no visible column for it --
+    // its data label (tied to the cell, not the column's rendered height)
+    // still prints "0.00" at the baseline. The HTML chart instead draws an
+    // explicit minimum-height sliver for exactly this case (`LOG_MIN_BAR_PX`),
+    // which a native Excel chart has no equivalent knob for.
+    let mut novelty = Chart::new(ChartType::Column);
+    for (offset, name, color) in [
+        (1u16, "Formatting", "#4472C4"),
+        (2, "Low", "#ED7D31"),
+        (3, "Medium-Low", "#A5A5A5"),
+        (4, "Medium-High", "#FFC000"),
+        (5, "High", "#5B9BD5"),
+        (6, "Move", "#70AD47"),
+        (7, "Copy", "#264478"),
+        (8, "New", "#9E480E"),
+    ] {
+        novelty
+            .add_series()
+            .set_name(name)
+            .set_categories(cat_range)
+            .set_values(val_range(offset))
+            .set_format(&mut solid_fill(color))
+            .set_data_label(&points_label);
+    }
+    novelty.title().set_name("Effort by Novelty (Merged PRs)");
+    novelty.legend().set_position(ChartLegendPosition::Bottom);
+    novelty
+        .y_axis()
+        .set_name("Points (log scale)")
+        .set_num_format("0.00")
+        .set_log_base(10);
+    sheet.insert_chart(0, chart_col, &novelty)?;
+
+    let mut net = Chart::new(ChartType::Column);
+    net.add_series()
+        .set_name("Added Points")
+        .set_categories(cat_range)
+        .set_values(val_range(9))
+        .set_data_label(&points_label);
+    net.add_series()
+        .set_name("Removed Points")
+        .set_categories(cat_range)
+        .set_values(val_range(10))
+        .set_data_label(&points_label);
+    net.title().set_name("Net Effort Direction (Merged PRs)");
+    net.legend().set_position(ChartLegendPosition::Bottom);
+    net.y_axis().set_name("Points").set_num_format("0.00");
+    sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE, chart_col, &net)?;
+
+    let mut reuse = Chart::new(ChartType::Column);
+    reuse
+        .add_series()
+        .set_name("Moved Lines")
+        .set_categories(cat_range)
+        .set_values(val_range(11))
+        .set_data_label(&lines_label);
+    reuse
+        .add_series()
+        .set_name("Copied Lines")
+        .set_categories(cat_range)
+        .set_values(val_range(12))
+        .set_data_label(&lines_label);
+    reuse
+        .title()
+        .set_name("Reuse Volume: Moved vs Copied Lines (Merged PRs)");
+    reuse.legend().set_position(ChartLegendPosition::Bottom);
+    reuse.y_axis().set_name("Lines").set_num_format("#,##0");
+    sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 2, chart_col, &reuse)?;
+
+    // Grouped/log-scale, same as Novelty/Artifact above: cross-PR moves
+    // are routinely a small fraction of in-PR-only moves (or vice versa),
+    // so a linear or stacked chart can reduce one side to an invisible
+    // sliver next to the other.
+    let mut locality = Chart::new(ChartType::Column);
+    locality
+        .add_series()
+        .set_name("Cross-PR Moved Lines")
+        .set_categories(cat_range)
+        .set_values(val_range(13))
+        .set_data_label(&lines_label);
+    locality
+        .add_series()
+        .set_name("In-PR-only Moved Lines")
+        .set_categories(cat_range)
+        .set_values(val_range(14))
+        .set_data_label(&lines_label);
+    locality.title().set_name("Move Locality (Merged PRs)");
+    locality.legend().set_position(ChartLegendPosition::Bottom);
+    locality
+        .y_axis()
+        .set_name("Lines (log scale)")
+        .set_num_format("#,##0")
+        .set_log_base(10);
+    sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 3, chart_col, &locality)?;
+
+    // Same grouped/log-scale treatment as Novelty above -- Traceability is
+    // routinely near-zero next to Production/Test.
+    let mut artifact = Chart::new(ChartType::Column);
+    for (offset, name, color) in [
+        (15u16, "Production", "#4472C4"),
+        (16, "Test", "#ED7D31"),
+        (17, "Comment", "#A5A5A5"),
+        (18, "Doc", "#FFC000"),
+        (19, "Traceability", "#5B9BD5"),
+    ] {
+        artifact
+            .add_series()
+            .set_name(name)
+            .set_categories(cat_range)
+            .set_values(val_range(offset))
+            .set_format(&mut solid_fill(color))
+            .set_data_label(&points_label);
+    }
+    artifact
+        .title()
+        .set_name("Effort by Artifact Category (Merged PRs)");
+    artifact.legend().set_position(ChartLegendPosition::Bottom);
+    artifact
+        .y_axis()
+        .set_name("Points (log scale)")
+        .set_num_format("0.00")
+        .set_log_base(10);
+    sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 4, chart_col, &artifact)?;
+
+    let mut recon = Chart::new(ChartType::Column);
+    recon
+        .add_series()
+        .set_name("Production Points")
+        .set_categories(cat_range)
+        .set_values(val_range(15))
+        .set_data_label(&points_label);
+    recon
+        .add_series()
+        .set_name("Test Points")
+        .set_categories(cat_range)
+        .set_values(val_range(16))
+        .set_data_label(&points_label);
+    recon
+        .title()
+        .set_name("Reconciliation: Production vs Test Effort (Merged PRs)");
+    recon.legend().set_position(ChartLegendPosition::Bottom);
+    recon.y_axis().set_name("Points").set_num_format("0.00");
+    sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 5, chart_col, &recon)?;
 
     Ok(())
 }

@@ -511,6 +511,74 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
 }
 
 #[test]
+fn html_weighted_loc_breakdown_has_full_chart_gallery_when_enabled() {
+    // One chart per dimension of the model (merged PRs only), Artifact
+    // last, then a dedicated Production-vs-Test reconciliation chart --
+    // mirrors the xlsx "Weighted Change Breakdown" sheet's own gallery.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+    let breakdown_idx = text.find("<details>\n<summary><h2").unwrap();
+    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    let breakdown_section = &text[breakdown_idx..report_idx];
+
+    assert!(breakdown_section.contains("<h3>Charts</h3>"));
+    assert!(breakdown_section.contains("Effort by Novelty (Merged PRs)"));
+    assert!(breakdown_section.contains("Net Effort Direction (Merged PRs)"));
+    assert!(breakdown_section.contains("Reuse Volume: Moved vs Copied Lines (Merged PRs)"));
+    assert!(breakdown_section.contains("Move Locality (Merged PRs)"));
+    assert!(breakdown_section.contains("Effort by Artifact Category (Merged PRs)"));
+    assert!(
+        breakdown_section.contains("Reconciliation: Production vs Test Effort (Merged PRs)")
+    );
+    // Artifact chart is last of the five dimension charts, immediately
+    // followed by the reconciliation chart.
+    let artifact_idx = breakdown_section
+        .find("Effort by Artifact Category (Merged PRs)")
+        .unwrap();
+    let recon_idx = breakdown_section
+        .find("Reconciliation: Production vs Test Effort (Merged PRs)")
+        .unwrap();
+    assert!(artifact_idx < recon_idx);
+    let locality_idx = breakdown_section
+        .find("Move Locality (Merged PRs)")
+        .unwrap();
+    assert!(locality_idx < artifact_idx);
+}
+
+#[test]
+fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    assert!(text.contains("Weighted Change Breakdown"));
+    assert!(!text.contains("Effort by Novelty (Merged PRs)"));
+    assert!(!text.contains("Reconciliation: Production vs Test Effort"));
+}
+
+#[test]
+fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
+    // Charts are merged-PRs-only: with only closed/declined rows scored,
+    // the section still renders (table-only) but gets no chart gallery
+    // even with `--charts` on.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    let mut rows = sample_rows();
+    // Skip index 0 (the merged, scored PR 201); keep the "unavailable"
+    // PR 202 and the closed, scored PR 203.
+    rows.extend(sample_weighted_loc_breakdown_rows().into_iter().skip(1));
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+    assert!(text.contains("Weighted Change Breakdown"));
+    assert!(text.contains("Closed PRs (1)"));
+    assert!(!text.contains("Effort by Novelty (Merged PRs)"));
+    assert!(!text.contains("Reconciliation: Production vs Test Effort"));
+}
+
+#[test]
 fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anchors() {
     use super::super::test_fixtures::{
         sample_churn_file_rows, sample_loc_velocity_rows, sample_weighted_loc_breakdown_rows,

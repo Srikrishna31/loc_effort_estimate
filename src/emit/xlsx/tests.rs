@@ -1461,6 +1461,166 @@ fn xlsx_weighted_loc_breakdown_sheet_has_its_own_legend() {
     let _ = std::fs::remove_file(&path);
 }
 
+#[test]
+fn xlsx_weighted_loc_breakdown_sheet_has_full_chart_gallery_when_enabled() {
+    // One chart per dimension of the weighted-LOC model (merged PRs
+    // only), Artifact last, then a dedicated Production-vs-Test
+    // reconciliation chart -- six charts total.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path =
+        std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_charts.xlsx");
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    let chart_xml = all_chart_xml(&path);
+
+    assert!(chart_xml.contains("Effort by Novelty (Merged PRs)"));
+    assert!(chart_xml.contains("Net Effort Direction (Merged PRs)"));
+    assert!(chart_xml.contains("Reuse Volume: Moved vs Copied Lines (Merged PRs)"));
+    assert!(chart_xml.contains("Move Locality (Merged PRs)"));
+    assert!(chart_xml.contains("Effort by Artifact Category (Merged PRs)"));
+    assert!(chart_xml.contains("Reconciliation: Production vs Test Effort (Merged PRs)"));
+
+    // Spot-check series names from a couple of the dimension charts, and
+    // that the reconciliation chart's two series are the same Production/
+    // Test vocabulary as the Artifact chart (same underlying cells).
+    assert!(chart_xml.contains("Formatting"));
+    assert!(chart_xml.contains("Cross-PR Moved Lines"));
+    assert!(chart_xml.contains("In-PR-only Moved Lines"));
+    assert!(chart_xml.contains("Production Points"));
+    assert!(chart_xml.contains("Test Points"));
+
+    // Regression check: the 8-segment Novelty chart used to rely on
+    // Excel's default 6-accent theme, aliasing "Copy"/"New" onto
+    // "Formatting"/"Low"'s colors once a stacked chart ran past 6 series.
+    // Each series now pins an explicit solid-fill color (see
+    // `xlsx_charts::solid_fill`), so all 8 of the Novelty hex values
+    // (plus the Artifact chart's own 5) must appear in the raw chart XML.
+    for hex in [
+        "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "264478", "9E480E",
+    ] {
+        assert!(
+            chart_xml.contains(hex),
+            "expected solid-fill color {hex} in chart XML"
+        );
+    }
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path = std::env::temp_dir()
+        .join("bb_loc_report_test_weighted_loc_breakdown_charts_disabled.xlsx");
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        false,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    assert!(all_chart_xml(&path).is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
+    // Charts are merged-PRs-only: even with `--charts` on, a workbook
+    // whose only breakdown rows are closed/declined must get no chart
+    // gallery on this sheet (table-only, same as the closed-rows table
+    // itself).
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    use calamine::Reader;
+
+    let mut rows = sample_rows();
+    // Skip index 0 (the merged, scored PR 201); keep the "unavailable"
+    // PR 202 and the closed, scored PR 203.
+    rows.extend(sample_weighted_loc_breakdown_rows().into_iter().skip(1));
+
+    let path = std::env::temp_dir()
+        .join("bb_loc_report_test_weighted_loc_breakdown_no_merged_charts.xlsx");
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    let workbook = open_xlsx(&path);
+    assert!(
+        workbook
+            .sheet_names()
+            .contains(&"Weighted Change Breakdown".to_string())
+    );
+    let chart_xml = all_chart_xml(&path);
+    assert!(!chart_xml.contains("Effort by Novelty (Merged PRs)"));
+    assert!(!chart_xml.contains("Reconciliation: Production vs Test Effort"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_sheet_hidden_grid_matches_merged_grand_total() {
+    // The chart gallery's series point at a small hidden one-row grid
+    // (columns 24-43) holding the merged-only GRAND TOTAL -- assert its
+    // values directly, independent of chart XML internals.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    use calamine::{DataType, Reader};
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path =
+        std::env::temp_dir().join("bb_loc_report_test_weighted_loc_breakdown_hidden_grid.xlsx");
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    let mut workbook = open_xlsx(&path);
+    let range = workbook
+        .worksheet_range("Weighted Change Breakdown")
+        .unwrap();
+    let sheet_rows: Vec<Vec<calamine::Data>> = range.rows().map(|r| r.to_vec()).collect();
+    let hidden = &sheet_rows[0];
+
+    assert_eq!(hidden[24].to_string(), "Merged PRs");
+    assert_eq!(hidden[25].as_f64(), Some(0.5)); // Formatting
+    assert_eq!(hidden[26].as_f64(), Some(1.0)); // Low
+    assert_eq!(hidden[27].as_f64(), Some(2.0)); // Medium-Low
+    assert_eq!(hidden[28].as_f64(), Some(3.0)); // Medium-High
+    assert_eq!(hidden[29].as_f64(), Some(4.0)); // High
+    assert_eq!(hidden[30].as_f64(), Some(1.5)); // Move
+    assert_eq!(hidden[31].as_f64(), Some(0.0)); // Copy
+    assert_eq!(hidden[32].as_f64(), Some(0.5)); // New
+    assert_eq!(hidden[33].as_f64(), Some(12.5)); // Added Points
+    assert_eq!(hidden[34].as_f64(), Some(2.5)); // Removed Points
+    assert_eq!(hidden[35].as_i64(), Some(8)); // Moved Lines
+    assert_eq!(hidden[36].as_i64(), Some(0)); // Copied Lines
+    assert_eq!(hidden[37].as_i64(), Some(0)); // Cross-PR Moved Lines
+    assert_eq!(hidden[38].as_i64(), Some(8)); // In-PR-only Moved Lines
+    assert_eq!(hidden[39].as_f64(), Some(10.0)); // Production
+    assert_eq!(hidden[40].as_f64(), Some(2.0)); // Test
+    assert_eq!(hidden[41].as_f64(), Some(0.3)); // Comment
+    assert_eq!(hidden[42].as_f64(), Some(0.1)); // Doc
+    assert_eq!(hidden[43].as_f64(), Some(0.1)); // Traceability
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Guards the display gap this change closes: the "Weighted Change
 /// Breakdown" sheet's Coefficients reference must show *this run's*
 /// actual weights (defaults merged with any `effort_weights:` config
@@ -1565,6 +1725,42 @@ fn xlsx_every_sheet_has_landscape_fit_to_width_page_setup() {
         workbook_xml.contains("_xlnm.Print_Titles"),
         "at least one sheet must repeat its header row on every printed page"
     );
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn xlsx_weighted_loc_breakdown_novelty_and_artifact_use_clustered_log_axis() {
+    // Novelty, Move Locality, and Artifact replaced their stacked chart
+    // with a grouped (clustered) one on a log-scale y-axis, so a small
+    // category (e.g. "Low"/"Traceability"/one of the two Move Locality
+    // segments) isn't reduced to an invisible sliver next to a much
+    // larger one (e.g. "New"/"Production"). The other dimension charts
+    // (Net Direction, Reuse Volume, reconciliation) are unaffected and
+    // stay plain clustered-linear, with no stacked chart left in this
+    // gallery. The workbook's other, unrelated stacked charts (the
+    // Delivered sheet's New-vs-Modified and Test-vs-Production) are
+    // untouched by this change -- the 2 remaining `stacked` hits below
+    // are exactly those, not anything in this gallery.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let path = std::env::temp_dir()
+        .join("bb_loc_report_test_weighted_loc_breakdown_log_axis.xlsx");
+    write_xlsx(
+        &rows,
+        path.to_str().unwrap(),
+        true,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    let chart_xml = all_chart_xml(&path);
+
+    assert_eq!(chart_xml.matches("<c:logBase val=\"10\"/>").count(), 3);
+    assert!(chart_xml.contains("<c:grouping val=\"clustered\"/>"));
+    assert_eq!(chart_xml.matches("<c:grouping val=\"stacked\"/>").count(), 2);
 
     let _ = std::fs::remove_file(&path);
 }

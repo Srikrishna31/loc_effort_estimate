@@ -9,7 +9,7 @@
 //! for the whole document. The Delivered Summary's gallery also carries
 //! the "Opened vs Merged PRs by Month" chart (Monthly Trends has no
 //! table/section of its own in HTML).
-use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
+use super::charts_svg::{svg_bar_chart, svg_bar_chart_log, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns,
@@ -1015,10 +1015,20 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
 /// `closed_*` split used everywhere else in this report; a state with
 /// zero scored PRs gets no table at all. Collapsed by default
 /// (`<details>`, no `open` attribute), same "don't overwhelm the reader"
-/// convention as `render_churn_html`. XLSX/HTML only (see
+/// convention as `render_churn_html`. With `charts: true` and at least
+/// one Merged PR scored, also adds a chart gallery (see
+/// `render_weighted_loc_breakdown_charts_html`) right after the legend/
+/// coefficients, same "charts follow the table they illustrate" placement
+/// as `render_loc_velocity_html`'s own gallery -- merged PRs only, same
+/// "delivered effort" convention as every other chart in this report, so
+/// declined/closed effort stays table-only here too. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this section.
-fn render_weighted_loc_breakdown_html(rows: &[Row], weights: &EffortWeights) -> String {
+fn render_weighted_loc_breakdown_html(
+    rows: &[Row],
+    charts: bool,
+    weights: &EffortWeights,
+) -> String {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
     if merged_rows.is_empty() && closed_rows.is_empty() {
@@ -1049,7 +1059,126 @@ fn render_weighted_loc_breakdown_html(rows: &[Row], weights: &EffortWeights) -> 
         &weighted_loc_breakdown_legend_columns(),
     ));
     out.push_str(&render_coefficients_html(weights));
+    if charts && !merged_rows.is_empty() {
+        out.push_str(&render_weighted_loc_breakdown_charts_html(&merged_rows));
+    }
     out.push_str("</details>\n");
+    out
+}
+
+/// The "Weighted Change Breakdown" section's own chart gallery -- one
+/// chart per dimension of the weighted-LOC model, merged PRs only (see
+/// `render_weighted_loc_breakdown_html`'s doc comment for the scope
+/// rationale), mirroring the XLSX "Weighted Change Breakdown" sheet's own
+/// gallery exactly (see `write_weighted_loc_breakdown_charts`): same
+/// titles, same data, same order -- Novelty, Net Direction, Reuse Volume,
+/// Move Locality, then Artifact placed last per the user's explicit
+/// reconciliation request, followed by a dedicated Production-vs-Test-
+/// only chart as the explicit reconciliation view. Since this is one
+/// summed total rather than a per-user/per-bucket breakdown, every chart
+/// has a single category ("Merged PRs") with one series per segment,
+/// rather than the "one bar per user/bucket" shape every other gallery in
+/// this file uses.
+fn render_weighted_loc_breakdown_charts_html(merged_rows: &[&Row]) -> String {
+    let g = weighted_loc_breakdown_grand_total(merged_rows);
+    let cats = vec!["Merged PRs".to_string()];
+
+    let mut out = String::new();
+    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
+
+    // Grouped (not stacked) with a log-scale y-axis: these 8 segments
+    // routinely span several orders of magnitude (e.g. "Low" ~970 next
+    // to "New" ~110,000), where a linear or stacked chart reduces the
+    // small segments to invisible sub-pixel slivers. See
+    // `svg_bar_chart_log`'s own doc comment.
+    out.push_str(&svg_bar_chart_log(
+        "Effort by Novelty (Merged PRs)",
+        &cats,
+        &[
+            ("Formatting", vec![g.novelty.formatting_points]),
+            ("Low", vec![g.novelty.low_points]),
+            ("Medium-Low", vec![g.novelty.medium_low_points]),
+            ("Medium-High", vec![g.novelty.medium_high_points]),
+            ("High", vec![g.novelty.high_points]),
+            ("Move", vec![g.novelty.move_points]),
+            ("Copy", vec![g.novelty.copy_points]),
+            ("New", vec![g.novelty.new_points]),
+        ],
+        "Points",
+        2,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Net Effort Direction (Merged PRs)",
+        &cats,
+        &[
+            ("Added Points", vec![g.rollup.added_points]),
+            ("Removed Points", vec![g.rollup.removed_points]),
+        ],
+        false,
+        "Points",
+        2,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Reuse Volume: Moved vs Copied Lines (Merged PRs)",
+        &cats,
+        &[
+            ("Moved Lines", vec![g.moved_lines as f64]),
+            ("Copied Lines", vec![g.copied_lines as f64]),
+        ],
+        false,
+        "Lines",
+        0,
+    ));
+
+    // Grouped/log-scale, same as Novelty/Artifact above: cross-PR moves
+    // are routinely a small fraction of in-PR-only moves (or vice versa),
+    // so a linear or stacked chart can reduce one side to an invisible
+    // sliver next to the other.
+    out.push_str(&svg_bar_chart_log(
+        "Move Locality (Merged PRs)",
+        &cats,
+        &[
+            ("Cross-PR Moved Lines", vec![g.moved_lines_cross_pr as f64]),
+            (
+                "In-PR-only Moved Lines",
+                vec![(g.moved_lines.saturating_sub(g.moved_lines_cross_pr)) as f64],
+            ),
+        ],
+        "Lines",
+        0,
+    ));
+
+    // Same grouped/log-scale treatment as Novelty above -- Traceability
+    // is routinely near-zero next to Production/Test.
+    out.push_str(&svg_bar_chart_log(
+        "Effort by Artifact Category (Merged PRs)",
+        &cats,
+        &[
+            ("Production", vec![g.artifact.production_points]),
+            ("Test", vec![g.artifact.test_points]),
+            ("Comment", vec![g.artifact.comment_points]),
+            ("Doc", vec![g.artifact.doc_points]),
+            ("Traceability", vec![g.artifact.traceability_points]),
+        ],
+        "Points",
+        2,
+    ));
+
+    out.push_str(&svg_bar_chart(
+        "Reconciliation: Production vs Test Effort (Merged PRs)",
+        &cats,
+        &[
+            ("Production Points", vec![g.artifact.production_points]),
+            ("Test Points", vec![g.artifact.test_points]),
+        ],
+        false,
+        "Points",
+        2,
+    ));
+
+    out.push_str("</div>\n");
     out
 }
 
@@ -1154,7 +1283,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
 
     out.push_str(&render_loc_velocity_html(rows, charts));
     out.push_str(&render_churn_html(rows));
-    out.push_str(&render_weighted_loc_breakdown_html(rows, weights));
+    out.push_str(&render_weighted_loc_breakdown_html(rows, charts, weights));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
     // its chart is folded into the Delivered Summary's own gallery (see

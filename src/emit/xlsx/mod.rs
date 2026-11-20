@@ -31,7 +31,7 @@ use super::xlsx_cells::{
 use super::xlsx_charts::{
     CHART_ROW_HEIGHT, LAST_PER_USER_CHART_ROW, LOC_VELOCITY_CHART_ROW_STRIDE,
     MONTHLY_TRENDS_CHART_ROW, write_delivered_charts, write_loc_report_charts,
-    write_loc_velocity_charts, write_monthly_trends_chart,
+    write_loc_velocity_charts, write_monthly_trends_chart, write_weighted_loc_breakdown_charts,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
@@ -187,6 +187,7 @@ pub(super) fn write_xlsx(
         &link_fmt,
         &grand_total_fmt,
         weights,
+        charts,
     )?;
 
     let worksheet = workbook.add_worksheet();
@@ -1570,9 +1571,15 @@ fn write_churn_file_sheet(
 /// effort in one table (same split `delivered_*`/`closed_*` already make
 /// everywhere else in this report); a state with zero scored PRs gets no
 /// table at all, same "no rows -> no section" rule the whole sheet
-/// follows. One shared "Legend" block sits below both tables. XLSX/HTML
-/// only (see `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected
-/// scope") -- CSV/Markdown never get this sheet/section.
+/// follows. With `charts: true` and at least one Merged PR scored, also
+/// adds the six "Weighted Change Breakdown" charts (see
+/// `write_weighted_loc_breakdown_charts`) right below the table stack --
+/// merged-only, same "delivered effort" convention as every other chart
+/// in this workbook, so declined/closed effort stays table-only. One
+/// shared "Legend" block sits below the charts (or directly below the
+/// tables when no charts are drawn). XLSX/HTML only (see
+/// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
+/// CSV/Markdown never get this sheet/section.
 fn write_weighted_loc_breakdown_sheet(
     workbook: &mut Workbook,
     rows: &[Row],
@@ -1580,6 +1587,7 @@ fn write_weighted_loc_breakdown_sheet(
     link_fmt: &Format,
     grand_total_fmt: &Format,
     weights: &EffortWeights,
+    charts: bool,
 ) -> Result<()> {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
@@ -1627,6 +1635,132 @@ fn write_weighted_loc_breakdown_sheet(
             link_fmt,
             grand_total_fmt,
         )?;
+
+        // Weighted-LOC breakdown chart gallery -- one chart per dimension
+        // of the model (Novelty, Net Direction, Reuse Volume, Move
+        // Locality, then Artifact last), plus a dedicated Production-vs-
+        // Test reconciliation chart, merged PRs only (per the user's
+        // explicit scope decision -- closed/declined effort stays
+        // table-only, same as every other chart in this workbook). A
+        // native chart can only reference real sheet cells, so the
+        // merged-only GRAND TOTAL is first copied into a small hidden
+        // one-row grid (columns 24-43, comfortably clear of "Repo" at
+        // column 21) just for `write_weighted_loc_breakdown_charts` to
+        // point at -- same hidden-grid convention as every other chart in
+        // this workbook. See that function's own doc comment for the
+        // exact column layout.
+        if charts {
+            let g = weighted_loc_breakdown_grand_total(&merged_rows);
+            let data_row = 0u32;
+            let data_col = 24u16;
+            write_cell_str(sheet, data_row, data_col, "Merged PRs", None)?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 1,
+                Some(g.novelty.formatting_points),
+                None,
+            )?;
+            write_cell_opt_f64(sheet, data_row, data_col + 2, Some(g.novelty.low_points), None)?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 3,
+                Some(g.novelty.medium_low_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 4,
+                Some(g.novelty.medium_high_points),
+                None,
+            )?;
+            write_cell_opt_f64(sheet, data_row, data_col + 5, Some(g.novelty.high_points), None)?;
+            write_cell_opt_f64(sheet, data_row, data_col + 6, Some(g.novelty.move_points), None)?;
+            write_cell_opt_f64(sheet, data_row, data_col + 7, Some(g.novelty.copy_points), None)?;
+            write_cell_opt_f64(sheet, data_row, data_col + 8, Some(g.novelty.new_points), None)?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 9,
+                Some(g.rollup.added_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 10,
+                Some(g.rollup.removed_points),
+                None,
+            )?;
+            write_cell_opt_u64(sheet, data_row, data_col + 11, Some(g.moved_lines), None)?;
+            write_cell_opt_u64(sheet, data_row, data_col + 12, Some(g.copied_lines), None)?;
+            write_cell_opt_u64(
+                sheet,
+                data_row,
+                data_col + 13,
+                Some(g.moved_lines_cross_pr),
+                None,
+            )?;
+            write_cell_opt_u64(
+                sheet,
+                data_row,
+                data_col + 14,
+                // In-PR-only moved lines -- derived, not stored on
+                // `WeightedLocBreakdown` itself: every moved line is
+                // either counted as cross-PR (moved in from a different
+                // PR's earlier diff) or not, so the complement is exactly
+                // "moved, but only within this PR's own diff".
+                Some(g.moved_lines.saturating_sub(g.moved_lines_cross_pr)),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 15,
+                Some(g.artifact.production_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 16,
+                Some(g.artifact.test_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 17,
+                Some(g.artifact.comment_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 18,
+                Some(g.artifact.doc_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 19,
+                Some(g.artifact.traceability_points),
+                None,
+            )?;
+            for c in data_col..=data_col + 19 {
+                sheet.set_column_hidden(c)?;
+            }
+            write_weighted_loc_breakdown_charts(
+                sheet,
+                "Weighted Change Breakdown",
+                data_row,
+                data_col,
+                data_col + 22,
+            )?;
+        }
     }
     if !closed_rows.is_empty() {
         if next_row > 0 {

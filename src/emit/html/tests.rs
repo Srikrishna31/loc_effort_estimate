@@ -420,12 +420,10 @@ fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
     rows.extend(sample_churn_file_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Collapsed by default -- no `open` attribute on its own `<details>`
-    // (other sections like Delivered Summary and Report are `<details
-    // open>` by default -- see `html_renders_churn_section...`'s own
-    // scoped check below -- so this can't assert `!text.contains(...)`
-    // globally anymore).
+    // Collapsed by default, same as every other section now -- no
+    // `open` attribute on any `<details>` in the document.
     assert!(text.contains("<details>\n<summary>"));
+    assert!(!text.contains("<details open>"));
     assert!(text.contains("High-Churn Files (3 files)"));
     assert!(text.contains("src/hotspot.py"));
     assert!(text.contains("100.00%"));
@@ -438,8 +436,11 @@ fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
     // Must come before the Report section, must not leak into it. Find
     // the actual heading's `<details><summary><h2...` markup, not the
     // "Contents" nav's link to it (same heading text, earlier in the
-    // document).
-    let churn_idx = text.find("<details>\n<summary><h2").unwrap();
+    // document). Anchored on the heading text itself since every
+    // section's `<details>` now shares the same collapsed opening tag.
+    let churn_idx = text
+        .find("<details>\n<summary><h2 style=\"display:inline\">High-Churn Files")
+        .unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(churn_idx < report_idx);
     let report_section = &text[report_idx..];
@@ -466,8 +467,11 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     // Must come before the Report section, must not leak into it. Find
     // the actual heading's `<details><summary><h2...` markup, not the
     // "Contents" nav's link to it (same heading text, earlier in the
-    // document).
-    let breakdown_idx = text.find("<details>\n<summary><h2").unwrap();
+    // document). Anchored on the heading text itself since every
+    // section's `<details>` now shares the same collapsed opening tag.
+    let breakdown_idx = text
+        .find("<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown")
+        .unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(breakdown_idx < report_idx);
 
@@ -520,7 +524,9 @@ fn html_weighted_loc_breakdown_has_full_chart_gallery_when_enabled() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    let breakdown_idx = text.find("<details>\n<summary><h2").unwrap();
+    let breakdown_idx = text
+        .find("<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown")
+        .unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     let breakdown_section = &text[breakdown_idx..report_idx];
 
@@ -659,6 +665,70 @@ fn html_toc_anchor_for_a_collapsed_section_sits_in_details_content_not_in_summar
     // The `<h2>` itself carries no id now -- the <a> right after
     // </summary> is the sole, authoritative anchor target.
     assert!(!text.contains("<h2 style=\"display:inline\" id="));
+}
+
+#[test]
+fn html_every_section_is_collapsed_by_default() {
+    // User's explicit ask: "render all the sections as folded, so that
+    // the user can only goto the necessary section" -- every top-level
+    // section (not just High-Churn Files/Weighted Change Breakdown,
+    // which were already collapsed) must render as a closed `<details>`
+    // with no `open` attribute, leaving a Contents nav click (which
+    // auto-expands the target, see the anchor-placement test above) as
+    // the only way to reveal any one section's content.
+    use super::super::test_fixtures::{
+        sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
+        sample_weighted_loc_breakdown_rows,
+    };
+    let mut rows = sample_rows();
+    rows.push(Row {
+        module: Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 1,
+                lines: LineTotal::new(10, 2),
+            },
+            no_activity: false,
+        }),
+        ..super::super::test_fixtures::base_row(RowType::Module, "")
+    });
+    rows.extend(sample_loc_velocity_rows());
+    rows.extend(sample_churn_file_rows());
+    rows.extend(sample_weighted_loc_breakdown_rows());
+    rows.extend(sample_open_rows());
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+    assert!(
+        !text.contains("<details open>"),
+        "every section must be collapsed by default: {text}"
+    );
+    // Sanity: every section this fixture is set up to produce is
+    // actually present, as a closed `<details>`, so the assertion above
+    // isn't vacuously true over a document missing most sections.
+    for heading in [
+        "Delivered (Merged) Summary",
+        "Module Summary",
+        "LOC Velocity by User",
+        "Detailed LOC Report",
+        "Open/WIP PRs",
+        "High-Churn Files",
+        "Weighted Change Breakdown",
+    ] {
+        assert!(
+            text.contains(&format!(
+                "<details>\n<summary><h2 style=\"display:inline\">{heading}"
+            )),
+            "expected a collapsed <details> section for {heading:?}"
+        );
+    }
 }
 
 #[test]

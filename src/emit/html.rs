@@ -2,7 +2,10 @@
 //! XLSX workbook's sections -- Delivered Summary, optional Module Summary,
 //! optional LOC Velocity, then Detailed LOC Report -- each its own
 //! collapsible `<details>` section (see `render_weighted_loc_breakdown_html`'s
-//! original pattern, now used everywhere) with its own legend, plus (when
+//! original pattern, now used everywhere), collapsed by default so a
+//! reader only opens the section they actually need -- see
+//! `inject_heading_anchors`'s doc comment for how a Contents nav click
+//! still auto-expands the right one -- with its own legend, plus (when
 //! `--charts` is set) its own inline-SVG chart gallery placed directly
 //! after the table it illustrates -- e.g. the LOC Velocity charts follow
 //! the LOC Velocity table -- rather than one combined "Charts" section
@@ -626,8 +629,8 @@ fn loc_velocity_pivot(
 }
 
 /// Renders the optional "LOC Velocity by User" section as its own
-/// collapsible `<details>`/table/legend (open by default, same as every
-/// other primary section -- see `render_html`), mirroring the XLSX
+/// collapsible `<details>`/table/legend (collapsed by default, same as
+/// every other section -- see `render_html`), mirroring the XLSX
 /// workbook's dedicated "LOC Velocity" sheet (same pivot shape: one row
 /// per user, a "PRs Opened / PRs Merged / Added / Removed" column group
 /// per bucket) -- only added when at least one `LocVelocity` row is
@@ -644,7 +647,7 @@ fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
     }
 
     let mut out = String::new();
-    out.push_str("<details open>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n<table class=\"data-table\">\n<thead><tr><th>User</th>");
+    out.push_str("<details>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n<table class=\"data-table\">\n<thead><tr><th>User</th>");
     for b in &buckets {
         out.push_str(&format!(
             "<th>{b} PRs Opened</th><th>{b} PRs Merged</th><th>{b} Added</th><th>{b} Removed</th>",
@@ -1239,7 +1242,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     let serials = compute_serial_numbers(rows);
 
     out.push_str(
-        "<details open>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+        "<details>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
     );
     // "Avg Delivered Lines/PR" (index 8) recomputes as sum(col 4, "Delivered
     // Lines Added") / sum(col 1, "Delivered PRs") -- see `th_tag`'s doc
@@ -1285,7 +1288,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     let module_rows = module_summary_rows(rows);
     if !module_rows.is_empty() {
         out.push_str(
-            "<details open>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+            "<details>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
         );
         const MODULE_SUMMARY_AGG: [&str; 10] = [
             "", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum",
@@ -1331,7 +1334,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // (See `render_velocity_charts_html` for its own chart redesign note.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
     out.push_str(
-        "<details open>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+        "<details>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
     );
     for h in main_table_headers(include_file_status, include_weighted_loc) {
         out.push_str(&th_tag(h, main_col_agg(h)));
@@ -1380,7 +1383,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     if rows.iter().any(is_open_row) {
         let open_include_file_status = has_open_file_rows(rows);
         out.push_str(
-            "<details open>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+            "<details>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
         );
         for h in main_table_headers(open_include_file_status, false) {
             out.push_str(&th_tag(h, main_col_agg(h)));

@@ -64,13 +64,24 @@ Tasks:
 5. Add `scripts/build-elm-assets.sh`: compiles `frontend/elm/src/Main.elm`
    with `--optimize`, writes the result to a **checked-in**
    `templates/shared/app.js` (same packaging role as today's
-   `table_controls_script.js`) — not wired into `cargo build`, matching
-   the pre-rendered-diagrams pattern (`scripts/render-diagrams.sh` +
-   `check-architecture-sync.sh`).
-6. Add a sync check (extend `scripts/check-architecture-sync.sh` or add a
-   sibling `scripts/check-elm-assets-sync.sh`) that fails if
-   `templates/shared/app.js`'s hash doesn't match its Elm sources'
-   current content.
+   `table_controls_script.js`). Kept as a standalone wrapper for
+   rebuilding `app.js` without a full `cargo build`; supports `--check`
+   for a staleness-only check.
+6. **Revised (superseding the original plan):** wire the same `elm make
+   --optimize` compile into `build.rs`, gated on the `dashboard` Cargo
+   feature (`CARGO_FEATURE_DASHBOARD`) so a plain `cargo build` stays
+   untouched. Unlike the original "not wired into `cargo build`, matching
+   the pre-rendered-diagrams pattern" design: `cargo build --features
+   dashboard` now **hard-requires** `elm` and fails the build if it's
+   missing or `elm make` errors — it does not fall back to silently
+   reusing a stale committed `app.js`. `build.rs` prefers the pinned
+   `.elm-toolchain/bin/elm` over a PATH `elm`, and only reruns when
+   `frontend/elm/elm.json` or a `.elm` file changes (`cargo:rerun-if-changed`).
+   The original "sync check script" task is superseded by this: a stale
+   `app.js` can no longer exist after a `--features dashboard` build
+   succeeds, so no separate hash-check script is needed for that path
+   (`scripts/build-elm-assets.sh --check` still exists as a fast
+   pre-`cargo build` check, e.g. for CI or the pre-commit hook).
 7. Update `.gitignore` to add `elm-stuff/` (currently only has `/target`,
    `python/__pycache__/`, `*.pyc`, `*.xlsx`, `*.csv`, `.~lock.*#`).
 8. Update `README.md`'s "Requirements" section (currently states "a Rust
@@ -86,12 +97,14 @@ Exit criteria:
   `frontend/elm/tests/` suite successfully, with a documented decision of
   which one and why.
 - `scripts/build-elm-assets.sh` produces a committed `templates/shared/
-  app.js` for the hello-world `Main.elm`.
-- The new sync-check script passes against that committed output, and
-  fails (correctly) if `app.js` is hand-edited without re-running the
-  build script.
-- `cargo build --features dashboard` is completely unaffected — no new
-  required toolchain for a contributor who never touches `frontend/elm/`.
+  app.js` for the hello-world `Main.elm`, and `--check` fails (correctly)
+  if `app.js` is hand-edited without re-running the build.
+- Plain `cargo build` (no features) is completely unaffected — no new
+  required toolchain for a contributor who never touches
+  `--features dashboard`.
+- `cargo build --features dashboard` **does** now require `elm`
+  (revised decision, see Task 6): `build.rs` compiles `app.js`
+  automatically and fails the build if `elm` is missing or errors.
 
 ---
 

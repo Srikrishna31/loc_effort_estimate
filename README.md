@@ -977,6 +977,59 @@ Opening the repo root in an IDE (VS Code + rust-analyzer, RustRover, etc.)
 picks up `Cargo.toml` automatically — no workspace file or extra config
 needed.
 
+### Elm frontend (`frontend/elm/`)
+
+A plain `cargo build` (no features) never needs this. **`cargo build
+--features dashboard` does**: `build.rs` compiles
+`frontend/elm/src/Main.elm` into the checked-in `templates/shared/app.js`
+(same packaging role as the other `templates/shared/*.js` files) as part
+of the build, and **hard-fails the build if `elm` can't be found** — it
+does not silently fall back to reusing a stale `app.js`. (As of Phase 0,
+`app.js` isn't wired into the HTML shell yet — `src/webtemplates.rs` picks
+it up starting in Phase 3, see `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`.)
+
+`build.rs` looks for `elm` in `.elm-toolchain/bin/` first (the pinned
+toolchain below), falling back to `elm` on `PATH` only if that's absent.
+It only reruns when `frontend/elm/elm.json` or a `.elm` source file
+changes, not on every build.
+
+So: anyone running a **plain** `cargo build` is unaffected, but anyone
+building (or running CI for) `--features dashboard` needs:
+
+```bash
+scripts/install-elm-toolchain.sh          # installs pinned elm + elm-format
+export PATH="$PWD/.elm-toolchain/bin:$PATH"
+
+cargo build --features dashboard          # build.rs compiles app.js automatically
+
+cd frontend/elm && npm install            # elm-test only -- Node is dev/CI-only,
+npx elm-test                              # never required for production (see
+cd ../..                                  # ELM_FRONTEND_PLAN.md decision 7)
+```
+
+`scripts/build-elm-assets.sh` (plain, and `--check` for a staleness-only
+check) still exists as a standalone wrapper around the same `elm make`
+call, useful when you want to (re)build `app.js` without doing a full
+`cargo build`.
+
+CI (whichever system is wired up for this repo) should run these as
+separately named steps, so they map onto whatever CI product is adopted
+later without restructuring (no specific product is targeted in this
+checkout today — see `ELM_FRONTEND_PLAN.md` §7 Q6):
+
+1. `elm-format --validate frontend/elm/src frontend/elm/tests`
+2. `(cd frontend/elm && npx elm-test)`
+3. `cargo build --features dashboard` (compiles `app.js` via `build.rs`,
+   hard-failing if `elm` is missing or `elm make` errors)
+
+Node's minimum version for CI is whatever `elm-test` requires
+(`frontend/elm/package.json`'s `engines.node`, currently `>=12.20.0`) —
+tracked alongside, not instead of, the Rust toolchain requirement above.
+
+See [`ELM_FRONTEND_PLAN.md`](./ELM_FRONTEND_PLAN.md) and
+[`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`](./ELM_FRONTEND_IMPLEMENTATION_PLAN.md)
+for the full design and phased rollout.
+
 ### Project layout (`src/`)
 
 `src/` is split into top-level single-purpose files plus four subdirectories

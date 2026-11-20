@@ -34,6 +34,31 @@ fn format_scaled_value(v: f64, decimals: usize) -> String {
     }
 }
 
+/// Builds the hover-tooltip text for one bar: `"<category> — <series>:
+/// <value>"` when the chart has more than one series (so the segment's
+/// own name disambiguates which one is under the cursor), or just
+/// `"<category>: <value>"` for a single-series chart where the category
+/// alone already identifies the bar. `value` is always the real,
+/// unclamped number (matching the data label, not whatever a log/
+/// stacked axis clamps the bar's drawn height to).
+fn bar_tooltip_text(category: &str, series_name: &str, value: f64, decimals: usize, multi_series: bool) -> String {
+    let val = format_scaled_value(value, decimals);
+    if multi_series {
+        format!("{category} \u{2014} {series_name}: {val}")
+    } else {
+        format!("{category}: {val}")
+    }
+}
+
+/// Wraps `text` in a native SVG `<title>` element -- the browser's own
+/// hover-tooltip mechanism, needing no JS and no external resources, so
+/// it fits this module's "single self-contained file" constraint (see
+/// the module doc comment). Nest the result as a shape's child (between
+/// its opening and closing tag) to give that shape a tooltip.
+fn tooltip_elem(text: &str) -> String {
+    format!("<title>{}</title>", html_escape(text))
+}
+
 /// Picks a "nice" gridline step (1/2/5 x a power of ten) for at most
 /// `max_ticks` gridlines spanning `[0, max_val]`, the same rounding
 /// Excel's automatic axis scaling uses so the HTML y-axis reads like the
@@ -298,13 +323,15 @@ pub(super) fn svg_bar_chart(
             let bar_w = group_w * 0.6;
             let bar_x = group_x + (group_w - bar_w) / 2.0;
             let mut y_cursor = margin_top + plot_h;
-            for (si, (_, vals)) in series.iter().enumerate() {
+            for (si, (name, vals)) in series.iter().enumerate() {
                 let v = vals.get(i).copied().unwrap_or(0.0);
                 let bar_h = (v / axis_max) * plot_h;
                 let color = CHART_COLORS[si % CHART_COLORS.len()];
                 let bar_top = y_cursor - bar_h;
+                let tooltip =
+                    tooltip_elem(&bar_tooltip_text(cat, name, v, decimals, series_count > 1));
                 s.push_str(&format!(
-                    "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n"
+                    "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\">{tooltip}</rect>\n"
                 ));
                 if v > 0.0 {
                     s.push_str(&format!(
@@ -318,14 +345,16 @@ pub(super) fn svg_bar_chart(
             }
         } else {
             let bar_w = (group_w * 0.8) / series_count as f64;
-            for (si, (_, vals)) in series.iter().enumerate() {
+            for (si, (name, vals)) in series.iter().enumerate() {
                 let v = vals.get(i).copied().unwrap_or(0.0);
                 let bar_h = (v / axis_max) * plot_h;
                 let bar_x = group_x + group_w * 0.1 + si as f64 * bar_w;
                 let color = CHART_COLORS[si % CHART_COLORS.len()];
                 let bar_top = margin_top + plot_h - bar_h;
+                let tooltip =
+                    tooltip_elem(&bar_tooltip_text(cat, name, v, decimals, series_count > 1));
                 s.push_str(&format!(
-                    "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+                    "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\">{tooltip}</rect>\n",
                     w = bar_w.max(1.0)
                 ));
                 s.push_str(&format!(
@@ -501,14 +530,16 @@ pub(super) fn svg_bar_chart_log(
     for (i, cat) in categories.iter().enumerate() {
         let group_x = margin_left + i as f64 * group_w;
         let bar_w = (group_w * 0.8) / series_count as f64;
-        for (si, (_, vals)) in series.iter().enumerate() {
+        for (si, (name, vals)) in series.iter().enumerate() {
             let v = vals.get(i).copied().unwrap_or(0.0);
             let bar_h = (v_to_frac(v) * plot_h).max(LOG_MIN_BAR_PX);
             let bar_x = group_x + group_w * 0.1 + si as f64 * bar_w;
             let color = CHART_COLORS[si % CHART_COLORS.len()];
             let bar_top = margin_top + plot_h - bar_h;
+            let tooltip =
+                tooltip_elem(&bar_tooltip_text(cat, name, v, decimals, series_count > 1));
             s.push_str(&format!(
-                "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+                "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\">{tooltip}</rect>\n",
                 w = bar_w.max(1.0)
             ));
             s.push_str(&format!(
@@ -662,6 +693,13 @@ pub(super) fn svg_pareto_chart(
 
     let group_w = plot_w / n as f64;
     let bar_w = group_w * 0.6;
+    // Computed here (rather than down by the legend, where this used to
+    // live) since the bar loop's own tooltips need it too.
+    let bar_series_name = if y_axis_label.is_empty() {
+        "Value"
+    } else {
+        y_axis_label
+    };
     let mut points: Vec<(f64, f64)> = Vec::with_capacity(categories.len());
     for (i, cat) in categories.iter().enumerate() {
         let group_x = margin_left + i as f64 * group_w;
@@ -669,8 +707,9 @@ pub(super) fn svg_pareto_chart(
         let bar_h = (v / axis_max) * plot_h;
         let bar_x = group_x + (group_w - bar_w) / 2.0;
         let bar_top = margin_top + plot_h - bar_h;
+        let tooltip = tooltip_elem(&bar_tooltip_text(cat, bar_series_name, v, decimals, true));
         s.push_str(&format!(
-            "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\"/>\n",
+            "<rect x=\"{bar_x:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" fill=\"{color}\">{tooltip}</rect>\n",
             color = CHART_COLORS[0]
         ));
         if v > 0.0 {
@@ -698,9 +737,18 @@ pub(super) fn svg_pareto_chart(
 
     // Cumulative-% line + point markers, drawn after the bars so the line
     // reads on top of them rather than being occluded by a tall bar.
+    // Hover text for a cumulative-% marker at `points[i]`: its category
+    // plus the running share of the total it closes out at, e.g. "Alice
+    // — Cumulative: 42%".
+    let marker_tooltip = |i: usize| -> String {
+        let pct = cumulative_fractions.get(i).copied().unwrap_or(0.0) * 100.0;
+        let cat = categories.get(i).map(String::as_str).unwrap_or("");
+        tooltip_elem(&format!("{cat} \u{2014} Cumulative: {pct:.0}%"))
+    };
     if points.len() == 1 {
+        let tooltip = marker_tooltip(0);
         s.push_str(&format!(
-            "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n",
+            "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\">{tooltip}</circle>\n",
             px = points[0].0,
             py = points[0].1
         ));
@@ -713,9 +761,10 @@ pub(super) fn svg_pareto_chart(
         s.push_str(&format!(
             "<polyline class=\"chart-pareto-line\" points=\"{poly}\" fill=\"none\" stroke=\"{PARETO_LINE_COLOR}\" stroke-width=\"2\"/>\n"
         ));
-        for (px, py) in &points {
+        for (i, (px, py)) in points.iter().enumerate() {
+            let tooltip = marker_tooltip(i);
             s.push_str(&format!(
-                "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\"/>\n"
+                "<circle class=\"chart-pareto-marker\" cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"3\" fill=\"{PARETO_LINE_COLOR}\">{tooltip}</circle>\n"
             ));
         }
     }
@@ -731,11 +780,6 @@ pub(super) fn svg_pareto_chart(
     // cumulative-% line.
     let legend_y = height - 25.0;
     let mut legend_x = margin_left;
-    let bar_series_name = if y_axis_label.is_empty() {
-        "Value"
-    } else {
-        y_axis_label
-    };
     s.push_str(&format!(
         "<rect x=\"{legend_x:.1}\" y=\"{legend_y:.1}\" width=\"10\" height=\"10\" fill=\"{color}\"/>\n",
         color = CHART_COLORS[0]
@@ -1074,5 +1118,97 @@ mod tests {
                 "legend entry {name:?} must be present in the SVG, not clipped off screen"
             );
         }
+    }
+
+    #[test]
+    fn bar_tooltip_text_uses_category_only_for_a_single_series_chart() {
+        assert_eq!(
+            bar_tooltip_text("Alice", "Added", 1234.0, 0, false),
+            "Alice: 1,234"
+        );
+    }
+
+    #[test]
+    fn bar_tooltip_text_adds_series_name_for_a_multi_series_chart() {
+        assert_eq!(
+            bar_tooltip_text("Alice", "Added", 1234.0, 0, true),
+            "Alice \u{2014} Added: 1,234"
+        );
+    }
+
+    #[test]
+    fn tooltip_elem_wraps_and_escapes_text_in_a_title_element() {
+        assert_eq!(tooltip_elem("A & B"), "<title>A &amp; B</title>");
+    }
+
+    #[test]
+    fn svg_bar_chart_single_series_bars_carry_a_category_value_tooltip() {
+        let svg = svg_bar_chart(
+            "Lines Added",
+            &["Alice".to_string(), "Bob".to_string()],
+            &[("Added", vec![1234.0, 500.0])],
+            false,
+            "Lines of Code",
+            0,
+        );
+        assert!(svg.contains("<rect"));
+        assert!(
+            svg.contains("<title>Alice: 1,234</title>"),
+            "every bar must carry a <title> tooltip giving its category and value"
+        );
+        assert!(svg.contains("<title>Bob: 500</title>"));
+    }
+
+    #[test]
+    fn svg_bar_chart_multi_series_bars_disambiguate_tooltip_with_series_name() {
+        let cats = vec!["Merged PRs".to_string()];
+        let svg = svg_bar_chart(
+            "Effort by Novelty (Merged PRs)",
+            &cats,
+            &[("Low", vec![970.35]), ("New", vec![109581.08])],
+            true,
+            "Points",
+            2,
+        );
+        assert!(svg.contains("<title>Merged PRs \u{2014} Low: 970.35</title>"));
+        assert!(svg.contains("<title>Merged PRs \u{2014} New: 109581.08</title>"));
+    }
+
+    #[test]
+    fn svg_bar_chart_log_bars_carry_a_tooltip_with_the_real_unclamped_value() {
+        // The log-scale bar height is floored to `LOG_MIN_BAR_PX` for tiny
+        // values, but the tooltip must still report the real number, same
+        // as the data label does -- not whatever height the bar was
+        // clamped to for visibility.
+        let cats = vec!["Merged PRs".to_string()];
+        let svg = svg_bar_chart_log(
+            "Effort by Novelty (Merged PRs)",
+            &cats,
+            &[("Low", vec![970.35]), ("New", vec![109581.08])],
+            "Points",
+            2,
+        );
+        assert!(svg.contains("<title>Merged PRs \u{2014} Low: 970.35</title>"));
+        assert!(svg.contains("<title>Merged PRs \u{2014} New: 109581.08</title>"));
+    }
+
+    #[test]
+    fn svg_pareto_chart_bars_and_markers_carry_category_and_cumulative_tooltips() {
+        let svg = svg_pareto_chart(
+            "Share",
+            &["B".to_string(), "A".to_string()],
+            &[75.0, 25.0],
+            &[0.75, 1.0],
+            "Lines of Code",
+            0,
+        );
+        // The bar's own tooltip is tagged with the value-axis name (here
+        // "Lines of Code") the same way `svg_bar_chart`'s legend labels
+        // its single series, since a Pareto chart always pairs the bar
+        // with a second (cumulative-%) series on the same canvas.
+        assert!(svg.contains("<title>B \u{2014} Lines of Code: 75</title>"));
+        assert!(svg.contains("<title>A \u{2014} Lines of Code: 25</title>"));
+        assert!(svg.contains("<title>B \u{2014} Cumulative: 75%</title>"));
+        assert!(svg.contains("<title>A \u{2014} Cumulative: 100%</title>"));
     }
 }

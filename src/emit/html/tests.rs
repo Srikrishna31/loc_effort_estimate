@@ -594,8 +594,10 @@ fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anch
     let nav = &text[nav_start..nav_end];
 
     // One link per section, each pointing at a real `id="..."` that
-    // exists exactly once later in the document (on that section's own
-    // `<h2>`), and in the same order the sections themselves appear.
+    // exists exactly once later in the document -- on an empty `<a>`
+    // right after that section's `</summary>` (not on the `<h2>` itself;
+    // see `inject_heading_anchors`'s doc comment for why), in the same
+    // order the sections themselves appear.
     let expected_titles = [
         "Delivered (Merged) Summary",
         "LOC Velocity by User",
@@ -622,9 +624,9 @@ fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anch
             let href_end = before_link[href_start..].find('"').unwrap() + href_start;
             before_link[href_start..href_end].to_string()
         };
-        let id_marker = format!("id=\"{href_marker}\">{title}</h2>");
+        let id_marker = format!("{title}</h2></summary><a id=\"{href_marker}\"></a>");
         let heading_pos = text.find(&id_marker).unwrap_or_else(|| {
-            panic!("no heading has {id_marker:?} matching nav link for {title:?}")
+            panic!("no section has {id_marker:?} matching nav link for {title:?}")
         });
         assert!(
             heading_pos > last_heading_pos,
@@ -632,6 +634,31 @@ fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anch
         );
         last_heading_pos = heading_pos;
     }
+}
+
+#[test]
+fn html_toc_anchor_for_a_collapsed_section_sits_in_details_content_not_in_summary() {
+    // Regression test for "clicking a Contents link on a collapsed
+    // section (e.g. High-Churn Files) scrolled to the heading but left
+    // the table hidden": the browser's native fragment-navigation
+    // auto-open behavior for `<details>` only fires when the target is
+    // in the content *after* `</summary>`, never for a target inside
+    // `<summary>` itself (which is always visible regardless of `open`).
+    // So the anchor must land after `</summary>`, not on the `<h2>`.
+    use super::super::test_fixtures::sample_churn_file_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_churn_file_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    assert!(
+        text.contains(
+            "High-Churn Files (3 files)</h2></summary><a id=\"high-churn-files-3-files\"></a>"
+        ),
+        "collapsed section's anchor must sit right after </summary>, not inside it: {text}"
+    );
+    // The `<h2>` itself carries no id now -- the <a> right after
+    // </summary> is the sole, authoritative anchor target.
+    assert!(!text.contains("<h2 style=\"display:inline\" id="));
 }
 
 #[test]

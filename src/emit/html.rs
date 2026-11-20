@@ -75,11 +75,24 @@ fn html_escape(s: &str) -> String {
 /// No attribute at all (not even empty `data-agg=""`) for a non-numeric
 /// column, so the recompute's `th.getAttribute('data-agg')` truthiness
 /// check skips it with zero special-casing on the JS side.
+///
+/// "Title / File" (the Detailed LOC Report/Open-WIP-PRs tables' PR-link
+/// column) also gets `class="sticky-col"` so it stays pinned to the left
+/// edge on horizontal scroll -- see `.sticky-col` in `head.html` and the
+/// matching `td class="sticky-col"` the Detailed Report/Open-WIP row
+/// loops emit for the same column. The other three `th_tag` call sites
+/// (Delivered/Module Summary) never pass this label, so they're
+/// unaffected.
 fn th_tag(label: &str, agg: &str) -> String {
-    if agg.is_empty() {
-        format!("<th>{}</th>", html_escape(label))
+    let class = if label == "Title / File" {
+        " class=\"sticky-col\""
     } else {
-        format!("<th data-agg=\"{agg}\">{}</th>", html_escape(label))
+        ""
+    };
+    if agg.is_empty() {
+        format!("<th{class}>{}</th>", html_escape(label))
+    } else {
+        format!("<th{class} data-agg=\"{agg}\">{}</th>", html_escape(label))
     }
 }
 
@@ -707,7 +720,7 @@ fn render_churn_html(rows: &[Row]) -> String {
         churn_rows.len()
     ));
     out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th>File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table class=\"data-table\">\n<thead><tr><th class=\"sticky-col\">File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in &churn_rows {
         let churn_pct = r
@@ -731,7 +744,7 @@ fn render_churn_html(rows: &[Row]) -> String {
             None => html_escape(r.file.as_ref().map(|f| f.path.as_str()).unwrap_or("")),
         };
         out.push_str(&format!(
-            "<tr><td>{file_cell}</td><td>{churn_pct}</td><td>{pre_pr_lines}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            "<tr><td class=\"sticky-col\">{file_cell}</td><td>{churn_pct}</td><td>{pre_pr_lines}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
             r.counts.total.added,
             r.counts.total.removed,
             r.counts.total.total_change,
@@ -773,7 +786,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
         breakdown_rows.len()
     ));
     out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum2\">Copy Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum\">Cross-PR Moved Lines</th><th data-agg=\"sum\">Copied Lines</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
+        "<table class=\"data-table\">\n<thead><tr><th class=\"sticky-col\">Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum2\">Copy Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum\">Cross-PR Moved Lines</th><th data-agg=\"sum\">Copied Lines</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
     );
     for r in breakdown_rows {
         // Callers already filtered to `Some(_)` only.
@@ -790,7 +803,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
             None => html_escape(title),
         };
         out.push_str(&format!(
-            "<tr><td>{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
+            "<tr><td class=\"sticky-col\">{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
             html_escape(&r.identity.user),
             b.artifact.production_points,
             b.artifact.test_points,
@@ -818,7 +831,7 @@ fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]
     }
     let g = weighted_loc_breakdown_grand_total(breakdown_rows);
     out.push_str(&format!(
-        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
+        "<tr class=\"grand-total\"><td class=\"sticky-col\">GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
         g.artifact.production_points,
         g.artifact.test_points,
         g.novelty.formatting_points,
@@ -1355,15 +1368,20 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
             // "Title / File" is cell index 2; when a PR URL exists, make
             // the title itself the clickable link straight through to
             // Bitbucket, rather than a separate trailing link column.
+            // `sticky-col` (matching this column's `th_tag`) pins it to
+            // the left edge on horizontal scroll, so a reader scrolled
+            // deep into the table can still see which PR a row is.
             if i == 2 {
-                if let Some(url) = &pr_url {
-                    out.push_str(&format!(
-                        "<td><a class=\"pr-link\" href=\"{}\">{}</a></td>",
+                let cell = match &pr_url {
+                    Some(url) => format!(
+                        "<a class=\"pr-link\" href=\"{}\">{}</a>",
                         html_escape(url),
                         html_escape(c)
-                    ));
-                    continue;
-                }
+                    ),
+                    None => html_escape(c),
+                };
+                out.push_str(&format!("<td class=\"sticky-col\">{cell}</td>"));
+                continue;
             }
             out.push_str(&format!("<td>{}</td>", html_escape(c)));
         }
@@ -1401,14 +1419,16 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
             let (cells, pr_url) = main_row_values(r, open_include_file_status, false, *serial);
             for (i, c) in cells.iter().enumerate() {
                 if i == 2 {
-                    if let Some(url) = &pr_url {
-                        out.push_str(&format!(
-                            "<td><a class=\"pr-link\" href=\"{}\">{}</a></td>",
+                    let cell = match &pr_url {
+                        Some(url) => format!(
+                            "<a class=\"pr-link\" href=\"{}\">{}</a>",
                             html_escape(url),
                             html_escape(c)
-                        ));
-                        continue;
-                    }
+                        ),
+                        None => html_escape(c),
+                    };
+                    out.push_str(&format!("<td class=\"sticky-col\">{cell}</td>"));
+                    continue;
                 }
                 out.push_str(&format!("<td>{}</td>", html_escape(c)));
             }

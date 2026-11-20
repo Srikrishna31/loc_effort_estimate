@@ -88,6 +88,20 @@
   table { border-collapse: collapse; margin-bottom: 2em; display: block; overflow: auto; max-width: 100%; max-height: 70vh; border-radius: 4px; }
   th, td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: nowrap; background-color: var(--bg); color: var(--fg); }
   th { font-weight: bold; background-color: var(--th-bg); position: sticky; top: 0; z-index: 1; }
+  /* The row-identity column that carries each row's `pr-link` (a PR's
+     title in most data tables, a file path in the churn-by-file one) --
+     pinned to the left edge so it stays visible as a visual cue for
+     "which row this is" while the rest of a wide table scrolls out from
+     under it horizontally. Mirrors the
+     `th` sticky-top rule above but on the other axis; `th.sticky-col` is
+     the one cell sticky on *both* axes (the table's scroll-corner), so it
+     needs to out-rank both the plain sticky `th` row (z-index: 1) and the
+     sticky `td` column (z-index: 1) it sits above/beside. The opaque
+     `background-color` every `th`/`td` already gets above is what stops
+     scrolled-past content from showing through underneath it. */
+  .sticky-col { position: sticky; left: 0; border-right: 2px solid var(--border); }
+  td.sticky-col { z-index: 1; }
+  th.sticky-col { z-index: 2; }
   tr.subtotal td { font-weight: bold; background-color: var(--subtotal-bg); }
   tr.total td { font-weight: bold; background-color: var(--total-bg); }
   tr.grand-total td { font-weight: bold; background-color: var(--grand-total-bg); }

@@ -301,6 +301,11 @@
       });
 
       var filterCell = document.createElement('th');
+      // Mirror the header cell's own `.sticky-col` (see `.sticky-col` in
+      // head.html) onto this column's filter cell too, so the two sticky
+      // rows -- column labels and filter buttons -- both keep the same
+      // column pinned to the left edge instead of just the top one.
+      if (th.classList.contains('sticky-col')) filterCell.classList.add('sticky-col');
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'filter-btn';

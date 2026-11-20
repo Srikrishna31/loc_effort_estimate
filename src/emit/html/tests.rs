@@ -124,7 +124,9 @@ fn file_status_column_omitted_without_file_details() {
         .collect();
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("<th>File Status</th>"));
-    assert!(text.contains("<th>S.No</th><th>User</th><th>Title / File</th><th>Merged On</th>"));
+    assert!(text.contains(
+        "<th>S.No</th><th>User</th><th class=\"sticky-col\">Title / File</th><th>Merged On</th>"
+    ));
 }
 
 #[test]
@@ -493,7 +495,7 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     // Pts/Test Pts next) -- no "PR State" column (the table's own
     // "Merged PRs"/"Closed PRs" heading already says the state).
     assert!(breakdown_section.contains(
-        "<th>Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th>"
+        "<th class=\"sticky-col\">Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th>"
     ));
     assert!(!breakdown_section.contains("<th>PR State</th>"));
     // Repo trails the row, after Removed Points, not right after User.
@@ -504,7 +506,7 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     // main table's own, scoped to just that table's one scored PR.
     assert_eq!(
         breakdown_section
-            .matches("<tr class=\"grand-total\"><td>GRAND TOTAL</td>")
+            .matches("<tr class=\"grand-total\"><td class=\"sticky-col\">GRAND TOTAL</td>")
             .count(),
         2
     );

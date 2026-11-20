@@ -1150,14 +1150,17 @@ fn render_weighted_loc_breakdown_charts_html(merged_rows: &[&Row]) -> String {
         2,
     ));
 
-    out.push_str(&svg_bar_chart(
+    // Grouped/log-scale, same as Move Locality below: copied lines are
+    // routinely a small fraction of moved lines (or vice versa), so a
+    // linear or stacked chart can reduce one side to an invisible
+    // sliver next to the other.
+    out.push_str(&svg_bar_chart_log(
         "Reuse Volume: Moved vs Copied Lines (Merged PRs)",
         &cats,
         &[
             ("Moved Lines", vec![g.moved_lines as f64]),
             ("Copied Lines", vec![g.copied_lines as f64]),
         ],
-        false,
         "Lines",
         0,
     ));
@@ -1196,14 +1199,17 @@ fn render_weighted_loc_breakdown_charts_html(merged_rows: &[&Row]) -> String {
         2,
     ));
 
-    out.push_str(&svg_bar_chart(
+    // Grouped/log-scale, same reasoning as Artifact above: Test points
+    // are routinely a small fraction of Production points (or vice
+    // versa), so a linear chart can reduce one side to an invisible
+    // sliver next to the other.
+    out.push_str(&svg_bar_chart_log(
         "Reconciliation: Production vs Test Effort (Merged PRs)",
         &cats,
         &[
             ("Production Points", vec![g.artifact.production_points]),
             ("Test Points", vec![g.artifact.test_points]),
         ],
-        false,
         "Points",
         2,
     ));

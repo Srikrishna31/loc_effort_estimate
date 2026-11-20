@@ -607,6 +607,10 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .set_log_base(10);
     sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE, chart_col, &net)?;
 
+    // Log-scale y-axis, same reasoning as Move Locality below: copied
+    // lines are routinely a small fraction of moved lines (or vice
+    // versa), so a linear axis can flatten one side to an invisible
+    // sliver next to the other.
     let mut reuse = Chart::new(ChartType::Column);
     reuse
         .add_series()
@@ -624,7 +628,11 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .title()
         .set_name("Reuse Volume: Moved vs Copied Lines (Merged PRs)");
     reuse.legend().set_position(ChartLegendPosition::Bottom);
-    reuse.y_axis().set_name("Lines").set_num_format("#,##0");
+    reuse
+        .y_axis()
+        .set_name("Lines (log scale)")
+        .set_num_format("#,##0")
+        .set_log_base(10);
     sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 2, chart_col, &reuse)?;
 
     // Grouped/log-scale, same as Novelty/Artifact above: cross-PR moves
@@ -682,6 +690,10 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .set_log_base(10);
     sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 4, chart_col, &artifact)?;
 
+    // Log-scale y-axis, same reasoning as Artifact above: Test points
+    // are routinely a small fraction of Production points (or vice
+    // versa), so a linear axis can flatten one side to an invisible
+    // sliver next to the other.
     let mut recon = Chart::new(ChartType::Column);
     recon
         .add_series()
@@ -699,7 +711,11 @@ pub(super) fn write_weighted_loc_breakdown_charts(
         .title()
         .set_name("Reconciliation: Production vs Test Effort (Merged PRs)");
     recon.legend().set_position(ChartLegendPosition::Bottom);
-    recon.y_axis().set_name("Points").set_num_format("0.00");
+    recon
+        .y_axis()
+        .set_name("Points (log scale)")
+        .set_num_format("0.00")
+        .set_log_base(10);
     sheet.insert_chart(WEIGHTED_LOC_CHART_ROW_STRIDE * 5, chart_col, &recon)?;
 
     Ok(())

@@ -1731,18 +1731,17 @@ fn xlsx_every_sheet_has_landscape_fit_to_width_page_setup() {
 
 #[test]
 fn xlsx_weighted_loc_breakdown_novelty_and_artifact_use_clustered_log_axis() {
-    // Novelty, Net Direction, Move Locality, and Artifact replaced their
-    // stacked chart with a grouped (clustered) one on a log-scale y-axis,
-    // so a small category (e.g. "Low"/"Removed Points"/"Traceability"/one
-    // of the two Move Locality segments) isn't reduced to an invisible
-    // sliver next to a much larger one (e.g. "New"/"Added Points"/
-    // "Production"). The other dimension charts (Reuse Volume,
-    // reconciliation) are unaffected and stay plain clustered-linear,
-    // with no stacked chart left in this gallery. The workbook's other,
-    // unrelated stacked charts (the Delivered sheet's New-vs-Modified
-    // and Test-vs-Production) are untouched by this change -- the 2
-    // remaining `stacked` hits below are exactly those, not anything in
-    // this gallery.
+    // Every chart in this gallery (Novelty, Net Direction, Reuse Volume,
+    // Move Locality, Artifact, reconciliation) replaced its stacked chart
+    // with a grouped (clustered) one on a log-scale y-axis, so a small
+    // category (e.g. "Low"/"Removed Points"/"Copied Lines"/"Traceability"/
+    // "Test Points"/one of the two Move Locality segments) isn't reduced
+    // to an invisible sliver next to a much larger one (e.g. "New"/"Added
+    // Points"/"Moved Lines"/"Production"). No stacked chart is left in
+    // this gallery. The workbook's other, unrelated stacked charts (the
+    // Delivered sheet's New-vs-Modified and Test-vs-Production) are
+    // untouched by this change -- the 2 remaining `stacked` hits below
+    // are exactly those, not anything in this gallery.
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
 
     let mut rows = sample_rows();
@@ -1759,7 +1758,7 @@ fn xlsx_weighted_loc_breakdown_novelty_and_artifact_use_clustered_log_axis() {
     .unwrap();
     let chart_xml = all_chart_xml(&path);
 
-    assert_eq!(chart_xml.matches("<c:logBase val=\"10\"/>").count(), 4);
+    assert_eq!(chart_xml.matches("<c:logBase val=\"10\"/>").count(), 6);
     assert!(chart_xml.contains("<c:grouping val=\"clustered\"/>"));
     assert_eq!(chart_xml.matches("<c:grouping val=\"stacked\"/>").count(), 2);
 

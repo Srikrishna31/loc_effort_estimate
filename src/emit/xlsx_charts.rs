@@ -545,14 +545,16 @@ pub(super) fn write_weighted_loc_breakdown_charts(
     // 8 segments routinely span several orders of magnitude (e.g. "Low"
     // ~970 next to "New" ~110,000), where a linear or stacked chart
     // reduces the small segments to an invisible sliver -- see
-    // `charts_svg::svg_bar_chart_log`'s doc comment for the HTML mirror of
-    // this same fix. Known Excel log-axis limitation: a literal `0.00`
+    // `WeightedBreakdown.elm`'s doc comment for the HTML/Elm mirror of
+    // this same fix (Phase 4 replaced the old `charts_svg::svg_bar_chart_log`
+    // HTML renderer with an elm-charts gallery; this Excel-native chart is
+    // unaffected). Known Excel log-axis limitation: a literal `0.00`
     // series value (e.g. "Formatting"/"Copy" on many runs) has no
     // position on a log axis, so Excel draws no visible column for it --
     // its data label (tied to the cell, not the column's rendered height)
-    // still prints "0.00" at the baseline. The HTML chart instead draws an
-    // explicit minimum-height sliver for exactly this case (`LOG_MIN_BAR_PX`),
-    // which a native Excel chart has no equivalent knob for.
+    // still prints "0.00" at the baseline. The HTML/Elm chart instead draws
+    // an explicit minimum-height sliver for exactly this case, which a
+    // native Excel chart has no equivalent knob for.
     let mut novelty = Chart::new(ChartType::Column);
     for (offset, name, color) in [
         (1u16, "Formatting", "#4472C4"),

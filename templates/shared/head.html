@@ -138,6 +138,67 @@
   div.charts svg .chart-pareto-line { stroke: var(--chart-pareto); }
   div.charts svg .chart-pareto-marker { fill: var(--chart-pareto); }
   div.charts svg text.chart-pareto-label { fill: var(--chart-pareto); }
+  /* `terezka/elm-charts` (see `MonthlyTrends.elm`/`WeightedBreakdown.elm`)
+     renders each chart as a 100%-by-100%-sized SVG element, two more
+     wrapper divs deeper than a direct `div.charts` child with its own
+     pixel width/height attributes like the plain-SVG tiles above -- so
+     `div.charts svg` above doesn't reach it, and none of those wrapper
+     divs has an explicit height for the percentage height to resolve
+     against (a plain CSS `auto`-height ancestor makes a percentage height
+     resolve to nothing), so the chart collapsed to a tiny fallback size
+     instead of the real 640x380 `CA.width`/`CA.height` config. `.elm-
+     chart-card` is this gallery's own wrapper div (`viewChart`/`view`):
+     giving *it* a real height, and making *it* (not the SVG) the flex
+     item, fixes both at once. */
+  div.charts .elm-chart-card { background-color: var(--chart-bg); border: 1px solid var(--border); border-radius: 4px; flex: 1 1 420px; max-width: 680px; padding: 0.6em; box-sizing: border-box; }
+  .elm-chart-card .elm-charts__container { width: 100%; height: 380px; }
+  /* elm-charts never puts a `width`/`height` *attribute* on its root
+     svg element (only a `viewBox`), so without an explicit CSS size of
+     its own that svg element is just a normal auto-sized replaced
+     element: its height is derived from the viewBox's intrinsic aspect
+     ratio and whatever width it's given, *not* inherited from this
+     380px-tall container -- same as an `img` tag with only a `width`
+     set. That left the actual rendered chart shorter than its box by
+     however much the container's width (fluid, from the flex rule
+     above) undershot the 640 the viewBox assumes, with the shortfall
+     showing up as dead vertical padding below the plot. `width/height:
+     100%` here, paired with `WeightedBreakdown.elm`'s `CA.attrs [ ...
+     preserveAspectRatio "none" ]`, makes the svg element itself
+     actually fill this box, so it stretches (not letterboxes) into
+     exactly this container's size. */
+  .elm-chart-card .elm-charts__container svg { display: block; width: 100%; height: 100%; }
+  .elm-chart-card .elm-charts__container text { fill: var(--chart-text); }
+  /* `terezka/elm-charts` hardcodes its own axis/grid/arrow colors rather
+     than inheriting or taking a theme hook: `C.yAxis`'s line and arrow
+     default to a fixed mid-gray (passing `CA.color ""` to them is a no-op,
+     not a clear -- see `Chart/Attributes.elm`'s `color` setter -- so it
+     falls through to that library-internal gray), and `CA.withGrid`'s
+     auto-inserted grid defaults to its own separate near-white gray. Both
+     read as too strong against bars/text, in dark mode especially (a
+     fixed light gray against this theme's dark card background). These
+     selectors repaint all three with this gallery's own existing
+     `--chart-grid` variable instead, so they go through the same
+     light/dark theme toggle as every other chart color here. */
+  .elm-chart-card .elm-charts__container .elm-charts__y-axis line,
+  .elm-chart-card .elm-charts__container .elm-charts__x-axis line,
+  .elm-chart-card .elm-charts__container .elm-charts__grid line { stroke: var(--chart-grid); }
+  .elm-chart-card .elm-charts__container .elm-charts__y-axis polygon,
+  .elm-chart-card .elm-charts__container .elm-charts__x-axis polygon { fill: var(--chart-grid); }
+  /* `#monthly-trends-chart-root` (see `render_elm_monthly_trends_mount`) is
+     the actual `div.charts` flex item next to this gallery's other SVG
+     tiles -- its own nested `.elm-chart-card` (one level further in) only
+     has to fill it, not separately negotiate flex sizing too. */
+  div.charts > #monthly-trends-chart-root { flex: 1 1 420px; max-width: 680px; }
+  #monthly-trends-chart-root .elm-chart-card { width: 100%; max-width: none; }
+  /* A plain HTML legend below an elm-charts gallery's own chart card
+     (`WeightedBreakdown.elm`'s `viewLegend`) instead of `terezka/elm-
+     charts`' in-plot `C.legendsAt` overlay -- laid out independently of
+     the plot, so it can never end up sitting on top of a bar or its value
+     label the way an in-plot legend can on a chart with little empty
+     plot area to spare. */
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.4em; font-size: 0.85em; color: var(--chart-text); }
+  .chart-legend-item { display: inline-flex; align-items: center; gap: 0.35em; }
+  .chart-legend-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
   /* Jump-to-section nav, built from the document's own `<h2>` headings --
      see `inject_heading_anchors`/`render_toc_html`. Boxed and inline-block
      so it reads as a small reference card under the title rather than a
@@ -208,6 +269,7 @@
     table { display: table; max-height: none; overflow: visible; font-size: 8px; }
     th, td { padding: 2px 4px; position: static; }
     div.charts svg { max-width: 48%; flex: 1 1 48%; }
+    div.charts .elm-chart-card, div.charts > #monthly-trends-chart-root { max-width: 48%; flex: 1 1 48%; }
     /* Anchors/links are meaningless on paper; the nav just wastes a
        printed page's worth of space. */
     nav.toc { display: none; }

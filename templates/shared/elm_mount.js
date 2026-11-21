@@ -1,8 +1,17 @@
 (function () {
-  var node = document.getElementById('monthly-trends-chart-root');
-  var dataEl = document.getElementById('monthly-trends-chart-data');
-  if (!node || !dataEl || !window.Elm || !window.Elm.Main) {
+  if (!window.Elm || !window.Elm.Main) {
     return;
   }
-  window.Elm.Main.init({ node: node, flags: dataEl.textContent });
+  var mounts = [
+    { root: 'monthly-trends-chart-root', data: 'monthly-trends-chart-data', section: 'monthly_trends' },
+    { root: 'weighted-breakdown-chart-root', data: 'weighted-breakdown-chart-data', section: 'weighted_breakdown' }
+  ];
+  mounts.forEach(function (mount) {
+    var node = document.getElementById(mount.root);
+    var dataEl = document.getElementById(mount.data);
+    if (!node || !dataEl) {
+      return;
+    }
+    window.Elm.Main.init({ node: node, flags: { section: mount.section, rows: dataEl.textContent } });
+  });
 })();

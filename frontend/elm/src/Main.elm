@@ -1,27 +1,38 @@
-module Main exposing (AppModel, Msg, init, main, view)
+module Main exposing (AppModel, Flags, Msg, Section, init, main, view)
 
 {-| Phase 3's real entry point (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`),
 replacing Phase 0's toolchain-proof `Browser.sandbox` click counter.
 
-Flags are the same flat JSON array of `Row` that `--format json` emits
-(`Decode.decodeRows`'s own doc comment), handed in by whatever HTML page
-mounts `templates/shared/app.js` (see `webtemplates.rs`'s `ElmAppMount`).
-`Browser.element` (not `sandbox`) because the Monthly Trends chart has its
-own interaction state (`MonthlyTrends.State`/hover tracking) that a `Msg`
-must flow through -- a plain sandbox has no `Cmd`/subscriptions, but it
-still has `update`, which is all a chart hover needs; no HTTP or ports are
-involved anywhere in this app yet.
+Phase 4 switched this to a **multi-mount** entry point (same compiled
+`Elm.Main`, instantiated once per chart-gallery section -- see
+`templates/shared/elm_mount.js`): `flags.section` tells one `Elm.Main.init()`
+call which gallery it is responsible for, so `WeightedBreakdown`'s charts
+(living in their own `<details>` block, structurally separate from the
+Monthly Trends chart's own mount point) don't have to be forced into one
+shared `view`. `flags.rows` is still the same flat JSON array of `Row` that
+`--format json` emits (`Decode.decodeRows`'s own doc comment) for every
+mount, regardless of which section consumes it -- each mount point embeds
+its own copy of the same payload (see `render_elm_monthly_trends_mount`/
+`render_weighted_loc_breakdown_charts_html`) rather than trying to share one
+`<script>` tag across two unrelated DOM positions.
+
+`Browser.element` (not `sandbox`) because both chart galleries have their
+own interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State` hover
+tracking) that a `Msg` must flow through -- a plain sandbox has no
+`Cmd`/subscriptions, but it still has `update`, which is all a chart hover
+needs; no HTTP or ports are involved anywhere in this app yet.
 
 -}
 
 import Browser
 import Decode
-import Html exposing (Html, div)
+import Html exposing (Html)
 import Model exposing (Model(..))
 import MonthlyTrends
+import WeightedBreakdown
 
 
-main : Program String AppModel Msg
+main : Program Flags AppModel Msg
 main =
     Browser.element
         { init = init
@@ -31,16 +42,50 @@ main =
         }
 
 
-type alias AppModel =
-    { report : Model
-    , trend : MonthlyTrends.State
+{-| Which chart gallery this particular `Elm.Main.init()` call is
+responsible for mounting -- see `sectionFromString`.
+-}
+type Section
+    = MonthlyTrendsSection
+    | WeightedBreakdownSection
+
+
+{-| Unrecognized/missing `section` strings fall back to
+`MonthlyTrendsSection` (Phase 3's original, single-section behavior) rather
+than failing `init` outright -- `flags.section` is plain JS-authored config
+(`elm_mount.js`), not user input, so a typo there is a bug to notice via a
+wrong-looking page, not a crash.
+-}
+sectionFromString : String -> Section
+sectionFromString raw =
+    case raw of
+        "weighted_breakdown" ->
+            WeightedBreakdownSection
+
+        _ ->
+            MonthlyTrendsSection
+
+
+type alias Flags =
+    { section : String
+    , rows : String
     }
 
 
-init : String -> ( AppModel, Cmd Msg )
-init rowsJson =
-    ( { report = Decode.modelFromRowsJson rowsJson
+type alias AppModel =
+    { section : Section
+    , report : Model
+    , trend : MonthlyTrends.State
+    , weightedBreakdown : WeightedBreakdown.State
+    }
+
+
+init : Flags -> ( AppModel, Cmd Msg )
+init flags =
+    ( { section = sectionFromString flags.section
+      , report = Decode.modelFromRowsJson flags.rows
       , trend = MonthlyTrends.init
+      , weightedBreakdown = WeightedBreakdown.init
       }
     , Cmd.none
     )
@@ -48,6 +93,7 @@ init rowsJson =
 
 type Msg
     = TrendMsg MonthlyTrends.Msg
+    | WeightedBreakdownMsg WeightedBreakdown.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -56,20 +102,32 @@ update msg model =
         TrendMsg trendMsg ->
             ( { model | trend = MonthlyTrends.update trendMsg model.trend }, Cmd.none )
 
+        WeightedBreakdownMsg weightedMsg ->
+            ( { model | weightedBreakdown = WeightedBreakdown.update weightedMsg model.weightedBreakdown }, Cmd.none )
 
-{-| `Model.view` renders the `DecodeError`/row-count fallback in both
-branches (dropping `ReviewConfig.elm`'s "unused until Phase 3 wires a real
-section into it" exemption); the `Loaded` branch additionally mounts the
-real Monthly Trends chart underneath it.
+
+{-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
+visible content at all, back when no section had a real view yet -- now
+that every mount has one (`viewSection`), it only still earns its keep on
+`DecodeError` (so a malformed payload still lands somewhere visible instead
+of silently rendering nothing); a `Loaded` report renders only whichever
+chart gallery `flags.section` asked for, not that debug text as well.
 -}
 view : AppModel -> Html Msg
 view model =
     case model.report of
         Loaded rows ->
-            div []
-                [ Model.view model.report
-                , Html.map TrendMsg (MonthlyTrends.view model.trend rows)
-                ]
+            viewSection model rows
 
         DecodeError _ ->
             Model.view model.report
+
+
+viewSection : AppModel -> List Model.Row -> Html Msg
+viewSection model rows =
+    case model.section of
+        MonthlyTrendsSection ->
+            Html.map TrendMsg (MonthlyTrends.view model.trend rows)
+
+        WeightedBreakdownSection ->
+            Html.map WeightedBreakdownMsg (WeightedBreakdown.view model.weightedBreakdown rows)

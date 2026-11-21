@@ -21,6 +21,7 @@ import Chart.Attributes as CA
 import Chart.Events as CE
 import Chart.Item as CI
 import Html exposing (Html)
+import Html.Attributes as HA
 import Model exposing (MonthlyTrendInfo, Row)
 
 
@@ -96,24 +97,46 @@ view state rows =
         Html.text ""
 
     else
-        C.chart
-            [ CA.height 300
-            , CA.width 640
-            , CE.onMouseMove OnHover (CE.getNearest CI.bars)
-            , CE.onMouseLeave (OnHover [])
-            ]
-            [ C.xLabels []
-            , C.yLabels []
-            , C.bars []
-                [ C.bar .opened [ CA.color "#4472C4" ] |> C.named "Opened PRs"
-                , C.bar .merged [ CA.color "#ED7D31" ] |> C.named "Merged PRs"
+        -- `.elm-chart-card` (see the HTML head's CSS) gives the chart's own
+        -- percentage-sized SVG (`terezka/elm-charts` renders
+        -- `width="100%"; height="100%"`) a real, non-percentage height to
+        -- resolve against, and doubles as the flex item `#monthly-trends-
+        -- chart-root` (see `render_elm_monthly_trends_mount`) needs to pack
+        -- evenly alongside this gallery's other, plain-SVG tiles -- without
+        -- it, the chart collapses to whatever the browser's SVG fallback
+        -- size is instead of the real 640x300 `CA.width`/`CA.height` below.
+        Html.div [ HA.class "elm-chart-card" ]
+            [ C.chart
+                [ CA.height 300
+                , CA.width 640
+                , CE.onMouseMove OnHover (CE.getNearest CI.bars)
+                , CE.onMouseLeave (OnHover [])
                 ]
-                data
-            , C.binLabels .month [ CA.moveDown 20 ]
-            , C.legendsAt .max
-                .max
-                [ CA.column, CA.alignRight, CA.moveRight 20 ]
-                [ CA.width 20 ]
-            , C.each state.hovering <|
-                \_ item -> [ C.tooltip item [] [] [] ]
+                [ C.xLabels []
+                , C.yLabels []
+                , C.bars []
+                    [ C.bar .opened [ CA.color "#4472C4" ] |> C.named "Opened PRs"
+                    , C.bar .merged [ CA.color "#ED7D31" ] |> C.named "Merged PRs"
+                    ]
+                    data
+                , C.binLabels .month [ CA.moveDown 20 ]
+                , C.legendsAt .max
+                    .max
+                    [ CA.column, CA.alignRight, CA.moveRight 20 ]
+                    [ CA.width 20 ]
+                , C.each state.hovering <|
+                    \_ item ->
+                        -- elm-charts' own tooltip defaults to a hardcoded
+                        -- `background = "white"` with no color of its own
+                        -- (see `WeightedBreakdown.elm`'s `viewChart`, same
+                        -- fix) -- nearly unreadable once dark mode's light
+                        -- body text color lands on that same hardcoded
+                        -- white. Point it at this report's own theme-aware
+                        -- chart variables instead.
+                        [ C.tooltip item
+                            [ CA.background "var(--chart-bg)", CA.border "var(--border)" ]
+                            [ HA.style "color" "var(--chart-text)" ]
+                            []
+                        ]
+                ]
             ]

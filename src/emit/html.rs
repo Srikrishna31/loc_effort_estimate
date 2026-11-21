@@ -12,7 +12,7 @@
 //! for the whole document. The Delivered Summary's gallery also carries
 //! the "Opened vs Merged PRs by Month" chart (Monthly Trends has no
 //! table/section of its own in HTML).
-use super::charts_svg::{svg_bar_chart, svg_bar_chart_log, svg_pareto_chart};
+use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns,
@@ -1117,135 +1117,43 @@ fn render_weighted_loc_breakdown_html(
     ));
     out.push_str(&render_coefficients_html(weights));
     if charts && !merged_rows.is_empty() {
-        out.push_str(&render_weighted_loc_breakdown_charts_html(&merged_rows));
+        out.push_str(&render_weighted_loc_breakdown_charts_html(rows));
     }
     out.push_str("</details>\n");
     out
 }
 
-/// The "Weighted Change Breakdown" section's own chart gallery -- one
-/// chart per dimension of the weighted-LOC model, merged PRs only (see
-/// `render_weighted_loc_breakdown_html`'s doc comment for the scope
-/// rationale), mirroring the XLSX "Weighted Change Breakdown" sheet's own
-/// gallery exactly (see `write_weighted_loc_breakdown_charts`): same
-/// titles, same data, same order -- Novelty, Net Direction, Reuse Volume,
-/// Move Locality, then Artifact placed last per the user's explicit
-/// reconciliation request, followed by a dedicated Production-vs-Test-
-/// only chart as the explicit reconciliation view. Since this is one
-/// summed total rather than a per-user/per-bucket breakdown, every chart
-/// has a single category ("Merged PRs") with one series per segment,
-/// rather than the "one bar per user/bucket" shape every other gallery in
-/// this file uses.
-fn render_weighted_loc_breakdown_charts_html(merged_rows: &[&Row]) -> String {
-    let g = weighted_loc_breakdown_grand_total(merged_rows);
-    let cats = vec!["Merged PRs".to_string()];
-
-    let mut out = String::new();
-    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
-
-    // Grouped (not stacked) with a log-scale y-axis: these 8 segments
-    // routinely span several orders of magnitude (e.g. "Low" ~970 next
-    // to "New" ~110,000), where a linear or stacked chart reduces the
-    // small segments to invisible sub-pixel slivers. See
-    // `svg_bar_chart_log`'s own doc comment.
-    out.push_str(&svg_bar_chart_log(
-        "Effort by Novelty (Merged PRs)",
-        &cats,
-        &[
-            ("Formatting", vec![g.novelty.formatting_points]),
-            ("Low", vec![g.novelty.low_points]),
-            ("Medium-Low", vec![g.novelty.medium_low_points]),
-            ("Medium-High", vec![g.novelty.medium_high_points]),
-            ("High", vec![g.novelty.high_points]),
-            ("Move", vec![g.novelty.move_points]),
-            ("Copy", vec![g.novelty.copy_points]),
-            ("New", vec![g.novelty.new_points]),
-        ],
-        "Points",
-        2,
-    ));
-
-    // Grouped/log-scale, same reasoning as Novelty/Move Locality/Artifact:
-    // `removed_points` is routinely a small fraction of `added_points`
-    // for a healthy delivery stream, so a linear or stacked chart can
-    // flatten it to an invisible sliver next to Added.
-    out.push_str(&svg_bar_chart_log(
-        "Net Effort Direction (Merged PRs)",
-        &cats,
-        &[
-            ("Added Points", vec![g.rollup.added_points]),
-            ("Removed Points", vec![g.rollup.removed_points]),
-        ],
-        "Points",
-        2,
-    ));
-
-    // Grouped/log-scale, same as Move Locality below: copied lines are
-    // routinely a small fraction of moved lines (or vice versa), so a
-    // linear or stacked chart can reduce one side to an invisible
-    // sliver next to the other.
-    out.push_str(&svg_bar_chart_log(
-        "Reuse Volume: Moved vs Copied Lines (Merged PRs)",
-        &cats,
-        &[
-            ("Moved Lines", vec![g.moved_lines as f64]),
-            ("Copied Lines", vec![g.copied_lines as f64]),
-        ],
-        "Lines",
-        0,
-    ));
-
-    // Grouped/log-scale, same as Novelty/Artifact above: cross-PR moves
-    // are routinely a small fraction of in-PR-only moves (or vice versa),
-    // so a linear or stacked chart can reduce one side to an invisible
-    // sliver next to the other.
-    out.push_str(&svg_bar_chart_log(
-        "Move Locality (Merged PRs)",
-        &cats,
-        &[
-            ("Cross-PR Moved Lines", vec![g.moved_lines_cross_pr as f64]),
-            (
-                "In-PR-only Moved Lines",
-                vec![(g.moved_lines.saturating_sub(g.moved_lines_cross_pr)) as f64],
-            ),
-        ],
-        "Lines",
-        0,
-    ));
-
-    // Same grouped/log-scale treatment as Novelty above -- Traceability
-    // is routinely near-zero next to Production/Test.
-    out.push_str(&svg_bar_chart_log(
-        "Effort by Artifact Category (Merged PRs)",
-        &cats,
-        &[
-            ("Production", vec![g.artifact.production_points]),
-            ("Test", vec![g.artifact.test_points]),
-            ("Comment", vec![g.artifact.comment_points]),
-            ("Doc", vec![g.artifact.doc_points]),
-            ("Traceability", vec![g.artifact.traceability_points]),
-        ],
-        "Points",
-        2,
-    ));
-
-    // Grouped/log-scale, same reasoning as Artifact above: Test points
-    // are routinely a small fraction of Production points (or vice
-    // versa), so a linear chart can reduce one side to an invisible
-    // sliver next to the other.
-    out.push_str(&svg_bar_chart_log(
-        "Reconciliation: Production vs Test Effort (Merged PRs)",
-        &cats,
-        &[
-            ("Production Points", vec![g.artifact.production_points]),
-            ("Test Points", vec![g.artifact.test_points]),
-        ],
-        "Points",
-        2,
-    ));
-
-    out.push_str("</div>\n");
-    out
+/// The "Weighted Change Breakdown" section's own chart gallery -- Phase
+/// 4's first `terezka/elm-charts` migration target
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): replaces six
+/// `svg_bar_chart_log` calls with an empty mount point plus its own JSON
+/// flags payload, same "replace the SVG with an elm mount" pattern as
+/// `render_elm_monthly_trends_mount`, just at a second, independent mount
+/// point (`#weighted-breakdown-chart-root`/`#weighted-breakdown-chart-data`)
+/// -- see `WeightedBreakdown.elm` for the six charts themselves (one
+/// per dimension of the weighted-LOC model -- Novelty, Net Direction,
+/// Reuse Volume, Move Locality, then Artifact placed last per the user's
+/// explicit reconciliation request, followed by a dedicated
+/// Production-vs-Test-only chart as the explicit reconciliation view --
+/// mirroring the XLSX "Weighted Change Breakdown" sheet's own gallery
+/// exactly: same titles, same data, same order, see
+/// `write_weighted_loc_breakdown_charts`) and the aggregation/log-scale
+/// rules they apply (`WeightedBreakdown.elm`'s own doc comment).
+///
+/// The flags payload is the *whole* `rows` slice, not just `merged_rows` --
+/// same convention as `render_elm_monthly_trends_mount`'s own flags, so
+/// `WeightedBreakdown.elm` does its own merged-PR filtering client-side
+/// rather than trusting a pre-filtered slice shaped specifically for the
+/// Rust-side SVG renderer this replaces. `</script` is escaped the same
+/// way for the same reason (a row's title/user/repo text must never be
+/// able to prematurely close the `<script type="application/json">` tag
+/// this is embedded in).
+fn render_weighted_loc_breakdown_charts_html(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"weighted-breakdown-chart-root\"></div>\n<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">{json}</script>\n</div>\n"
+    )
 }
 
 /// Renders the same sections as the XLSX workbook (Delivered Summary,

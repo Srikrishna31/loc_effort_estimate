@@ -548,10 +548,13 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
 }
 
 #[test]
-fn html_weighted_loc_breakdown_has_full_chart_gallery_when_enabled() {
-    // One chart per dimension of the model (merged PRs only), Artifact
-    // last, then a dedicated Production-vs-Test reconciliation chart --
-    // mirrors the xlsx "Weighted Change Breakdown" sheet's own gallery.
+fn html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled() {
+    // Phase 4 moved this gallery's six charts (Novelty, Net Direction,
+    // Reuse Volume, Move Locality, Artifact, Production-vs-Test) client-
+    // side into `WeightedBreakdown.elm`, mirroring `render_elm_monthly_trends_mount`:
+    // the server only emits one empty mount point plus its JSON flags,
+    // not the chart titles/pixels themselves (those are asserted against
+    // in `WeightedBreakdownTest.elm`, not here).
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
@@ -564,27 +567,42 @@ fn html_weighted_loc_breakdown_has_full_chart_gallery_when_enabled() {
     let breakdown_section = &text[breakdown_idx..report_idx];
 
     assert!(breakdown_section.contains("<h3>Charts</h3>"));
-    assert!(breakdown_section.contains("Effort by Novelty (Merged PRs)"));
-    assert!(breakdown_section.contains("Net Effort Direction (Merged PRs)"));
-    assert!(breakdown_section.contains("Reuse Volume: Moved vs Copied Lines (Merged PRs)"));
-    assert!(breakdown_section.contains("Move Locality (Merged PRs)"));
-    assert!(breakdown_section.contains("Effort by Artifact Category (Merged PRs)"));
-    assert!(
-        breakdown_section.contains("Reconciliation: Production vs Test Effort (Merged PRs)")
-    );
-    // Artifact chart is last of the five dimension charts, immediately
-    // followed by the reconciliation chart.
-    let artifact_idx = breakdown_section
-        .find("Effort by Artifact Category (Merged PRs)")
-        .unwrap();
-    let recon_idx = breakdown_section
-        .find("Reconciliation: Production vs Test Effort (Merged PRs)")
-        .unwrap();
-    assert!(artifact_idx < recon_idx);
-    let locality_idx = breakdown_section
-        .find("Move Locality (Merged PRs)")
-        .unwrap();
-    assert!(locality_idx < artifact_idx);
+    assert!(breakdown_section.contains("id=\"weighted-breakdown-chart-root\""));
+    assert!(breakdown_section.contains(
+        "<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">"
+    ));
+}
+
+#[test]
+fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_monthly_trend_rows_as_json_flags_for_elm`:
+    // the chart's own pixels/tooltips are `WeightedBreakdownTest.elm`'s
+    // responsibility, this only guards the Rust->JSON handoff. Unlike
+    // the monthly-trends mount, this payload is scoped to the Weighted
+    // Change Breakdown gallery's own `<details>` block (there can be more
+    // than one `<script type="application/json">` tag in the document).
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    // The whole `rows` slice is embedded, same convention as the monthly-
+    // trends mount -- not just the merged/closed breakdown rows -- so the
+    // scored PR titles below sit alongside every other row this document
+    // carries.
+    let titles: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["identity"]["title"].as_str())
+        .collect();
+    assert!(titles.contains(&"Refactor move-detection scoring"));
+    assert!(titles.contains(&"Attempt async retry rework (declined)"));
 }
 
 #[test]
@@ -595,14 +613,14 @@ fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
-    assert!(!text.contains("Effort by Novelty (Merged PRs)"));
-    assert!(!text.contains("Reconciliation: Production vs Test Effort"));
+    assert!(!text.contains("weighted-breakdown-chart-root"));
+    assert!(!text.contains("weighted-breakdown-chart-data"));
 }
 
 #[test]
 fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     // Charts are merged-PRs-only: with only closed/declined rows scored,
-    // the section still renders (table-only) but gets no chart gallery
+    // the section still renders (table-only) but gets no chart mount
     // even with `--charts` on.
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
@@ -613,8 +631,8 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
     assert!(text.contains("Closed PRs (1)"));
-    assert!(!text.contains("Effort by Novelty (Merged PRs)"));
-    assert!(!text.contains("Reconciliation: Production vs Test Effort"));
+    assert!(!text.contains("weighted-breakdown-chart-root"));
+    assert!(!text.contains("weighted-breakdown-chart-data"));
 }
 
 #[test]

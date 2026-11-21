@@ -12,7 +12,7 @@
 //! for the whole document. The Delivered Summary's gallery also carries
 //! the "Opened vs Merged PRs by Month" chart (Monthly Trends has no
 //! table/section of its own in HTML).
-use super::charts_svg::{svg_bar_chart, svg_pareto_chart};
+use super::charts_svg::svg_bar_chart;
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns,
@@ -22,7 +22,7 @@ use super::shared::{
     compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
     has_open_file_rows, has_weighted_loc_rows, main_col_agg, main_row_values, main_table_headers,
     module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
-    module_summary_rows, monthly_trend_rows, pareto_sort_and_accumulate, row_style_class,
+    module_summary_rows, monthly_trend_rows, row_style_class,
     weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
@@ -317,24 +317,31 @@ fn render_kpi_stats_html(rows: &[Row]) -> String {
 }
 
 /// The same seven charts as the XLSX Delivered sheet (see
-/// `write_delivered_charts`), rendered as inline SVG instead of XLSX
-/// native charts: added-vs-removed volume, merged-vs-closed PR split,
-/// each user's share of total delivered effort (as a Pareto chart: bars
-/// sorted descending by share + a cumulative-% line closing at 100%), a
-/// new-vs-modified breakdown, and each user's share of total effort
-/// (merged + closed combined, also a Pareto chart). All exclude the
-/// GRAND TOTAL row, same as XLSX, so per-user bars aren't dwarfed by the
-/// sum of everyone. Also folds in the "Opened vs Merged PRs by Month"
-/// chart (see `monthly_trend_rows`) as an eighth tile in the same
+/// `write_delivered_charts`): added-vs-removed volume, merged-vs-closed PR
+/// split, each user's share of total delivered effort (as a Pareto chart:
+/// bars sorted descending by share + a cumulative-% line closing at
+/// 100%), a new-vs-modified breakdown, and each user's share of total
+/// effort (merged + closed combined, also a Pareto chart). All exclude
+/// the GRAND TOTAL row, same as XLSX, so per-user bars aren't dwarfed by
+/// the sum of everyone. Phase 4's second `terezka/elm-charts` migration
+/// target (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): these seven are now
+/// rendered client-side by `DeliveredCharts.elm` (see
+/// `render_elm_delivered_charts_mount`), not `charts_svg.rs` inline SVG.
+/// Also folds in the "Opened vs Merged PRs by Month" chart (see
+/// `monthly_trend_rows`) as an eighth tile in the same
 /// `<div class="charts">`, rather than a separate "Monthly Trends"
-/// section with its own "Charts" heading -- one chart gallery, not two.
-/// Rendered right after the Delivered (Merged) Summary table/legend, in
-/// its own collapsible section (see `render_html`); the LOC Velocity
-/// charts are a separate gallery following the LOC Velocity table instead
-/// (see `render_velocity_charts_html`), not folded in here. Each half
-/// (delivered users vs. monthly trend) renders independently of the
-/// other being present, and the whole function returns empty only when
-/// neither has anything to draw.
+/// section with its own "Charts" heading -- one chart gallery, not two;
+/// that eighth tile is `MonthlyTrends.elm`'s own, separate mount (Phase
+/// 3's original elm-rendered chart), not folded into
+/// `DeliveredCharts.elm`'s mount -- see `render_elm_delivered_charts_mount`'s
+/// doc comment for why these seven live at a second, independent mount
+/// point instead. Rendered right after the Delivered (Merged) Summary
+/// table/legend, in its own collapsible section (see `render_html`); the
+/// LOC Velocity charts are a separate gallery following the LOC Velocity
+/// table instead (see `render_velocity_charts_html`), not folded in here.
+/// Each half (delivered users vs. monthly trend) renders independently of
+/// the other being present, and the whole function returns empty only
+/// when neither has anything to draw.
 fn render_delivered_charts_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
     // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
@@ -355,133 +362,7 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
 
     if !user_rows.is_empty() {
-        let categories: Vec<String> = user_rows.iter().map(|r| r.user.clone()).collect();
-
-        out.push_str(&svg_bar_chart(
-            "Delivered Lines Added vs Removed by User",
-            &categories,
-            &[
-                (
-                    "Delivered Lines Added",
-                    user_rows.iter().map(|r| r.added as f64).collect(),
-                ),
-                (
-                    "Delivered Lines Removed",
-                    user_rows.iter().map(|r| r.removed as f64).collect(),
-                ),
-            ],
-            false,
-            "Lines of Code",
-            0,
-        ));
-
-        out.push_str(&svg_bar_chart(
-            "Merged vs Closed PRs by User",
-            &categories,
-            &[
-                (
-                    "Delivered (Merged) PRs",
-                    user_rows.iter().map(|r| r.prs as f64).collect(),
-                ),
-                (
-                    "Closed PRs",
-                    user_rows.iter().map(|r| r.closed as f64).collect(),
-                ),
-            ],
-            false,
-            "PR Count",
-            0,
-        ));
-
-        {
-            let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
-                &categories,
-                &user_rows
-                    .iter()
-                    .map(|r| r.total_change as f64)
-                    .collect::<Vec<_>>(),
-            );
-            out.push_str(&svg_pareto_chart(
-                "Share of Total Delivered Effort by User",
-                &sorted_cats,
-                &sorted_vals,
-                &cumulative,
-                "Lines of Code",
-                0,
-            ));
-        }
-
-        out.push_str(&svg_bar_chart(
-            "New vs Modified Lines Added by User",
-            &categories,
-            &[
-                (
-                    "New Lines Added",
-                    user_rows.iter().map(|r| r.chart.new_added as f64).collect(),
-                ),
-                (
-                    "Modified Lines Added",
-                    user_rows
-                        .iter()
-                        .map(|r| r.chart.modified_added as f64)
-                        .collect(),
-                ),
-            ],
-            true,
-            "Lines of Code",
-            0,
-        ));
-
-        out.push_str(&svg_bar_chart(
-            "Average Delivered Lines per PR by User",
-            &categories,
-            &[(
-                "Avg Delivered Lines/PR",
-                user_rows.iter().map(|r| r.avg_per_pr).collect(),
-            )],
-            false,
-            "Lines per PR",
-            1,
-        ));
-
-        out.push_str(&svg_bar_chart(
-            "Test vs Production Lines Added by User",
-            &categories,
-            &[
-                (
-                    "Test Lines Added",
-                    user_rows.iter().map(|r| r.test_added as f64).collect(),
-                ),
-                (
-                    "Production Lines Added",
-                    user_rows
-                        .iter()
-                        .map(|r| r.production_added as f64)
-                        .collect(),
-                ),
-            ],
-            true,
-            "Lines of Code",
-            0,
-        ));
-
-        {
-            let (sorted_cats, sorted_vals, cumulative) = pareto_sort_and_accumulate(
-                &categories,
-                &user_rows
-                    .iter()
-                    .map(|r| r.chart.total_effort_change as f64)
-                    .collect::<Vec<_>>(),
-            );
-            out.push_str(&svg_pareto_chart(
-                "Share of Total Effort (Merged + Closed) by User",
-                &sorted_cats,
-                &sorted_vals,
-                &cumulative,
-                "Lines of Code",
-                0,
-            ));
-        }
+        out.push_str(&render_elm_delivered_charts_mount(rows));
     }
 
     if !month_rows.is_empty() {
@@ -497,9 +378,11 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
 /// (`frontend/elm/src/MonthlyTrends.elm`) renders the actual chart client-side
 /// via `terezka/elm-charts`, once `webtemplates::ElmAppScript`/`ElmMountScript`
 /// (pushed once near the end of the document, see `render_html`) boot
-/// `Elm.Main` into `#monthly-trends-chart-root` -- this is the Phase 3
-/// vertical slice's one elm-rendered chart; every other tile in this gallery
-/// is still the hand-rolled `charts_svg.rs` SVG.
+/// `Elm.Main` into `#monthly-trends-chart-root` -- this was the Phase 3
+/// vertical slice's one elm-rendered chart; the other seven tiles in this
+/// gallery are now `DeliveredCharts.elm`'s own, separate mount (see
+/// `render_elm_delivered_charts_mount`), Phase 4's second migration target,
+/// so `charts_svg.rs` no longer renders anything in this gallery at all.
 ///
 /// The flags payload is the *whole* `rows` slice, not just the monthly trend
 /// rows -- the same flat JSON array `--format json` emits and
@@ -520,6 +403,46 @@ fn render_elm_monthly_trends_mount(rows: &[Row]) -> String {
     // isn't worth it when one `<h4>` here does the same job.
     format!(
         "<h4 class=\"chart-title\">Opened vs Merged PRs by Month</h4>\n<div id=\"monthly-trends-chart-root\"></div>\n<script type=\"application/json\" id=\"monthly-trends-chart-data\">{json}</script>\n"
+    )
+}
+
+/// Replaces the seven `svg_bar_chart`/`svg_pareto_chart` calls
+/// `render_delivered_charts_html`'s own doc comment enumerates with an
+/// empty mount point plus its JSON flags payload: `Main.elm`
+/// (`frontend/elm/src/DeliveredCharts.elm`) renders all seven client-side
+/// via `terezka/elm-charts`, same "mount + JSON flags" pattern as
+/// `render_elm_monthly_trends_mount`/`render_weighted_loc_breakdown_charts_html`,
+/// just at a third, independent mount point
+/// (`#delivered-charts-chart-root`/`#delivered-charts-chart-data`).
+///
+/// A separate mount from `render_elm_monthly_trends_mount`'s, rather than
+/// one `Main.elm` section carrying all eight tiles, for the same reason
+/// `WeightedBreakdown.elm` got its own mount in Phase 4's first
+/// migration: each mount's `State`/`Msg`/`view` stays scoped to the
+/// handful of charts it actually owns, and `Main.sectionFromString`'s
+/// one-`Section`-per-mount dispatch means a bug in one gallery's hover
+/// state can't reach into another's.
+///
+/// No `<h4>` title here, unlike `render_elm_monthly_trends_mount` --
+/// `DeliveredCharts.elm`'s own `viewBarChart`/`viewParetoChart` render
+/// each of the seven tiles' title/subtitle/legend itself (same
+/// "chart owns its own chrome" convention `WeightedBreakdown.elm`
+/// established), so there's nothing left for the server-rendered side to
+/// supply.
+///
+/// The flags payload is the *whole* `rows` slice, not just the delivered
+/// user rows -- same convention as the other two mounts' own flags, so
+/// `DeliveredCharts.elm` does its own `RowType::Total` filtering
+/// client-side (`userEntries`) rather than trusting a pre-filtered slice
+/// shaped specifically for the Rust-side SVG renderer this replaces.
+/// `</script` is escaped the same way for the same reason (a row's
+/// title/user/repo text must never be able to prematurely close the
+/// `<script type="application/json">` tag this is embedded in).
+fn render_elm_delivered_charts_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<div id=\"delivered-charts-chart-root\"></div>\n<script type=\"application/json\" id=\"delivered-charts-chart-data\">{json}</script>\n"
     )
 }
 
@@ -1376,11 +1299,15 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc.push_str(&body_with_ids);
     doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
     doc.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    // Only pulled in when there's actually a `#monthly-trends-chart-root` to
-    // mount into (`render_elm_monthly_trends_mount`'s own `charts &&` gate,
-    // mirrored here) -- otherwise this ~100KB compiled Elm bundle would bloat
-    // every HTML report even when it has nothing to render.
-    if charts && has_monthly_trend_rows(rows) {
+    // Only pulled in when the body actually contains one of the three
+    // elm-rendered mount points (`#monthly-trends-chart-root`,
+    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`) --
+    // otherwise this ~100KB compiled Elm bundle would bloat every HTML
+    // report even when it has nothing to render. Checking the rendered
+    // body directly (rather than re-deriving each mount's own `charts &&`
+    // gate here) means a future fourth mount can't silently go un-booted
+    // the way `has_monthly_trend_rows` alone did for the other two.
+    if charts && has_elm_chart_mount(&body_with_ids) {
         doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
         doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
     }
@@ -1388,13 +1315,13 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc
 }
 
-/// Whether `render_delivered_charts_html` has any month to chart at all
-/// (same `m != "TOTAL"` filter as its own `month_rows`) -- `render_html`
-/// uses this to decide whether the Elm app bundle is worth loading.
-fn has_monthly_trend_rows(rows: &[Row]) -> bool {
-    monthly_trend_rows(rows)
-        .iter()
-        .any(|(m, _, _)| m != "TOTAL")
+/// Whether the already-rendered body contains any of the three
+/// elm-rendered mount points -- see `render_html`'s own call site for why
+/// this replaced a per-mount (and previously incomplete) boolean check.
+fn has_elm_chart_mount(body: &str) -> bool {
+    body.contains("id=\"monthly-trends-chart-root\"")
+        || body.contains("id=\"delivered-charts-chart-root\"")
+        || body.contains("id=\"weighted-breakdown-chart-root\"")
 }
 
 #[cfg(test)]

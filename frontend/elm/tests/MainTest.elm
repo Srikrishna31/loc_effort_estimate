@@ -12,7 +12,8 @@ data).
 Phase 4 added `flags.section`, so this suite now also pins down the
 multi-mount selection logic itself: a `monthly_trends` mount renders no
 chart at all when given only weighted-breakdown data (and vice versa for a
-`weighted_breakdown` mount given only monthly-trend data) -- proving
+`weighted_breakdown` mount given only monthly-trend data, and for a
+`delivered_charts` mount given only monthly-trend data) -- proving
 `viewSection` actually dispatches on `section` rather than happening to
 render _something_ regardless of which gallery was asked for.
 
@@ -161,6 +162,53 @@ mergedBreakdownRowJson =
     """
 
 
+{-| One `RowType.Total` row carrying `summary`/`counts.breakdown`, the
+shape `DeliveredCharts.elm`'s `toEntry` reads (mirrors
+`shared::delivered_summary_rows`'s own per-user aggregation source) --
+`user` is non-empty so `userEntries` keeps it (unlike a synthetic "GRAND
+TOTAL", which never exists as a real row to begin with, this is a row
+`toEntry` must accept).
+-}
+totalRowJson : String
+totalRowJson =
+    """
+    {
+        "identity": {
+            "row_type": "total",
+            "user": "Alice",
+            "repo": "",
+            "pr_id": null,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": null,
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 0, "removed": 0, "net": 0, "total_change": 0 },
+            "breakdown": {
+                "new": { "added": 30, "removed": 5 },
+                "modified": { "added": 20, "removed": 5 },
+                "test": { "added": 10, "removed": 2 },
+                "production": { "added": 40, "removed": 8 }
+            },
+            "line_stats": null
+        },
+        "summary": {
+            "delivered": { "prs": 5, "lines": { "added": 50, "removed": 10, "net": 40, "total_change": 60 } },
+            "closed": { "prs": 1, "lines": { "added": 5, "removed": 1, "net": 4, "total_change": 6 } }
+        },
+        "file": null,
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": null,
+        "weighted_loc": null
+    }
+    """
+
+
 suite : Test
 suite =
     describe "Main"
@@ -229,6 +277,24 @@ suite =
                 let
                     ( model, _ ) =
                         init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "svg" ]
+        , test "a delivered_charts mount with a total row renders DeliveredCharts.view's SVG charts" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "svg" ]
+        , test "a delivered_charts mount with only monthly-trend data renders no chart" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]" }
                 in
                 view model
                     |> Query.fromHtml

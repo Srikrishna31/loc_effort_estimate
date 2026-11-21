@@ -467,9 +467,10 @@ pub(super) fn module_summary_rows(rows: &[Row]) -> Vec<ModuleSummaryEntry> {
 /// Lines Added" as hidden chart-source columns, see `xlsx/mod.rs`).
 /// "Production Lines Added" and "Test Lines Added" (Production first) sit
 /// right after "Delivered PRs" per the user's requested order; "New Lines
-/// Added"/"Modified Lines Added" are dropped from display entirely (still
-/// computed in `delivered_summary_rows`, on `DeliveredSummaryEntry::chart`,
-/// for the XLSX/HTML "New vs Modified Lines Added by User" chart).
+/// Added"/"Modified Lines Added" are dropped from display entirely (XLSX's
+/// own `write_delivered_charts`/HTML's `DeliveredCharts.elm` both compute
+/// their "New vs Modified Lines Added by User" chart from the raw `Row`
+/// data directly, not from this table's entries).
 pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     [
         "User",
@@ -485,23 +486,9 @@ pub(super) fn delivered_summary_headers() -> [&'static str; 10] {
     ]
 }
 
-/// Chart-only figures kept on a `DeliveredSummaryEntry` solely to feed the
-/// XLSX/HTML "New vs Modified Lines Added by User" and "Share of Total
-/// Effort (Merged + Closed) by User" charts; none of these three appear in
-/// `delivered_summary_headers`' visible 10 columns. `total_effort_change`
-/// is each user's **total effort** `lines_total_change` (merged + closed
-/// combined, the same `Total` row's headline figure, not the
-/// `delivered_*` merged-only subset).
-pub(super) struct DeliveredChartExtras {
-    pub new_added: i64,
-    pub modified_added: i64,
-    pub total_effort_change: i64,
-}
-
 /// One row of `delivered_summary_rows`'s output: the 10 visible columns
-/// from `delivered_summary_headers` as named fields (`user` through
-/// `closed`), plus the chart-only `chart` group. Grouping this way (vs.
-/// the old 13-field positional tuple) means a renderer can read
+/// from `delivered_summary_headers` as named fields. Grouping this way
+/// (vs. the old 13-field positional tuple) means a renderer can read
 /// `entry.production_added`/`entry.test_added`/etc. directly in whatever
 /// order it needs, with no separate projection step.
 pub(super) struct DeliveredSummaryEntry {
@@ -515,7 +502,6 @@ pub(super) struct DeliveredSummaryEntry {
     pub closed: u64,
     pub test_added: i64,
     pub production_added: i64,
-    pub chart: DeliveredChartExtras,
 }
 
 /// One row per user's merged-only totals (pulled from each `Total` row,
@@ -528,9 +514,7 @@ pub(super) struct DeliveredSummaryEntry {
 /// `render_html`.
 pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry> {
     let mut result = Vec::new();
-    let mut grand = (
-        0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64, 0i64, 0i64, 0i64,
-    );
+    let mut grand = (0u64, 0i64, 0i64, 0i64, 0i64, 0u64, 0i64, 0i64);
     for r in rows
         .iter()
         .filter(|r| matches!(r.identity.row_type, RowType::Total))
@@ -548,11 +532,8 @@ pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry>
             0.0
         };
         let closed = r.summary.as_ref().map(|s| s.closed.prs).unwrap_or(0);
-        let new_added = breakdown.map(|b| b.new.added).unwrap_or(0);
-        let modified_added = breakdown.map(|b| b.modified.added).unwrap_or(0);
         let test_added = breakdown.map(|b| b.test.added).unwrap_or(0);
         let production_added = breakdown.map(|b| b.production.added).unwrap_or(0);
-        let total_effort_change = r.counts.total.total_change;
 
         grand.0 += prs;
         grand.1 += added;
@@ -560,11 +541,8 @@ pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry>
         grand.3 += net;
         grand.4 += total_change;
         grand.5 += closed;
-        grand.6 += new_added;
-        grand.7 += modified_added;
-        grand.8 += test_added;
-        grand.9 += production_added;
-        grand.10 += total_effort_change;
+        grand.6 += test_added;
+        grand.7 += production_added;
 
         result.push(DeliveredSummaryEntry {
             user: r.identity.user.clone(),
@@ -577,11 +555,6 @@ pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry>
             closed,
             test_added,
             production_added,
-            chart: DeliveredChartExtras {
-                new_added,
-                modified_added,
-                total_effort_change,
-            },
         });
     }
     let grand_avg = if grand.0 > 0 {
@@ -598,13 +571,8 @@ pub(super) fn delivered_summary_rows(rows: &[Row]) -> Vec<DeliveredSummaryEntry>
         total_change: grand.4,
         avg_per_pr: grand_avg,
         closed: grand.5,
-        test_added: grand.8,
-        production_added: grand.9,
-        chart: DeliveredChartExtras {
-            new_added: grand.6,
-            modified_added: grand.7,
-            total_effort_change: grand.10,
-        },
+        test_added: grand.6,
+        production_added: grand.7,
     });
     result
 }

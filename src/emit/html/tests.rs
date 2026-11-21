@@ -241,7 +241,10 @@ fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     let charts_section = &text[charts_idx..report_idx];
     assert!(charts_section.contains("Opened vs Merged PRs by Month"));
-    assert!(charts_section.contains("Delivered Lines Added vs Removed by User"));
+    // Delivered charts are now `DeliveredCharts.elm`'s mount (see
+    // `html_has_all_charts_when_enabled`); its title text is no longer
+    // server-rendered, only the mount point is.
+    assert!(charts_section.contains("id=\"delivered-charts-chart-root\""));
     // No Column/Meaning legend table for Monthly Trends anymore --
     // only the Delivered Summary and Report tables' legends exist
     // (Module Summary is absent here, same baseline as
@@ -312,15 +315,20 @@ fn html_has_no_charts_by_default() {
 
 #[test]
 fn html_has_all_charts_when_enabled() {
+    // Phase 4 moved this gallery's seven charts (added-vs-removed,
+    // merged-vs-closed, delivered-effort Pareto, new-vs-modified,
+    // avg-per-PR, test-vs-production, total-effort Pareto) client-side
+    // into `DeliveredCharts.elm`, mirroring
+    // `html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled`: the
+    // server only emits one empty mount point plus its JSON flags, not
+    // the chart titles/pixels themselves (those are asserted against in
+    // `DeliveredChartsTest.elm`, not here).
     let text = render_html(&sample_rows(), true, &EffortWeights::default());
     assert!(text.contains("<h3>Charts</h3>"));
-    assert!(text.contains("Delivered Lines Added vs Removed by User"));
-    assert!(text.contains("Merged vs Closed PRs by User"));
-    assert!(text.contains("Share of Total Delivered Effort by User"));
-    assert!(text.contains("New vs Modified Lines Added by User"));
-    assert!(text.contains("Average Delivered Lines per PR by User"));
-    assert!(text.contains("Test vs Production Lines Added by User"));
-    assert!(text.contains("Share of Total Effort (Merged + Closed) by User"));
+    assert!(text.contains("id=\"delivered-charts-chart-root\""));
+    assert!(
+        text.contains("<script type=\"application/json\" id=\"delivered-charts-chart-data\">")
+    );
     // Charts come right after the Delivered Summary and before Report/
     // Legend, same ordering as the XLSX Delivered sheet.
     let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
@@ -329,15 +337,14 @@ fn html_has_all_charts_when_enabled() {
     assert!(summary_idx < charts_idx);
     assert!(charts_idx < report_idx);
     // The Delivered Summary's own legend sits between the table and the
-    // charts, since it immediately follows the table it belongs to.
-    // GRAND TOTAL row is excluded from the charts, same as XLSX, so
-    // only the two real users' names appear as SVG legend/axis labels.
-    // (The Report table's own GRAND TOTAL row lives after the charts
-    // section, so bounding at `report_idx` keeps it out of scope here.)
+    // charts, since it immediately follows the table it belongs to. The
+    // JSON flags payload carries every row's user name regardless of
+    // GRAND TOTAL filtering (that's now `DeliveredCharts.elm`'s own
+    // `userEntries` responsibility, client-side), so both real users'
+    // names still appear somewhere in this section.
     let charts_section = &text[charts_idx..report_idx];
     assert!(charts_section.contains("Krishna Addepalli"));
     assert!(charts_section.contains("Bhargav Nammi"));
-    assert!(!charts_section.contains("GRAND TOTAL"));
 }
 
 #[test]
@@ -631,8 +638,15 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
     assert!(text.contains("Closed PRs (1)"));
-    assert!(!text.contains("weighted-breakdown-chart-root"));
-    assert!(!text.contains("weighted-breakdown-chart-data"));
+    // Not a bare `!text.contains("weighted-breakdown-chart-root")`: with
+    // `sample_rows()` also providing delivered users, `ElmMountScript` is
+    // still pulled in for that *other* mount -- and its own JS source
+    // (`templates/shared/elm_mount.js`) mentions every known mount id,
+    // including this one, regardless of whether that mount's div is
+    // actually on the page. What must be absent is the mount div/data
+    // tag themselves, not the bare id string anywhere in the document.
+    assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
+    assert!(!text.contains("id=\"weighted-breakdown-chart-data\">"));
 }
 
 #[test]

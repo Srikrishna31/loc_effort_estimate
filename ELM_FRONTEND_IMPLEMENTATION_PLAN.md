@@ -9,9 +9,12 @@ during the discussion this plan follows, not assumed).
 
 Status: **Phases 0–3 done** (toolchain, shared JSON contract, Elm core
 types/decoders/Tier-1 score replay + parity test, Monthly Trends chart
-rendered end-to-end via `terezka/elm-charts`); Phase 4 onward not yet
-started. See the `Status` line under each phase heading below for the
-per-phase detail.
+rendered end-to-end via `terezka/elm-charts`); **Phase 4 in progress** --
+Weighted Change Breakdown gallery (`WeightedBreakdown.elm`) and the
+Delivered Charts gallery (`DeliveredCharts.elm`, the 7
+`render_delivered_charts_html` tiles) are both migrated and tested;
+Novelty/Artifact/Move-Locality and High-Churn remain. See the `Status`
+line under each phase heading below for the per-phase detail.
 
 ## How to use this document
 
@@ -291,6 +294,19 @@ Exit criteria:
 ---
 
 ## Phase 4 — Migrate remaining charts
+
+Status: Weighted Change Breakdown done (`WeightedBreakdown.elm`,
+`#weighted-breakdown-chart-root`) and Delivered Charts done
+(`DeliveredCharts.elm`, `#delivered-charts-chart-root` --
+`render_delivered_charts_html`'s 7 `charts_svg` tiles, including the
+Pareto/share-of-effort chart; `svg_pareto_chart`/`PARETO_LINE_COLOR` and
+the now-unused `DeliveredChartExtras` struct were deleted from
+`charts_svg.rs`/`shared.rs` once the migration was verified). Each
+mount's own JSON-flags-content tests live in
+`frontend/elm/tests/MainTest.elm`/`DeliveredChartsTest.elm`
+(`paretoPoints`/`userEntries` parity-tested against
+`pareto_sort_and_accumulate`'s own Rust unit tests). Novelty/Artifact/
+Move-Locality and High-Churn not yet started.
 
 Tasks:
 1. Port `src/emit/charts_svg.rs`'s `svg_bar_chart` (`charts_svg.rs:192`)

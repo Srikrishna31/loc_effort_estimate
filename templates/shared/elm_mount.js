@@ -4,7 +4,8 @@
   }
   var mounts = [
     { root: 'monthly-trends-chart-root', data: 'monthly-trends-chart-data', section: 'monthly_trends' },
-    { root: 'weighted-breakdown-chart-root', data: 'weighted-breakdown-chart-data', section: 'weighted_breakdown' }
+    { root: 'weighted-breakdown-chart-root', data: 'weighted-breakdown-chart-data', section: 'weighted_breakdown' },
+    { root: 'delivered-charts-chart-root', data: 'delivered-charts-chart-data', section: 'delivered_charts' }
   ];
   mounts.forEach(function (mount) {
     var node = document.getElementById(mount.root);

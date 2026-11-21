@@ -26,6 +26,7 @@ needs; no HTTP or ports are involved anywhere in this app yet.
 
 import Browser
 import Decode
+import DeliveredCharts
 import Html exposing (Html)
 import Model exposing (Model(..))
 import MonthlyTrends
@@ -48,6 +49,7 @@ responsible for mounting -- see `sectionFromString`.
 type Section
     = MonthlyTrendsSection
     | WeightedBreakdownSection
+    | DeliveredChartsSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -61,6 +63,9 @@ sectionFromString raw =
     case raw of
         "weighted_breakdown" ->
             WeightedBreakdownSection
+
+        "delivered_charts" ->
+            DeliveredChartsSection
 
         _ ->
             MonthlyTrendsSection
@@ -77,6 +82,7 @@ type alias AppModel =
     , report : Model
     , trend : MonthlyTrends.State
     , weightedBreakdown : WeightedBreakdown.State
+    , deliveredCharts : DeliveredCharts.State
     }
 
 
@@ -86,6 +92,7 @@ init flags =
       , report = Decode.modelFromRowsJson flags.rows
       , trend = MonthlyTrends.init
       , weightedBreakdown = WeightedBreakdown.init
+      , deliveredCharts = DeliveredCharts.init
       }
     , Cmd.none
     )
@@ -94,6 +101,7 @@ init flags =
 type Msg
     = TrendMsg MonthlyTrends.Msg
     | WeightedBreakdownMsg WeightedBreakdown.Msg
+    | DeliveredChartsMsg DeliveredCharts.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -104,6 +112,9 @@ update msg model =
 
         WeightedBreakdownMsg weightedMsg ->
             ( { model | weightedBreakdown = WeightedBreakdown.update weightedMsg model.weightedBreakdown }, Cmd.none )
+
+        DeliveredChartsMsg deliveredMsg ->
+            ( { model | deliveredCharts = DeliveredCharts.update deliveredMsg model.deliveredCharts }, Cmd.none )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -131,3 +142,6 @@ viewSection model rows =
 
         WeightedBreakdownSection ->
             Html.map WeightedBreakdownMsg (WeightedBreakdown.view model.weightedBreakdown rows)
+
+        DeliveredChartsSection ->
+            Html.map DeliveredChartsMsg (DeliveredCharts.view model.deliveredCharts rows)

@@ -220,8 +220,11 @@ pub struct ModuleEffortTotals {
 /// so a configured module with no matching PRs still shows up (rather
 /// than silently vanishing) without reading as "0 activity" the same way
 /// a real but genuinely-idle module would.
+/// `module` collides with Elm's reserved word, so this type is mirrored
+/// (not reused directly) for `elm_codegen` -- see `elm_codegen.rs`'s
+/// `ModuleInfo` mirror -- hence no `elm_rs` derive here, unlike its
+/// siblings in this file.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct ModuleInfo {
     pub module: String,
     pub prs: u64,

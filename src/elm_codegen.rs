@@ -12,9 +12,16 @@
 //! `rows::Row`/`rows::WeightedLocInfo`/`rows::WeightedLocBreakdown` can't
 //! derive `elm_rs`'s traits directly: all three transitively carry a
 //! `#[serde(flatten)]` field, which `elm_rs` 0.2.3 doesn't support (its own
-//! docs list `flatten` under "Planned", not yet implemented).
-//! `Row`/`WeightedLocInfo`/`WeightedLocBreakdown` below are parallel,
-//! flatten-free, codegen-only mirrors of those three (deliberately reusing
+//! docs list `flatten` under "Planned", not yet implemented). Separately,
+//! `rows::ModuleInfo` can't derive them directly either: its `module`
+//! field is an Elm reserved word, and `elm_rs` emits the Rust field
+//! identifier verbatim as the Elm record field name, so `module` itself
+//! would make the generated `Generated/Types.elm` fail to parse (caught
+//! only by actually running `elm make` against it -- `Main.elm` doesn't
+//! import `Generated.Types`, so the pre-commit hook's Elm build can't
+//! catch this on its own).
+//! `Row`/`WeightedLocInfo`/`WeightedLocBreakdown`/`ModuleInfo` below are
+//! parallel, codegen-only mirrors of those four (deliberately reusing
 //! the same names -- they live in this module only, never imported
 //! alongside the real `rows::` types, and it keeps the generated Elm code
 //! free of an artificial naming suffix). Every field name/type matches the
@@ -24,10 +31,18 @@
 //! derive `elm_rs`'s traits -- the decoder body itself is machine-
 //! generated, nothing here hand-writes one (Phase 1 exit criteria:
 //! "no hand-maintained decoder for any `RawScoringGrid`-adjacent type").
+//! Each mirror also derives `serde::Serialize` (never actually invoked at
+//! runtime -- these types are only ever introspected by `elm_rs`'s derive
+//! macros): `elm_rs`'s own `#[serde(rename = ...)]` field-rename support is
+//! gated on the `serde` helper attribute being registered, which only
+//! happens when a `serde` derive (`Serialize` or `Deserialize`) is also
+//! present on the struct, so a bare `#[serde(rename = ...)]` with no
+//! `serde` derive present is a hard compile error, not a silent no-op.
 #![allow(dead_code)] // every field below exists only for elm_rs's derive macros to introspect; never constructed on the Rust side.
 
 use anyhow::{Context, Result};
 use elm_rs::{Elm, ElmDecode};
+use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 
@@ -37,7 +52,7 @@ use std::path::PathBuf;
 /// `NoveltyBucketPoints`, `ArtifactBucketPoints`, `RawScoringGrid`) for
 /// easy side-by-side comparison with `rows.rs`; JSON decoding is keyed by
 /// field name, not position, so this grouping is documentation only.
-#[derive(Elm, ElmDecode)]
+#[derive(Elm, ElmDecode, Serialize)]
 struct WeightedLocBreakdown {
     // WlbRollup
     added_points: f64,
@@ -100,7 +115,7 @@ struct WeightedLocBreakdown {
 /// Mirror of `rows::WeightedLocInfo`, redirecting `breakdown` at
 /// `WeightedLocBreakdown` above; every other field matches
 /// `rows::WeightedLocInfo` exactly.
-#[derive(Elm, ElmDecode)]
+#[derive(Elm, ElmDecode, Serialize)]
 struct WeightedLocInfo {
     status: String,
     points_added: Option<f64>,
@@ -108,16 +123,35 @@ struct WeightedLocInfo {
     breakdown: Option<WeightedLocBreakdown>,
 }
 
+/// Mirror of `rows::ModuleInfo` -- see this module's doc comment. `module`
+/// is renamed to `module_info` here (with a `#[serde(rename)]` back to the
+/// real `"module"` wire name) so the Elm field name avoids the reserved
+/// word while the generated decoder still reads the `"module"` JSON key
+/// the real `rows::ModuleInfo` actually serializes.
+#[derive(Elm, ElmDecode, Serialize)]
+struct ModuleInfo {
+    #[serde(rename = "module")]
+    module_info: String,
+    prs: u64,
+    file_count: u64,
+    delivered: crate::rows::ModuleEffortTotals,
+    closed: crate::rows::ModuleEffortTotals,
+    no_activity: bool,
+}
+
 /// Mirror of `rows::Row`, redirecting `weighted_loc` at
-/// `WeightedLocInfo` above; every other field reuses the real
-/// `rows`/`comments`/`stats` types directly (none of them flatten).
-#[derive(Elm, ElmDecode)]
+/// `WeightedLocInfo` above and `module` at `ModuleInfo` above (same
+/// reserved-word reasoning as `ModuleInfo`'s own mirror); every other
+/// field reuses the real `rows`/`comments`/`stats` types directly (none
+/// of them flatten or collide with a reserved word).
+#[derive(Elm, ElmDecode, Serialize)]
 struct Row {
     identity: crate::rows::PrIdentity,
     counts: crate::rows::RowLineCounts,
     summary: Option<crate::rows::SummaryTotals>,
     file: Option<crate::rows::FileInfo>,
-    module: Option<crate::rows::ModuleInfo>,
+    #[serde(rename = "module")]
+    module_info: Option<ModuleInfo>,
     monthly_trend: Option<crate::rows::MonthlyTrendInfo>,
     loc_velocity: Option<crate::rows::LocVelocityInfo>,
     churn: Option<crate::rows::ChurnInfo>,
@@ -169,7 +203,7 @@ pub(crate) fn generate() -> Result<()> {
             crate::rows::SummaryTotals,
             crate::rows::FileInfo,
             crate::rows::ModuleEffortTotals,
-            crate::rows::ModuleInfo,
+            ModuleInfo,
             crate::rows::MonthlyTrendInfo,
             crate::rows::LocVelocityInfo,
             crate::rows::ChurnInfo,

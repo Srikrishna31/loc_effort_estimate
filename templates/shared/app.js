@@ -784,11 +784,11 @@ function _Debug_crash_UNUSED(identifier, fact1, fact2, fact3, fact4)
 
 function _Debug_regionToString(region)
 {
-	if (region.av.aa === region.aI.aa)
+	if (region.av._ === region.aJ._)
 	{
-		return 'on line ' + region.av.aa;
+		return 'on line ' + region.av._;
 	}
-	return 'on lines ' + region.av.aa + ' through ' + region.aI.aa;
+	return 'on lines ' + region.av._ + ' through ' + region.aJ._;
 }
 
 
@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.bJ,
-		impl.ca,
-		impl.b5,
+		impl.bQ,
+		impl.cn,
+		impl.ch,
 		function() { return function() {} }
 	);
 });
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.bJ,
-		impl.ca,
-		impl.b5,
+		impl.bQ,
+		impl.cn,
+		impl.ch,
 		function(sendToApp, initialModel) {
-			var view = impl.cb;
+			var view = impl.co;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.bJ,
-		impl.ca,
-		impl.b5,
+		impl.bQ,
+		impl.cn,
+		impl.ch,
 		function(sendToApp, initialModel) {
 			var divertHrefToApp = impl.au && impl.au(sendToApp)
-			var view = impl.cb;
+			var view = impl.co;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4000,12 +4000,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.br);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.by);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.b8) && (_VirtualDom_doc.title = title = doc.b8);
+				(title !== doc.cl) && (_VirtualDom_doc.title = title = doc.cl);
 			});
 		}
 	);
@@ -4061,8 +4061,8 @@ function _Browser_makeAnimator(model, draw)
 
 function _Browser_application(impl)
 {
-	var onUrlChange = impl.bY;
-	var onUrlRequest = impl.bZ;
+	var onUrlChange = impl.b4;
+	var onUrlRequest = impl.b5;
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.a3 === next.a3
-							&& curr.aP === next.aP
-							&& curr.a0.a === next.a0.a
+							&& curr.a5 === next.a5
+							&& curr.aR === next.aR
+							&& curr.a2.a === next.a2.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		bJ: function(flags)
+		bQ: function(flags)
 		{
-			return A3(impl.bJ, flags, _Browser_getUrl(), key);
+			return A3(impl.bQ, flags, _Browser_getUrl(), key);
 		},
-		cb: impl.cb,
-		ca: impl.ca,
-		b5: impl.b5
+		co: impl.co,
+		cn: impl.cn,
+		ch: impl.ch
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { bG: 'hidden', bu: 'visibilitychange' }
+		? { bN: 'hidden', bB: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { bG: 'mozHidden', bu: 'mozvisibilitychange' }
+		? { bN: 'mozHidden', bB: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { bG: 'msHidden', bu: 'msvisibilitychange' }
+		? { bN: 'msHidden', bB: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { bG: 'webkitHidden', bu: 'webkitvisibilitychange' }
-		: { bG: 'hidden', bu: 'visibilitychange' };
+		? { bN: 'webkitHidden', bB: 'webkitvisibilitychange' }
+		: { bN: 'hidden', bB: 'visibilitychange' };
 }
 
 
@@ -4255,12 +4255,12 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		a8: _Browser_getScene(),
-		bh: {
-			bk: _Browser_window.pageXOffset,
-			bl: _Browser_window.pageYOffset,
-			bj: _Browser_doc.documentElement.clientWidth,
-			aO: _Browser_doc.documentElement.clientHeight
+		bc: _Browser_getScene(),
+		bn: {
+			bq: _Browser_window.pageXOffset,
+			br: _Browser_window.pageYOffset,
+			bp: _Browser_doc.documentElement.clientWidth,
+			aQ: _Browser_doc.documentElement.clientHeight
 		}
 	};
 }
@@ -4270,8 +4270,8 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		bj: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		aO: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		bp: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		aQ: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
 
@@ -4294,15 +4294,15 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			a8: {
-				bj: node.scrollWidth,
-				aO: node.scrollHeight
+			bc: {
+				bp: node.scrollWidth,
+				aQ: node.scrollHeight
 			},
-			bh: {
-				bk: node.scrollLeft,
-				bl: node.scrollTop,
-				bj: node.clientWidth,
-				aO: node.clientHeight
+			bn: {
+				bq: node.scrollLeft,
+				br: node.scrollTop,
+				bp: node.clientWidth,
+				aQ: node.clientHeight
 			}
 		};
 	});
@@ -4332,18 +4332,18 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			a8: _Browser_getScene(),
-			bh: {
-				bk: x,
-				bl: y,
-				bj: _Browser_doc.documentElement.clientWidth,
-				aO: _Browser_doc.documentElement.clientHeight
+			bc: _Browser_getScene(),
+			bn: {
+				bq: x,
+				br: y,
+				bp: _Browser_doc.documentElement.clientWidth,
+				aQ: _Browser_doc.documentElement.clientHeight
 			},
-			bA: {
-				bk: x + rect.left,
-				bl: y + rect.top,
-				bj: rect.width,
-				aO: rect.height
+			bH: {
+				bq: x + rect.left,
+				br: y + rect.top,
+				bp: rect.width,
+				aQ: rect.height
 			}
 		};
 	});
@@ -4378,7 +4378,7 @@ function _Browser_load(url)
 		}
 	}));
 }
-var $author$project$Main$init = {Y: 0};
+var $author$project$Main$init = {X: 0};
 var $elm$core$Basics$EQ = 1;
 var $elm$core$Basics$GT = 2;
 var $elm$core$Basics$LT = 0;
@@ -4883,7 +4883,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {aK: fragment, aP: host, a_: path, a0: port_, a3: protocol, a4: query};
+		return {aL: fragment, aR: host, a0: path, a2: port_, a5: protocol, a6: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -5168,26 +5168,26 @@ var $elm$core$Platform$Sub$none = $elm$core$Platform$Sub$batch(_List_Nil);
 var $elm$browser$Browser$sandbox = function (impl) {
 	return _Browser_element(
 		{
-			bJ: function (_v0) {
-				return _Utils_Tuple2(impl.bJ, $elm$core$Platform$Cmd$none);
+			bQ: function (_v0) {
+				return _Utils_Tuple2(impl.bQ, $elm$core$Platform$Cmd$none);
 			},
-			b5: function (_v1) {
+			ch: function (_v1) {
 				return $elm$core$Platform$Sub$none;
 			},
-			ca: F2(
+			cn: F2(
 				function (msg, model) {
 					return _Utils_Tuple2(
-						A2(impl.ca, msg, model),
+						A2(impl.cn, msg, model),
 						$elm$core$Platform$Cmd$none);
 				}),
-			cb: impl.cb
+			co: impl.co
 		});
 };
 var $author$project$Main$update = F2(
 	function (msg, model) {
 		return _Utils_update(
 			model,
-			{Y: model.Y + 1});
+			{X: model.X + 1});
 	});
 var $author$project$Main$Clicked = 0;
 var $elm$html$Html$button = _VirtualDom_node('button');
@@ -5229,10 +5229,10 @@ var $author$project$Main$view = function (model) {
 						$elm$html$Html$text('Click me')
 					])),
 				$elm$html$Html$text(
-				' (' + ($elm$core$String$fromInt(model.Y) + ')'))
+				' (' + ($elm$core$String$fromInt(model.X) + ')'))
 			]));
 };
 var $author$project$Main$main = $elm$browser$Browser$sandbox(
-	{bJ: $author$project$Main$init, ca: $author$project$Main$update, cb: $author$project$Main$view});
+	{bQ: $author$project$Main$init, cn: $author$project$Main$update, co: $author$project$Main$view});
 _Platform_export({'Main':{'init':$author$project$Main$main(
 	$elm$json$Json$Decode$succeed(0))(0)}});}(this));

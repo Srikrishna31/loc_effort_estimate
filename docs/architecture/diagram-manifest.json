@@ -69,7 +69,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "56e8e497c2d70ef0fac0c9e5d0162035a8db275715de7aa64d3b052916535021"
+      "reviewed_hash": "4d8b3424f187606a8e766c595672a85b1107e57f4b5b42babdeb422bdaa9b662"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -89,7 +89,7 @@
         "src/module_stats.rs",
         "src/monthly_stats.rs"
       ],
-      "reviewed_hash": "22cdde188a2d2eab27a2cc514e0eddf6222c87eca52ff9e8f3d41140d60257d1"
+      "reviewed_hash": "1132392197abaf7adbce4caf39ccfd5bd5e44fe651e4281576d9f07527640a2a"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",

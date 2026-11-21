@@ -1,0 +1,34 @@
+module Decode exposing (decodeRows, modelFromRowsJson)
+
+{-| Application-level decode entry point, built entirely on
+`Generated.Types`'s machine-generated `rowDecoder` (Phase 1 exit
+criteria: no hand-maintained decoder for any `RawScoringGrid`-adjacent
+type -- this module calls the generated decoder, it never writes one).
+The wire format decoded here is the same flat JSON array of `Row` that
+`--format json` emits (see `src/emit/mod.rs`'s
+`serde_json::to_string_pretty(rows)`), not a wrapped object.
+-}
+
+import Generated.Types as GT
+import Json.Decode
+import Model exposing (Model(..), Row)
+
+
+decodeRows : String -> Result Json.Decode.Error (List Row)
+decodeRows json =
+    Json.Decode.decodeString (Json.Decode.list GT.rowDecoder) json
+
+
+{-| Decodes a `--format json` payload straight into a `Model`, turning a
+decode failure into `DecodeError` instead of a `Result` a caller could
+forget to handle -- the mechanism `ELM_FRONTEND_PLAN.md` §6 relies on for
+safe updates later.
+-}
+modelFromRowsJson : String -> Model
+modelFromRowsJson json =
+    case decodeRows json of
+        Ok rows ->
+            Loaded rows
+
+        Err error ->
+            DecodeError (Json.Decode.errorToString error)

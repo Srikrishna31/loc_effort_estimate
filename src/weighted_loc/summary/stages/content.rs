@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 use super::{
     ArtifactCategory, ArtifactTotals, Bucket, ChangeEvidence, CommentStyle, CommentStyleTable,
     CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludeMatcher,
-    FileBaseline, Lang, MoveConfidence, MovePairing, PureRenameFile, ReplaceBlock,
-    ScoringAccumulator, TraceabilityAction, classify_span, content_factor, diff_tag_occurrences,
-    lang_for_path, resolve_relocated, score_complexity, substantive_count, tokenize,
+    FileBaseline, Lang, MoveConfidence, MovePairing, PureRenameFile, RawContentRatio,
+    RawContentSplit, ReplaceBlock, ScoringAccumulator, TraceabilityAction, classify_span,
+    content_factor, diff_tag_occurrences, lang_for_path, resolve_relocated, score_complexity,
+    substantive_count, tokenize,
 };
 
 /// Step C: content-type (by_artifact) and traceability, over the same
@@ -37,6 +38,18 @@ pub(crate) fn score_content_type_and_traceability(
     acc: &mut ScoringAccumulator,
 ) {
     let scan_traceability = !tag_patterns.is_empty();
+
+    // Grouped once up front (not re-scanned per block) so each block
+    // only pays for its own entries: a block usually routes to a single
+    // bucket, but Step B's matched-span-plus-residual arm can route to
+    // two (see `block_bucket_raw_units`'s own doc in `stages/mod.rs`).
+    let mut raw_units_by_block: HashMap<usize, Vec<(Bucket, f64)>> = HashMap::new();
+    for (&(block_id, bucket), &units) in &acc.totals.block_bucket_raw_units {
+        raw_units_by_block
+            .entry(block_id)
+            .or_default()
+            .push((bucket, units));
+    }
 
     for (block_id, block) in scored_blocks.iter().enumerate() {
         let is_test = test_matcher.is_test_file(&block.file_path);
@@ -99,30 +112,71 @@ pub(crate) fn score_content_type_and_traceability(
             .get(&block_id)
             .copied()
             .unwrap_or(0.0);
+        // Looked up regardless of `block_points`: a zero-weight bucket
+        // (e.g. `bucket_formatting`'s default of `0.0`) still carries
+        // non-zero raw size-units that `raw_grid` must capture, even
+        // though the weighted `block_points` for that same block is
+        // exactly `0.0` -- see `RawContentSplit`'s own doc.
+        let raw_entries = raw_units_by_block.get(&block_id);
 
         if !block.new_text.is_empty() {
-            score_content_factors(
-                &block.new_text,
-                lang,
-                &style,
-                is_test,
-                weights,
-                &new_excluded_lines,
-                block_points,
-                &mut acc.artifact.by_artifact,
-            );
+            if block_points != 0.0 || raw_entries.is_some() {
+                let ratio = content_ratio(&block.new_text, lang, &style, weights, &new_excluded_lines);
+                apply_content_split(&ratio, is_test, block_points, &mut acc.artifact.by_artifact);
+                if let Some(entries) = raw_entries {
+                    for &(bucket, units) in entries {
+                        apply_content_split_raw(
+                            &ratio,
+                            is_test,
+                            units,
+                            acc.artifact.raw_grid.entry(bucket).or_default(),
+                        );
+                    }
+                }
+                // Retained regardless of which bucket(s) this block's raw
+                // units actually landed in -- a correction pass (today,
+                // only copy-detect's `Bucket::New -> Bucket::Copy`) looks
+                // this up by `(file_path, new_range)` without knowing in
+                // advance which bucket it'll need. See `RawContentRatio`'s
+                // own doc.
+                let (comment_frac, doc_frac, code_frac) = ratio.split(1.0);
+                let (production_frac, test_frac) = if is_test {
+                    (0.0, code_frac)
+                } else {
+                    (code_frac, 0.0)
+                };
+                acc.artifact.block_content_ratios.push(RawContentRatio {
+                    file_path: block.file_path.clone(),
+                    new_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
+                    comment_frac,
+                    doc_frac,
+                    production_frac,
+                    test_frac,
+                });
+            }
             acc.diag.pr_touched_lines += block.new_text.lines().count() as u64;
         } else if !block.old_text.is_empty() {
-            score_content_factors(
-                &block.old_text,
-                lang,
-                &style,
-                is_test,
-                weights,
-                &old_excluded_lines,
-                block_points,
-                &mut acc.artifact.by_artifact,
-            );
+            // Old-origin content never populates `block_added_points` or
+            // `block_bucket_raw_units` (Option A, see
+            // `score_unmatched_pure_span`'s doc) -- `block_points` is
+            // always `0.0` and `raw_entries` is always `None` here, so
+            // this branch is a no-op in practice. Kept symmetric with the
+            // `new_text` branch above (and the `pr_touched_lines` tally
+            // below) rather than special-cased away.
+            if block_points != 0.0 || raw_entries.is_some() {
+                let ratio = content_ratio(&block.old_text, lang, &style, weights, &old_excluded_lines);
+                apply_content_split(&ratio, is_test, block_points, &mut acc.artifact.by_artifact);
+                if let Some(entries) = raw_entries {
+                    for &(bucket, units) in entries {
+                        apply_content_split_raw(
+                            &ratio,
+                            is_test,
+                            units,
+                            acc.artifact.raw_grid.entry(bucket).or_default(),
+                        );
+                    }
+                }
+            }
             acc.diag.pr_touched_lines += block.old_text.lines().count() as u64;
         }
     }
@@ -207,15 +261,13 @@ pub(crate) fn score_pure_renames(
             .style_for_path(&rename.new_path)
             .cloned()
             .unwrap_or_else(empty_comment_style);
-        score_content_factors(
-            text,
-            lang,
-            &style,
+        let ratio = content_ratio(text, lang, &style, weights, &HashSet::new());
+        apply_content_split(&ratio, is_test, move_points, &mut acc.artifact.by_artifact);
+        apply_content_split_raw(
+            &ratio,
             is_test,
-            weights,
-            &HashSet::new(),
-            move_points,
-            &mut acc.artifact.by_artifact,
+            size_units,
+            acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
         );
     }
 }
@@ -345,62 +397,48 @@ pub(crate) fn score_renamed_with_edits(
             .style_for_path(&file.path)
             .cloned()
             .unwrap_or_else(empty_comment_style);
-        score_content_factors(
-            &untouched_text,
-            lang,
-            &style,
+        let ratio = content_ratio(&untouched_text, lang, &style, weights, &HashSet::new());
+        apply_content_split(&ratio, is_test, move_points, &mut acc.artifact.by_artifact);
+        apply_content_split_raw(
+            &ratio,
             is_test,
-            weights,
-            &HashSet::new(),
-            move_points,
-            &mut acc.artifact.by_artifact,
+            size_units,
+            acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
         );
     }
 }
 
+/// The per-line content-type split behind `apply_content_split`'s
+/// partition, factored out so it can be computed *once* per block/file
+/// and applied to more than one amount: the already-bucket-weighted
+/// `block_points`/`move_points` (`ArtifactTotals`, unchanged behavior)
+/// and, new in this struct's own addition, each bucket's raw
+/// (pre-weight) size-units share of the same text (`RawContentSplit`,
+/// `ScoringResult::raw_grid`). `is_test` is deliberately *not* part of
+/// this ratio: `content_factor`'s Production/Test split shares one
+/// `code_weighted` bucket identically regardless of it (see
+/// `ContentRatio::split`'s doc), so it only matters at the final
+/// production-vs-test routing step, not the ratio itself.
+struct ContentRatio {
+    comment_weighted: f64,
+    doc_weighted: f64,
+    total_weighted: f64,
+}
+
 /// Classify every line of `text` (one side of a block -- see the
-/// grandparent module doc's "Content-factor line scoring" note) and
-/// split `block_points` (that block's *already-computed*
-/// bucket-weighted Added Points, from `block_added_points` -- see the
-/// grandparent module doc's "Resolved direction" in
-/// `docs/ideation_production_test_from_added_points.md`) across
-/// `by_artifact`'s four categories. A line index in `excluded_lines`
-/// (already scored under `by_artifact.traceability` instead) is
-/// skipped only for Comment/Doc classification, so it can't be double-
-/// charged there too; its own share of `block_points` still lands in
-/// Production/Test like ordinary code rather than being dropped from
-/// the partition entirely.
-///
-/// This is a strict partition, not four independent measurements:
-/// `factor_comment`/`factor_doc` are *relative* split-weights over the
-/// line's raw substantive token count (a bigger `factor_comment` claims
-/// a bigger share of `block_points` for Comment, leaving less for
-/// Production/Test), not an absolute per-line score the way they used
-/// to be. Production/Test lines carry an implicit weight of `1.0` each
-/// -- there is deliberately no `factor_production`/`factor_test`
-/// multiplier any more (routing, not re-weighting, is the whole point:
-/// a moved file's content now inherits `bucket_move`'s discount here
-/// too). By construction this guarantees `Production Pts + Test Pts +
-/// Comment Pts + Doc Pts == block_points` for every block (modulo float
-/// epsilon), hence `== Added Points` in aggregate.
-// Params are the line text/lang/style, the test-path and already-
-// excluded-lines inputs, and the weights/output-accumulator pair this
-// partition is computed over -- each one independently necessary, not
-// accidental bloat.
-#[allow(clippy::too_many_arguments)]
-fn score_content_factors(
+/// grandparent module doc's "Content-factor line scoring" note).
+/// `excluded_lines` (already scored under `by_artifact.traceability`
+/// instead) is skipped only for Comment/Doc classification, so it can't
+/// be double-charged there too -- its own share still lands in
+/// Production/Test like ordinary code, via `code_weighted`, rather than
+/// being dropped from the ratio entirely.
+fn content_ratio(
     text: &str,
     lang: Lang,
     style: &CommentStyle,
-    is_test: bool,
     weights: &EffortWeights,
     excluded_lines: &HashSet<usize>,
-    block_points: f64,
-    by_artifact: &mut ArtifactTotals,
-) {
-    if block_points == 0.0 {
-        return;
-    }
+) -> ContentRatio {
     let lines: Vec<&str> = text.lines().collect();
     // `entry`: `None` (run both comment-entry hypotheses, see
     // `classify_c_style_span`) when this block's lexical start state
@@ -426,20 +464,13 @@ fn score_content_factors(
     for (line_idx, classification) in classifications.iter().enumerate() {
         let line_tokens = tokens_by_line.get(&line_idx).copied().unwrap_or(0.0);
         if excluded_lines.contains(&line_idx) {
-            // Already scored under `by_artifact.traceability` separately
-            // (a flat add-on, never drawn from `block_points`) -- excluded
-            // here only so a tagged comment line isn't *also* double-
-            // charged as Comment/Doc Pts. Its share of `block_points`
-            // still needs a home in the partition, so it falls through to
-            // Production/Test like ordinary code, rather than being
-            // dropped from every category (and from `total_weighted`,
-            // which would shrink the denominator and over-weight the
-            // block's other lines instead of just reallocating this
-            // line's own share).
             code_weighted += line_tokens;
             continue;
         }
-        let (factor, category) = content_factor(classification.kind, is_test, weights);
+        // `is_test_path` fixed at `false`: the ratio is identical either
+        // way (see `ContentRatio`'s own doc), and passing a real value
+        // here would just be misleading about what actually varies.
+        let (factor, category) = content_factor(classification.kind, false, weights);
         let Some(category) = category else { continue };
         match category {
             ArtifactCategory::Comment => comment_weighted += factor * line_tokens,
@@ -448,33 +479,65 @@ fn score_content_factors(
         }
     }
 
-    let total_weighted = comment_weighted + doc_weighted + code_weighted;
-    // When no line in this block carried any significant token at all
-    // (e.g. a blank-only change, or every line was excluded above and
-    // had zero tokens besides), there's nothing to split by -- the whole
-    // block's points fall through to Production/Test as code (comment_
-    // points/doc_points both 0) rather than being silently dropped from
-    // every category, which would break this function's own guarantee
-    // that these four fields always reconcile to `block_points`.
-    let (comment_points, doc_points) = if total_weighted > 0.0 {
-        (
-            block_points * (comment_weighted / total_weighted),
-            block_points * (doc_weighted / total_weighted),
-        )
-    } else {
-        (0.0, 0.0)
-    };
-    // Remainder, not a third `block_points * (code_weighted /
-    // total_weighted)` term, so the three points sum back to
-    // `block_points` exactly rather than drifting by float rounding.
-    let code_points = block_points - comment_points - doc_points;
+    ContentRatio {
+        comment_weighted,
+        doc_weighted,
+        total_weighted: comment_weighted + doc_weighted + code_weighted,
+    }
+}
 
+impl ContentRatio {
+    /// Split `amount` into (comment, doc, code) shares -- `code` is the
+    /// remainder, not an independent product, so the three always sum
+    /// back to `amount` exactly (mod float epsilon), the same guarantee
+    /// this partition always made for `block_points`. When no
+    /// line in this block carried any significant token at all (e.g. a
+    /// blank-only change), there's nothing to split by -- `amount` falls
+    /// through to `code` entirely rather than being silently dropped
+    /// from every category.
+    fn split(&self, amount: f64) -> (f64, f64, f64) {
+        if self.total_weighted > 0.0 {
+            let comment = amount * (self.comment_weighted / self.total_weighted);
+            let doc = amount * (self.doc_weighted / self.total_weighted);
+            let code = amount - comment - doc;
+            (comment, doc, code)
+        } else {
+            (0.0, 0.0, amount)
+        }
+    }
+}
+
+/// Split `block_points` (that block's *already-computed* bucket-weighted
+/// Added Points, from `block_added_points` -- see the grandparent module
+/// doc's "Resolved direction" in
+/// `docs/ideation_production_test_from_added_points.md`) across
+/// `by_artifact`'s four categories, using `ratio`. By construction this
+/// guarantees `Production Pts + Test Pts + Comment Pts + Doc Pts ==
+/// block_points` for every block (modulo float epsilon), hence `==
+/// Added Points` in aggregate.
+fn apply_content_split(ratio: &ContentRatio, is_test: bool, amount: f64, by_artifact: &mut ArtifactTotals) {
+    let (comment_points, doc_points, code_points) = ratio.split(amount);
     by_artifact.comment += comment_points;
     by_artifact.doc += doc_points;
     if is_test {
         by_artifact.test += code_points;
     } else {
         by_artifact.production += code_points;
+    }
+}
+
+/// `apply_content_split`'s raw-grid analog: splits one bucket's raw
+/// (pre-weight) size-units share of this same text across `cell`'s four
+/// categories using the same `ratio`, so `RawContentSplit`'s per-bucket
+/// cells partition the same way `ArtifactTotals` does, just pre-weight.
+fn apply_content_split_raw(ratio: &ContentRatio, is_test: bool, amount: f64, cell: &mut RawContentSplit) {
+    let (comment, doc, code) = ratio.split(amount);
+    cell.comment += comment;
+    cell.doc += doc;
+    if is_test {
+        cell.test += code;
+    } else {
+        cell.production += code;
     }
 }
 

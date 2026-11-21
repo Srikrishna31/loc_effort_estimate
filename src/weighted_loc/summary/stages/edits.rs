@@ -43,6 +43,11 @@ pub(crate) fn score_mixed_blocks(
         let points = unit.score.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
         acc.totals.added_points += points;
         *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += points;
+        *acc
+            .totals
+            .block_bucket_raw_units
+            .entry((block_id, bucket))
+            .or_insert(0.0) += unit.score.size_units;
         {
             let totals = acc.totals.by_category.entry(bucket).or_default();
             totals.points += points;
@@ -130,6 +135,7 @@ pub(crate) fn score_pure_block_spans(
                         &mut acc.totals.removed_points,
                         &mut acc.totals.by_category,
                         &mut acc.totals.block_added_points,
+                        &mut acc.totals.block_bucket_raw_units,
                         &mut acc.totals.evidence,
                         &mut acc.totals.unresolved_spans,
                     );
@@ -161,6 +167,11 @@ pub(crate) fn score_pure_block_spans(
                     reused_size_units * weights.buckets.bucket_move * complexity.multiplier;
                 acc.totals.added_points += move_points;
                 *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += move_points;
+                *acc
+                    .totals
+                    .block_bucket_raw_units
+                    .entry((block_id, Bucket::Move))
+                    .or_insert(0.0) += *reused_size_units;
                 {
                     let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
                     totals.points += move_points;
@@ -209,6 +220,11 @@ pub(crate) fn score_pure_block_spans(
                     acc.totals.added_points += residual_points;
                     *acc.totals.block_added_points.entry(block_id).or_insert(0.0) +=
                         residual_points;
+                    *acc
+                        .totals
+                        .block_bucket_raw_units
+                        .entry((block_id, residual_bucket))
+                        .or_insert(0.0) += residual.score.size_units;
                     {
                         let totals = acc.totals.by_category.entry(residual_bucket).or_default();
                         totals.points += residual_points;
@@ -243,6 +259,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.removed_points,
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
+                    &mut acc.totals.block_bucket_raw_units,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
                 );
@@ -258,6 +275,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.removed_points,
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
+                    &mut acc.totals.block_bucket_raw_units,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
                 );
@@ -280,7 +298,7 @@ pub(crate) fn score_pure_block_spans(
 /// standalone rollup, and (Option A) it never feeds `block_added_points`
 /// either, so this content routes 0.0 to Production/Test just as it
 /// already contributes 0.0 to Added Points.
-// The 6 trailing `&mut` outputs are individual `ScoringAccumulator`
+// The 7 trailing `&mut` outputs are individual `ScoringAccumulator`
 // fields rather than the whole accumulator, keeping this leaf scorer's
 // effect on each field explicit at its one call site -- not accidental
 // parameter bloat.
@@ -294,6 +312,7 @@ fn score_unmatched_pure_span(
     removed_points: &mut f64,
     by_category: &mut HashMap<Bucket, CategoryTotals>,
     block_added_points: &mut HashMap<usize, f64>,
+    block_bucket_raw_units: &mut HashMap<(usize, Bucket), f64>,
     evidence: &mut Vec<ChangeEvidence>,
     unresolved_spans: &mut Vec<UnresolvedSpan>,
 ) {
@@ -314,6 +333,9 @@ fn score_unmatched_pure_span(
             let points = size_units * weights.buckets.bucket_new * complexity.multiplier;
             *added_points += points;
             *block_added_points.entry(span.block_id).or_insert(0.0) += points;
+            *block_bucket_raw_units
+                .entry((span.block_id, Bucket::New))
+                .or_insert(0.0) += size_units;
             {
                 let totals = by_category.entry(Bucket::New).or_default();
                 totals.points += points;

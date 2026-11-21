@@ -522,6 +522,7 @@ mod tests {
                 excluded_counts: ExcludedCounts::default(),
                 limitations: Vec::new(),
                 unresolved_spans: Vec::new(),
+                block_content_ratios: Vec::new(),
             },
         }
     }

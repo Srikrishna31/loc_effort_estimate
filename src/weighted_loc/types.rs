@@ -22,7 +22,7 @@ use super::move_detect::UnresolvedSpan;
 /// own doc) was retuned below `bucket_low` after the design doc's original
 /// 0.2 proved to outweigh a trivial edit, contradicting "moved/reused
 /// content is the cheapest kind of change".
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BucketWeights {
     pub bucket_formatting: f64,
     pub bucket_low: f64,
@@ -110,7 +110,7 @@ impl BucketWeights {
 }
 
 /// Stage 2 (Phase 5) whole-PR move-detection parameters.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for an approximate-match
     /// candidate pair to be accepted as a move (exact-hash moves are
@@ -178,7 +178,7 @@ impl MoveDetectParams {
 /// (`--cross-pr-move-detect`, `effort_weights.cross_pr_move_*` in
 /// `report_settings.yaml`) is this same step's `cli.rs`/`config.rs`
 /// changes -- see those modules' own doc comments.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrossPrMoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for a cross-PR approximate
     /// match to be accepted as a move -- the cross-PR analog of
@@ -252,7 +252,7 @@ impl CrossPrMoveDetectParams {
 /// passed; an absent config section/CLI flag means the tree-index build
 /// and matching pass never run at all, independent of these defaults --
 /// same opt-in spirit as `cross_pr_move`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CopyDetectParams {
     /// Token-count width of each shingle fed into MinHash -- the
     /// substrate is the same per-language `tokenize` module `move_detect.rs`
@@ -345,7 +345,7 @@ impl CopyDetectParams {
 
 /// Stage 3 (Phase 6) complexity multiplier, applied on top of a
 /// `ChangeUnit`'s bucket weight.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComplexityWeights {
     pub complexity_plain: f64,
     pub complexity_branch: f64,
@@ -403,7 +403,7 @@ impl ComplexityWeights {
 /// on any score. `factor_comment`/`factor_doc` remain live -- they now act
 /// as *relative* split-weights over a block's bucket-weighted points
 /// rather than an absolute per-line score.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContentFactors {
     pub factor_production: f64,
     pub factor_test: f64,
@@ -452,7 +452,7 @@ impl ContentFactors {
 }
 
 /// Traceability (Phase 7).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraceabilityConfig {
     /// Points awarded per traceability-tag occurrence (e.g. a requirement
     /// ID comment), counted once even if the same tag reappears across a
@@ -490,10 +490,15 @@ impl TraceabilityConfig {
 /// sub-struct's own doc). `Default` matches
 /// `WEIGHTED_LOC_PLAN_UPDATED.md`'s tables exactly, so an absent
 /// `effort_weights:` config section reproduces the documented design.
-/// Never deserialized directly -- only `EffortWeightsOverride` (below) is
-/// read from config, then merged onto `EffortWeights::default()` via
-/// `apply_to`.
-#[derive(Debug, Clone, Default)]
+/// The config file (`report_settings.yaml`) still never deserializes this
+/// type directly -- only `EffortWeightsOverride` (below) is read from
+/// config, then merged onto `EffortWeights::default()` via `apply_to`.
+/// `Serialize`/`Deserialize` here (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
+/// Phase 1) are for the dashboard's Elm-side weight-editing round trip
+/// instead: the dashboard serves the effective weights as JSON for
+/// display/editing, and later deserializes an edited copy back -- a
+/// completely separate path from the YAML config loader above.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EffortWeights {
     pub buckets: BucketWeights,
     pub move_detect: MoveDetectParams,
@@ -1160,6 +1165,69 @@ pub(crate) struct ArtifactTotals {
     pub traceability: f64,
 }
 
+/// One `Bucket`'s raw (pre-bucket-weight, pre-complexity-multiplier)
+/// size units, split across the same four content-type categories as
+/// `ArtifactTotals` -- the joint bucket x content-type cell
+/// `ScoringResult::raw_grid` is keyed by `Bucket` to produce
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1's dashboard weight-
+/// recompute cache: the dashboard can reconstruct an alternate
+/// `by_category`/`by_artifact` split for a hypothetical `EffortWeights`
+/// edit from `size_units * bucket_weight(bucket) * complexity` without
+/// re-running diff analysis, provided it also knows the per-cell
+/// complexity multiplier it's holding fixed -- see `summary/stages/
+/// content.rs`'s accumulation doc for exactly how these cells are
+/// populated). Deliberately *not* independent of `factor_comment`/
+/// `factor_doc`, though: the production/test vs. comment/doc split
+/// ratio for a cell is computed the same way `ArtifactTotals`'s own
+/// split already is (`content.rs`'s `score_content_factors`), so it
+/// bakes in whatever those two weights were at scoring time -- same
+/// pre-existing limitation `ArtifactTotals` already has today, not a
+/// new one introduced here. No `traceability` cell: traceability stays
+/// a flat add-on independent of the bucket axis, same as on
+/// `ArtifactTotals`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct RawContentSplit {
+    pub production: f64,
+    pub test: f64,
+    pub comment: f64,
+    pub doc: f64,
+}
+
+/// One block's raw size-unit content-type split, as four per-size-unit
+/// fractions -- retained past Step C's own scoring (same "retained past
+/// its own scoring" rationale as `UnresolvedSpan`'s doc) so a later
+/// correction pass that only has a `SpanOrigin::New` span's own
+/// `size_units` (no access to the original diff text any more) can
+/// still split a corrected bucket's raw units across
+/// `RawContentSplit`'s four fields using the *exact* proportions Step C
+/// already computed for that block, instead of guessing or crediting
+/// the whole span as undifferentiated code -- see
+/// `apply_copy_detect_corrections`'s own doc (`copy_detect.rs`) for the
+/// one caller that needs this today.
+///
+/// Keyed by `(file_path, new_range)`, deliberately matching
+/// `UnresolvedSpan::line_range`'s own convention for a `SpanOrigin::New`
+/// span exactly: the whole originating block's new range, not the
+/// leftover span's own sub-range (`score_unmatched_pure_span` always
+/// pushes `block.new_range` there) -- so a lookup keyed by a
+/// `UnresolvedSpan`'s own fields finds the right entry. A flat `Vec`,
+/// not a `HashMap<(String, (u64, u64)), _>`: this type round-trips
+/// through JSON (`cache.rs`), and a tuple can't serialize as a JSON
+/// object key.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RawContentRatio {
+    pub file_path: String,
+    pub new_range: (u64, u64),
+    /// Already resolved for this block's own `is_test`-ness (a file-level
+    /// fact) at the time Step C ran -- a correction pass never needs to
+    /// re-derive or re-pass `is_test` itself. The four fractions always
+    /// sum to `1.0` (mod float epsilon).
+    pub comment_frac: f64,
+    pub doc_frac: f64,
+    pub production_frac: f64,
+    pub test_frac: f64,
+}
+
 /// Raw physical line counts, scoped to changed files only -- never to be
 /// conflated with repo-wide totals (design doc requirement).
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -1274,6 +1342,16 @@ pub(crate) struct ScoringResult {
     pub removed_points: f64,
     pub by_category: HashMap<Bucket, CategoryTotals>,
     pub by_artifact: ArtifactTotals,
+    /// The bucket x content-type joint breakdown behind `by_category`/
+    /// `by_artifact` above -- see `RawContentSplit`'s own doc. A bucket
+    /// absent from this map had no scored content in that bucket this
+    /// PR, same "absent means never touched, not necessarily zero"
+    /// convention `by_category` itself already uses. `#[serde(default)]`
+    /// so a cache entry written before this field existed still
+    /// deserializes (as an empty map, i.e. "not yet available") instead
+    /// of becoming an unreadable cache entry.
+    #[serde(default)]
+    pub raw_grid: HashMap<Bucket, RawContentSplit>,
 }
 
 /// Retained per-change evidence + the comparison/model identity a
@@ -1364,6 +1442,20 @@ pub(crate) struct ScoringMetadata {
     /// cross-PR match).
     #[serde(default)]
     pub unresolved_spans: Vec<UnresolvedSpan>,
+    /// One entry per Step-C-scored block whose `new_text` was non-empty,
+    /// retained so `apply_copy_detect_corrections` can move a
+    /// reclassified `SpanOrigin::New` span's raw units from
+    /// `raw_grid[Bucket::New]` to its new bucket's cell using this
+    /// block's own original content-type split -- see
+    /// `RawContentRatio`'s own doc for the full rationale.
+    /// `#[serde(default)]` so a cache entry written before this field
+    /// existed still deserializes (as `Vec::new()`): copy-detect
+    /// correction then simply can't fix up `raw_grid` fidelity for that
+    /// PR's spans (same already-accepted degradation
+    /// `apply_copy_detect_corrections` has for `by_artifact` today), not
+    /// a hard failure.
+    #[serde(default)]
+    pub block_content_ratios: Vec<RawContentRatio>,
 }
 
 /// Full scoring result for one PR's diff -- field names are illustrative

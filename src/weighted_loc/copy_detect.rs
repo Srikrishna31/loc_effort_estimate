@@ -60,9 +60,15 @@ use std::sync::mpsc;
 use threadpool::ThreadPool;
 
 use super::{
-    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, SpanOrigin, Token, TokenKind,
-    UnresolvedSpan, WeightedLocSummary, lang_for_path, tokenize,
+    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, RawContentRatio, SpanOrigin, Token,
+    TokenKind, UnresolvedSpan, WeightedLocSummary, lang_for_path, tokenize,
 };
+// Only the test module below constructs a `RawContentSplit` literal directly
+// (production code only reads/writes through `summary.result.raw_grid`'s
+// existing entries); a plain `use` above would warn as unused in a non-test
+// build.
+#[cfg(test)]
+use super::RawContentSplit;
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
 /// attributed and `ExcludeMatcher`-matched entries already dropped), or
@@ -515,8 +521,27 @@ pub(crate) fn apply_copy_detect_corrections(
     corrections: &[CopyCorrection],
     weights: &EffortWeights,
 ) {
+    // Built once per call, not per correction, and *owned* (cloned out of
+    // `summary.metadata` up front) rather than borrowed: the loop below
+    // needs `&mut summary` on every iteration, which a lookup still
+    // borrowing from `summary` would conflict with. Keyed by the same
+    // `(file_path, new_range)` convention `RawContentRatio` and
+    // `UnresolvedSpan::line_range` both use for a `SpanOrigin::New` span
+    // -- see `RawContentRatio`'s own doc. `summary.metadata` itself stays
+    // a flat `Vec` (JSON-serializable); this index is purely in-memory/
+    // ephemeral for this one pass.
+    let ratio_lookup: HashMap<(String, (u64, u64)), RawContentRatio> = summary
+        .metadata
+        .block_content_ratios
+        .iter()
+        .map(|r| ((r.file_path.clone(), r.new_range), r.clone()))
+        .collect();
     for correction in corrections {
-        correct_span_to_copy(summary, correction.span, weights);
+        let ratio = ratio_lookup.get(&(
+            correction.span.file_path.clone(),
+            correction.span.line_range,
+        ));
+        correct_span_to_copy(summary, correction.span, weights, ratio);
     }
 }
 
@@ -534,12 +559,28 @@ pub(crate) fn apply_copy_detect_corrections(
 /// partial match), so there is nothing to additionally charge beyond the
 /// single `Bucket::Copy` replacement.
 ///
-/// Known, deliberate limitation: the pushed `ChangeEvidence` row's
-/// `move_pairing` stays `None`. `MovePairing`'s shape (confidence tiers,
-/// another PR's id) is specific to a move's "other side" and does not
-/// fit a copy's untouched-tree source; adding a parallel pairing type
-/// is deferred rather than forcing an awkward reuse.
-fn correct_span_to_copy(summary: &mut WeightedLocSummary, span: &UnresolvedSpan, weights: &EffortWeights) {
+/// Known, deliberate limitations:
+/// - the pushed `ChangeEvidence` row's `move_pairing` stays `None`.
+///   `MovePairing`'s shape (confidence tiers, another PR's id) is
+///   specific to a move's "other side" and does not fit a copy's
+///   untouched-tree source; adding a parallel pairing type is deferred
+///   rather than forcing an awkward reuse.
+/// - `by_artifact` is never corrected here (pre-existing gap, not
+///   introduced by this function -- see this module's own doc). `ratio`
+///   (`None` for a span whose originating block predates
+///   `RawContentRatio` existing, e.g. an older cache entry) fixes up
+///   `raw_grid` specifically: `raw_grid[Bucket::New]`'s four fields lose
+///   exactly this span's own `size_units`-worth share, and
+///   `raw_grid[Bucket::Copy]` gains the identical split -- the content-
+///   type *composition* of a span's text cannot change just because its
+///   bucket did. When `ratio` is `None`, `raw_grid` is left as-is for
+///   this span (degraded fidelity, not a panic).
+fn correct_span_to_copy(
+    summary: &mut WeightedLocSummary,
+    span: &UnresolvedSpan,
+    weights: &EffortWeights,
+    ratio: Option<&RawContentRatio>,
+) {
     let charged = span.charged_points;
     let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
     let denom = size_units * weights.buckets.bucket_new;
@@ -573,6 +614,25 @@ fn correct_span_to_copy(summary: &mut WeightedLocSummary, span: &UnresolvedSpan,
         complexity_multiplier,
         move_pairing: None,
     });
+
+    if let Some(ratio) = ratio {
+        let comment = size_units * ratio.comment_frac;
+        let doc = size_units * ratio.doc_frac;
+        let production = size_units * ratio.production_frac;
+        let test = size_units * ratio.test_frac;
+
+        let new_cell = summary.result.raw_grid.entry(Bucket::New).or_default();
+        new_cell.comment = (new_cell.comment - comment).max(0.0);
+        new_cell.doc = (new_cell.doc - doc).max(0.0);
+        new_cell.production = (new_cell.production - production).max(0.0);
+        new_cell.test = (new_cell.test - test).max(0.0);
+
+        let copy_cell = summary.result.raw_grid.entry(Bucket::Copy).or_default();
+        copy_cell.comment += comment;
+        copy_cell.doc += doc;
+        copy_cell.production += production;
+        copy_cell.test += test;
+    }
 
     summary.metadata.copied_lines += span_line_count(&span.tokens);
 }
@@ -1204,6 +1264,7 @@ mod tests {
                 excluded_counts: ExcludedCounts::default(),
                 limitations: Vec::new(),
                 unresolved_spans: Vec::new(),
+                block_content_ratios: Vec::new(),
             },
         }
     }
@@ -1253,7 +1314,7 @@ mod tests {
         let charged = size_units * weights.buckets.bucket_new;
         let (span, mut summary) = new_span_with_summary(charged);
 
-        correct_span_to_copy(&mut summary, &span, &weights);
+        correct_span_to_copy(&mut summary, &span, &weights, None);
 
         let new_totals = summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default();
         assert_eq!(new_totals.unit_count, 0);
@@ -1302,6 +1363,49 @@ mod tests {
         assert_eq!(summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default().unit_count, 0);
         assert_eq!(summary.result.by_category.get(&Bucket::Copy).copied().unwrap_or_default().unit_count, 1);
         assert!(summary.metadata.copied_lines > 0);
+    }
+
+    #[test]
+    fn apply_copy_detect_corrections_moves_raw_grid_units_using_the_ratio_side_table() {
+        let weights = EffortWeights::default();
+        let tokens = tokenize(BASE_TEXT, Lang::Other);
+        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
+        let charged = size_units * weights.buckets.bucket_new;
+        let (span, mut summary) = new_span_with_summary(charged);
+
+        summary.result.raw_grid.insert(
+            Bucket::New,
+            RawContentSplit { production: size_units * 0.7, test: 0.0, comment: size_units * 0.2, doc: size_units * 0.1 },
+        );
+        summary.metadata.block_content_ratios.push(RawContentRatio {
+            file_path: span.file_path.clone(),
+            new_range: span.line_range,
+            comment_frac: 0.2,
+            doc_frac: 0.1,
+            production_frac: 0.7,
+            test_frac: 0.0,
+        });
+
+        let best_match = CopyMatch { path: "tree/a.rs".to_string(), jaccard: 0.95 };
+        let corrections = vec![CopyCorrection { span: &span, best_match: &best_match }];
+
+        apply_copy_detect_corrections(&mut summary, &corrections, &weights);
+
+        let new_cell = summary.result.raw_grid.get(&Bucket::New).copied().unwrap_or_default();
+        assert!(new_cell.production.abs() < 1e-9);
+        assert!(new_cell.comment.abs() < 1e-9);
+        assert!(new_cell.doc.abs() < 1e-9);
+
+        let copy_cell = summary
+            .result
+            .raw_grid
+            .get(&Bucket::Copy)
+            .copied()
+            .expect("Bucket::Copy raw_grid cell must exist after a ratio-driven correction");
+        assert!((copy_cell.production - size_units * 0.7).abs() < 1e-9);
+        assert!((copy_cell.comment - size_units * 0.2).abs() < 1e-9);
+        assert!((copy_cell.doc - size_units * 0.1).abs() < 1e-9);
+        assert_eq!(copy_cell.test, 0.0);
     }
 
     #[test]

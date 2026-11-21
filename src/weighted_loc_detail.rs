@@ -80,6 +80,7 @@ mod tests {
                 removed_points: 1.0,
                 by_category: HashMap::new(),
                 by_artifact: Default::default(),
+                raw_grid: HashMap::new(),
             },
             provenance: ScoringProvenance {
                 evidence: Vec::new(),
@@ -102,6 +103,7 @@ mod tests {
                 excluded_counts: ExcludedCounts::default(),
                 limitations: Vec::new(),
                 unresolved_spans: Vec::new(),
+                block_content_ratios: Vec::new(),
             },
         }
     }

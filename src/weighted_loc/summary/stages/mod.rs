@@ -12,11 +12,11 @@ use std::collections::{HashMap, HashSet};
 pub(super) use super::super::{
     ArtifactCategory, ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence,
     CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts,
-    FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawCounts,
-    ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction,
-    UnresolvedSpan, classify_span, collect_leftover_spans, content_factor, detect_moves,
-    diff_tag_occurrences, lang_for_path, parse_replace_blocks, resolve_relocated, score_block,
-    score_complexity, tokenize,
+    FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawContentRatio,
+    RawContentSplit, RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token,
+    TokenKind, TraceabilityAction, UnresolvedSpan, classify_span, collect_leftover_spans,
+    content_factor, detect_moves, diff_tag_occurrences, lang_for_path, parse_replace_blocks,
+    resolve_relocated, score_block, score_complexity, tokenize,
 };
 pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
 pub(super) use crate::filters::ExcludeMatcher;
@@ -185,6 +185,17 @@ pub(super) struct ScoreTotals {
     pub(super) added_points: f64,
     pub(super) removed_points: f64,
     pub(super) block_added_points: HashMap<usize, f64>,
+    /// Raw (pre-weight) size units behind each `block_added_points`
+    /// contribution, keyed by `(block_id, bucket)` rather than just
+    /// `block_id` -- a block can route points from more than one bucket
+    /// (e.g. Step B's matched-span-plus-residual arm), so this can't
+    /// collapse to the same one-f64-per-block shape `block_added_points`
+    /// uses. Step C (`content.rs`) reads this alongside `evidence` to
+    /// fill `ArtifactAccumulator::raw_grid` without re-deriving size
+    /// units from scratch. Steps D/D2 (whole-file Move scoring) never go
+    /// through `block_added_points` either, so they bypass this map too
+    /// and update `raw_grid` directly -- see their own call sites.
+    pub(super) block_bucket_raw_units: HashMap<(usize, Bucket), f64>,
     /// Step B's never-matched/too-small/matching-limited spans, plus any
     /// pure span matched only to a mixed block's leftover -- see
     /// `UnresolvedSpan`'s own doc comment. Folded straight into
@@ -199,6 +210,16 @@ pub(super) struct ScoreTotals {
 #[derive(Default)]
 pub(super) struct ArtifactAccumulator {
     pub(super) by_artifact: ArtifactTotals,
+    /// The bucket x content-type joint breakdown -- see
+    /// `RawContentSplit`'s own doc. Populated alongside `by_artifact` at
+    /// every one of `by_artifact`'s own update sites (Steps C/D/D2), from
+    /// the matching `size_units` rather than the already-bucket-weighted
+    /// points `by_artifact` itself is split from.
+    pub(super) raw_grid: HashMap<Bucket, RawContentSplit>,
+    /// One entry per Step-C-scored block whose `new_text` was non-empty
+    /// -- see `RawContentRatio`'s own doc for why this is retained
+    /// separately from `raw_grid` itself.
+    pub(super) block_content_ratios: Vec<RawContentRatio>,
 }
 
 /// Move/diagnostic counters that never feed `ScoringResult` directly --

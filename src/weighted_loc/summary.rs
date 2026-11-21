@@ -238,6 +238,7 @@ pub(crate) fn score_pr_diff(
             removed_points: acc.totals.removed_points,
             by_category: acc.totals.by_category,
             by_artifact: acc.artifact.by_artifact,
+            raw_grid: acc.artifact.raw_grid,
         },
         provenance: ScoringProvenance {
             evidence: acc.totals.evidence,
@@ -267,6 +268,7 @@ pub(crate) fn score_pr_diff(
             excluded_counts,
             limitations,
             unresolved_spans: acc.totals.unresolved_spans,
+            block_content_ratios: acc.artifact.block_content_ratios,
         },
     })
 }
@@ -278,6 +280,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
             removed_points: 0.0,
             by_category: HashMap::new(),
             by_artifact: ArtifactTotals::default(),
+            raw_grid: HashMap::new(),
         },
         provenance: ScoringProvenance {
             evidence: Vec::new(),
@@ -300,6 +303,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
             excluded_counts: ExcludedCounts::default(),
             limitations: Vec::new(),
             unresolved_spans: Vec::new(),
+            block_content_ratios: Vec::new(),
         },
     }
 }

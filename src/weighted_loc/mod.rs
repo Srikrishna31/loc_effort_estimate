@@ -70,8 +70,9 @@ pub(crate) use traceability::{
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
     ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams, DiffAnalysisInput, ExcludedCounts,
-    InputCompleteness, MoveConfidence, MoveDetectParams, MovePairing, RawCounts, ScoringMetadata,
-    ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
+    InputCompleteness, MoveConfidence, MoveDetectParams, MovePairing, RawContentRatio,
+    RawContentSplit, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
+    WeightedLocError, WeightedLocSummary,
 };
 
 // `RepoTreeIndex` is cache.rs's on-disk shape for copy-detect's Step 4

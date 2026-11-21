@@ -1,15 +1,17 @@
 {
     "name": "bb-loc-report-elm-frontend",
     "private": true,
-    "description": "Dev/CI-only Node wrapper for elm-test. Never required for `cargo build` -- see ELM_FRONTEND_PLAN.md decision 7 and README.md's Requirements section.",
+    "description": "Dev/CI-only Node wrapper for elm-test and elm-review. Never required for `cargo build` -- see ELM_FRONTEND_PLAN.md decision 7 and README.md's Requirements section.",
     "engines": {
         "node": ">=12.20.0"
     },
     "_comment_elm_test_version": "devDependencies.elm-test is pinned to the 'elm0.19.1' npm dist-tag (0.19.1-revision18), NOT 'latest' (0.19.3-0 as of writing). The 'latest' release targets a newer internal compiler-protocol version and writes an elm.json requiring elm-version 0.19.3, which the real, standalone 0.19.1 compiler (scripts/install-elm-toolchain.sh) rejects with 'ELM VERSION MISMATCH'. Re-check this pin if upgrading the pinned elm compiler.",
     "scripts": {
-        "test": "elm-test"
+        "test": "elm-test",
+        "review": "elm-review"
     },
     "devDependencies": {
+        "elm-review": "2.13.5",
         "elm-test": "0.19.1-revision18"
     }
 }

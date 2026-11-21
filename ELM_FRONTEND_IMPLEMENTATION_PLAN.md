@@ -7,7 +7,10 @@ rationale or its Q&A, only how to build it). Grounded against the actual
 repository as it stands today (file/line anchors below were re-read
 during the discussion this plan follows, not assumed).
 
-Status: **plan only, nothing implemented.**
+Status: **Phases 0–2 done** (toolchain, shared JSON contract, Elm core
+types/decoders/Tier-1 score replay + parity test); Phase 3 onward not yet
+started. See the `Status` line under each phase heading below for the
+per-phase detail.
 
 ## How to use this document
 
@@ -38,6 +41,15 @@ phase until all of them are true.
 
 ## Phase 0 — Toolchain groundwork (no `src/` changes yet)
 
+**Status: ✅ Done.** All tasks and exit criteria below are met: pinned
+toolchain installer, `elm-test`, `elm-format` pre-commit hook,
+`frontend/elm/{elm.json,src/,tests/}` with `Main.elm`,
+`scripts/build-elm-assets.sh` (with `--check`), `build.rs` wired to hard-
+require `elm` under `--features dashboard` (Task 6's revised design),
+`.gitignore`/`README.md` updated. Committed `200ecb2`/`ecbe666`. Task 10
+(`elm-review`, added later as a lint layer alongside `elm-format`) is also
+done — see below.
+
 Tasks:
 1. Pick and pin an Elm compiler version (`elm make`, standalone binary,
    no Node). Add `scripts/install-elm-toolchain.sh`, mirroring the
@@ -58,6 +70,20 @@ Tasks:
    --optimize`, `elm-format --validate`, `elm-test`, plus the Phase 0
    Task 6 sync-check script, each as a separately named step so they map
    onto whatever CI product is adopted later without restructuring.
+10. **Added during Phase 2:** adopt `elm-review` (`frontend/elm/review/`,
+    `jfmengels/elm-review-config/application` template) as a static-analysis
+    layer alongside `elm-format` — a Node devDependency like `elm-test`
+    (same Task 2 decision), not the standalone toolchain, and it needs no
+    `elm` binary at review time. `src/Generated/` (codegen output, see
+    Phase 1 Task 4) is exempted from every rule in
+    `review/src/ReviewConfig.elm`'s `config`, and `Model.elm`'s
+    not-yet-wired `view` (Phase 2 Task 4) has one narrow, commented
+    `NoUnused.Exports` exemption to drop once Phase 3 wires it up. Wired
+    into `scripts/install-git-hooks.sh`'s pre-commit hook (skipped, not
+    failed, when `frontend/elm/node_modules/.bin/elm-review` isn't
+    installed — same "skip when the tool isn't there" convention as the
+    `elm-format`/`elm` checks above) and into the CI steps list
+    (`README.md`).
 4. Create `frontend/elm/{elm.json,src/,tests/}` with a trivial
    `Main.elm` ("hello world", `Browser.sandbox` or `Browser.element`) to
    prove the toolchain end to end.
@@ -110,6 +136,21 @@ Exit criteria:
 
 ## Phase 1 — Shared JSON contract (Rust side)
 
+**Status: ✅ Done.** Tasks 1–4 committed `200ecb2`. Task 5's golden fixture
+originally only populated two buckets (Low/New, no move/copy row) via
+`raw_grid_weighted_by_bucket_reproduces_added_points`
+(`src/weighted_loc/summary/tests.rs`) — that test still stands as the
+bit-for-bit "old formula vs. new grid-based formula" regression required
+by the exit criteria below (it's deliberately complexity-plain so the two
+agree exactly). The "several buckets populated, at least one move/copy
+row" half of Task 5 was a gap until this session's
+`golden_fixture_covers_all_buckets_including_move_and_copy` (same file),
+a second, intentionally complexity-bearing fixture hitting all eight
+`Bucket` variants including a pure-rename `Move` and a real
+`apply_copy_detect_corrections`-driven `Copy` reclassification — see that
+test's doc comment for why it's scoped as a bucket-coverage/regression
+fixture rather than a second parity case.
+
 Tasks:
 1. Audit `Row` (`src/rows.rs:313`), `WeightedLocBreakdown`
    (`src/rows.rs:384`), and `EffortWeights` (`src/weighted_loc/types.rs:497`)
@@ -154,6 +195,16 @@ Exit criteria:
 ---
 
 ## Phase 2 — Elm core: types, decoders, Tier‑1 score replay, parity test
+
+**Status: ✅ Done.** Task 1 (`Model.elm`/`Decode.elm` + their tests)
+committed `914846e`. Tasks 2–4 (`Score.elm`, the Rust↔Elm parity test in
+`frontend/elm/tests/ScoreTest.elm`, and the `DecodeError` groundwork) are
+complete and staged. `Score.elm` is a pure `EffortWeights -> RawScoringGrid
+-> Float` with no section-specific dependency; `ScoreTest.elm`'s expected
+numbers are hand-copied from the real Rust pipeline's own output (not an
+independent reimplementation validated only against itself), per
+`raw_grid_parity_fixture_for_elm_score_test`
+(`src/weighted_loc/summary/tests.rs`).
 
 Tasks:
 1. `frontend/elm/src/Model.elm` / `Decode.elm`: Elm types + JSON decoders

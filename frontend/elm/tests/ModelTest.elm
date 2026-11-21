@@ -11,7 +11,7 @@ instead of coincidentally matching.
 
 import Expect
 import Generated.Types exposing (WeightedLocBreakdown)
-import Model exposing (rawScoringGrid)
+import Model exposing (RawScoringGrid, rawScoringGrid)
 import Test exposing (Test, describe, test)
 
 
@@ -77,6 +77,7 @@ suite =
         [ test "re-groups all 32 flattened grid fields with no cross-wiring" <|
             \_ ->
                 let
+                    grid : RawScoringGrid
                     grid =
                         rawScoringGrid sampleBreakdown
                 in

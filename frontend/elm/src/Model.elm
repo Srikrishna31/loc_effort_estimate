@@ -1,5 +1,6 @@
 module Model exposing
-    ( EffortWeights
+    ( BucketWeights
+    , EffortWeights
     , Model(..)
     , RawScoringGrid
     , Row
@@ -41,6 +42,10 @@ type alias WeightedLocBreakdown =
 
 type alias EffortWeights =
     GT.EffortWeights
+
+
+type alias BucketWeights =
+    GT.BucketWeights
 
 
 {-| One (bucket, content-type) cell per field, in size-units -- mirrors

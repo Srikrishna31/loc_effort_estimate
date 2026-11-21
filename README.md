@@ -1002,9 +1002,10 @@ export PATH="$PWD/.elm-toolchain/bin:$PATH"
 
 cargo build --features dashboard          # build.rs compiles app.js automatically
 
-cd frontend/elm && npm install            # elm-test only -- Node is dev/CI-only,
+cd frontend/elm && npm install            # elm-test + elm-review -- Node is dev/CI-only,
 npx elm-test                              # never required for production (see
-cd ../..                                  # ELM_FRONTEND_PLAN.md decision 7)
+npx elm-review                            # ELM_FRONTEND_PLAN.md decision 7)
+cd ../..
 ```
 
 `scripts/build-elm-assets.sh` (plain, and `--check` for a staleness-only
@@ -1019,7 +1020,8 @@ checkout today — see `ELM_FRONTEND_PLAN.md` §7 Q6):
 
 1. `elm-format --validate frontend/elm/src frontend/elm/tests`
 2. `(cd frontend/elm && npx elm-test)`
-3. `cargo build --features dashboard` (compiles `app.js` via `build.rs`,
+3. `(cd frontend/elm && npx elm-review)`
+4. `cargo build --features dashboard` (compiles `app.js` via `build.rs`,
    hard-failing if `elm` is missing or `elm make` errors)
 
 Node's minimum version for CI is whatever `elm-test` requires

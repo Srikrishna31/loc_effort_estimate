@@ -46,6 +46,23 @@ else
     echo "(see scripts/install-elm-toolchain.sh)." >&2
 fi
 
+# elm-review (frontend/elm/review/): a Node devDependency like elm-test (Phase
+# 0 decision -- Node accepted for dev/CI), not the standalone toolchain, and
+# it doesn't need the `elm` binary at review time (only `elm-review init`
+# does, to pick an elm-version) -- so this gates on node_modules, not PATH.
+if [[ -x "$repo_root/frontend/elm/node_modules/.bin/elm-review" ]]; then
+    if ! (cd "$repo_root/frontend/elm" && npx elm-review); then
+        echo
+        echo "Commit blocked: elm-review found issues (see above)." >&2
+        echo "Run: (cd frontend/elm && npx elm-review --fix) to auto-fix what it can," >&2
+        echo "then handle anything left by hand." >&2
+        exit 1
+    fi
+else
+    echo "frontend/elm/node_modules/.bin/elm-review not found -- skipping elm-review check" >&2
+    echo "(run 'npm install' in frontend/elm/ to enable)." >&2
+fi
+
 if command -v elm >/dev/null 2>&1; then
     if ! "$repo_root/scripts/build-elm-assets.sh" --check; then
         echo

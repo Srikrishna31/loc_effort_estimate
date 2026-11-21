@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::weighted_loc::{Bucket, ComparisonMode, MoveConfidence, MoveDetectParams, SpanOrigin};
+use crate::weighted_loc::{
+    Bucket, BucketWeights, ComparisonMode, MoveConfidence, MoveDetectParams, SpanOrigin,
+};
 use std::collections::HashMap as StdHashMap;
 
 fn diff(lines: &[&str]) -> String {
@@ -1132,4 +1134,275 @@ fn raw_grid_weighted_by_bucket_reproduces_added_points() {
     // old-side leftovers, so the companion half of the exit criterion
     // is simply "stays exactly zero, not perturbed by the grid work".
     assert_eq!(summary.result.removed_points, 0.0);
+}
+
+/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 2 task 3's parity test,
+/// Rust side: this is the same synthetic diff as
+/// `raw_grid_weighted_by_bucket_reproduces_added_points` above (same
+/// fixture, so the same "complexity-plain" guarantee holds), but rather
+/// than checking the grid-reproduction formula against one weight set,
+/// it re-scores under four fixed `BucketWeights` ("defaults", "all
+/// bucket weights zero", "all bucket weights at their max of 1.0", and
+/// one more arbitrary "custom" set) and locks in the resulting
+/// `raw_grid`/`added_points` pairs as literal expected values.
+///
+/// `frontend/elm/tests/ScoreTest.elm` hand-copies these same four
+/// `(raw_grid, weights, added_points)` triples (grid is identical across
+/// all four, since `raw_grid` is pre-weight) and asserts `Score.points`
+/// reproduces the same `added_points` -- so this is a genuine
+/// cross-language parity check (the Elm side's expected numbers come
+/// from the real Rust pipeline, not from independently-reimplemented
+/// arithmetic on both sides) even without the fuller golden-JSON-fixture
+/// pipeline `ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1 task 5
+/// envisioned (still not built -- see that task's own note). If this
+/// fixture or its raw_grid numbers ever change, update both files
+/// together.
+#[test]
+fn raw_grid_parity_fixture_for_elm_score_test() {
+    let (cs, cx, tags, test_m, excl_m, _) = fixtures();
+    let d = diff(&[
+        "diff --git a/f.c b/f.c",
+        "--- a/f.c",
+        "+++ b/f.c",
+        "@@ -1,2 +1,2 @@",
+        "-int a = 1;",
+        "+int a = 222222222;",
+        " int b;",
+        "@@ -10,0 +11,3 @@",
+        "+int newvar = 5;",
+        "+// a new helper comment",
+        "+int othervar = 6;",
+    ]);
+
+    let weight_sets: [(&str, BucketWeights, f64); 4] = [
+        ("defaults", BucketWeights::default(), 1.675),
+        (
+            "all-zero",
+            BucketWeights {
+                bucket_formatting: 0.0,
+                bucket_low: 0.0,
+                bucket_medium_low: 0.0,
+                bucket_medium_high: 0.0,
+                bucket_high: 0.0,
+                bucket_move: 0.0,
+                bucket_copy: 0.0,
+                bucket_new: 0.0,
+                ..BucketWeights::default()
+            },
+            0.0,
+        ),
+        (
+            "all-max",
+            BucketWeights {
+                bucket_formatting: 1.0,
+                bucket_low: 1.0,
+                bucket_medium_low: 1.0,
+                bucket_medium_high: 1.0,
+                bucket_high: 1.0,
+                bucket_move: 1.0,
+                bucket_copy: 1.0,
+                bucket_new: 1.0,
+                ..BucketWeights::default()
+            },
+            2.1,
+        ),
+        (
+            "custom",
+            BucketWeights {
+                bucket_low: 0.2,
+                bucket_new: 0.9,
+                ..BucketWeights::default()
+            },
+            1.54,
+        ),
+    ];
+
+    for (label, buckets, expected_added_points) in weight_sets {
+        let weights = EffortWeights {
+            buckets,
+            ..EffortWeights::default()
+        };
+        let summary =
+            score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+        assert!(
+            (summary.result.added_points - expected_added_points).abs() < 1e-9,
+            "[{label}] added_points {} must equal the locked-in expected {expected_added_points} \
+             -- raw_grid={:?}",
+            summary.result.added_points,
+            summary.result.raw_grid,
+        );
+
+        // `raw_grid` is pre-weight, so it must be identical across all
+        // four weight sets -- the whole point of the "recompute cache"
+        // design this fixture is proving.
+        assert_eq!(
+            summary.result.raw_grid.get(&Bucket::Low).copied().unwrap_or_default().production,
+            0.5,
+            "[{label}] Low/production raw unit must stay 0.5 regardless of weights"
+        );
+        assert_eq!(
+            summary.result.raw_grid.get(&Bucket::New).copied().unwrap_or_default().production,
+            1.6,
+            "[{label}] New/production raw unit must stay 1.6 regardless of weights"
+        );
+    }
+}
+
+/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1 Task 5's golden fixture: one
+/// multi-file diff deliberately built (snippet pairs confirmed by probing real
+/// `score_block` output first, not guessed) to exercise every `Bucket` variant
+/// in one pass -- Formatting/Low/MediumLow/MediumHigh/High/New from ordinary
+/// edits and new files, Move from a pure rename (needs `original_snapshots`,
+/// see `content.rs`'s `score_pure_renames`), and Copy from a real
+/// `apply_copy_detect_corrections` pass (`copy_detect.rs`) reclassifying one
+/// of the New spans. Unlike `raw_grid_weighted_by_bucket_reproduces_added_points`
+/// (and the Task 2/3 parity fixture that reuses it), this one is NOT
+/// complexity-plain on purpose -- the MediumHigh/High snippets need real
+/// branching/token-divergence to land in those buckets at all -- so
+/// `added_points` here is not expected to equal the raw-grid-weighted sum;
+/// this test locks in the real pipeline's actual numbers instead, as a
+/// regression fixture over bucket coverage and the move/copy paths, not a
+/// cross-language parity check.
+fn golden_fixture_diff() -> String {
+    diff(&[
+        "diff --git a/src/calc_format.c b/src/calc_format.c",
+        "--- a/src/calc_format.c",
+        "+++ b/src/calc_format.c",
+        "@@ -1,3 +1,4 @@",
+        " int anchor_fmt;",
+        "-foo(a, b);",
+        "+foo(",
+        "+    a, b);",
+        " int anchor_fmt_end;",
+        "diff --git a/src/calc_low.c b/src/calc_low.c",
+        "--- a/src/calc_low.c",
+        "+++ b/src/calc_low.c",
+        "@@ -1,2 +1,2 @@",
+        "-int a = 1;",
+        "+int a = 222222222;",
+        " int b;",
+        "diff --git a/src/calc_medium_low.c b/src/calc_medium_low.c",
+        "--- a/src/calc_medium_low.c",
+        "+++ b/src/calc_medium_low.c",
+        "@@ -1,2 +1,2 @@",
+        "-int result = add(first_value, second_value);",
+        "+int total = subtract(first_value, second_value, third_value);",
+        " int anchor_ml;",
+        "diff --git a/src/calc_medium_high.c b/src/calc_medium_high.c",
+        "--- a/src/calc_medium_high.c",
+        "+++ b/src/calc_medium_high.c",
+        "@@ -1,2 +1,2 @@",
+        "-if (is_ready && has_access) { process(item); }",
+        "+while (needs_review || blocked) { escalate(owner); notify(team); log(reason); }",
+        " int anchor_mh;",
+        "diff --git a/src/calc_high.c b/src/calc_high.c",
+        "--- a/src/calc_high.c",
+        "+++ b/src/calc_high.c",
+        "@@ -1,2 +1,2 @@",
+        "-alpha beta gamma delta epsilon zeta eta theta",
+        "+completely different unrelated token stream entirely now",
+        " int anchor_high;",
+        "diff --git a/src/calc_new.c b/src/calc_new.c",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/calc_new.c",
+        "@@ -0,0 +1,1 @@",
+        "+int brand_new_value = 42;",
+        "diff --git a/src/calc_copied.c b/src/calc_copied.c",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/calc_copied.c",
+        "@@ -0,0 +1,2 @@",
+        "+// borrowed from shared helpers",
+        "+int shared_helper(int x) { return x; }",
+        "diff --git a/src/legacy/util_old.c b/src/legacy/util_new.c",
+        "similarity index 100%",
+        "rename from src/legacy/util_old.c",
+        "rename to src/legacy/util_new.c",
+    ])
+}
+
+fn golden_fixture_rename_snapshot() -> String {
+    "// Utility helpers for the legacy package.\nint legacy_add(int a, int b) { return a + b; }\n"
+        .to_string()
+}
+
+#[test]
+fn golden_fixture_covers_all_buckets_including_move_and_copy() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = golden_fixture_diff();
+    let mut in_ = input(&d);
+    in_.original_snapshots.insert(
+        "src/legacy/util_old.c".to_string(),
+        Some(golden_fixture_rename_snapshot()),
+    );
+    let mut summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+    let bucket_of = |path: &str| {
+        summary
+            .provenance
+            .evidence
+            .iter()
+            .find(|ev| ev.path == path)
+            .unwrap_or_else(|| panic!("evidence for path {path} must be present"))
+            .bucket
+    };
+    assert_eq!(bucket_of("src/calc_format.c"), Bucket::Formatting);
+    assert_eq!(bucket_of("src/calc_low.c"), Bucket::Low);
+    assert_eq!(bucket_of("src/calc_medium_low.c"), Bucket::MediumLow);
+    assert_eq!(bucket_of("src/calc_medium_high.c"), Bucket::MediumHigh);
+    assert_eq!(bucket_of("src/calc_high.c"), Bucket::High);
+    assert_eq!(bucket_of("src/legacy/util_new.c"), Bucket::Move);
+
+    let raw = |b: Bucket| summary.result.raw_grid.get(&b).copied().unwrap_or_default().production;
+    assert!((raw(Bucket::Formatting) - 0.7).abs() < 1e-9);
+    assert!((raw(Bucket::Low) - 0.5).abs() < 1e-9);
+    assert!((raw(Bucket::MediumLow) - 1.2).abs() < 1e-9);
+    assert!((raw(Bucket::MediumHigh) - 2.3).abs() < 1e-9);
+    assert!((raw(Bucket::High) - 0.8).abs() < 1e-9);
+    assert!((raw(Bucket::Move) - 2.5).abs() < 1e-9);
+    // New carries both calc_new.c (0.5) and calc_copied.c (1.7) before copy
+    // correction reclassifies the latter.
+    assert!((raw(Bucket::New) - 2.2).abs() < 1e-9);
+    assert!(summary.result.raw_grid.get(&Bucket::Copy).is_none());
+    assert!(
+        (summary.result.added_points - 5.898).abs() < 1e-9,
+        "pre-copy-correction added_points drifted: {}",
+        summary.result.added_points
+    );
+
+    let copy_span = summary
+        .metadata
+        .unresolved_spans
+        .iter()
+        .find(|s| s.file_path == "src/calc_copied.c")
+        .expect("calc_copied.c span present")
+        .clone();
+    let best_match = crate::weighted_loc::copy_detect::CopyMatch {
+        path: "tree/shared_helpers.c".to_string(),
+        jaccard: 0.92,
+    };
+    let corrections =
+        vec![crate::weighted_loc::copy_detect::CopyCorrection { span: &copy_span, best_match: &best_match }];
+    crate::weighted_loc::copy_detect::apply_copy_detect_corrections(&mut summary, &corrections, &weights);
+
+    let raw = |b: Bucket| summary.result.raw_grid.get(&b).copied().unwrap_or_default().production;
+    assert!((raw(Bucket::Copy) - 1.7).abs() < 1e-9, "calc_copied.c must move New -> Copy");
+    assert!(
+        (raw(Bucket::New) - 0.5).abs() < 1e-9,
+        "New must drop back to just calc_new.c's 0.5 after copy correction"
+    );
+    // Every other bucket's raw units are untouched by the copy correction.
+    assert!((raw(Bucket::Formatting) - 0.7).abs() < 1e-9);
+    assert!((raw(Bucket::Low) - 0.5).abs() < 1e-9);
+    assert!((raw(Bucket::MediumLow) - 1.2).abs() < 1e-9);
+    assert!((raw(Bucket::MediumHigh) - 2.3).abs() < 1e-9);
+    assert!((raw(Bucket::High) - 0.8).abs() < 1e-9);
+    assert!((raw(Bucket::Move) - 2.5).abs() < 1e-9);
+    assert!(
+        (summary.result.added_points - 4.4105).abs() < 1e-9,
+        "post-copy-correction added_points drifted: {}",
+        summary.result.added_points
+    );
 }

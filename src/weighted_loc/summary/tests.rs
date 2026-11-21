@@ -1042,3 +1042,94 @@ fn new_python_file_module_docstring_scores_doc_pts_not_production() {
     assert!(summary.result.by_artifact.doc > 0.0);
     assert_eq!(summary.result.by_artifact.production, 0.0);
 }
+
+/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1's closing exit
+/// criterion: `ScoringResult::raw_grid` (pre-weight, pre-complexity
+/// size units, see `RawContentSplit`'s own doc) must be able to
+/// reproduce `added_points` by the same `size_units * bucket_weight *
+/// complexity.multiplier` formula `summary.rs`'s module doc describes
+/// -- i.e. the grid really is a faithful "dashboard weight-recompute
+/// cache" and not just a cosmetic breakdown. This fixture is
+/// deliberately complexity-plain (no branch/nested constructs in
+/// either hunk) so every unit's `complexity.multiplier` is exactly
+/// `1.0`, which collapses the formula to `grid_cell_sum *
+/// bucket_weight` -- asserted explicitly below rather than assumed, so
+/// a future complexity-detection change that stops treating this
+/// fixture as plain fails loudly here instead of silently invalidating
+/// the comparison.
+///
+/// Two hunks in one production file exercise two different buckets:
+/// a mixed in-place edit (Step A) and a pure insertion carrying one
+/// comment line, so `raw_grid`'s `comment` cell is also non-zero, not
+/// just `production`.
+#[test]
+fn raw_grid_weighted_by_bucket_reproduces_added_points() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = diff(&[
+        "diff --git a/f.c b/f.c",
+        "--- a/f.c",
+        "+++ b/f.c",
+        "@@ -1,2 +1,2 @@",
+        "-int a = 1;",
+        "+int a = 222222222;",
+        " int b;",
+        "@@ -10,0 +11,3 @@",
+        "+int newvar = 5;",
+        "+// a new helper comment",
+        "+int othervar = 6;",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+    assert!(
+        !summary.result.raw_grid.is_empty(),
+        "fixture must actually populate the grid, not just added_points"
+    );
+    assert!(
+        summary.result.raw_grid.len() >= 2,
+        "fixture must cover more than one bucket to be a meaningful regression test, got {:?}",
+        summary.result.raw_grid.keys().collect::<Vec<_>>()
+    );
+    for ev in &summary.provenance.evidence {
+        assert_eq!(
+            ev.complexity_multiplier, 1.0,
+            "fixture must stay complexity-plain for the formula below to hold bit-for-bit"
+        );
+    }
+
+    let bucket_weight = |bucket: Bucket| match bucket {
+        Bucket::Formatting => weights.buckets.bucket_formatting,
+        Bucket::Low => weights.buckets.bucket_low,
+        Bucket::MediumLow => weights.buckets.bucket_medium_low,
+        Bucket::MediumHigh => weights.buckets.bucket_medium_high,
+        Bucket::High => weights.buckets.bucket_high,
+        Bucket::Move => weights.buckets.bucket_move,
+        Bucket::Copy => weights.buckets.bucket_copy,
+        Bucket::New => weights.buckets.bucket_new,
+    };
+
+    let grid_weighted: f64 = summary
+        .result
+        .raw_grid
+        .iter()
+        .map(|(&bucket, split)| {
+            (split.production + split.test + split.comment + split.doc) * bucket_weight(bucket)
+        })
+        .sum();
+
+    assert!(
+        (grid_weighted - summary.result.added_points).abs() < 1e-9,
+        "grid-reproduced total {grid_weighted} must equal added_points {} (bucket x complexity \
+         formula): raw_grid={:?}",
+        summary.result.added_points,
+        summary.result.raw_grid,
+    );
+
+    // `raw_grid` has no axis for independently-removed (old-origin)
+    // content -- there is no `Bucket::Removed` (see `Bucket`'s own
+    // doc), so `removed_points` stays its own flat scalar, untouched by
+    // this grid-reproduction formula (Option A, see this module's own
+    // "Traceability/comment double-charge" note). This fixture has no
+    // old-side leftovers, so the companion half of the exit criterion
+    // is simply "stays exactly zero, not perturbed by the grid work".
+    assert_eq!(summary.result.removed_points, 0.0);
+}

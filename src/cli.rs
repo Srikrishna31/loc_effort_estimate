@@ -1,5 +1,5 @@
 use clap::Parser;
-#[cfg(feature = "dashboard")]
+#[cfg(any(feature = "dashboard", feature = "elm_codegen"))]
 use clap::Subcommand;
 use std::fmt;
 use std::path::Path;
@@ -100,7 +100,7 @@ pub struct Args {
     /// dashboard HTTP server instead of a one-shot scan+report; see
     /// DASHBOARD_DESIGN.md. With no subcommand, every flag below behaves
     /// exactly as before (the normal report run)
-    #[cfg(feature = "dashboard")]
+    #[cfg(any(feature = "dashboard", feature = "elm_codegen"))]
     #[command(subcommand)]
     pub command: Option<Command>,
 
@@ -329,7 +329,7 @@ pub struct VerbosityArgs {
     pub verbose: bool,
 }
 
-#[cfg(feature = "dashboard")]
+#[cfg(any(feature = "dashboard", feature = "elm_codegen"))]
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Serve the dashboard store over HTTP: `GET /` is the open/WIP
@@ -349,7 +349,18 @@ pub enum Command {
     /// same as a normal run. Set `DASHBOARD_API_TOKEN` to require
     /// `Authorization: Bearer <token>` on `GET /api/prs` only (optional,
     /// unset by default). See DASHBOARD_DESIGN.md §10.
+    #[cfg(feature = "dashboard")]
     Dashboard(DashboardArgs),
+    /// (requires building with `--features elm_codegen`) regenerate
+    /// `frontend/elm/src/Generated/Types.elm` from the Rust wire-format
+    /// structs (`Row`/`WeightedLocBreakdown`/`EffortWeights`) via `elm_rs`,
+    /// then exit -- a manual dev-time step
+    /// (ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 1 task 4), never run as
+    /// part of a normal scan/report/dashboard build. The output is
+    /// committed like the rest of the Phase 0 build output, not
+    /// regenerated at `cargo build` time.
+    #[cfg(feature = "elm_codegen")]
+    GenElmTypes,
 }
 
 #[cfg(feature = "dashboard")]

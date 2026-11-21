@@ -22,7 +22,19 @@ use super::move_detect::UnresolvedSpan;
 /// own doc) was retuned below `bucket_low` after the design doc's original
 /// 0.2 proved to outweigh a trivial edit, contradicting "moved/reused
 /// content is the cheapest kind of change".
+// `elm_codegen` derives below (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1
+// task 4) are dev-only, gated on the `elm_codegen` Cargo feature -- never
+// compiled for a normal scan/report/dashboard build. Unlike `rows.rs`'s
+// `Row`/`WeightedLocBreakdown` (Elm-decode-only, since the dashboard never
+// sends them back), `EffortWeights` and its sub-structs round-trip (the
+// dashboard serves them for Elm-side editing, then deserializes an edited
+// copy back -- see `EffortWeights`'s own doc), so they derive both
+// `ElmEncode` and `ElmDecode`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct BucketWeights {
     pub bucket_formatting: f64,
     pub bucket_low: f64,
@@ -111,6 +123,10 @@ impl BucketWeights {
 
 /// Stage 2 (Phase 5) whole-PR move-detection parameters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct MoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for an approximate-match
     /// candidate pair to be accepted as a move (exact-hash moves are
@@ -179,6 +195,10 @@ impl MoveDetectParams {
 /// `report_settings.yaml`) is this same step's `cli.rs`/`config.rs`
 /// changes -- see those modules' own doc comments.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct CrossPrMoveDetectParams {
     /// Maximum bidirectional `edit_fraction` for a cross-PR approximate
     /// match to be accepted as a move -- the cross-PR analog of
@@ -253,6 +273,10 @@ impl CrossPrMoveDetectParams {
 /// and matching pass never run at all, independent of these defaults --
 /// same opt-in spirit as `cross_pr_move`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct CopyDetectParams {
     /// Token-count width of each shingle fed into MinHash -- the
     /// substrate is the same per-language `tokenize` module `move_detect.rs`
@@ -346,6 +370,10 @@ impl CopyDetectParams {
 /// Stage 3 (Phase 6) complexity multiplier, applied on top of a
 /// `ChangeUnit`'s bucket weight.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct ComplexityWeights {
     pub complexity_plain: f64,
     pub complexity_branch: f64,
@@ -404,6 +432,10 @@ impl ComplexityWeights {
 /// as *relative* split-weights over a block's bucket-weighted points
 /// rather than an absolute per-line score.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct ContentFactors {
     pub factor_production: f64,
     pub factor_test: f64,
@@ -453,6 +485,10 @@ impl ContentFactors {
 
 /// Traceability (Phase 7).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct TraceabilityConfig {
     /// Points awarded per traceability-tag occurrence (e.g. a requirement
     /// ID comment), counted once even if the same tag reappears across a
@@ -499,6 +535,10 @@ impl TraceabilityConfig {
 /// display/editing, and later deserializes an edited copy back -- a
 /// completely separate path from the YAML config loader above.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "elm_codegen",
+    derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
+)]
 pub struct EffortWeights {
     pub buckets: BucketWeights,
     pub move_detect: MoveDetectParams,

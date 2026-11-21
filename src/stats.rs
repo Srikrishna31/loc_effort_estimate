@@ -14,6 +14,7 @@ use std::ops::AddAssign;
 /// so it's pulled out once rather than kept as ten parallel flat fields
 /// on each struct.
 #[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub(crate) struct LineDelta {
     pub(crate) added: i64,
     pub(crate) removed: i64,

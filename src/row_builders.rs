@@ -6,11 +6,11 @@ use crate::pr_state::PrState;
 use crate::rows::{
     ArtifactBucketPoints, BreakdownCounts, ChurnInfo, EffortTotals, FileInfo, LineTotal,
     LocVelocityInfo, ModuleEffortTotals, ModuleInfo, MonthlyTrendInfo, NoveltyBucketPoints,
-    PrIdentity, Row, RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo,
-    WlbRollup,
+    PrIdentity, RawScoringGrid, Row, RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown,
+    WeightedLocInfo, WlbRollup,
 };
 use crate::stats::{PrDetail, Stats};
-use crate::weighted_loc::{Bucket, CategoryTotals, WeightedLocSummary};
+use crate::weighted_loc::{Bucket, CategoryTotals, RawContentSplit, WeightedLocSummary};
 use std::collections::HashMap;
 
 /// This bucket's points from `summary`'s category breakdown, or `0.0`
@@ -18,6 +18,59 @@ use std::collections::HashMap;
 /// `WeightedLocBreakdown`'s "zero-filled, never missing" doc.
 fn category_points(by_category: &HashMap<Bucket, CategoryTotals>, bucket: Bucket) -> f64 {
     by_category.get(&bucket).map_or(0.0, |c| c.points)
+}
+
+/// This bucket's raw content-type split from `summary.result.raw_grid`,
+/// or an all-zero `RawContentSplit` when the bucket had no scored raw
+/// content this PR -- same "zero-filled, never missing" convention
+/// `category_points` above already uses.
+fn raw_split(raw_grid: &HashMap<Bucket, RawContentSplit>, bucket: Bucket) -> RawContentSplit {
+    raw_grid.get(&bucket).copied().unwrap_or_default()
+}
+
+fn raw_scoring_grid(raw_grid: &HashMap<Bucket, RawContentSplit>) -> RawScoringGrid {
+    let formatting = raw_split(raw_grid, Bucket::Formatting);
+    let low = raw_split(raw_grid, Bucket::Low);
+    let medium_low = raw_split(raw_grid, Bucket::MediumLow);
+    let medium_high = raw_split(raw_grid, Bucket::MediumHigh);
+    let high = raw_split(raw_grid, Bucket::High);
+    let move_ = raw_split(raw_grid, Bucket::Move);
+    let copy = raw_split(raw_grid, Bucket::Copy);
+    let new = raw_split(raw_grid, Bucket::New);
+    RawScoringGrid {
+        formatting_production: formatting.production,
+        formatting_test: formatting.test,
+        formatting_comment: formatting.comment,
+        formatting_doc: formatting.doc,
+        low_production: low.production,
+        low_test: low.test,
+        low_comment: low.comment,
+        low_doc: low.doc,
+        medium_low_production: medium_low.production,
+        medium_low_test: medium_low.test,
+        medium_low_comment: medium_low.comment,
+        medium_low_doc: medium_low.doc,
+        medium_high_production: medium_high.production,
+        medium_high_test: medium_high.test,
+        medium_high_comment: medium_high.comment,
+        medium_high_doc: medium_high.doc,
+        high_production: high.production,
+        high_test: high.test,
+        high_comment: high.comment,
+        high_doc: high.doc,
+        move_production: move_.production,
+        move_test: move_.test,
+        move_comment: move_.comment,
+        move_doc: move_.doc,
+        copy_production: copy.production,
+        copy_test: copy.test,
+        copy_comment: copy.comment,
+        copy_doc: copy.doc,
+        new_production: new.production,
+        new_test: new.test,
+        new_comment: new.comment,
+        new_doc: new.doc,
+    }
 }
 
 fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown {
@@ -43,6 +96,7 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
             doc_points: summary.result.by_artifact.doc,
             traceability_points: summary.result.by_artifact.traceability,
         },
+        raw_grid: raw_scoring_grid(&summary.result.raw_grid),
         moved_lines: summary.metadata.moved_lines,
         moved_lines_cross_pr: summary.metadata.moved_lines_cross_pr,
         copied_lines: summary.metadata.copied_lines,

@@ -1,0 +1,191 @@
+//! Dev-only: generates `frontend/elm/src/Generated/Types.elm` from the
+//! Rust wire-format structs via `elm_rs`
+//! (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1 task 4). Invoked
+//! manually via the `gen-elm-types` subcommand (`cargo run --features
+//! elm_codegen -- gen-elm-types`, wrapped by `scripts/gen-elm-types.sh`);
+//! never run as part of a normal scan/report/dashboard build, and never
+//! wired into `build.rs` (unlike `templates/shared/app.js`: the generated
+//! output here is committed like the rest of Phase 0's build output,
+//! regenerated only when one of these Rust types' wire shape changes, not
+//! on every `cargo build`).
+//!
+//! `rows::Row`/`rows::WeightedLocInfo`/`rows::WeightedLocBreakdown` can't
+//! derive `elm_rs`'s traits directly: all three transitively carry a
+//! `#[serde(flatten)]` field, which `elm_rs` 0.2.3 doesn't support (its own
+//! docs list `flatten` under "Planned", not yet implemented).
+//! `Row`/`WeightedLocInfo`/`WeightedLocBreakdown` below are parallel,
+//! flatten-free, codegen-only mirrors of those three (deliberately reusing
+//! the same names -- they live in this module only, never imported
+//! alongside the real `rows::` types, and it keeps the generated Elm code
+//! free of an artificial naming suffix). Every field name/type matches the
+//! real struct's actual JSON wire shape exactly (cross-checked against
+//! `rows.rs`'s struct definitions), so `elm_rs`'s derived decoder reads
+//! the same JSON the production code actually emits. These mirrors still
+//! derive `elm_rs`'s traits -- the decoder body itself is machine-
+//! generated, nothing here hand-writes one (Phase 1 exit criteria:
+//! "no hand-maintained decoder for any `RawScoringGrid`-adjacent type").
+#![allow(dead_code)] // every field below exists only for elm_rs's derive macros to introspect; never constructed on the Rust side.
+
+use anyhow::{Context, Result};
+use elm_rs::{Elm, ElmDecode};
+use std::fs;
+use std::path::PathBuf;
+
+/// Flatten-free mirror of `rows::WeightedLocBreakdown` -- see this
+/// module's doc comment. Grouped in the same order as
+/// `WeightedLocBreakdown`'s own `#[serde(flatten)]` fields (`WlbRollup`,
+/// `NoveltyBucketPoints`, `ArtifactBucketPoints`, `RawScoringGrid`) for
+/// easy side-by-side comparison with `rows.rs`; JSON decoding is keyed by
+/// field name, not position, so this grouping is documentation only.
+#[derive(Elm, ElmDecode)]
+struct WeightedLocBreakdown {
+    // WlbRollup
+    added_points: f64,
+    removed_points: f64,
+    // NoveltyBucketPoints
+    formatting_points: f64,
+    low_points: f64,
+    medium_low_points: f64,
+    medium_high_points: f64,
+    high_points: f64,
+    move_points: f64,
+    copy_points: f64,
+    new_points: f64,
+    // ArtifactBucketPoints
+    production_points: f64,
+    test_points: f64,
+    comment_points: f64,
+    doc_points: f64,
+    traceability_points: f64,
+    // RawScoringGrid
+    formatting_production: f64,
+    formatting_test: f64,
+    formatting_comment: f64,
+    formatting_doc: f64,
+    low_production: f64,
+    low_test: f64,
+    low_comment: f64,
+    low_doc: f64,
+    medium_low_production: f64,
+    medium_low_test: f64,
+    medium_low_comment: f64,
+    medium_low_doc: f64,
+    medium_high_production: f64,
+    medium_high_test: f64,
+    medium_high_comment: f64,
+    medium_high_doc: f64,
+    high_production: f64,
+    high_test: f64,
+    high_comment: f64,
+    high_doc: f64,
+    move_production: f64,
+    move_test: f64,
+    move_comment: f64,
+    move_doc: f64,
+    copy_production: f64,
+    copy_test: f64,
+    copy_comment: f64,
+    copy_doc: f64,
+    new_production: f64,
+    new_test: f64,
+    new_comment: f64,
+    new_doc: f64,
+    // WeightedLocBreakdown's own trailing (non-flattened) fields
+    moved_lines: u64,
+    moved_lines_cross_pr: u64,
+    copied_lines: u64,
+    pr_touched_lines: u64,
+}
+
+/// Mirror of `rows::WeightedLocInfo`, redirecting `breakdown` at
+/// `WeightedLocBreakdown` above; every other field matches
+/// `rows::WeightedLocInfo` exactly.
+#[derive(Elm, ElmDecode)]
+struct WeightedLocInfo {
+    status: String,
+    points_added: Option<f64>,
+    points_removed: Option<f64>,
+    breakdown: Option<WeightedLocBreakdown>,
+}
+
+/// Mirror of `rows::Row`, redirecting `weighted_loc` at
+/// `WeightedLocInfo` above; every other field reuses the real
+/// `rows`/`comments`/`stats` types directly (none of them flatten).
+#[derive(Elm, ElmDecode)]
+struct Row {
+    identity: crate::rows::PrIdentity,
+    counts: crate::rows::RowLineCounts,
+    summary: Option<crate::rows::SummaryTotals>,
+    file: Option<crate::rows::FileInfo>,
+    module: Option<crate::rows::ModuleInfo>,
+    monthly_trend: Option<crate::rows::MonthlyTrendInfo>,
+    loc_velocity: Option<crate::rows::LocVelocityInfo>,
+    churn: Option<crate::rows::ChurnInfo>,
+    weighted_loc: Option<WeightedLocInfo>,
+}
+
+/// Writes `frontend/elm/src/Generated/Types.elm` and returns `Ok(())` on
+/// success -- the `gen-elm-types` subcommand's entire implementation
+/// (`cli::Command::GenElmTypes`, dispatched from `main.rs`).
+pub(crate) fn generate() -> Result<()> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let out_dir = manifest_dir.join("frontend/elm/src/Generated");
+    fs::create_dir_all(&out_dir).context("creating frontend/elm/src/Generated")?;
+    let out_file = out_dir.join("Types.elm");
+
+    let mut target: Vec<u8> = Vec::new();
+    elm_rs::export!("Generated.Types", &mut target, {
+        // `EffortWeights` and its sub-structs round-trip (the dashboard
+        // serves them for Elm-side editing, then deserializes an edited
+        // copy back), so they need both directions.
+        encoders: [
+            crate::weighted_loc::EffortWeights,
+            crate::weighted_loc::BucketWeights,
+            crate::weighted_loc::MoveDetectParams,
+            crate::weighted_loc::CrossPrMoveDetectParams,
+            crate::weighted_loc::CopyDetectParams,
+            crate::weighted_loc::ComplexityWeights,
+            crate::weighted_loc::ContentFactors,
+            crate::weighted_loc::TraceabilityConfig,
+        ],
+        // `Row` and everything under it are Rust -> JSON -> Elm only
+        // (the dashboard never reads a `Row` back from the Elm side), so
+        // decode-only.
+        decoders: [
+            crate::weighted_loc::EffortWeights,
+            crate::weighted_loc::BucketWeights,
+            crate::weighted_loc::MoveDetectParams,
+            crate::weighted_loc::CrossPrMoveDetectParams,
+            crate::weighted_loc::CopyDetectParams,
+            crate::weighted_loc::ComplexityWeights,
+            crate::weighted_loc::ContentFactors,
+            crate::weighted_loc::TraceabilityConfig,
+            crate::rows::RowType,
+            crate::rows::PrIdentity,
+            crate::rows::LineTotal,
+            crate::rows::BreakdownCounts,
+            crate::rows::RowLineCounts,
+            crate::rows::EffortTotals,
+            crate::rows::SummaryTotals,
+            crate::rows::FileInfo,
+            crate::rows::ModuleEffortTotals,
+            crate::rows::ModuleInfo,
+            crate::rows::MonthlyTrendInfo,
+            crate::rows::LocVelocityInfo,
+            crate::rows::ChurnInfo,
+            crate::stats::LineDelta,
+            crate::comments::LineCounts,
+            WeightedLocBreakdown,
+            WeightedLocInfo,
+            Row,
+        ],
+        queries: [],
+        query_fields: [],
+    })
+    .context("elm_rs::export! failed")?;
+
+    let output = String::from_utf8(target).context("elm_rs output wasn't valid UTF-8")?;
+    fs::write(&out_file, output).with_context(|| format!("writing {}", out_file.display()))?;
+    println!("wrote {}", out_file.display());
+    Ok(())
+}

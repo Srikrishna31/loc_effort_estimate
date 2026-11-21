@@ -12,6 +12,7 @@ pub(crate) use styles::CommentStyleTable;
 /// Comment/source/blank added/removed counts, shared by `LineStatsFile`
 /// (one file's counts) and `LineStatsSummary` (the total across files).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct LineCounts {
     pub comment_added: i64,
     pub comment_removed: i64,

@@ -13,6 +13,7 @@ globset = "0.4.20"
 indexmap = { version = "2.14.2", features = ["serde"] }
 reqwest = { version = "0.13.5", features = ["blocking", "json", "query"] }
 regex = "1.11.3"
+elm_rs = { version = "=0.2.3", features = ["serde"], optional = true }
 rust_xlsxwriter = "0.101.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -48,3 +49,8 @@ dbg_macro = "warn"
 # DASHBOARD_DESIGN.md §5); the plain CLI build stays free of an async
 # runtime dependency unless this feature is enabled.
 dashboard = ["dep:sqlx", "dep:tokio", "dep:axum"]
+# Dev-only: generates frontend/elm/src/Generated/Types.elm from the Rust
+# wire-format structs (`src/elm_codegen.rs`) via the `gen-elm-types`
+# subcommand. Never enabled for a normal scan/report/dashboard build --
+# see ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 1 task 4.
+elm_codegen = ["dep:elm_rs"]

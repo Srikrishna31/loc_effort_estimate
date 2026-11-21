@@ -2,7 +2,15 @@ use crate::comments::LineCounts as LineStatsCounts;
 use crate::stats::LineDelta;
 use serde::Serialize;
 
+// `elm_codegen` derives below (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1
+// task 4) are dev-only, gated on the `elm_codegen` Cargo feature -- never
+// compiled for a normal scan/report/dashboard build. `Row`/`WeightedLocInfo`/
+// `WeightedLocBreakdown` are deliberately excluded: their `#[serde(flatten)]`
+// fields aren't supported by `elm_rs`, so `src/elm_codegen.rs` mirrors them by
+// hand with a parallel, flatten-free struct instead (every other type here
+// reuses the production struct directly).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 #[serde(rename_all = "lowercase")]
 pub enum RowType {
     Pr,
@@ -80,6 +88,7 @@ pub enum RowType {
 /// from the rest of `Row` since it never overlaps with `counts`/`summary`/
 /// the per-row-type payload groups below.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct PrIdentity {
     pub row_type: RowType,
     pub user: String,
@@ -106,6 +115,7 @@ pub struct PrIdentity {
 /// diff volume regardless of direction) -- computed once via `new` rather
 /// than at every call site.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct LineTotal {
     pub added: i64,
     pub removed: i64,
@@ -132,6 +142,7 @@ impl LineTotal {
 /// `MonthlyTrend`/`LocVelocity`/`ChurnFile` rows, where it's never
 /// computed.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct BreakdownCounts {
     pub new: LineDelta,
     pub modified: LineDelta,
@@ -144,6 +155,7 @@ pub struct BreakdownCounts {
 /// `breakdown` and `line_stats` are `None` wherever they're not computed
 /// (see each field's own doc above/in `comments::LineCounts`).
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct RowLineCounts {
     pub total: LineTotal,
     pub breakdown: Option<BreakdownCounts>,
@@ -156,6 +168,7 @@ pub struct RowLineCounts {
 /// One effort bucket's PR count plus its line totals -- `SummaryTotals`'s
 /// `delivered`/`closed` are both this shape.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct EffortTotals {
     pub prs: u64,
     pub lines: LineTotal,
@@ -168,6 +181,7 @@ pub struct EffortTotals {
 /// sum to `counts.total`/`identity.prs`. `None` on every other row type
 /// (see `PrIdentity::pr_state` there instead).
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct SummaryTotals {
     pub delivered: EffortTotals,
     pub closed: EffortTotals,
@@ -176,6 +190,7 @@ pub struct SummaryTotals {
 /// A changed file's path/status -- set on `File`/`OpenFile`/`ChurnFile`
 /// rows (see `RowType`), `None` on every other row type.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct FileInfo {
     pub path: String,
     pub status: String,
@@ -185,6 +200,7 @@ pub struct FileInfo {
 /// `ModuleInfo`'s `delivered`/`closed` are both this shape, mirroring
 /// `EffortTotals` plus the per-module file count.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct ModuleEffortTotals {
     pub prs: u64,
     pub file_count: u64,
@@ -205,6 +221,7 @@ pub struct ModuleEffortTotals {
 /// than silently vanishing) without reading as "0 activity" the same way
 /// a real but genuinely-idle module would.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct ModuleInfo {
     pub module: String,
     pub prs: u64,
@@ -224,6 +241,7 @@ pub struct ModuleInfo {
 /// `monthly_stats` module docs). `merged_prs` counts PRs merged this
 /// month (`merged_on`, state == merged).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct MonthlyTrendInfo {
     pub month: String,
     pub opened_prs: u64,
@@ -242,6 +260,7 @@ pub struct MonthlyTrendInfo {
 /// -- same "opened" rule `monthly_stats` uses), `prs_merged` counts only
 /// the ones this user got merged in this bucket (by `merged_on`).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct LocVelocityInfo {
     pub bucket: String,
     pub lines_added: i64,
@@ -262,6 +281,7 @@ pub struct LocVelocityInfo {
 /// (never `None`/skipped there -- explicit user instruction); `None` only
 /// when `pre_pr_lines` itself is `None` (fetch failure).
 #[derive(Debug, Clone, Copy, Default, Serialize)]
+#[cfg_attr(feature = "elm_codegen", derive(elm_rs::Elm, elm_rs::ElmDecode))]
 pub struct ChurnInfo {
     pub pre_pr_lines: Option<i64>,
     pub churn_pct: Option<f64>,
@@ -388,6 +408,8 @@ pub struct WeightedLocBreakdown {
     pub novelty: NoveltyBucketPoints,
     #[serde(flatten)]
     pub artifact: ArtifactBucketPoints,
+    #[serde(flatten)]
+    pub raw_grid: RawScoringGrid,
     /// Raw (unweighted) move-magnitude figures, independent of
     /// `move_points`'s `bucket_move`/complexity weighting -- see
     /// `weighted_loc::types::WeightedLocSummary`'s `moved_lines`/
@@ -411,6 +433,58 @@ pub struct WeightedLocBreakdown {
     /// this run.
     pub copied_lines: u64,
     pub pr_touched_lines: u64,
+}
+
+/// The raw (unweighted) bucket x content-type joint breakdown behind
+/// `novelty`/`artifact` above -- a flattened, publicly-serializable
+/// mirror of `weighted_loc::ScoringResult::raw_grid`'s `HashMap<Bucket,
+/// RawContentSplit>` (that map is crate-private; `Row` itself is
+/// serialized straight to JSON/CSV/XLSX). One field per (bucket,
+/// content-type) cell, in size-units (not points): a bucket with no
+/// scored content of that type this PR is `0.0`, never missing -- same
+/// "zero-filled, never missing" convention `NoveltyBucketPoints`/
+/// `ArtifactBucketPoints` already use, and for the same reason (a fixed
+/// column set every row shares, required for CSV/XLSX). Field names
+/// mirror `NoveltyBucketPoints`'s own bucket-name prefixes
+/// (`formatting_`/`low_`/`medium_low_`/`medium_high_`/`high_`/`move_`/
+/// `copy_`/`new_`) so the two breakdowns read as companions.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct RawScoringGrid {
+    pub formatting_production: f64,
+    pub formatting_test: f64,
+    pub formatting_comment: f64,
+    pub formatting_doc: f64,
+    pub low_production: f64,
+    pub low_test: f64,
+    pub low_comment: f64,
+    pub low_doc: f64,
+    pub medium_low_production: f64,
+    pub medium_low_test: f64,
+    pub medium_low_comment: f64,
+    pub medium_low_doc: f64,
+    pub medium_high_production: f64,
+    pub medium_high_test: f64,
+    pub medium_high_comment: f64,
+    pub medium_high_doc: f64,
+    pub high_production: f64,
+    pub high_test: f64,
+    pub high_comment: f64,
+    pub high_doc: f64,
+    pub move_production: f64,
+    pub move_test: f64,
+    pub move_comment: f64,
+    pub move_doc: f64,
+    /// Always `0.0` when `--copy-detect` was not passed for this run,
+    /// same zero-default-behavior-change convention as
+    /// `NoveltyBucketPoints::copy_points`.
+    pub copy_production: f64,
+    pub copy_test: f64,
+    pub copy_comment: f64,
+    pub copy_doc: f64,
+    pub new_production: f64,
+    pub new_test: f64,
+    pub new_comment: f64,
+    pub new_doc: f64,
 }
 
 impl WeightedLocBreakdown {

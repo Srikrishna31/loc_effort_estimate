@@ -8,6 +8,8 @@ mod config;
 #[cfg(feature = "dashboard")]
 mod dashboard;
 mod dateutil;
+#[cfg(feature = "elm_codegen")]
+mod elm_codegen;
 mod emit;
 mod fetch;
 mod filters;
@@ -68,6 +70,11 @@ fn run() -> Result<()> {
     #[cfg(feature = "dashboard")]
     if let Some(cli::Command::Dashboard(dashboard_args)) = &args.command {
         return run_dashboard_server(dashboard_args);
+    }
+
+    #[cfg(feature = "elm_codegen")]
+    if let Some(cli::Command::GenElmTypes) = &args.command {
+        return elm_codegen::generate();
     }
 
     let fmt = match cli::resolve_output_format(args.output.outfile.as_deref()) {

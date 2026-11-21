@@ -89,16 +89,20 @@ pub(crate) use copy_detect::RepoTreeIndex;
 pub(crate) use copy_detect::FileFingerprint;
 pub(crate) use copy_detect::run_copy_detect;
 pub use types::{EffortWeights, EffortWeightsOverride};
-// `BucketWeights`/`ComplexityWeights` are only named from outside this
-// module by tests (constructing a partial-override `EffortWeights`
-// literal); gate the re-export accordingly so a non-test build doesn't
-// warn about them as unused. `MoveDetectParams` moved out of this gate
-// in the cross-PR move detection work (`CROSS_PR_MOVE_DETECTION_PLAN.md`
-// step 3): `cross_pr_move.rs` now constructs one directly in production
-// code (not just tests), to fold `CrossPrMoveDetectParams`'s cross-PR
-// knobs into a throwaway `EffortWeights` clone for `detect_moves`.
-#[cfg(test)]
-pub use types::{BucketWeights, ComplexityWeights};
+// `BucketWeights`/`ComplexityWeights`/`ContentFactors`/`TraceabilityConfig`
+// are only named from outside this module by tests (constructing a
+// partial-override `EffortWeights` literal) and by `elm_codegen::generate`
+// (listing every `EffortWeights` sub-struct explicitly in the `elm_rs`
+// export macro, since it doesn't yet auto-include a listed type's own
+// field-type dependencies); gate the re-export accordingly so a plain
+// build doesn't warn about them as unused. `MoveDetectParams` moved out
+// of this gate in the cross-PR move detection work
+// (`CROSS_PR_MOVE_DETECTION_PLAN.md` step 3): `cross_pr_move.rs` now
+// constructs one directly in production code (not just tests), to fold
+// `CrossPrMoveDetectParams`'s cross-PR knobs into a throwaway
+// `EffortWeights` clone for `detect_moves`.
+#[cfg(any(test, feature = "elm_codegen"))]
+pub use types::{BucketWeights, ComplexityWeights, ContentFactors, TraceabilityConfig};
 
 /// Bundled scan-time extras `--weighted-loc` needs beyond what `scan.rs`
 /// already threads through every repo scan (`comment_styles`,

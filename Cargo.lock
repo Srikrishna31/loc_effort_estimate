@@ -283,6 +283,7 @@ dependencies = [
  "chrono",
  "clap",
  "csv",
+ "elm_rs",
  "globset",
  "indexmap",
  "mockito",
@@ -706,6 +707,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "elm_rs"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df8fe591d505f32055ae43c610e0e5491d42d57755998e7420c7f06edb201373"
+dependencies = [
+ "elm_rs_derive",
+]
+
+[[package]]
+name = "elm_rs_derive"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73ab0285635ea7c491a7009ef8d85425f7b29b7b71f09da0444944ed912ad07b"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

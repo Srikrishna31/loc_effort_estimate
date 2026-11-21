@@ -7,8 +7,8 @@
 use crate::comments::LineCounts;
 use crate::rows::{
     ArtifactBucketPoints, BreakdownCounts, ChurnInfo, EffortTotals, FileInfo, LineTotal,
-    LocVelocityInfo, MonthlyTrendInfo, NoveltyBucketPoints, PrIdentity, Row, RowLineCounts,
-    RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
+    LocVelocityInfo, MonthlyTrendInfo, NoveltyBucketPoints, PrIdentity, RawScoringGrid, Row,
+    RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
 };
 use crate::stats::LineDelta;
 
@@ -575,6 +575,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                         doc_points: 0.1,
                         traceability_points: 0.1,
                     },
+                    raw_grid: RawScoringGrid::default(),
                     moved_lines: 8,
                     moved_lines_cross_pr: 0,
                     copied_lines: 0,
@@ -641,6 +642,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                         doc_points: 0.05,
                         traceability_points: 0.05,
                     },
+                    raw_grid: RawScoringGrid::default(),
                     moved_lines: 2,
                     moved_lines_cross_pr: 0,
                     copied_lines: 0,

@@ -1,45 +1,75 @@
-module Main exposing (main)
+module Main exposing (AppModel, Msg, init, main, view)
 
-{-| Phase 0 toolchain proof: a trivial `Browser.sandbox` app with no model
-of its own real-world use yet. Exists only to prove `elm make` and the
-`scripts/build-elm-assets.sh` pipeline work end to end; replaced by real
-view modules starting in Phase 3 (see ELM\_FRONTEND\_IMPLEMENTATION\_PLAN.md).
+{-| Phase 3's real entry point (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`),
+replacing Phase 0's toolchain-proof `Browser.sandbox` click counter.
+
+Flags are the same flat JSON array of `Row` that `--format json` emits
+(`Decode.decodeRows`'s own doc comment), handed in by whatever HTML page
+mounts `templates/shared/app.js` (see `webtemplates.rs`'s `ElmAppMount`).
+`Browser.element` (not `sandbox`) because the Monthly Trends chart has its
+own interaction state (`MonthlyTrends.State`/hover tracking) that a `Msg`
+must flow through -- a plain sandbox has no `Cmd`/subscriptions, but it
+still has `update`, which is all a chart hover needs; no HTTP or ports are
+involved anywhere in this app yet.
+
 -}
 
 import Browser
-import Html exposing (Html, button, div, text)
-import Html.Events exposing (onClick)
+import Decode
+import Html exposing (Html, div)
+import Model exposing (Model(..))
+import MonthlyTrends
 
 
-main : Program () Model Msg
+main : Program String AppModel Msg
 main =
-    Browser.sandbox { init = init, update = update, view = view }
+    Browser.element
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
 
 
-type alias Model =
-    { clicks : Int }
+type alias AppModel =
+    { report : Model
+    , trend : MonthlyTrends.State
+    }
 
 
-init : Model
-init =
-    { clicks = 0 }
+init : String -> ( AppModel, Cmd Msg )
+init rowsJson =
+    ( { report = Decode.modelFromRowsJson rowsJson
+      , trend = MonthlyTrends.init
+      }
+    , Cmd.none
+    )
 
 
 type Msg
-    = Clicked
+    = TrendMsg MonthlyTrends.Msg
 
 
-update : Msg -> Model -> Model
+update : Msg -> AppModel -> ( AppModel, Cmd Msg )
 update msg model =
     case msg of
-        Clicked ->
-            { model | clicks = model.clicks + 1 }
+        TrendMsg trendMsg ->
+            ( { model | trend = MonthlyTrends.update trendMsg model.trend }, Cmd.none )
 
 
-view : Model -> Html Msg
+{-| `Model.view` renders the `DecodeError`/row-count fallback in both
+branches (dropping `ReviewConfig.elm`'s "unused until Phase 3 wires a real
+section into it" exemption); the `Loaded` branch additionally mounts the
+real Monthly Trends chart underneath it.
+-}
+view : AppModel -> Html Msg
 view model =
-    div []
-        [ text "Elm toolchain OK."
-        , button [ onClick Clicked ] [ text "Click me" ]
-        , text (" (" ++ String.fromInt model.clicks ++ ")")
-        ]
+    case model.report of
+        Loaded rows ->
+            div []
+                [ Model.view model.report
+                , Html.map TrendMsg (MonthlyTrends.view model.trend rows)
+                ]
+
+        DecodeError _ ->
+            Model.view model.report

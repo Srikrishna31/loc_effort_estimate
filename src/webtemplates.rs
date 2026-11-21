@@ -71,6 +71,29 @@ pub(crate) struct ThemeToggleScript;
 #[template(path = "shared/table_controls_script.js", escape = "none")]
 pub(crate) struct TableControlsScript;
 
+/// The compiled `frontend/elm/src/Main.elm` output (see
+/// `scripts/build-elm-assets.sh`/`build.rs`), checked in the same way
+/// `templates/shared/app.js` plays as a build artifact boundary -- this
+/// struct just wraps it in `<script>` tags like every other shared script
+/// here. `elm make --optimize` attaches `Elm.Main` to the global scope, so
+/// nothing in Rust ever calls into it directly; `ElmMountScript` (below) is
+/// what actually invokes `Elm.Main.init`.
+#[derive(Template)]
+#[template(path = "shared/app.js", escape = "none")]
+pub(crate) struct ElmAppScript;
+
+/// Finds the Monthly Trends chart's mount point (`#monthly-trends-chart-root`)
+/// and its JSON flags payload (`#monthly-trends-chart-data`, a
+/// `<script type="application/json">` holding the same flat `Row` array
+/// `--format json` emits -- see `emit::html::render_elm_monthly_trends_mount`)
+/// and boots `Elm.Main` into it. A no-op if either element is absent (charts
+/// disabled, or no monthly trend data to show) or if `Elm.Main` itself never
+/// loaded, rather than throwing -- this script always runs, regardless of
+/// whether `ElmAppScript` actually had anything to mount.
+#[derive(Template)]
+#[template(path = "shared/elm_mount.js", escape = "none")]
+pub(crate) struct ElmMountScript;
+
 impl HeadTemplate<'_> {
     // Guaranteed Ok: the template has no fallible filters, just plain
     // `{{ title }}`/`{{ theme_script }}` substitutions of already-owned
@@ -116,6 +139,28 @@ impl TableControlsScript {
         format!(
             "<script>\n{}</script>\n",
             TableControlsScript.render().expect("static template")
+        )
+    }
+}
+
+impl ElmAppScript {
+    // Guaranteed Ok: no template variables/filters at all, pure static JS.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn render_static() -> String {
+        format!(
+            "<script>\n{}</script>\n",
+            ElmAppScript.render().expect("static template")
+        )
+    }
+}
+
+impl ElmMountScript {
+    // Guaranteed Ok: no template variables/filters at all, pure static JS.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn render_static() -> String {
+        format!(
+            "<script>\n{}</script>\n",
+            ElmMountScript.render().expect("static template")
         )
     }
 }
@@ -168,6 +213,24 @@ mod tests {
         assert!(js.starts_with("<script>\n"));
         assert!(js.contains("querySelectorAll('table.data-table')"));
         assert!(js.contains("recomputeGrandTotals"));
+        assert!(js.trim_end().ends_with("</script>"));
+    }
+
+    #[test]
+    fn elm_app_script_renders() {
+        let js = ElmAppScript::render_static();
+        assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("Elm"));
+        assert!(js.trim_end().ends_with("</script>"));
+    }
+
+    #[test]
+    fn elm_mount_script_renders() {
+        let js = ElmMountScript::render_static();
+        assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("monthly-trends-chart-root"));
+        assert!(js.contains("monthly-trends-chart-data"));
+        assert!(js.contains("Elm.Main.init"));
         assert!(js.trim_end().ends_with("</script>"));
     }
 }

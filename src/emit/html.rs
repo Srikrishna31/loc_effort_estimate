@@ -485,28 +485,42 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     }
 
     if !month_rows.is_empty() {
-        let categories: Vec<String> = month_rows.iter().map(|(m, _, _)| m.clone()).collect();
-        out.push_str(&svg_bar_chart(
-            "Opened vs Merged PRs by Month",
-            &categories,
-            &[
-                (
-                    "Opened PRs",
-                    month_rows.iter().map(|(_, o, _)| *o as f64).collect(),
-                ),
-                (
-                    "Merged PRs",
-                    month_rows.iter().map(|(_, _, m)| *m as f64).collect(),
-                ),
-            ],
-            false,
-            "PR Count",
-            0,
-        ));
+        out.push_str(&render_elm_monthly_trends_mount(rows));
     }
 
     out.push_str("</div>\n");
     out
+}
+
+/// Replaces `svg_bar_chart("Opened vs Merged PRs by Month", ...)` with an
+/// empty mount point plus its JSON flags payload: `Main.elm`
+/// (`frontend/elm/src/MonthlyTrends.elm`) renders the actual chart client-side
+/// via `terezka/elm-charts`, once `webtemplates::ElmAppScript`/`ElmMountScript`
+/// (pushed once near the end of the document, see `render_html`) boot
+/// `Elm.Main` into `#monthly-trends-chart-root` -- this is the Phase 3
+/// vertical slice's one elm-rendered chart; every other tile in this gallery
+/// is still the hand-rolled `charts_svg.rs` SVG.
+///
+/// The flags payload is the *whole* `rows` slice, not just the monthly trend
+/// rows -- the same flat JSON array `--format json` emits and
+/// `Decode.decodeRows` expects (`Main.elm`'s own doc comment) -- serialized
+/// once per document even though only one chart consumes it yet, so later
+/// phases adding more elm-rendered sections to the same mount don't need a
+/// second flags payload.
+///
+/// `</script` is escaped to `<\/script` (a no-op to the JSON parser: `\/`
+/// decodes to `/`) so no row's title/user/repo text can prematurely close
+/// the `<script type="application/json">` tag this is embedded in.
+fn render_elm_monthly_trends_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    // A plain server-rendered title, same text as the SVG chart it replaces
+    // (`svg_bar_chart`'s own `<text>` title) -- elm-charts has no built-in
+    // chart-title element, and duplicating that concern into `MonthlyTrends.elm`
+    // isn't worth it when one `<h4>` here does the same job.
+    format!(
+        "<h4 class=\"chart-title\">Opened vs Merged PRs by Month</h4>\n<div id=\"monthly-trends-chart-root\"></div>\n<script type=\"application/json\" id=\"monthly-trends-chart-data\">{json}</script>\n"
+    )
 }
 
 /// The LOC Velocity section's own chart gallery (see `render_loc_velocity_html`,
@@ -1454,8 +1468,25 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc.push_str(&body_with_ids);
     doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
     doc.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
+    // Only pulled in when there's actually a `#monthly-trends-chart-root` to
+    // mount into (`render_elm_monthly_trends_mount`'s own `charts &&` gate,
+    // mirrored here) -- otherwise this ~100KB compiled Elm bundle would bloat
+    // every HTML report even when it has nothing to render.
+    if charts && has_monthly_trend_rows(rows) {
+        doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
+        doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
+    }
     doc.push_str("</body>\n</html>\n");
     doc
+}
+
+/// Whether `render_delivered_charts_html` has any month to chart at all
+/// (same `m != "TOTAL"` filter as its own `month_rows`) -- `render_html`
+/// uses this to decide whether the Elm app bundle is worth loading.
+fn has_monthly_trend_rows(rows: &[Row]) -> bool {
+    monthly_trend_rows(rows)
+        .iter()
+        .any(|(m, _, _)| m != "TOTAL")
 }
 
 #[cfg(test)]

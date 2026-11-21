@@ -2,6 +2,7 @@ module Model exposing
     ( BucketWeights
     , EffortWeights
     , Model(..)
+    , MonthlyTrendInfo
     , RawScoringGrid
     , Row
     , WeightedLocBreakdown
@@ -46,6 +47,14 @@ type alias EffortWeights =
 
 type alias BucketWeights =
     GT.BucketWeights
+
+
+{-| Present only on `RowType.MonthlyTrend` rows (`Row.monthlyTrend` is
+`Nothing` everywhere else) -- see `MonthlyTrends.elm`, the first section
+module to consume it.
+-}
+type alias MonthlyTrendInfo =
+    GT.MonthlyTrendInfo
 
 
 {-| One (bucket, content-type) cell per field, in size-units -- mirrors

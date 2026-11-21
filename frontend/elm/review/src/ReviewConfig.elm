@@ -63,13 +63,7 @@ config =
     , NoUnused.CustomTypeConstructors.rule []
     , NoUnused.CustomTypeConstructorArgs.rule
     , NoUnused.Dependencies.rule
-
-    -- `Model.view` (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 2 task 4):
-    -- deliberately unused until Phase 3 wires a real section into it --
-    -- exists now only so `DecodeError` has somewhere to render. Drop this
-    -- exemption once Phase 3 calls it from `Main.elm`.
     , NoUnused.Exports.rule
-        |> Rule.ignoreErrorsForFiles [ "src/Model.elm" ]
     , NoUnused.Parameters.rule
     , NoUnused.Patterns.rule
     , NoUnused.Variables.rule

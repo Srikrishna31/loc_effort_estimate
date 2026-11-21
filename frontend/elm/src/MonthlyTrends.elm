@@ -1,0 +1,119 @@
+module MonthlyTrends exposing (Msg, Point, State, init, points, update, view)
+
+{-| "Opened vs Merged PRs by Month" -- the Phase 3 vertical slice
+(`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): an interactive `terezka/elm-charts`
+replacement for `src/emit/charts_svg.rs`'s `svg_bar_chart` rendering of the
+same data (see `render_delivered_charts_html`'s eighth tile). Chosen over
+hand-rolled inline SVG specifically for real hover tooltips/events now, and
+headroom to add more chart features later without touching `charts_svg.rs`
+at all (per-session steering decision -- see chat history).
+
+No dependency on anything section-specific beyond `Model.Row`, same
+"pure data in, data out" shape as `Score.elm`, except this module also owns
+its own small interaction `State`/`Msg` (hover tracking), since a chart
+-- unlike a plain number -- has interaction state `Main.elm` must thread
+through `update`.
+
+-}
+
+import Chart as C
+import Chart.Attributes as CA
+import Chart.Events as CE
+import Chart.Item as CI
+import Html exposing (Html)
+import Model exposing (MonthlyTrendInfo, Row)
+
+
+{-| One month's opened/merged PR counts, `Float`-valued (elm-charts' `C.bar`
+accessors need `Float`, not `Int`) -- otherwise a direct copy of
+`Generated.Types.MonthlyTrendInfo`/Rust's `rows::MonthlyTrendInfo`.
+-}
+type alias Point =
+    { month : String
+    , opened : Float
+    , merged : Float
+    }
+
+
+toPoint : MonthlyTrendInfo -> Point
+toPoint info =
+    { month = info.month
+    , opened = toFloat info.openedPrs
+    , merged = toFloat info.mergedPrs
+    }
+
+
+{-| Extracts every row's `MonthlyTrendInfo` (present only on
+`RowType.MonthlyTrend` rows -- every other row's `monthlyTrend` field is
+`Nothing`), excluding the trailing `"TOTAL"` row: mirrors
+`src/emit/shared.rs`'s `monthly_trend_rows` output being filtered to
+`m != "TOTAL"` before either renderer charts it (see
+`render_delivered_charts_html`'s `month_rows`).
+-}
+points : List Row -> List Point
+points rows =
+    rows
+        |> List.filterMap .monthlyTrend
+        |> List.filter (\info -> info.month /= "TOTAL")
+        |> List.map toPoint
+
+
+{-| Which bar(s) the cursor is nearest to right now, or none -- drives the
+hover tooltip (`Chart.Events`/`Chart.Item`); empty renders no tooltip at all.
+-}
+type alias State =
+    { hovering : List (CI.One Point CI.Bar) }
+
+
+init : State
+init =
+    { hovering = [] }
+
+
+type Msg
+    = OnHover (List (CI.One Point CI.Bar))
+
+
+update : Msg -> State -> State
+update msg state =
+    case msg of
+        OnHover hovering ->
+            { state | hovering = hovering }
+
+
+{-| Renders nothing when there's no monthly trend data at all, matching the
+Rust renderer's own `month_rows.is_empty()` gate (`render_delivered_charts_html`
+folds this chart in only when it has something to draw).
+-}
+view : State -> List Row -> Html Msg
+view state rows =
+    let
+        data : List Point
+        data =
+            points rows
+    in
+    if List.isEmpty data then
+        Html.text ""
+
+    else
+        C.chart
+            [ CA.height 300
+            , CA.width 640
+            , CE.onMouseMove OnHover (CE.getNearest CI.bars)
+            , CE.onMouseLeave (OnHover [])
+            ]
+            [ C.xLabels []
+            , C.yLabels []
+            , C.bars []
+                [ C.bar .opened [ CA.color "#4472C4" ] |> C.named "Opened PRs"
+                , C.bar .merged [ CA.color "#ED7D31" ] |> C.named "Merged PRs"
+                ]
+                data
+            , C.binLabels .month [ CA.moveDown 20 ]
+            , C.legendsAt .max
+                .max
+                [ CA.column, CA.alignRight, CA.moveRight 20 ]
+                [ CA.width 20 ]
+            , C.each state.hovering <|
+                \_ item -> [ C.tooltip item [] [] [] ]
+            ]

@@ -225,8 +225,9 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
 fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
     // No separate "Monthly Trends" heading/section and no separate
     // legend -- the chart is just another tile in the same "Charts"
-    // gallery as the Delivered charts, and its own inline per-series
-    // legend (drawn by svg_bar_chart) is all a reader needs.
+    // gallery as the Delivered charts, and its own per-series legend
+    // (drawn client-side by elm-charts, see `render_elm_monthly_trends_mount`)
+    // is all a reader needs.
     use super::super::test_fixtures::sample_monthly_trend_rows;
     let mut rows = sample_rows();
     rows.extend(sample_monthly_trend_rows());
@@ -246,6 +247,36 @@ fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
     // (Module Summary is absent here, same baseline as
     // `html_has_three_tables_with_expected_content`'s count of 2).
     assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
+}
+
+#[test]
+fn html_embeds_monthly_trend_rows_as_json_flags_for_elm() {
+    // Phase 3 exit criterion: assert on the *decoded JSON payload*
+    // Elm actually consumes (row counts, month labels), not an HTML
+    // string -- the chart's own pixels are Elm's responsibility
+    // (`MonthlyTrendsTest.elm`), this only guards the Rust->JSON
+    // handoff `Decode.decodeRows` relies on.
+    use super::super::test_fixtures::sample_monthly_trend_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_monthly_trend_rows());
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"monthly-trends-chart-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    let trend_rows: Vec<&serde_json::Value> = payload
+        .iter()
+        .filter(|row| row["identity"]["row_type"] == "monthly_trend")
+        .collect();
+    assert_eq!(trend_rows.len(), 2);
+    assert_eq!(trend_rows[0]["monthly_trend"]["month"], "2026-08");
+    assert_eq!(trend_rows[0]["monthly_trend"]["opened_prs"], 3);
+    assert_eq!(trend_rows[0]["monthly_trend"]["merged_prs"], 2);
+    assert_eq!(trend_rows[1]["monthly_trend"]["month"], "2026-09");
+    assert_eq!(trend_rows[1]["monthly_trend"]["opened_prs"], 0);
 }
 
 #[test]

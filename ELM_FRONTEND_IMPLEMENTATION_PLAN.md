@@ -7,8 +7,9 @@ rationale or its Q&A, only how to build it). Grounded against the actual
 repository as it stands today (file/line anchors below were re-read
 during the discussion this plan follows, not assumed).
 
-Status: **Phases 0–2 done** (toolchain, shared JSON contract, Elm core
-types/decoders/Tier-1 score replay + parity test); Phase 3 onward not yet
+Status: **Phases 0–3 done** (toolchain, shared JSON contract, Elm core
+types/decoders/Tier-1 score replay + parity test, Monthly Trends chart
+rendered end-to-end via `terezka/elm-charts`); Phase 4 onward not yet
 started. See the `Status` line under each phase heading below for the
 per-phase detail.
 
@@ -237,6 +238,24 @@ Exit criteria:
 ---
 
 ## Phase 3 — Proof-of-concept section: Monthly Trends, end to end
+
+**Status: ✅ Done.** Chart library choice revised during implementation:
+renders via `terezka/elm-charts` 5.0.0 (`frontend/elm/src/MonthlyTrends.elm`)
+rather than a hand-rolled `View/Charts.elm` SVG, for interactivity/
+extensibility. `Main.elm` is the real entry point (decodes JSON flags,
+mounts `MonthlyTrends.view`); `src/emit/html.rs`'s
+`render_elm_monthly_trends_mount` emits the mount div + JSON flags script,
+gated on `charts && has_monthly_trend_rows` so reports with no Monthly
+Trends data don't pay for the ~400KB Elm bundle. All four exit criteria
+met: visual parity confirmed via headless-Chrome DOM dump (real
+`elm-charts__container`/bars/axis/legend rendered from sample data); the
+page is still fully self-contained (`app.js` inlined via `ElmAppScript`,
+no external file reference); the full `cargo test --features dashboard`
+suite (602 tests) passes unmodified for every other section; and
+`html_embeds_monthly_trend_rows_as_json_flags_for_elm` asserts on the
+decoded JSON payload (row counts, month labels) rather than an HTML
+string, the first instance of the test-style shift from `ELM_FRONTEND_PLAN.md`
+§2.
 
 Why this section first: already chart-only (no table rows to migrate
 alongside it), already converted to a chart-only layout in an earlier

@@ -243,17 +243,28 @@ fn render_toc_html(toc: &[(String, String)]) -> String {
 /// Unlike every other Elm mount in this file, this one is emitted
 /// *outside* `render_html`'s own `out`/`body_with_ids` (see that
 /// function's call site) -- same "page chrome, not section content" spot
-/// `render_toc_html`/`ThemeToggleButton` occupy -- so it's deliberately
-/// left out of `has_elm_table_mount`'s own `body_with_ids` scan: that
-/// check would never see this div anyway, and the Elm bundle it gates is
-/// already guaranteed to load regardless, since the Delivered (Merged)
-/// Summary section's own mount above is unconditional.
+/// `render_toc_html`/`render_elm_theme_toggle_mount` occupy -- so it's
+/// deliberately left out of `has_elm_table_mount`'s own `body_with_ids`
+/// scan: that check would never see this div anyway, and the Elm bundle
+/// it gates is already guaranteed to load regardless, since the
+/// Delivered (Merged) Summary section's own mount above is unconditional.
 fn render_kpi_stats_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
     if summary.len() < 2 {
         return String::new();
     }
     render_elm_kpi_strip_mount()
+}
+
+/// Empty mount point for `ThemeToggle.elm`, the CLI-only Elm port of
+/// `webtemplates::ThemeToggleButton`/`ThemeToggleScript` -- the dashboard
+/// (`src/dashboard/server.rs`, out of scope for this rewrite) keeps using
+/// those two unchanged. Unconditional, same spot right after `<h1>` the
+/// static button used to occupy; see `render_kpi_stats_html`'s own doc
+/// comment for why this being outside `body_with_ids` doesn't affect the
+/// Elm bundle gate.
+fn render_elm_theme_toggle_mount() -> String {
+    "<div id=\"theme-toggle-root\"></div>\n".to_string()
 }
 
 /// Empty mount point for `KpiStrip.elm` -- see `render_kpi_stats_html`.
@@ -877,12 +888,11 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
         "LOC Report",
     ));
     doc.push_str("<body>\n<h1>LOC Report</h1>\n");
-    doc.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
+    doc.push_str(&render_elm_theme_toggle_mount());
     doc.push_str(&render_kpi_stats_html(rows));
     doc.push_str(&render_toc_html(&toc));
     doc.push_str(&body_with_ids);
     doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
-    doc.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
     // Only pulled in when the body actually contains one of the known
     // elm-rendered mount points -- otherwise this ~100KB compiled Elm
     // bundle would bloat every HTML report even when it has nothing to

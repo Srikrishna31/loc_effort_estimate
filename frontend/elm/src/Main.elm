@@ -1,4 +1,4 @@
-module Main exposing (AppModel, Flags, Msg, Section, init, main, view)
+port module Main exposing (AppModel, Flags, Msg, Section, init, main, view)
 
 {-| Phase 3's real entry point (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`),
 replacing Phase 0's toolchain-proof `Browser.sandbox` click counter.
@@ -40,8 +40,20 @@ section's own state.
 interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State`/
 `DeliveredCharts.State`/`LocVelocity.State` hover tracking) that a `Msg`
 must flow through -- a plain sandbox has no `Cmd`/subscriptions, but it
-still has `update`, which is all a chart hover needs; no HTTP or ports are
-involved anywhere in this app yet.
+still has `update`, which is all a chart hover needs.
+
+The CLI-only theme toggle (`ThemeToggleSection`, `#theme-toggle-root`,
+`ThemeToggle.elm`) is this app's first and so far only use of a port:
+flipping `data-theme` on `<html>` and persisting the choice to
+`localStorage` are DOM operations outside any mount's own subtree, so
+`update`'s `ThemeToggleMsg` branch calls the outgoing `setTheme` port
+below with the new state's string form, rather than that module owning
+any `Cmd` of its own (see `ThemeToggle.elm`'s module doc comment).
+`elm_mount.js`'s `app.ports.setTheme.subscribe` handler does the actual
+work, a direct port-ified translation of `theme_toggle_script.js`'s
+click handler body -- the dashboard (`src/dashboard/server.rs`,
+explicitly out of scope for this rewrite) keeps that original
+button/script pair untouched.
 
 -}
 
@@ -61,8 +73,16 @@ import ModuleSummaryTable
 import MonthlyTrends
 import OpenPrsTable
 import ReportTable
+import ThemeToggle
 import WeightedBreakdown
 import WeightedBreakdownTable
+
+
+{-| Outgoing: the new theme ("light"/"dark", `ThemeToggle.themeString`)
+to apply to `<html data-theme>` and persist to `localStorage` -- see
+module doc comment and `elm_mount.js`'s subscriber.
+-}
+port setTheme : String -> Cmd msg
 
 
 main : Program Flags AppModel Msg
@@ -92,6 +112,7 @@ type Section
     | ModuleSummaryTableSection
     | LocVelocityTableSection
     | KpiStripSection
+    | ThemeToggleSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -139,6 +160,9 @@ sectionFromString raw =
         "kpi_strip" ->
             KpiStripSection
 
+        "theme_toggle" ->
+            ThemeToggleSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -147,6 +171,7 @@ type alias Flags =
     { section : String
     , rows : String
     , weights : String
+    , theme : String
     }
 
 
@@ -165,6 +190,7 @@ type alias AppModel =
     , deliveredSummaryTable : DeliveredSummaryTable.State
     , moduleSummaryTable : ModuleSummaryTable.State
     , locVelocityTable : LocVelocityTable.State
+    , themeToggle : ThemeToggle.State
     }
 
 
@@ -184,6 +210,7 @@ init flags =
       , deliveredSummaryTable = DeliveredSummaryTable.init
       , moduleSummaryTable = ModuleSummaryTable.init
       , locVelocityTable = LocVelocityTable.init
+      , themeToggle = ThemeToggle.init flags.theme
       }
     , Cmd.none
     )
@@ -201,6 +228,7 @@ type Msg
     | DeliveredSummaryTableMsg DeliveredSummaryTable.Msg
     | ModuleSummaryTableMsg ModuleSummaryTable.Msg
     | LocVelocityTableMsg LocVelocityTable.Msg
+    | ThemeToggleMsg ThemeToggle.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -267,6 +295,14 @@ update msg model =
             in
             ( { model | locVelocityTable = next }, Cmd.map LocVelocityTableMsg cmd )
 
+        ThemeToggleMsg toggleMsg ->
+            let
+                next : ThemeToggle.State
+                next =
+                    ThemeToggle.toggle toggleMsg model.themeToggle
+            in
+            ( { model | themeToggle = next }, setTheme (ThemeToggle.themeString next) )
+
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
 visible content at all, back when no section had a real view yet -- now
@@ -331,3 +367,6 @@ viewSection model rows =
 
         KpiStripSection ->
             KpiStrip.view rows
+
+        ThemeToggleSection ->
+            Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)

@@ -36,7 +36,7 @@ import Main exposing (init, view)
 import Model exposing (Model(..))
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
-import Test.Html.Selector exposing (class, tag)
+import Test.Html.Selector exposing (class, tag, text)
 
 
 monthlyTrendRowJson : String
@@ -472,7 +472,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}" }
+                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}", theme = "light" }
                 in
                 case model.report of
                     DecodeError _ ->
@@ -484,7 +484,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 case model.report of
                     Loaded rows ->
@@ -496,7 +496,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}" }
+                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -505,7 +505,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -514,7 +514,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
+                        init { section = "monthly_trends", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -523,7 +523,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
+                        init { section = "weighted_breakdown", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -532,7 +532,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -541,7 +541,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
+                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -550,7 +550,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -559,7 +559,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}" }
+                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -568,7 +568,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -577,7 +577,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]", weights = "{}" }
+                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -586,7 +586,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -595,7 +595,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
+                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -604,7 +604,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -613,7 +613,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
+                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -622,7 +622,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]", weights = "{}" }
+                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -631,7 +631,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -640,7 +640,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
+                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -649,7 +649,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -658,7 +658,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "module_summary_table", rows = "[" ++ moduleRowJson ++ "]", weights = "{}" }
+                        init { section = "module_summary_table", rows = "[" ++ moduleRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -667,7 +667,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "module_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "module_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -676,7 +676,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}" }
+                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -685,7 +685,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "loc_velocity_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -694,7 +694,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "coefficients", rows = "[]", weights = effortWeightsJson }
+                        init { section = "coefficients", rows = "[]", weights = effortWeightsJson, theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -703,7 +703,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "coefficients", rows = "[]", weights = "{ not valid EffortWeights JSON }" }
+                        init { section = "coefficients", rows = "[]", weights = "{ not valid EffortWeights JSON }", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -712,7 +712,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "kpi_strip", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
+                        init { section = "kpi_strip", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
@@ -721,9 +721,27 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "kpi_strip", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                        init { section = "kpi_strip", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light" }
                 in
                 view model
                     |> Query.fromHtml
                     |> Query.hasNot [ class "kpi-strip" ]
+        , test "a theme_toggle mount starting from theme \"light\" renders ThemeToggle.view's button showing Dark mode" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "theme_toggle", rows = "[]", weights = "{}", theme = "light" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "button", text "\u{1F319} Dark mode" ]
+        , test "a theme_toggle mount starting from theme \"dark\" renders ThemeToggle.view's button showing Light mode" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "theme_toggle", rows = "[]", weights = "{}", theme = "dark" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "button", text "\u{2600} Light mode" ]
         ]

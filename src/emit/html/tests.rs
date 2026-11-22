@@ -1287,6 +1287,38 @@ fn html_omits_kpi_strip_mount_when_no_contributors() {
 }
 
 #[test]
+fn html_renders_theme_toggle_mount_right_after_the_h1() {
+    // `ThemeToggle.elm`'s mount replaces `webtemplates::ThemeToggleButton`
+    // for the CLI report only -- the actual button markup/label/click
+    // behavior are that module's responsibility (see `MainTest.elm`'s own
+    // `theme_toggle` coverage), this only guards the mount's
+    // presence/placement, same convention as every other migrated
+    // section's own "has an Elm mount" test.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let h1_idx = text.find("<h1>LOC Report</h1>").unwrap();
+    let mount_idx = text.find("id=\"theme-toggle-root\"").unwrap();
+    let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
+    assert!(
+        h1_idx < mount_idx && mount_idx < kpi_idx,
+        "theme toggle mount must render right after <h1>, before the KPI strip"
+    );
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_no_longer_renders_the_static_theme_toggle_button_or_its_script() {
+    // The static `webtemplates::ThemeToggleButton`/`ThemeToggleScript`
+    // pair is still used by the dashboard (`src/dashboard/server.rs`,
+    // out of scope for this rewrite) but no longer by the CLI report --
+    // `getElementById('theme-toggle')` is unique to the old script
+    // (`elm_mount.js`'s port subscriber never looks the button up by id,
+    // since `ThemeToggle.elm` owns it directly).
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(!text.contains("getElementById('theme-toggle')"));
+    assert!(!text.contains("class=\"theme-toggle\" aria-pressed=\"false\">Dark mode</button>"));
+}
+
+#[test]
 fn html_renders_coefficients_mount_inside_weighted_breakdown_details() {
     // The "Coefficients (Weighted Change Score)" reference moved client-side
     // (`Coefficients.elm`, Phase A of the entire-HTML-rewrite's post-stage-1
@@ -1344,4 +1376,3 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
-

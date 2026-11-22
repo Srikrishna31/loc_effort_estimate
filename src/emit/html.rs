@@ -22,8 +22,7 @@ use super::legend::{
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
-    delivered_summary_rows, has_weighted_loc_rows, module_cell_i64, module_cell_u64,
-    module_row_style_class, module_summary_headers, module_summary_rows, monthly_trend_rows,
+    delivered_summary_rows, has_weighted_loc_rows, module_summary_rows, monthly_trend_rows,
     weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
@@ -45,26 +44,6 @@ fn html_escape(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
-}
-
-/// Renders one `<th>` for a `table.data-table` header row (now only the
-/// Delivered/Module Summary tables -- the Detailed LOC Report and
-/// Open/WIP PRs tables moved to `Table.elm`/`ReportTable.elm`/
-/// `OpenPrsTable.elm`, client-side): plain `<th>{label}</th>` when `agg`
-/// is empty, or `<th data-agg="{agg}">` when it isn't --
-/// `webtemplates::TableControlsScript`'s filter-apply code path reads
-/// that attribute to decide whether/how to recompute the table's GRAND
-/// TOTAL row from currently-visible rows (`"sum"` = numeric sum,
-/// `"avg:N:D"` = sum(col N)/sum(col D)). No attribute at all (not even
-/// empty `data-agg=""`) for a non-numeric column, so the recompute's
-/// `th.getAttribute('data-agg')` truthiness check skips it with zero
-/// special-casing on the JS side.
-fn th_tag(label: &str, agg: &str) -> String {
-    if agg.is_empty() {
-        format!("<th>{}</th>", html_escape(label))
-    } else {
-        format!("<th data-agg=\"{agg}\">{}</th>", html_escape(label))
-    }
 }
 
 /// Renders one table's own "Column | Meaning" legend as its own small
@@ -714,6 +693,29 @@ fn render_elm_delivered_summary_mount() -> String {
     "<div id=\"delivered-summary-table-root\"></div>\n".to_string()
 }
 
+/// Empty mount point for `ModuleSummaryTable.elm`, which renders the
+/// optional Module Summary table (ten columns, ending in its own reactive
+/// GRAND TOTAL row -- `Table.Config.grandTotal`; a pre-seeded no-activity
+/// module renders "N/A" cells with the `module-no-activity` row class)
+/// client-side -- the entire-HTML-rewrite's next post-stage-1 migration
+/// target after `DeliveredSummaryTable.elm`, an eleventh, independent
+/// mount point (`#module-summary-table-root`).
+///
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `ModuleSummaryTable.elm` does its own
+/// `Module`-row filtering and GRAND TOTAL accumulation client-side rather
+/// than trusting a pre-filtered/pre-summed slice.
+///
+/// Only ever called from inside `render_html`'s own
+/// `if !module_rows.is_empty()` gate, same as the server-rendered section
+/// it replaces -- a report with no `Module` rows at all (`modules:` never
+/// configured) never renders this mount, or the `<details>` wrapper
+/// around it, at all.
+fn render_elm_module_summary_mount() -> String {
+    "<div id=\"module-summary-table-root\"></div>\n".to_string()
+}
+
 /// Renders the optional "Weighted Change Breakdown" section (`--weighted-
 /// loc`, see `Row::weighted_loc_breakdown`): two separate tables, "Merged
 /// PRs" then "Closed PRs" (see `render_weighted_loc_breakdown_table_html`),
@@ -815,37 +817,17 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     }
     out.push_str("</details>\n");
 
+    // `module_summary_rows` is used only for its `is_empty` gate here --
+    // the entries themselves (cell formatting, GRAND TOTAL accumulation,
+    // no-activity "N/A"/red-row styling) are `ModuleSummaryTable.elm`'s
+    // responsibility now, same "wrapper stays, table body goes
+    // client-side" split as the Delivered Summary section above.
     let module_rows = module_summary_rows(rows);
     if !module_rows.is_empty() {
         out.push_str(
-            "<details>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+            "<details>\n<summary><h2 style=\"display:inline\">Module Summary</h2></summary>\n",
         );
-        const MODULE_SUMMARY_AGG: [&str; 10] = [
-            "", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "sum",
-        ];
-        for (h, agg) in module_summary_headers().iter().zip(MODULE_SUMMARY_AGG) {
-            out.push_str(&th_tag(h, agg));
-        }
-        out.push_str("</tr></thead>\n<tbody>\n");
-        for entry in &module_rows {
-            let class_attr = module_row_style_class(entry)
-                .map(|c| format!(" class=\"{c}\""))
-                .unwrap_or_default();
-            let delivered_prs = module_cell_u64(entry.delivered.prs);
-            let delivered_files = module_cell_u64(entry.delivered.files);
-            let delivered_added = module_cell_i64(entry.delivered.added);
-            let delivered_removed = module_cell_i64(entry.delivered.removed);
-            let delivered_net = module_cell_i64(entry.delivered.net);
-            let closed_prs = module_cell_u64(entry.closed.prs);
-            let total_added = module_cell_i64(entry.closed.added);
-            let total_removed = module_cell_i64(entry.closed.removed);
-            let total_net = module_cell_i64(entry.closed.net);
-            out.push_str(&format!(
-                "<tr{class_attr}><td>{}</td><td>{delivered_prs}</td><td>{delivered_files}</td><td>{delivered_added}</td><td>{delivered_removed}</td><td>{delivered_net}</td><td>{closed_prs}</td><td>{total_added}</td><td>{total_removed}</td><td>{total_net}</td></tr>\n",
-                html_escape(&entry.meta.module)
-            ));
-        }
-        out.push_str("</tbody>\n</table>\n");
+        out.push_str(&render_elm_module_summary_mount());
         out.push_str(&html_legend_section(&module_legend_columns()));
         out.push_str("</details>\n");
     }
@@ -979,6 +961,7 @@ fn has_elm_table_mount(body: &str) -> bool {
         || body.contains("id=\"open-prs-table-root\"")
         || body.contains("id=\"coefficients-root\"")
         || body.contains("id=\"delivered-summary-table-root\"")
+        || body.contains("id=\"module-summary-table-root\"")
 }
 
 #[cfg(test)]

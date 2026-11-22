@@ -179,16 +179,17 @@ fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
 
 #[test]
 fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
-    use crate::row_builders::module_row_no_activity;
+    use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
-    rows.push(module_row_no_activity("Util"));
+    rows.extend(sample_loc_velocity_rows());
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Module Summary is the only `table.data-table` left in this fixture
-    // -- Delivered (Merged) Summary and Detailed LOC Report both moved to
-    // Elm mounts (this phase and Phase 5 respectively, see
+    // LOC Velocity is the only `table.data-table` left in this fixture --
+    // Delivered (Merged) Summary, Module Summary, and Detailed LOC
+    // Report all moved to Elm mounts (see
     // `html_delivered_summary_table_section_has_elm_table_mount`/
+    // `html_module_summary_table_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount`), and there's no
-    // LOC Velocity/churn/weighted-loc/open rows here.
+    // churn/weighted-loc/open rows here.
     assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
     // The legend table (sample fixture has no coefficients section)
     // never gets the class.
@@ -236,21 +237,31 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
         assert!(text.contains(expected), "missing section: {expected}");
     }
     // One `data-table` per rendered section above except Delivered
-    // (Merged) Summary, High-Churn Files, Weighted Change Breakdown,
-    // Detailed LOC Report, and Open/WIP PRs (this phase plus Phase 5
-    // moved all five tables into Elm mounts, see
+    // (Merged) Summary, Module Summary, High-Churn Files, Weighted
+    // Change Breakdown, Detailed LOC Report, and Open/WIP PRs (this
+    // phase plus Phase 5 moved all six tables into Elm mounts, see
     // `html_delivered_summary_table_section_has_elm_table_mount`/
+    // `html_module_summary_table_section_has_elm_table_mount`/
     // `html_churn_section_has_elm_table_mount`/
     // `html_weighted_breakdown_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount`/
     // `html_open_prs_table_section_has_elm_table_mount` -- no
-    // server-rendered `table.data-table` for any of the five anymore).
-    // Only Module Summary and LOC Velocity remain.
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 2);
+    // server-rendered `table.data-table` for any of the six anymore).
+    // Only LOC Velocity remains.
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
 }
 
 #[test]
-fn html_renders_module_summary_section_when_present() {
+fn html_renders_module_summary_and_legend_sections_in_order() {
+    // Renamed from `html_renders_module_summary_section_when_present`:
+    // neither the table's cell content nor its GRAND TOTAL row render
+    // server-side anymore -- see
+    // `html_module_summary_table_section_has_elm_table_mount`/
+    // `html_embeds_module_rows_as_json_flags_for_elm_table_mount` for
+    // the checks that moved client-side (`ModuleSummaryTable.elm`'s
+    // responsibility now). This only pins down the server-rendered
+    // wrapper: the section exists, sits between Delivered Summary and
+    // Report, and its own legend trails it.
     use super::super::test_fixtures::base_row;
     let mut rows = sample_rows();
     let m = Row {
@@ -280,55 +291,111 @@ fn html_renders_module_summary_section_when_present() {
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains(">Module Summary</h2>"));
-    assert!(text.contains(
-        "<th>Module</th><th data-agg=\"sum\">Delivered PRs</th><th data-agg=\"sum\">Delivered Files</th>"
-    ));
-    assert!(!text.contains("Worked On"));
-    assert!(text.contains(
-        "<tr><td>Comms</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
-    ));
-    // A single module's totals equal the GRAND TOTAL row's, styled the
-    // same as the main table's grand-total row.
-    assert!(text.contains(
-        "<tr class=\"grand-total\"><td>GRAND TOTAL</td><td>2</td><td>3</td><td>40</td><td>5</td><td>35</td><td>1</td><td>7</td><td>1</td><td>6</td></tr>"
-    ));
-    // Module Summary now sits right after Delivered Summary, ahead of
+    // Module Summary sits right after Delivered Summary, ahead of
     // Report -- not after it.
     let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
     let module_idx = text.find(">Module Summary</h2>").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(summary_idx < module_idx);
     assert!(module_idx < report_idx);
-    // Module rows must not leak into the Detailed LOC Report table --
-    // now enforced client-side by `ReportTable.elm`'s own
-    // `isReportRowType` (`GT.Module -> False`), not here: the Report
-    // mount's JSON payload legitimately carries the *whole* `rows`
-    // slice, same convention as every other mount (see
-    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`), so
-    // a bare `!report_section.contains("Comms")` would be a false
-    // guarantee now.
-    // The Module Summary's own legend sits between it and Report.
-    let module_legend_idx = text[module_idx..report_idx]
-        .find("<h3>Legend</h3>")
-        .unwrap()
-        + module_idx;
-    assert!(module_legend_idx > module_idx);
-    assert!(module_legend_idx < report_idx);
-    let module_legend_section = &text[module_legend_idx..report_idx];
-    assert!(module_legend_section.contains("N/A row (no activity)"));
-    assert!(!module_legend_section.contains("Row types"));
+    // The Module Summary section is now just its Elm mount plus its own
+    // legend trailing it (column order/no-activity styling/GRAND-TOTAL
+    // math are `ModuleSummaryTable.elm`'s responsibility, not asserted
+    // here).
+    let module_details_end = module_idx + text[module_idx..].find("</details>").unwrap();
+    let module_section = &text[module_idx..module_details_end];
+    assert!(module_section.contains("id=\"module-summary-table-root\""));
+    assert!(module_section.contains("<h3>Legend</h3>"));
+    assert!(module_section.contains("N/A row (no activity)"));
+    assert!(!module_section.contains("Row types"));
 }
 
 #[test]
-fn html_renders_no_activity_module_as_na_with_red_class() {
+fn html_module_summary_table_section_has_elm_table_mount() {
+    // Mirrors `html_delivered_summary_table_section_has_elm_table_mount`:
+    // the server only emits one empty mount point plus its JSON flags,
+    // not the table rows themselves (sort/filter/content, including the
+    // reactive GRAND TOTAL row and no-activity "N/A"/red-row styling,
+    // are `ModuleSummaryTable.elm`'s responsibility, not asserted
+    // against here). Unlike Delivered Summary, this section is gated
+    // behind `!module_rows.is_empty()` (see `render_html`), so it needs
+    // at least one `Module` row present -- `module_row_no_activity` is
+    // enough.
     use crate::row_builders::module_row_no_activity;
     let mut rows = sample_rows();
     rows.push(module_row_no_activity("Util"));
+    let text = render_html(&rows, false, &EffortWeights::default());
+    assert!(text.contains("id=\"module-summary-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_embeds_module_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as
+    // `html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount`:
+    // the table's own cell formatting, GRAND TOTAL accumulation, and
+    // no-activity "N/A"/red-row styling are `ModuleSummaryTable.elm`'s
+    // responsibility, this only guards the Rust->JSON handoff --
+    // including `no_activity` itself, which `ModuleSummaryTable.elm`
+    // reads directly rather than trusting pre-computed "N/A" text.
+    use super::super::test_fixtures::base_row;
+    use crate::row_builders::module_row_no_activity;
+    let mut rows = sample_rows();
+    rows.push(Row {
+        module: Some(ModuleInfo {
+            module: "Comms".to_string(),
+            prs: 3,
+            file_count: 4,
+            delivered: ModuleEffortTotals {
+                prs: 2,
+                file_count: 3,
+                lines: LineTotal::new(40, 5),
+            },
+            closed: ModuleEffortTotals {
+                prs: 1,
+                file_count: 0,
+                lines: LineTotal::new(7, 1),
+            },
+            no_activity: false,
+        }),
+        ..base_row(RowType::Module, "")
+    });
+    rows.push(module_row_no_activity("Util"));
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains(
-        "<tr class=\"module-no-activity\"><td>Util</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>"
-    ));
+    let payload = page_data_rows(&text);
+
+    let comms = payload
+        .iter()
+        .find(|row| {
+            row["identity"]["row_type"] == "module" && row["module"]["module"] == "Comms"
+        })
+        .expect("Comms module row present");
+    assert_eq!(comms["module"]["delivered"]["prs"], 2);
+    assert_eq!(comms["module"]["delivered"]["lines"]["added"], 40);
+    assert_eq!(comms["module"]["closed"]["prs"], 1);
+    assert_eq!(comms["module"]["no_activity"], false);
+
+    let util = payload
+        .iter()
+        .find(|row| row["identity"]["row_type"] == "module" && row["module"]["module"] == "Util")
+        .expect("Util no-activity module row present");
+    assert_eq!(util["module"]["no_activity"], true);
+}
+
+#[test]
+fn html_defines_module_no_activity_css_rule() {
+    // Renamed from `html_renders_no_activity_module_as_na_with_red_class`:
+    // the no-activity row's own "N/A" cells/`module-no-activity` class
+    // are now `ModuleSummaryTable.elm`'s responsibility (see
+    // `html_embeds_module_rows_as_json_flags_for_elm_table_mount`'s own
+    // `no_activity` payload check) -- only the CSS rule itself
+    // (`templates/shared/head.html`, static, unaffected by this
+    // migration) is still a server/template concern worth pinning down
+    // here.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains("tr.module-no-activity"));
 }
 
@@ -1233,3 +1300,4 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
+

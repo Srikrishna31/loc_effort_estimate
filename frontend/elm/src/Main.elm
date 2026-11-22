@@ -55,6 +55,7 @@ import Html exposing (Html, text)
 import Json.Decode
 import LocVelocity
 import Model exposing (EffortWeights, Model(..))
+import ModuleSummaryTable
 import MonthlyTrends
 import OpenPrsTable
 import ReportTable
@@ -86,6 +87,7 @@ type Section
     | OpenPrsTableSection
     | CoefficientsSection
     | DeliveredSummaryTableSection
+    | ModuleSummaryTableSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -124,6 +126,9 @@ sectionFromString raw =
         "delivered_summary_table" ->
             DeliveredSummaryTableSection
 
+        "module_summary_table" ->
+            ModuleSummaryTableSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -148,6 +153,7 @@ type alias AppModel =
     , reportTable : ReportTable.State
     , openPrsTable : OpenPrsTable.State
     , deliveredSummaryTable : DeliveredSummaryTable.State
+    , moduleSummaryTable : ModuleSummaryTable.State
     }
 
 
@@ -165,6 +171,7 @@ init flags =
       , reportTable = ReportTable.init
       , openPrsTable = OpenPrsTable.init
       , deliveredSummaryTable = DeliveredSummaryTable.init
+      , moduleSummaryTable = ModuleSummaryTable.init
       }
     , Cmd.none
     )
@@ -180,6 +187,7 @@ type Msg
     | ReportTableMsg ReportTable.Msg
     | OpenPrsTableMsg OpenPrsTable.Msg
     | DeliveredSummaryTableMsg DeliveredSummaryTable.Msg
+    | ModuleSummaryTableMsg ModuleSummaryTable.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -231,6 +239,13 @@ update msg model =
                     DeliveredSummaryTable.update tableMsg model.deliveredSummaryTable
             in
             ( { model | deliveredSummaryTable = next }, Cmd.map DeliveredSummaryTableMsg cmd )
+
+        ModuleSummaryTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    ModuleSummaryTable.update tableMsg model.moduleSummaryTable
+            in
+            ( { model | moduleSummaryTable = next }, Cmd.map ModuleSummaryTableMsg cmd )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -287,3 +302,6 @@ viewSection model rows =
 
         DeliveredSummaryTableSection ->
             Html.map DeliveredSummaryTableMsg (DeliveredSummaryTable.view model.deliveredSummaryTable rows)
+
+        ModuleSummaryTableSection ->
+            Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable rows)

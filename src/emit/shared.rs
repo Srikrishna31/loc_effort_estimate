@@ -270,21 +270,6 @@ pub(super) fn main_row_values(
     (cells, r.identity.pr_url.clone())
 }
 
-/// CSS class for one `ModuleSummaryEntry` row in the Module Summary table:
-/// red highlighting for a pre-seeded no-activity module (see
-/// `ModuleInfo::no_activity`), "grand-total" shading for the trailing sum
-/// row (matching the main table's grand-total styling), or `None` for a
-/// plain module row with real activity.
-pub(super) fn module_row_style_class(entry: &ModuleSummaryEntry) -> Option<&'static str> {
-    if entry.meta.no_activity {
-        Some("module-no-activity")
-    } else if entry.meta.module == "GRAND TOTAL" {
-        Some("grand-total")
-    } else {
-        None
-    }
-}
-
 /// The columns of the optional per-module LOC summary (only rendered when
 /// at least one `Module` row is present, i.e. `modules:` was configured --
 /// see `config::Config::modules`). Breaks out Delivered (merged-only) from

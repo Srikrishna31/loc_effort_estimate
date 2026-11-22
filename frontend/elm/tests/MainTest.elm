@@ -216,6 +216,51 @@ totalRowJson =
     """
 
 
+{-| A `RowType.Module` row with real activity (`no_activity: false`) --
+the `module_summary_table` mount's analogue to `totalRowJson` above. Every
+existing row fixture in this file leaves `"module": null`; this is the
+first one that populates it, giving `ModuleSummaryTable.moduleRows`'s
+`GT.Module` filter something real to match.
+-}
+moduleRowJson : String
+moduleRowJson =
+    """
+    {
+        "identity": {
+            "row_type": "module",
+            "user": "",
+            "repo": "",
+            "pr_id": null,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": null,
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 0, "removed": 0, "net": 0, "total_change": 0 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": null,
+        "module": {
+            "module": "Comms",
+            "prs": 3,
+            "file_count": 4,
+            "delivered": { "prs": 2, "file_count": 3, "lines": { "added": 40, "removed": 5, "net": 35, "total_change": 45 } },
+            "closed": { "prs": 1, "file_count": 0, "lines": { "added": 7, "removed": 1, "net": 6, "total_change": 8 } },
+            "no_activity": false
+        },
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": null,
+        "weighted_loc": null
+    }
+    """
+
+
 {-| Two `RowType.LocVelocity` rows, same user, two distinct buckets --
 `LocVelocity.view`'s own "needs at least two buckets" gate (mirrors
 `render_velocity_charts_html`'s early return) requires at least this
@@ -605,6 +650,24 @@ suite =
                 let
                     ( model, _ ) =
                         init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
+        , test "a module_summary_table mount with a module row renders ModuleSummaryTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "module_summary_table", rows = "[" ++ moduleRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a module_summary_table mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "module_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml

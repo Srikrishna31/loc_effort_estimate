@@ -333,48 +333,39 @@ fn render_delivered_charts_html(rows: &[Row]) -> String {
     out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
 
     if !user_rows.is_empty() {
-        out.push_str(&render_elm_delivered_charts_mount(rows));
+        out.push_str(&render_elm_delivered_charts_mount());
     }
 
     if !month_rows.is_empty() {
-        out.push_str(&render_elm_monthly_trends_mount(rows));
+        out.push_str(&render_elm_monthly_trends_mount());
     }
 
     out.push_str("</div>\n");
     out
 }
 
-/// Replaces `svg_bar_chart("Opened vs Merged PRs by Month", ...)` with an
-/// empty mount point plus its JSON flags payload: `Main.elm`
-/// (`frontend/elm/src/MonthlyTrends.elm`) renders the actual chart client-side
-/// via `terezka/elm-charts`, once `webtemplates::ElmAppScript`/`ElmMountScript`
-/// (pushed once near the end of the document, see `render_html`) boot
-/// `Elm.Main` into `#monthly-trends-chart-root` -- this was the Phase 3
-/// vertical slice's one elm-rendered chart; the other seven tiles in this
-/// gallery are now `DeliveredCharts.elm`'s own, separate mount (see
+/// Empty mount point for `Main.elm` (`frontend/elm/src/MonthlyTrends.elm`):
+/// once `webtemplates::ElmAppScript`/`ElmMountScript` (pushed once near the
+/// end of the document, see `render_html`) boot `Elm.Main` into
+/// `#monthly-trends-chart-root`, it renders the chart client-side via
+/// `terezka/elm-charts` -- this was the Phase 3 vertical slice's one
+/// elm-rendered chart; the other seven tiles in this gallery are now
+/// `DeliveredCharts.elm`'s own, separate mount (see
 /// `render_elm_delivered_charts_mount`), Phase 4's second migration target,
 /// so `charts_svg.rs` no longer renders anything in this gallery at all.
 ///
-/// The flags payload is the *whole* `rows` slice, not just the monthly trend
-/// rows -- the same flat JSON array `--format json` emits and
-/// `Decode.decodeRows` expects (`Main.elm`'s own doc comment) -- serialized
-/// once per document even though only one chart consumes it yet, so later
-/// phases adding more elm-rendered sections to the same mount don't need a
-/// second flags payload.
-///
-/// `</script` is escaped to `<\/script` (a no-op to the JSON parser: `\/`
-/// decodes to `/`) so no row's title/user/repo text can prematurely close
-/// the `<script type="application/json">` tag this is embedded in.
-fn render_elm_monthly_trends_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
+/// No JSON flags payload of its own: every elm-rendered mount in this
+/// document now shares one `<script type="application/json" id="page-data">`
+/// tag (`render_page_data_script`, pushed once near the end of `render_html`)
+/// instead of each mount embedding its own copy of the same `rows` array --
+/// `elm_mount.js` reads that one shared tag and hands each `Elm.Main.init()`
+/// call the flags that section's `Main.elm` dispatch expects.
+fn render_elm_monthly_trends_mount() -> String {
     // A plain server-rendered title, same text as the SVG chart it replaces
     // (`svg_bar_chart`'s own `<text>` title) -- elm-charts has no built-in
     // chart-title element, and duplicating that concern into `MonthlyTrends.elm`
     // isn't worth it when one `<h4>` here does the same job.
-    format!(
-        "<h4 class=\"chart-title\">Opened vs Merged PRs by Month</h4>\n<div id=\"monthly-trends-chart-root\"></div>\n<script type=\"application/json\" id=\"monthly-trends-chart-data\">{json}</script>\n"
-    )
+    "<h4 class=\"chart-title\">Opened vs Merged PRs by Month</h4>\n<div id=\"monthly-trends-chart-root\"></div>\n".to_string()
 }
 
 /// Replaces the seven `svg_bar_chart`/`svg_pareto_chart` calls
@@ -401,20 +392,14 @@ fn render_elm_monthly_trends_mount(rows: &[Row]) -> String {
 /// established), so there's nothing left for the server-rendered side to
 /// supply.
 ///
-/// The flags payload is the *whole* `rows` slice, not just the delivered
-/// user rows -- same convention as the other two mounts' own flags, so
-/// `DeliveredCharts.elm` does its own `RowType::Total` filtering
-/// client-side (`userEntries`) rather than trusting a pre-filtered slice
-/// shaped specifically for the Rust-side SVG renderer this replaces.
-/// `</script` is escaped the same way for the same reason (a row's
-/// title/user/repo text must never be able to prematurely close the
-/// `<script type="application/json">` tag this is embedded in).
-fn render_elm_delivered_charts_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<div id=\"delivered-charts-chart-root\"></div>\n<script type=\"application/json\" id=\"delivered-charts-chart-data\">{json}</script>\n"
-    )
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead. `DeliveredCharts.elm` does its own
+/// `RowType::Total` filtering client-side (`userEntries`) rather than
+/// trusting a pre-filtered slice shaped specifically for the Rust-side SVG
+/// renderer this replaces.
+fn render_elm_delivered_charts_mount() -> String {
+    "<div id=\"delivered-charts-chart-root\"></div>\n".to_string()
 }
 
 /// The LOC Velocity section's own chart gallery (see `render_loc_velocity_html`,
@@ -442,7 +427,7 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
     if velocity_buckets.len() < 2 || velocity_users.is_empty() {
         return String::new();
     }
-    render_elm_loc_velocity_mount(rows)
+    render_elm_loc_velocity_mount()
 }
 
 /// Replaces the per-user `svg_bar_chart` pairs `render_velocity_charts_html`'s
@@ -457,20 +442,13 @@ fn render_velocity_charts_html(rows: &[Row]) -> String {
 /// `LocVelocity.velocityBuckets`/`velocityUsers`, direct ports of this
 /// module's own `loc_velocity_pivot`.
 ///
-/// The flags payload is the *whole* `rows` slice, not just the
-/// `LocVelocity` rows -- same convention as every other mount's own
-/// flags, so `LocVelocity.elm` does its own row-type filtering
-/// client-side rather than trusting a pre-filtered slice shaped
-/// specifically for the Rust-side SVG renderer this replaces. `</script`
-/// is escaped the same way for the same reason (a row's title/user/repo
-/// text must never be able to prematurely close the
-/// `<script type="application/json">` tag this is embedded in).
-fn render_elm_loc_velocity_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"loc-velocity-chart-root\"></div>\n<script type=\"application/json\" id=\"loc-velocity-chart-data\">{json}</script>\n</div>\n"
-    )
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `LocVelocity.elm` does its own
+/// row-type filtering client-side rather than trusting a pre-filtered slice
+/// shaped specifically for the Rust-side SVG renderer this replaces.
+fn render_elm_loc_velocity_mount() -> String {
+    "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"loc-velocity-chart-root\"></div>\n</div>\n".to_string()
 }
 
 /// Recovers the bucket/user pivot axes from `LocVelocity` rows -- same
@@ -609,87 +587,59 @@ fn render_churn_html(rows: &[Row]) -> String {
     out.push_str(&format!(
         "<details>\n<summary><h2 style=\"display:inline\">High-Churn Files ({churn_count} files)</h2></summary>\n",
     ));
-    out.push_str(&render_elm_churn_mount(rows));
+    out.push_str(&render_elm_churn_mount());
     out.push_str(&html_legend_section(&churn_legend_columns()));
     out.push_str("</details>\n");
     out
 }
 
-/// Replaces `render_churn_html`'s old server-rendered `table.data-table`
-/// with an empty mount point plus its JSON flags payload: `Churn.elm`
-/// renders the sortable/filterable table client-side via `Table.elm`,
-/// same "mount + JSON flags" pattern as every Phase 4 chart gallery mount
-/// (`render_elm_monthly_trends_mount` etc.) -- just a table instead of a
-/// chart, at a fifth, independent mount point
-/// (`#churn-table-root`/`#churn-table-data`).
+/// Empty mount point for `Churn.elm`, which renders the sortable/filterable
+/// table client-side via `Table.elm` -- just a table instead of a chart, at
+/// a fifth, independent mount point (`#churn-table-root`).
 ///
-/// The flags payload is the *whole* `rows` slice, not just the
-/// `ChurnFile` rows -- same convention as every other mount's own flags,
-/// so `Churn.elm` does its own row-type filtering client-side rather than
-/// trusting a pre-filtered slice. `</script` is escaped the same way for
-/// the same reason (a row's title/user/repo text must never be able to
-/// prematurely close the `<script type="application/json">` tag this is
-/// embedded in).
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `Churn.elm` does its own row-type
+/// filtering client-side rather than trusting a pre-filtered slice.
 ///
 /// Unlike the four chart mounts, this one isn't gated behind `--charts`
 /// (see `render_html`'s own `has_elm_table_mount` check) -- sort/filter
 /// was always-on functionality for this table before this migration, via
 /// `table_controls_script.js`, so losing it without `--charts` would be a
 /// regression, not a chart feature a reader opted out of.
-fn render_elm_churn_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<div id=\"churn-table-root\"></div>\n<script type=\"application/json\" id=\"churn-table-data\">{json}</script>\n"
-    )
+fn render_elm_churn_mount() -> String {
+    "<div id=\"churn-table-root\"></div>\n".to_string()
 }
 
-/// Replaces `render_weighted_loc_breakdown_table_html`'s old pair of
-/// server-rendered `table.data-table`s (one per state) with a single
-/// empty mount point plus its JSON flags payload: `WeightedBreakdownTable.elm`
-/// renders both the "Merged PRs" and "Closed PRs" tables (each its own
-/// sortable/filterable `Table.elm` instance, each ending in its own
-/// GRAND TOTAL row) client-side, same "mount + JSON flags" pattern as
-/// `render_elm_churn_mount` -- a sixth, independent mount point
-/// (`#weighted-breakdown-table-root`/`#weighted-breakdown-table-data`).
+/// Empty mount point for `WeightedBreakdownTable.elm`, which renders both the
+/// "Merged PRs" and "Closed PRs" tables (each its own sortable/filterable
+/// `Table.elm` instance, each ending in its own GRAND TOTAL row) client-side
+/// -- a sixth, independent mount point (`#weighted-breakdown-table-root`).
 ///
-/// The flags payload is the *whole* `rows` slice, not just the merged/
-/// closed breakdown rows -- same convention as every other mount's own
-/// flags, so `WeightedBreakdownTable.elm` does its own state-split and
-/// row-type/breakdown-presence filtering client-side rather than
-/// trusting a pre-filtered slice. `</script` is escaped the same way for
-/// the same reason (a row's title/user/repo text must never be able to
-/// prematurely close the `<script type="application/json">` tag this is
-/// embedded in).
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `WeightedBreakdownTable.elm` does its
+/// own state-split and row-type/breakdown-presence filtering client-side
+/// rather than trusting a pre-filtered slice.
 ///
 /// Not gated behind `--charts` (see `render_html`'s own
 /// `has_elm_table_mount` check) -- same "sort/filter was always-on"
 /// reasoning as `render_elm_churn_mount`.
-fn render_elm_weighted_breakdown_table_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<div id=\"weighted-breakdown-table-root\"></div>\n<script type=\"application/json\" id=\"weighted-breakdown-table-data\">{json}</script>\n"
-    )
+fn render_elm_weighted_breakdown_table_mount() -> String {
+    "<div id=\"weighted-breakdown-table-root\"></div>\n".to_string()
 }
 
-/// Replaces the Detailed LOC Report's old server-rendered
-/// `table.data-table` (built from `main_table_headers`/`main_row_values`/
-/// `row_style_class`/`compute_serial_numbers`, `is_report_row`-filtered)
-/// with an empty mount point plus its JSON flags payload:
-/// `ReportTable.elm` (via the shared `ReportRow.elm` column/row-filter
-/// helpers it and `render_elm_open_prs_mount`'s own `OpenPrsTable.elm`
-/// both use) renders the sortable/filterable table client-side, same
-/// "mount + JSON flags" pattern as `render_elm_churn_mount`/
-/// `render_elm_weighted_breakdown_table_mount` -- a seventh, independent
-/// mount point (`#report-table-root`/`#report-table-data`).
+/// Empty mount point for `ReportTable.elm` (via the shared `ReportRow.elm`
+/// column/row-filter helpers it and `render_elm_open_prs_mount`'s own
+/// `OpenPrsTable.elm` both use), which renders the Detailed LOC Report
+/// client-side -- a seventh, independent mount point (`#report-table-root`).
 ///
-/// The flags payload is the *whole* `rows` slice, not just the rows this
-/// table shows -- same convention as every other mount's own flags, so
-/// `ReportTable.elm` does its own row-type filtering, S.No computation,
-/// and File Status/Weighted Change Score column-presence checks client-
-/// side rather than trusting pre-filtered/pre-computed inputs. `</script`
-/// is escaped the same way for the same reason.
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `ReportTable.elm` does its own
+/// row-type filtering, S.No computation, and File Status/Weighted Change
+/// Score column-presence checks client-side rather than trusting
+/// pre-filtered/pre-computed inputs.
 ///
 /// Not gated behind `--charts` (see `render_html`'s own
 /// `has_elm_table_mount` check) -- same "sort/filter was always-on"
@@ -697,226 +647,47 @@ fn render_elm_weighted_breakdown_table_mount(rows: &[Row]) -> String {
 /// this one is also never conditionally skipped by its caller -- the
 /// Detailed LOC Report table always renders, even with zero rows past
 /// the header.
-fn render_elm_report_table_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<div id=\"report-table-root\"></div>\n<script type=\"application/json\" id=\"report-table-data\">{json}</script>\n"
-    )
+fn render_elm_report_table_mount() -> String {
+    "<div id=\"report-table-root\"></div>\n".to_string()
 }
 
-/// Replaces the Open/WIP PRs table's old server-rendered
-/// `table.data-table` (same `main_table_headers`/`main_row_values` shape
-/// as the Detailed LOC Report, just `is_open_row`-filtered and never
-/// including the Weighted Change Score columns) with an empty mount
-/// point plus its JSON flags payload: `OpenPrsTable.elm` renders it
-/// client-side, same pattern as `render_elm_report_table_mount` -- an
-/// eighth, independent mount point (`#open-prs-table-root`/
-/// `#open-prs-table-data`).
+/// Empty mount point for `OpenPrsTable.elm` (same `ReportRow.elm` column/
+/// row-filter helpers as `render_elm_report_table_mount`, just
+/// `is_open_row`-filtered and never including the Weighted Change Score
+/// columns), which renders the Open/WIP PRs table client-side -- an
+/// eighth, independent mount point (`#open-prs-table-root`).
+///
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead.
 ///
 /// Only ever called from inside `render_html`'s own
 /// `if rows.iter().any(is_open_row)` gate, same as the server-rendered
 /// section it replaces -- a report with no open/WIP PRs at all never
-/// pays for this mount's JSON payload, matching every other table/chart
-/// mount's own "don't render an empty shell" convention.
-fn render_elm_open_prs_mount(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<div id=\"open-prs-table-root\"></div>\n<script type=\"application/json\" id=\"open-prs-table-data\">{json}</script>\n"
-    )
+/// renders this mount at all, matching every other table/chart mount's own
+/// "don't render an empty shell" convention.
+fn render_elm_open_prs_mount() -> String {
+    "<div id=\"open-prs-table-root\"></div>\n".to_string()
 }
 
-/// Renders one coefficients sub-table: a `<h4>` label, an optional lead-in
-/// `<p>`, then a `<table class="coefficients">` with `headers` and one row
-/// per `rows` entry. Every cell is pre-formatted text (not escaped twice),
-/// so callers pass already-`html_escape`d strings.
-fn html_coefficients_table(
-    label: &str,
-    lead_in: Option<&str>,
-    headers: &[&str],
-    rows: &[Vec<String>],
-) -> String {
-    let mut out = String::new();
-    out.push_str(&format!("<h4>{}</h4>\n", html_escape(label)));
-    if let Some(p) = lead_in {
-        out.push_str(&format!("<p>{}</p>\n", html_escape(p)));
-    }
-    out.push_str("<table class=\"coefficients\">\n<thead><tr>");
-    for h in headers {
-        out.push_str(&format!("<th>{}</th>", html_escape(h)));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for row in rows {
-        out.push_str("<tr>");
-        for cell in row {
-            out.push_str(&format!("<td>{}</td>", html_escape(cell)));
-        }
-        out.push_str("</tr>\n");
-    }
-    out.push_str("</tbody>\n</table>\n");
-    out
-}
-
-/// Renders the "Coefficients (Weighted Change Score)" reference as one
-/// small sub-table per weight category, instead of the dense
-/// pipe-separated paragraph CSV/Markdown render for the same reference
-/// (XLSX also now uses a tabular form, via `legend::weighted_loc_coefficients_tables`)
-/// -- each table's own narrow column set (Bucket/
-/// Weight/Applies When, etc.) is far faster to scan than one long run-on
-/// line. Takes the actual resolved `EffortWeights` this run used (built-in
-/// `Default` merged with any `effort_weights:` config override in
-/// `report_settings.yaml`), not a hardcoded default, so the numbers shown
-/// always match the coefficients that actually produced this report.
-fn render_coefficients_html(w: &EffortWeights) -> String {
-    let mut out = String::new();
-    out.push_str("<h3>Coefficients (Weighted Change Score)</h3>\n");
-    out.push_str(
-        "<p>These are the actual coefficients used to produce this report -- the model's \
-         built-in defaults merged with any <code>effort_weights:</code> override from \
-         <code>report_settings.yaml</code>.</p>\n",
-    );
-
-    out.push_str(&html_coefficients_table(
-        "Novelty Bucket Weights (Added Points)",
-        Some("Keyed by edit_fraction, the share of a change unit's tokens that changed."),
-        &["Bucket", "Weight", "Applies When"],
-        &[
-            vec![
-                "Formatting".to_string(),
-                format!("{:.2}", w.buckets.bucket_formatting),
-                "Whitespace/reflow only".to_string(),
-            ],
-            vec![
-                "Low".to_string(),
-                format!("{:.2}", w.buckets.bucket_low),
-                format!("edit_fraction < {:.0}%", w.buckets.threshold_low * 100.0),
-            ],
-            vec![
-                "Medium-Low".to_string(),
-                format!("{:.2}", w.buckets.bucket_medium_low),
-                format!(
-                    "edit_fraction < {:.0}%",
-                    w.buckets.threshold_medium_low * 100.0
-                ),
-            ],
-            vec![
-                "Medium-High".to_string(),
-                format!("{:.2}", w.buckets.bucket_medium_high),
-                format!(
-                    "edit_fraction < {:.0}%",
-                    w.buckets.threshold_medium_high * 100.0
-                ),
-            ],
-            vec![
-                "High".to_string(),
-                format!("{:.2}", w.buckets.bucket_high),
-                format!(
-                    "edit_fraction >= {:.0}%",
-                    w.buckets.threshold_medium_high * 100.0
-                ),
-            ],
-            vec![
-                "Move".to_string(),
-                format!("{:.2}", w.buckets.bucket_move),
-                "Whole-file move/rename, reused content".to_string(),
-            ],
-            vec![
-                "New".to_string(),
-                format!("{:.2}", w.buckets.bucket_new),
-                "No match anywhere".to_string(),
-            ],
-        ],
-    ));
-
-    out.push_str(&html_coefficients_table(
-        "Complexity Multiplier",
-        Some(&format!(
-            "Stacks on the bucket weight above; result capped at {:.2}.",
-            w.complexity.complexity_cap
-        )),
-        &["Complexity", "Multiplier"],
-        &[
-            vec![
-                "Plain".to_string(),
-                format!("{:.2}", w.complexity.complexity_plain),
-            ],
-            vec![
-                "Branching".to_string(),
-                format!("{:.2}", w.complexity.complexity_branch),
-            ],
-            vec![
-                "Nested".to_string(),
-                format!("{:.2}", w.complexity.complexity_nested),
-            ],
-        ],
-    ));
-
-    out.push_str(&html_coefficients_table(
-        "Content-Type Factors",
-        Some(
-            "Stacks alongside the bucket weight and complexity multiplier (Production/Test/\
-             Comment/Doc/Traceability Pts).",
-        ),
-        &["Factor", "Weight"],
-        &[
-            vec![
-                "Production".to_string(),
-                format!("{:.2}", w.content.factor_production),
-            ],
-            vec!["Test".to_string(), format!("{:.2}", w.content.factor_test)],
-            vec![
-                "Comment".to_string(),
-                format!("{:.2}", w.content.factor_comment),
-            ],
-            vec!["Doc".to_string(), format!("{:.2}", w.content.factor_doc)],
-            vec![
-                "Blank".to_string(),
-                format!("{:.2}", w.content.factor_blank),
-            ],
-        ],
-    ));
-
-    out.push_str(&html_coefficients_table(
-        "Removed Points",
-        None,
-        &["Coefficient", "Weight", "Applies To"],
-        &[vec![
-            "removed_content_weight (flat)".to_string(),
-            format!("{:.2}", w.content.removed_content_weight),
-            "Content deleted with nothing reused/moved elsewhere -- never split by bucket or \
-             content-type."
-                .to_string(),
-        ]],
-    ));
-
-    out.push_str(&html_coefficients_table(
-        "Traceability Pts",
-        None,
-        &["Coefficient", "Weight", "Applies To"],
-        &[vec![
-            "traceability_weight (per tagged occurrence)".to_string(),
-            format!("{:.2}", w.traceability.traceability_weight),
-            "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your \
-             config sets it."
-                .to_string(),
-        ]],
-    ));
-
-    out.push_str(&html_coefficients_table(
-        "Size Unit",
-        None,
-        &["Coefficient", "Value", "Meaning"],
-        &[vec![
-            "tokens_per_unit".to_string(),
-            format!("{:.2}", w.complexity.tokens_per_unit),
-            "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size \
-             unit, the quantity every weight/factor above multiplies."
-                .to_string(),
-        ]],
-    ));
-
-    out
+/// Empty mount point for `Coefficients.elm`, which renders the
+/// "Coefficients (Weighted Change Score)" reference (one small sub-table
+/// per weight category: Novelty Bucket Weights, Complexity Multiplier,
+/// Content-Type Factors, Removed Points, Traceability Pts, Size Unit)
+/// client-side -- a ninth, independent mount point (`#coefficients-root`),
+/// Phase A of the entire-HTML-rewrite's post-stage-1 work
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the first mount needing
+/// anything beyond the flat `Row` array, so `#page-data` now also carries
+/// `weights` (see `render_elm_page_data_script`) alongside `rows`.
+///
+/// Not gated behind `--charts` -- this reference was always unconditional
+/// static content whenever the Weighted Change Breakdown section exists
+/// at all (`render_weighted_loc_breakdown_html` calls this regardless of
+/// `charts`), same "always-on" bucket as `has_elm_table_mount`'s mounts;
+/// see that function's own doc comment for why `coefficients-root` lives
+/// there despite not being a sortable table either.
+fn render_elm_coefficients_mount() -> String {
+    "<div id=\"coefficients-root\"></div>\n".to_string()
 }
 
 /// Renders the optional "Weighted Change Breakdown" section (`--weighted-
@@ -938,11 +709,7 @@ fn render_coefficients_html(w: &EffortWeights) -> String {
 /// declined/closed effort stays table-only here too. XLSX/HTML only (see
 /// `WEIGHTED_LOC_IMPLEMENTATION_PLAN.md` Phase 11 "corrected scope") --
 /// CSV/Markdown never get this section.
-fn render_weighted_loc_breakdown_html(
-    rows: &[Row],
-    charts: bool,
-    weights: &EffortWeights,
-) -> String {
+fn render_weighted_loc_breakdown_html(rows: &[Row], charts: bool) -> String {
     let merged_rows = weighted_loc_breakdown_rows_for_state(rows, "merged");
     let closed_rows = weighted_loc_breakdown_rows_for_state(rows, "closed");
     if merged_rows.is_empty() && closed_rows.is_empty() {
@@ -961,49 +728,38 @@ fn render_weighted_loc_breakdown_html(
         "How to read this table",
         &weighted_loc_breakdown_orientation()[1..],
     ));
-    out.push_str(&render_elm_weighted_breakdown_table_mount(rows));
+    out.push_str(&render_elm_weighted_breakdown_table_mount());
     out.push_str(&html_legend_section(
         &weighted_loc_breakdown_legend_columns(),
     ));
-    out.push_str(&render_coefficients_html(weights));
+    out.push_str(&render_elm_coefficients_mount());
     if charts && !merged_rows.is_empty() {
-        out.push_str(&render_weighted_loc_breakdown_charts_html(rows));
+        out.push_str(&render_weighted_loc_breakdown_charts_html());
     }
     out.push_str("</details>\n");
     out
 }
 
-/// The "Weighted Change Breakdown" section's own chart gallery -- Phase
-/// 4's first `terezka/elm-charts` migration target
-/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): replaces six
-/// `svg_bar_chart_log` calls with an empty mount point plus its own JSON
-/// flags payload, same "replace the SVG with an elm mount" pattern as
+/// The "Weighted Change Breakdown" section's own chart gallery -- an empty
+/// mount point, same "replace the SVG with an elm mount" pattern as
 /// `render_elm_monthly_trends_mount`, just at a second, independent mount
-/// point (`#weighted-breakdown-chart-root`/`#weighted-breakdown-chart-data`)
-/// -- see `WeightedBreakdown.elm` for the six charts themselves (one
-/// per dimension of the weighted-LOC model -- Novelty, Net Direction,
-/// Reuse Volume, Move Locality, then Artifact placed last per the user's
-/// explicit reconciliation request, followed by a dedicated
-/// Production-vs-Test-only chart as the explicit reconciliation view --
-/// mirroring the XLSX "Weighted Change Breakdown" sheet's own gallery
-/// exactly: same titles, same data, same order, see
+/// point (`#weighted-breakdown-chart-root`) -- see `WeightedBreakdown.elm`
+/// for the six charts themselves (one per dimension of the weighted-LOC
+/// model -- Novelty, Net Direction, Reuse Volume, Move Locality, then
+/// Artifact placed last per the user's explicit reconciliation request,
+/// followed by a dedicated Production-vs-Test-only chart as the explicit
+/// reconciliation view -- mirroring the XLSX "Weighted Change Breakdown"
+/// sheet's own gallery exactly: same titles, same data, same order, see
 /// `write_weighted_loc_breakdown_charts`) and the aggregation/log-scale
 /// rules they apply (`WeightedBreakdown.elm`'s own doc comment).
 ///
-/// The flags payload is the *whole* `rows` slice, not just `merged_rows` --
-/// same convention as `render_elm_monthly_trends_mount`'s own flags, so
-/// `WeightedBreakdown.elm` does its own merged-PR filtering client-side
-/// rather than trusting a pre-filtered slice shaped specifically for the
-/// Rust-side SVG renderer this replaces. `</script` is escaped the same
-/// way for the same reason (a row's title/user/repo text must never be
-/// able to prematurely close the `<script type="application/json">` tag
-/// this is embedded in).
-fn render_weighted_loc_breakdown_charts_html(rows: &[Row]) -> String {
-    let json = serde_json::to_string(rows).unwrap_or_default();
-    let json = json.replace("</", "<\\/");
-    format!(
-        "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"weighted-breakdown-chart-root\"></div>\n<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">{json}</script>\n</div>\n"
-    )
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `WeightedBreakdown.elm` does its own
+/// merged-PR filtering client-side rather than trusting a pre-filtered slice
+/// shaped specifically for the Rust-side SVG renderer this replaces.
+fn render_weighted_loc_breakdown_charts_html() -> String {
+    "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"weighted-breakdown-chart-root\"></div>\n</div>\n".to_string()
 }
 
 /// Renders the same sections as the XLSX workbook (Delivered Summary,
@@ -1105,7 +861,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
 
     out.push_str(&render_loc_velocity_html(rows, charts));
     out.push_str(&render_churn_html(rows));
-    out.push_str(&render_weighted_loc_breakdown_html(rows, charts, weights));
+    out.push_str(&render_weighted_loc_breakdown_html(rows, charts));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
     // its chart is folded into the Delivered Summary's own gallery (see
@@ -1118,7 +874,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // small-multiple gallery is one pair of charts per user instead.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
     out.push_str("<details>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n");
-    out.push_str(&render_elm_report_table_mount(rows));
+    out.push_str(&render_elm_report_table_mount());
     // One combined legend covers both this table and the Open/WIP PRs
     // table below (when present) -- they share almost every column, so a
     // second near-identical "Column | Meaning" table right after this one
@@ -1131,7 +887,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
 
     if rows.iter().any(is_open_row) {
         out.push_str("<details>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n");
-        out.push_str(&render_elm_open_prs_mount(rows));
+        out.push_str(&render_elm_open_prs_mount());
         // No separate legend here -- the combined legend above the Report
         // table already covers this table's columns too (see item 8's
         // rationale at that call site).
@@ -1170,11 +926,42 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // or a reader who never asked for `--charts` would silently lose
     // sort/filter they always had.
     if (charts && has_elm_chart_mount(&body_with_ids)) || has_elm_table_mount(&body_with_ids) {
+        doc.push_str(&render_elm_page_data_script(rows, weights));
         doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
         doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
     }
     doc.push_str("</body>\n</html>\n");
     doc
+}
+
+/// The single consolidated JSON payload every elm-rendered mount in this
+/// document now reads (`elm_mount.js`'s `document.getElementById('page-data')`),
+/// replacing the eight separate per-mount `<script type="application/json"
+/// id="...-data">` tags Phase 4/5 used to emit -- one identical copy of
+/// `rows` per mount, now a single shared copy instead. `</script` is
+/// escaped the same way those used to (a row's title/user/repo text must
+/// never be able to prematurely close the
+/// `<script type="application/json">` tag this is embedded in).
+///
+/// Also carries `weights` (the resolved `EffortWeights` this run actually
+/// used -- see `render_coefficients_html`'s own doc comment on why that's
+/// the merged-with-config value, never a hardcoded default) alongside
+/// `rows`, as of `Coefficients.elm`'s migration -- the first mount to need
+/// anything beyond the flat `Row` array. `elm_mount.js` re-stringifies
+/// each field separately into its own `flags.rows`/`flags.weights` string
+/// for every `Elm.Main.init()` call, same "every mount gets the same
+/// flags regardless of whether it reads them" convention `rows` already
+/// established.
+///
+/// Only ever emitted once, right before `ElmAppScript`/`ElmMountScript`,
+/// inside the same `has_elm_chart_mount`/`has_elm_table_mount` gate that
+/// decides whether the Elm bundle itself is worth paying for -- a report
+/// with no elm-rendered mount at all gets neither.
+fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights) -> String {
+    let payload = serde_json::json!({ "rows": rows, "weights": weights });
+    let json = serde_json::to_string(&payload).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!("<script type=\"application/json\" id=\"page-data\">{json}</script>\n")
 }
 
 /// Whether the already-rendered body contains any of the four
@@ -1189,14 +976,16 @@ fn has_elm_chart_mount(body: &str) -> bool {
 
 /// Whether the already-rendered body contains a Phase 5 table mount
 /// (`#churn-table-root`, `#weighted-breakdown-table-root`,
-/// `#report-table-root`, `#open-prs-table-root`) -- kept separate from
-/// `has_elm_chart_mount` since a table mount's Elm bundle isn't gated on
+/// `#report-table-root`, `#open-prs-table-root`) or the Phase A
+/// `#coefficients-root` reference mount -- kept separate from
+/// `has_elm_chart_mount` since none of these Elm bundles are gated on
 /// `--charts` (see `render_html`'s own call site).
 fn has_elm_table_mount(body: &str) -> bool {
     body.contains("id=\"churn-table-root\"")
         || body.contains("id=\"weighted-breakdown-table-root\"")
         || body.contains("id=\"report-table-root\"")
         || body.contains("id=\"open-prs-table-root\"")
+        || body.contains("id=\"coefficients-root\"")
 }
 
 #[cfg(test)]

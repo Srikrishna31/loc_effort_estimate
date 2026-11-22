@@ -1043,9 +1043,10 @@ fn write_xlsx_plain_lines(
 /// `legend::weighted_loc_coefficients_tables`) as real Column/Meaning-
 /// style tables -- a bold title row, an optional plain lead-in row, a
 /// bold header row, then one data row per entry, each sub-table followed
-/// by a blank row of margin -- mirroring `html.rs`'s
-/// `html_coefficients_table`/`render_coefficients_html` layout (one
-/// `<h4>` + `<table>` per weight category) in place of the single dense
+/// by a blank row of margin -- mirroring `Coefficients.elm`'s client-side
+/// layout (one sub-heading + `<table>` per weight category, itself a
+/// direct port of this crate's now-removed `html_coefficients_table`/
+/// `render_coefficients_html`) in place of the single dense
 /// pipe-separated paragraph `write_xlsx_plain_lines` rendered here
 /// before. Used only by the "Weighted Change Breakdown" sheet's own
 /// coefficients reference.

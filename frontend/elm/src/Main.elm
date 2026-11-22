@@ -11,11 +11,7 @@ charts (living in their own `<details>` block, structurally separate from
 the Monthly Trends chart's own mount point) don't have to be forced into
 one shared `view`. `flags.rows` is still the same flat JSON array of `Row`
 that `--format json` emits (`Decode.decodeRows`'s own doc comment) for
-every mount, regardless of which section consumes it -- each mount point
-embeds its own copy of the same payload (see `render_elm_monthly_trends_mount`/
-`render_weighted_loc_breakdown_charts_html`/`render_elm_delivered_charts_mount`/
-`render_elm_loc_velocity_mount`) rather than trying to share one `<script>`
-tag across unrelated DOM positions. `LocVelocity`'s mount (Phase 4's fourth and final migration target) was the last raw-SVG chart gallery
+every mount, regardless of which section consumes it. `LocVelocity`'s mount (Phase 4's fourth and final migration target) was the last raw-SVG chart gallery
 this report had left -- every chart this app renders now goes through
 `terezka/elm-charts`.
 
@@ -24,6 +20,21 @@ alongside those four chart galleries: `Churn`'s `#churn-table-root`, a
 sortable/filterable table (`Table.elm`) rather than a chart. It plugs into
 the same per-mount `Section`/`flags.section` dispatch unchanged -- a mount
 doesn't have to be a chart for this pattern to fit it.
+
+The entire-HTML-rewrite's stage 1 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+later consolidated the eight mounts' once-separate JSON payloads into one
+shared `#page-data` tag (`render_elm_page_data_script`): `elm_mount.js`
+reads it once and passes the same `rows` string to every `Elm.Main.init()`
+call's `flags.rows`, rather than each mount embedding its own identical
+copy the way `render_elm_monthly_trends_mount` et al. used to.
+
+Phase A of that rewrite's post-stage-1 work added a ninth mount,
+`CoefficientsSection` (`#coefficients-root`, `Coefficients.elm`) -- the
+first to need `#page-data`'s new `weights` field alongside `rows`. It is
+stateless (no `State`/`Msg` of its own, see `Coefficients.elm`'s doc
+comment), so `flags.weights` is decoded once in `init` and stored as a
+plain `Result`, not threaded through `update` like every chart/table
+section's own state.
 
 `Browser.element` (not `sandbox`) because every chart gallery has its own
 interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State`/
@@ -36,11 +47,13 @@ involved anywhere in this app yet.
 
 import Browser
 import Churn
+import Coefficients
 import Decode
 import DeliveredCharts
-import Html exposing (Html)
+import Html exposing (Html, text)
+import Json.Decode
 import LocVelocity
-import Model exposing (Model(..))
+import Model exposing (EffortWeights, Model(..))
 import MonthlyTrends
 import OpenPrsTable
 import ReportTable
@@ -70,6 +83,7 @@ type Section
     | WeightedBreakdownTableSection
     | ReportTableSection
     | OpenPrsTableSection
+    | CoefficientsSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -102,6 +116,9 @@ sectionFromString raw =
         "open_prs_table" ->
             OpenPrsTableSection
 
+        "coefficients" ->
+            CoefficientsSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -109,12 +126,14 @@ sectionFromString raw =
 type alias Flags =
     { section : String
     , rows : String
+    , weights : String
     }
 
 
 type alias AppModel =
     { section : Section
     , report : Model
+    , weights : Result Json.Decode.Error EffortWeights
     , trend : MonthlyTrends.State
     , weightedBreakdown : WeightedBreakdown.State
     , deliveredCharts : DeliveredCharts.State
@@ -130,6 +149,7 @@ init : Flags -> ( AppModel, Cmd Msg )
 init flags =
     ( { section = sectionFromString flags.section
       , report = Decode.modelFromRowsJson flags.rows
+      , weights = Decode.decodeWeights flags.weights
       , trend = MonthlyTrends.init
       , weightedBreakdown = WeightedBreakdown.init
       , deliveredCharts = DeliveredCharts.init
@@ -241,3 +261,11 @@ viewSection model rows =
 
         OpenPrsTableSection ->
             Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)
+
+        CoefficientsSection ->
+            case model.weights of
+                Ok w ->
+                    Coefficients.view w
+
+                Err err ->
+                    text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)

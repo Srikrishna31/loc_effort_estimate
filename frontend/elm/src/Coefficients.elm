@@ -1,0 +1,166 @@
+module Coefficients exposing (view)
+
+{-| Renders the "Coefficients (Weighted Change Score)" reference: one
+small sub-table per weight category (Novelty Bucket Weights, Complexity
+Multiplier, Content-Type Factors, Removed Points, Traceability Pts, Size
+Unit), direct Elm port of `src/emit/html.rs`'s former
+`html_coefficients_table`/`render_coefficients_html` (removed as of this
+module's introduction, Phase A of the entire-HTML-rewrite's post-stage-1
+work -- `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`). Same `table.coefficients`
+CSS class (`templates/shared/head.html`) and `<h4>` sub-heading per table
+as the Rust version, so nothing visually changes -- only how the markup
+gets produced.
+
+Takes the actual resolved `EffortWeights` this run used (built-in
+`Default` merged with any `effort_weights:` config override in
+`report_settings.yaml`, decoded from `#page-data`'s `weights` field -- see
+`Decode.decodeWeights`), not a hardcoded default, so the numbers shown
+always match the coefficients that actually produced this report. No
+interaction state of its own (no sort/filter, nothing to hover) so this
+is a plain `EffortWeights -> Html msg` function, not a `Browser.element`
+section with its own `State`/`Msg` -- same "a mount doesn't have to carry
+state for this pattern to fit it" spirit `Main.elm`'s doc comment already
+established for table mounts over chart mounts.
+
+Deliberately stops at the same six sub-tables/rows the Rust version had
+(e.g. the Novelty Bucket Weights table excludes `bucketCopy`, even though
+`Generated.Types.BucketWeights` carries it) -- `bucket_copy` only matters
+when `--copy-detect` is passed, same opt-in spirit as the config's own
+`copy_detect` section, and the pre-Elm reference never surfaced it either.
+-}
+
+import Html exposing (Html, code, h3, h4, p, table, tbody, td, text, th, thead, tr)
+import Html.Attributes exposing (class)
+import Model exposing (BucketWeights, EffortWeights)
+import Round
+
+
+{-| Formats a weight/factor to 2 decimal places, matching the Rust
+version's `format!("{:.2}", ...)` everywhere it was used.
+-}
+f2 : Float -> String
+f2 =
+    Round.round 2
+
+
+subTable : String -> Maybe String -> List String -> List (List String) -> Html msg
+subTable label leadIn headers rows =
+    Html.div []
+        [ h4 [] [ text label ]
+        , case leadIn of
+            Just p_ ->
+                p [] [ text p_ ]
+
+            Nothing ->
+                text ""
+        , table [ class "coefficients" ]
+            [ thead [] [ tr [] (List.map (\h -> th [] [ text h ]) headers) ]
+            , tbody [] (List.map (\row -> tr [] (List.map (\cell -> td [] [ text cell ]) row)) rows)
+            ]
+        ]
+
+
+noveltyBucketWeightsTable : BucketWeights -> Html msg
+noveltyBucketWeightsTable b =
+    subTable
+        "Novelty Bucket Weights (Added Points)"
+        (Just "Keyed by edit_fraction, the share of a change unit's tokens that changed.")
+        [ "Bucket", "Weight", "Applies When" ]
+        [ [ "Formatting", f2 b.bucketFormatting, "Whitespace/reflow only" ]
+        , [ "Low", f2 b.bucketLow, "edit_fraction < " ++ percent b.thresholdLow ]
+        , [ "Medium-Low", f2 b.bucketMediumLow, "edit_fraction < " ++ percent b.thresholdMediumLow ]
+        , [ "Medium-High", f2 b.bucketMediumHigh, "edit_fraction < " ++ percent b.thresholdMediumHigh ]
+        , [ "High", f2 b.bucketHigh, "edit_fraction >= " ++ percent b.thresholdMediumHigh ]
+        , [ "Move", f2 b.bucketMove, "Whole-file move/rename, reused content" ]
+        , [ "New", f2 b.bucketNew, "No match anywhere" ]
+        ]
+
+
+percent : Float -> String
+percent fraction =
+    Round.round 0 (fraction * 100) ++ "%"
+
+
+complexityMultiplierTable : EffortWeights -> Html msg
+complexityMultiplierTable w =
+    subTable
+        "Complexity Multiplier"
+        (Just ("Stacks on the bucket weight above; result capped at " ++ f2 w.complexity.complexityCap ++ "."))
+        [ "Complexity", "Multiplier" ]
+        [ [ "Plain", f2 w.complexity.complexityPlain ]
+        , [ "Branching", f2 w.complexity.complexityBranch ]
+        , [ "Nested", f2 w.complexity.complexityNested ]
+        ]
+
+
+contentTypeFactorsTable : EffortWeights -> Html msg
+contentTypeFactorsTable w =
+    subTable
+        "Content-Type Factors"
+        (Just "Stacks alongside the bucket weight and complexity multiplier (Production/Test/Comment/Doc/Traceability Pts).")
+        [ "Factor", "Weight" ]
+        [ [ "Production", f2 w.content.factorProduction ]
+        , [ "Test", f2 w.content.factorTest ]
+        , [ "Comment", f2 w.content.factorComment ]
+        , [ "Doc", f2 w.content.factorDoc ]
+        , [ "Blank", f2 w.content.factorBlank ]
+        ]
+
+
+removedPointsTable : EffortWeights -> Html msg
+removedPointsTable w =
+    subTable
+        "Removed Points"
+        Nothing
+        [ "Coefficient", "Weight", "Applies To" ]
+        [ [ "removed_content_weight (flat)"
+          , f2 w.content.removedContentWeight
+          , "Content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type."
+          ]
+        ]
+
+
+traceabilityPtsTable : EffortWeights -> Html msg
+traceabilityPtsTable w =
+    subTable
+        "Traceability Pts"
+        Nothing
+        [ "Coefficient", "Weight", "Applies To" ]
+        [ [ "traceability_weight (per tagged occurrence)"
+          , f2 w.traceability.traceabilityWeight
+          , "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your config sets it."
+          ]
+        ]
+
+
+sizeUnitTable : EffortWeights -> Html msg
+sizeUnitTable w =
+    subTable
+        "Size Unit"
+        Nothing
+        [ "Coefficient", "Value", "Meaning" ]
+        [ [ "tokens_per_unit"
+          , f2 w.complexity.tokensPerUnit
+          , "Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size unit, the quantity every weight/factor above multiplies."
+          ]
+        ]
+
+
+view : EffortWeights -> Html msg
+view w =
+    Html.div []
+        [ h3 [] [ text "Coefficients (Weighted Change Score)" ]
+        , p []
+            [ text "These are the actual coefficients used to produce this report -- the model's built-in defaults merged with any "
+            , code [] [ text "effort_weights:" ]
+            , text " override from "
+            , code [] [ text "report_settings.yaml" ]
+            , text "."
+            ]
+        , noveltyBucketWeightsTable w.buckets
+        , complexityMultiplierTable w
+        , contentTypeFactorsTable w
+        , removedPointsTable w
+        , traceabilityPtsTable w
+        , sizeUnitTable w
+        ]

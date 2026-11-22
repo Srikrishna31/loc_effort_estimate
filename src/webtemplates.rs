@@ -238,14 +238,17 @@ mod tests {
 
     #[test]
     fn elm_mount_script_renders() {
+        // Stage 1 of the entire-HTML rewrite (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+        // consolidated the eight mounts' once-separate JSON payloads into
+        // one shared `#page-data` tag (`render_elm_page_data_script`):
+        // every mount now reads that one tag instead of its own
+        // `-chart-data`/`-table-data` sibling.
         let js = ElmMountScript::render_static();
         assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("page-data"));
         assert!(js.contains("monthly-trends-chart-root"));
-        assert!(js.contains("monthly-trends-chart-data"));
         assert!(js.contains("weighted-breakdown-chart-root"));
-        assert!(js.contains("weighted-breakdown-chart-data"));
         assert!(js.contains("churn-table-root"));
-        assert!(js.contains("churn-table-data"));
         assert!(js.contains("monthly_trends"));
         assert!(js.contains("weighted_breakdown"));
         assert!(js.contains("churn"));

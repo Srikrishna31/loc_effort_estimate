@@ -2,22 +2,34 @@
   if (!window.Elm || !window.Elm.Main) {
     return;
   }
+  var dataEl = document.getElementById('page-data');
+  if (!dataEl) {
+    return;
+  }
+  // `#page-data` is one JSON object, `{ rows: [...], weights: {...} }` (see
+  // `render_elm_page_data_script`), not the bare `rows` array Phase 4/5's
+  // per-mount tags used to hold -- re-stringify each field separately so
+  // every mount's `flags.rows`/`flags.weights` still gets the plain JSON
+  // string shape `Decode.decodeRows`/`Decode.decodeWeights` expect.
+  var pageData = JSON.parse(dataEl.textContent);
+  var rows = JSON.stringify(pageData.rows);
+  var weights = JSON.stringify(pageData.weights);
   var mounts = [
-    { root: 'monthly-trends-chart-root', data: 'monthly-trends-chart-data', section: 'monthly_trends' },
-    { root: 'weighted-breakdown-chart-root', data: 'weighted-breakdown-chart-data', section: 'weighted_breakdown' },
-    { root: 'delivered-charts-chart-root', data: 'delivered-charts-chart-data', section: 'delivered_charts' },
-    { root: 'loc-velocity-chart-root', data: 'loc-velocity-chart-data', section: 'loc_velocity' },
-    { root: 'churn-table-root', data: 'churn-table-data', section: 'churn' },
-    { root: 'weighted-breakdown-table-root', data: 'weighted-breakdown-table-data', section: 'weighted_breakdown_table' },
-    { root: 'report-table-root', data: 'report-table-data', section: 'report_table' },
-    { root: 'open-prs-table-root', data: 'open-prs-table-data', section: 'open_prs_table' }
+    { root: 'monthly-trends-chart-root', section: 'monthly_trends' },
+    { root: 'weighted-breakdown-chart-root', section: 'weighted_breakdown' },
+    { root: 'delivered-charts-chart-root', section: 'delivered_charts' },
+    { root: 'loc-velocity-chart-root', section: 'loc_velocity' },
+    { root: 'churn-table-root', section: 'churn' },
+    { root: 'weighted-breakdown-table-root', section: 'weighted_breakdown_table' },
+    { root: 'report-table-root', section: 'report_table' },
+    { root: 'open-prs-table-root', section: 'open_prs_table' },
+    { root: 'coefficients-root', section: 'coefficients' }
   ];
   mounts.forEach(function (mount) {
     var node = document.getElementById(mount.root);
-    var dataEl = document.getElementById(mount.data);
-    if (!node || !dataEl) {
+    if (!node) {
       return;
     }
-    window.Elm.Main.init({ node: node, flags: { section: mount.section, rows: dataEl.textContent } });
+    window.Elm.Main.init({ node: node, flags: { section: mount.section, rows: rows, weights: weights } });
   });
 })();

@@ -4,6 +4,24 @@ use super::*;
 use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowLineCounts};
 use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 
+/// Pulls the shared `#page-data` tag's `rows` array back out of a
+/// rendered document -- every mount reads the one consolidated payload
+/// (`{ "rows": [...], "weights": {...} }`, see `render_elm_page_data_script`)
+/// now, not a bare JSON array of its own, so every test that used to parse
+/// a per-mount payload straight into `Vec<serde_json::Value>` goes through
+/// here instead.
+fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
+    let open_tag = "<script type=\"application/json\" id=\"page-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: serde_json::Value =
+        serde_json::from_str(&text[start..end]).expect("page-data payload is valid JSON");
+    payload["rows"]
+        .as_array()
+        .expect("page-data payload has a rows array")
+        .clone()
+}
+
 #[test]
 fn html_has_three_tables_with_expected_content() {
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
@@ -69,7 +87,7 @@ fn html_report_table_section_has_elm_table_mount() {
     // renders, even with zero PR rows past the header.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains("id=\"report-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"report-table-data\">"));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 }
 
@@ -79,13 +97,12 @@ fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
     // convention as `html_embeds_churn_rows_as_json_flags_for_elm`: the
     // table's own sort/filter/rendered cells (PR link, GRAND TOTAL row,
     // subtotal/total/file-row shading) are `ReportTable.elm`'s
-    // responsibility, this only guards the Rust->JSON handoff.
+    // responsibility, this only guards the Rust->JSON handoff. Every
+    // mount now reads the one shared `#page-data` payload (stage 1 of
+    // the entire-HTML rewrite, see `render_elm_page_data_script`) rather
+    // than its own per-mount copy.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"report-table-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
     // mount -- `ReportTable.elm`'s own `isReportRowType` does the row-type
@@ -277,16 +294,16 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("Monthly Trends"));
     assert!(!text.contains("Opened vs Merged PRs by Month"));
-    // Not a bare `!text.contains("2026-08")`: the Report mount's own JSON
-    // flags payload legitimately embeds the *whole* `rows` slice,
-    // including these monthly-trend rows' month labels, same convention
-    // as every other mount (see
+    // Not a bare `!text.contains("2026-08")`: the shared `#page-data`
+    // payload legitimately embeds the *whole* `rows` slice, including
+    // these monthly-trend rows' month labels, same convention as every
+    // other mount (see
     // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`). What
-    // must be absent is the monthly-trends chart's own mount div/data
-    // tag, not the bare "2026-08" string anywhere in the document (same
-    // reasoning as `html_weighted_loc_breakdown_charts_absent_when_charts_disabled`).
+    // must be absent is the monthly-trends chart's own mount div -- its
+    // own per-mount data tag no longer exists at all post-consolidation
+    // (`render_elm_page_data_script`), so there's nothing left to assert
+    // the absence of there.
     assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
-    assert!(!text.contains("id=\"monthly-trends-chart-data\">"));
 }
 
 #[test]
@@ -332,11 +349,7 @@ fn html_embeds_monthly_trend_rows_as_json_flags_for_elm() {
     rows.extend(sample_monthly_trend_rows());
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"monthly-trends-chart-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     let trend_rows: Vec<&serde_json::Value> = payload
         .iter()
@@ -417,9 +430,7 @@ fn html_has_all_charts_when_enabled() {
     let text = render_html(&sample_rows(), true, &EffortWeights::default());
     assert!(text.contains("<h3>Charts</h3>"));
     assert!(text.contains("id=\"delivered-charts-chart-root\""));
-    assert!(
-        text.contains("<script type=\"application/json\" id=\"delivered-charts-chart-data\">")
-    );
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     // Charts come right after the Delivered Summary and before Report/
     // Legend, same ordering as the XLSX Delivered sheet.
     let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
@@ -429,13 +440,15 @@ fn html_has_all_charts_when_enabled() {
     assert!(charts_idx < report_idx);
     // The Delivered Summary's own legend sits between the table and the
     // charts, since it immediately follows the table it belongs to. The
-    // JSON flags payload carries every row's user name regardless of
-    // GRAND TOTAL filtering (that's now `DeliveredCharts.elm`'s own
+    // shared `#page-data` payload (emitted once, at the very end of the
+    // document, not scoped to this section -- see
+    // `html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled`'s own
+    // doc comment) carries every row's user name regardless of GRAND
+    // TOTAL filtering (that's now `DeliveredCharts.elm`'s own
     // `userEntries` responsibility, client-side), so both real users'
-    // names still appear somewhere in this section.
-    let charts_section = &text[charts_idx..report_idx];
-    assert!(charts_section.contains("Krishna Addepalli"));
-    assert!(charts_section.contains("Bhargav Nammi"));
+    // names still appear somewhere in the document.
+    assert!(text.contains("Krishna Addepalli"));
+    assert!(text.contains("Bhargav Nammi"));
 }
 
 #[test]
@@ -494,7 +507,7 @@ fn html_open_prs_table_section_has_elm_table_mount() {
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains("id=\"open-prs-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"open-prs-table-data\">"));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 }
 
@@ -502,7 +515,6 @@ fn html_open_prs_table_section_has_elm_table_mount() {
 fn html_omits_open_prs_table_mount_when_no_open_rows() {
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!text.contains("<div id=\"open-prs-table-root\">"));
-    assert!(!text.contains("id=\"open-prs-table-data\">"));
 }
 
 #[test]
@@ -514,11 +526,7 @@ fn html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount() {
     rows.extend(sample_open_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"open-prs-table-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     let open_pr = payload
         .iter()
@@ -588,7 +596,6 @@ fn html_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     // though the tiles themselves are now `LocVelocity.elm`'s job.
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(!text.contains("<div id=\"loc-velocity-chart-root\">"));
-    assert!(!text.contains("id=\"loc-velocity-chart-data\">"));
 }
 
 #[test]
@@ -605,7 +612,7 @@ fn html_renders_loc_velocity_charts_per_user_when_enabled() {
     // not here).
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(text.contains("id=\"loc-velocity-chart-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"loc-velocity-chart-data\">"));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     // The JSON flags payload carries every user's rows regardless of
     // bucket, so both real users' names still appear somewhere in this
     // section (user-level filtering is now `LocVelocity.elm`'s own
@@ -645,7 +652,7 @@ fn html_churn_section_has_elm_table_mount() {
     assert!(!text.contains("<details open>"));
     assert!(text.contains("High-Churn Files (3 files)"));
     assert!(text.contains("id=\"churn-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"churn-table-data\">"));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 
     // Must come before the Report section, must not leak into it. Find
@@ -681,11 +688,7 @@ fn html_embeds_churn_rows_as_json_flags_for_elm() {
     rows.extend(sample_churn_file_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"churn-table-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
     // mount -- not just the three `ChurnFile` rows.
@@ -739,7 +742,7 @@ fn html_weighted_breakdown_section_has_elm_table_mount() {
     // One scored merged PR (201) plus one scored closed PR (203).
     assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
     assert!(text.contains("id=\"weighted-breakdown-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"weighted-breakdown-table-data\">"));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 
     // Must come before the Report section, must not leak into it. Find
@@ -782,11 +785,7 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"weighted-breakdown-table-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
     // mount -- not just the scored breakdown rows.
@@ -823,9 +822,12 @@ fn html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled() {
 
     assert!(breakdown_section.contains("<h3>Charts</h3>"));
     assert!(breakdown_section.contains("id=\"weighted-breakdown-chart-root\""));
-    assert!(breakdown_section.contains(
-        "<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">"
-    ));
+    // The payload itself lives in the one shared `#page-data` tag
+    // (`render_elm_page_data_script`), emitted once at the very end of the
+    // document alongside the Elm bundle -- not scoped to this section's
+    // own `<details>` block the way each mount's own data tag used to be,
+    // so this checks the whole document, not `breakdown_section`.
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
 }
 
 #[test]
@@ -833,20 +835,16 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm() {
     // Same "assert on the decoded JSON payload, not an HTML string"
     // convention as `html_embeds_monthly_trend_rows_as_json_flags_for_elm`:
     // the chart's own pixels/tooltips are `WeightedBreakdownTest.elm`'s
-    // responsibility, this only guards the Rust->JSON handoff. Unlike
-    // the monthly-trends mount, this payload is scoped to the Weighted
-    // Change Breakdown gallery's own `<details>` block (there can be more
-    // than one `<script type="application/json">` tag in the document).
+    // responsibility, this only guards the Rust->JSON handoff. Reads the
+    // one shared `#page-data` tag, same as every other mount -- this
+    // gallery's own per-mount data tag no longer exists at all
+    // post-consolidation (`render_elm_page_data_script`).
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    let open_tag = "<script type=\"application/json\" id=\"weighted-breakdown-chart-data\">";
-    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: Vec<serde_json::Value> =
-        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+    let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as the monthly-
     // trends mount -- not just the merged/closed breakdown rows -- so the
@@ -879,7 +877,6 @@ fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
-    assert!(!text.contains("id=\"weighted-breakdown-chart-data\">"));
 }
 
 #[test]
@@ -907,7 +904,6 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     // actually on the page. What must be absent is the mount div/data
     // tag themselves, not the bare id string anywhere in the document.
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
-    assert!(!text.contains("id=\"weighted-breakdown-chart-data\">"));
 }
 
 #[test]
@@ -1127,76 +1123,39 @@ fn html_omits_kpi_stat_card_strip_when_no_contributors() {
 }
 
 #[test]
-fn html_renders_one_coefficients_sub_table_per_head() {
+fn html_renders_coefficients_mount_inside_weighted_breakdown_details() {
+    // The "Coefficients (Weighted Change Score)" reference moved client-side
+    // (`Coefficients.elm`, Phase A of the entire-HTML-rewrite's post-stage-1
+    // work) -- `render_html` now only has to place its empty mount point,
+    // right where `render_coefficients_html`'s actual tables used to sit,
+    // between the legend and (when present) the chart gallery.
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    let coeff_idx = text
-        .find(">Coefficients (Weighted Change Score)</h3>")
-        .unwrap();
-    // `</details>` isn't unique anymore -- every top-level section is
-    // its own `<details>` now (item 3), so find the next one *after*
-    // `coeff_idx`, not the document's first.
-    let coeff_end = coeff_idx + text[coeff_idx..].find("</details>").unwrap();
-    let coeff_section = &text[coeff_idx..coeff_end];
+    // Not a bare `.find(">Weighted Change Breakdown (")`: the "Contents"
+    // nav links to this section with that same text, and comes first in
+    // the document -- anchor on the `<summary><h2>` heading itself instead.
+    let section_idx = text
+        .find("<summary><h2 style=\"display:inline\">Weighted Change Breakdown (")
+        .expect("Weighted Change Breakdown section should be present");
+    let section_end = section_idx + text[section_idx..].find("</details>").unwrap();
+    let section = &text[section_idx..section_end];
 
-    // One <h4> + one <table class="coefficients"> per head, in order.
-    let heads = [
-        ("Novelty Bucket Weights (Added Points)", 7),
-        ("Complexity Multiplier", 3),
-        ("Content-Type Factors", 5),
-        ("Removed Points", 1),
-        ("Traceability Pts", 1),
-        ("Size Unit", 1),
-    ];
-    assert_eq!(coeff_section.matches("<h4>").count(), heads.len());
-    assert_eq!(
-        coeff_section
-            .matches("<table class=\"coefficients\">")
-            .count(),
-        heads.len()
-    );
-
-    let mut last_pos = 0;
-    for (label, row_count) in heads {
-        let h4 = format!("<h4>{label}</h4>");
-        let h4_pos = coeff_section
-            .find(&h4)
-            .unwrap_or_else(|| panic!("missing coefficients sub-table head {label:?}"));
-        assert!(h4_pos >= last_pos, "head {label:?} out of order");
-        last_pos = h4_pos;
-
-        // The table immediately following this head has exactly
-        // `row_count` data rows (one per weight in that category).
-        let table_start = coeff_section[h4_pos..]
-            .find("<table class=\"coefficients\">")
-            .unwrap()
-            + h4_pos;
-        let table_end = coeff_section[table_start..].find("</table>").unwrap() + table_start;
-        let table = &coeff_section[table_start..table_end];
-        // Data rows open with `<tr><td>`; the one header row opens with
-        // `<tr><th>` instead, so this doesn't double-count it.
-        assert_eq!(
-            table.matches("<tr><td>").count(),
-            row_count,
-            "head {label:?} should have {row_count} data row(s)"
-        );
-    }
-
-    // Spot-check a couple of actual default values render correctly.
-    assert!(coeff_section.contains("<td>Low</td><td>0.15</td>"));
-    assert!(coeff_section.contains("<td>Branching</td><td>1.30</td>"));
-    assert!(coeff_section.contains("<td>Production</td><td>1.00</td>"));
+    assert!(section.contains("<div id=\"coefficients-root\"></div>"));
+    // The Rust-rendered tables themselves are gone -- this is Elm's job now.
+    assert!(!section.contains(">Coefficients (Weighted Change Score)</h3>"));
+    assert!(!section.contains("<table class=\"coefficients\">"));
 }
 
 #[test]
-fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() {
-    // Guards the display gap this closes: the Coefficients reference
-    // must show *this run's* actual weights (defaults merged with any
+fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
+    // Guards the display gap this closes: `#page-data`'s `weights` field
+    // must carry *this run's* actual weights (defaults merged with any
     // `effort_weights:` config override), not always
-    // `EffortWeights::default()` regardless of what produced the report.
+    // `EffortWeights::default()` regardless of what produced the report --
+    // `Coefficients.elm` only ever renders what it's handed.
     let overridden = EffortWeights {
         complexity: ComplexityWeights {
             complexity_branch: 2.5,
@@ -1211,14 +1170,13 @@ fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() 
     let mut rows = sample_rows();
     rows.extend(super::super::test_fixtures::sample_weighted_loc_breakdown_rows());
     let text = render_html(&rows, false, &overridden);
-    let coeff_idx = text
-        .find(">Coefficients (Weighted Change Score)</h3>")
-        .unwrap();
-    let coeff_end = coeff_idx + text[coeff_idx..].find("</details>").unwrap();
-    let coeff_section = &text[coeff_idx..coeff_end];
 
-    assert!(coeff_section.contains("<td>Branching</td><td>2.50</td>"));
-    assert!(coeff_section.contains("<td>Low</td><td>0.42</td>"));
-    assert!(!coeff_section.contains("<td>Branching</td><td>1.30</td>"));
+    let open_tag = "<script type=\"application/json\" id=\"page-data\">";
+    let start = text.find(open_tag).unwrap() + open_tag.len();
+    let end = start + text[start..].find("</script>").unwrap();
+    let payload: serde_json::Value = serde_json::from_str(&text[start..end]).unwrap();
+
+    assert_eq!(payload["weights"]["complexity"]["complexity_branch"], 2.5);
+    assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
+    assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
-

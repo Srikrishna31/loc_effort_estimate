@@ -23,6 +23,12 @@ pass-through to each section's own `update`, with nothing `Main`-specific to
 assert beyond what compiling it already proves, so it isn't separately
 tested here.
 
+Phase A of the entire-HTML-rewrite's post-stage-1 work added a ninth,
+stateless mount, `coefficients` (`Coefficients.elm`) -- told apart here via
+`tag "table"` instead of `tag "svg"`, and exercised against malformed
+`flags.weights` the same way the very first two tests above exercise
+malformed `flags.rows`.
+
 -}
 
 import Expect
@@ -347,6 +353,73 @@ openPrRowJson =
     """
 
 
+{-| A complete `EffortWeights` payload -- every field the generated
+`effortWeightsDecoder` requires must be present (same "no per-field
+fallback" caveat `mergedBreakdownRowJson`'s own doc comment notes for
+`weightedLocBreakdownDecoder`).
+-}
+effortWeightsJson : String
+effortWeightsJson =
+    """
+    {
+        "buckets": {
+            "bucket_formatting": 0.05,
+            "bucket_low": 0.15,
+            "bucket_medium_low": 0.35,
+            "bucket_medium_high": 0.6,
+            "bucket_high": 0.85,
+            "bucket_move": 0.1,
+            "bucket_copy": 0.2,
+            "bucket_new": 1.0,
+            "threshold_low": 0.1,
+            "threshold_medium_low": 0.3,
+            "threshold_medium_high": 0.6
+        },
+        "move_detect": {
+            "move_match_threshold": 0.8,
+            "move_min_tokens": 20,
+            "move_min_distinct_tokens": 5,
+            "move_candidate_budget": 500
+        },
+        "cross_pr_move": {
+            "cross_pr_move_match_threshold": 0.8,
+            "cross_pr_move_min_tokens": 20,
+            "cross_pr_move_min_distinct_tokens": 5,
+            "cross_pr_move_candidate_budget": 500,
+            "cross_pr_move_max_days": 30
+        },
+        "copy_detect": {
+            "copy_detect_shingle_size": 5,
+            "copy_detect_minhash_count": 64,
+            "copy_detect_lsh_bands": 16,
+            "copy_detect_lsh_rows": 4,
+            "copy_detect_min_tokens": 20,
+            "copy_detect_match_threshold": 0.8,
+            "copy_detect_max_tree_files": 2000
+        },
+        "complexity": {
+            "complexity_plain": 1.0,
+            "complexity_branch": 1.3,
+            "complexity_nested": 1.6,
+            "complexity_cap": 2.0,
+            "tokens_per_unit": 1.0
+        },
+        "content": {
+            "factor_production": 1.0,
+            "factor_test": 0.5,
+            "factor_comment": 0.2,
+            "factor_doc": 0.3,
+            "factor_blank": 0.0,
+            "removed_content_weight": 0.1
+        },
+        "traceability": {
+            "traceability_weight": 1.0,
+            "traceability_tag_patterns": []
+        }
+    }
+    """
+
+
 suite : Test
 suite =
     describe "Main"
@@ -354,7 +427,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }" }
+                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}" }
                 in
                 case model.report of
                     DecodeError _ ->
@@ -366,7 +439,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 case model.report of
                     Loaded rows ->
@@ -378,7 +451,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }" }
+                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -387,7 +460,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -396,7 +469,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                        init { section = "monthly_trends", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -405,7 +478,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                        init { section = "weighted_breakdown", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -414,7 +487,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -423,7 +496,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]" }
+                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -432,7 +505,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -441,7 +514,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]" }
+                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -450,7 +523,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -459,7 +532,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]" }
+                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -468,7 +541,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -477,7 +550,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -486,7 +559,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -495,7 +568,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -504,7 +577,7 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]" }
+                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]", weights = "{}" }
                 in
                 view model
                     |> Query.fromHtml
@@ -513,7 +586,25 @@ suite =
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
+        , test "a coefficients mount with valid weights renders Coefficients.view's tables" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "coefficients", rows = "[]", weights = effortWeightsJson }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a coefficients mount with malformed weights renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "coefficients", rows = "[]", weights = "{ not valid EffortWeights JSON }" }
                 in
                 view model
                     |> Query.fromHtml

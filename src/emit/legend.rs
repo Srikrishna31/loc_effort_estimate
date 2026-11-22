@@ -550,8 +550,8 @@ impl CoefficientRow {
 
 /// One coefficients sub-table: a title, an optional lead-in sentence,
 /// a header row, and one data row per table entry -- the structured
-/// counterpart of a single `html_coefficients_table()` call in
-/// `html.rs`.
+/// counterpart of a single `subTable` call in `Coefficients.elm` (the
+/// client-side port of this crate's now-removed `html_coefficients_table`).
 pub(super) struct CoefficientsTable {
     pub(super) title: &'static str,
     pub(super) lead_in: Option<String>,
@@ -591,7 +591,7 @@ impl CoefficientsTable {
 /// Structured, tabular counterpart of `weighted_loc_coefficients_legend`
 /// above: the actual resolved `EffortWeights` this run used (built-in
 /// `Default` merged with any `effort_weights:` config override), laid out
-/// as the same six sub-tables `html.rs`'s `render_coefficients_html` builds
+/// as the same six sub-tables `Coefficients.elm`'s client-side view builds
 /// (Novelty Bucket Weights, Complexity Multiplier, Content-Type Factors,
 /// Removed Points, Traceability Pts, Size Unit) instead of one dense
 /// pipe-separated paragraph per category. Used by the XLSX "Weighted

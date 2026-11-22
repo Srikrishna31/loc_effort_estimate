@@ -1,4 +1,4 @@
-module Decode exposing (decodeRows, modelFromRowsJson)
+module Decode exposing (decodeRows, decodeWeights, modelFromRowsJson)
 
 {-| Application-level decode entry point, built entirely on
 `Generated.Types`'s machine-generated `rowDecoder` (Phase 1 exit
@@ -11,12 +11,22 @@ The wire format decoded here is the same flat JSON array of `Row` that
 
 import Generated.Types as GT
 import Json.Decode
-import Model exposing (Model(..), Row)
+import Model exposing (EffortWeights, Model(..), Row)
 
 
 decodeRows : String -> Result Json.Decode.Error (List Row)
 decodeRows json =
     Json.Decode.decodeString (Json.Decode.list GT.rowDecoder) json
+
+
+{-| Decodes `#page-data`'s `weights` field (see `Coefficients.elm`'s own
+doc comment) -- same generated decoder the dashboard's weight-editing
+panel already uses, applied to the entire-HTML-rewrite's own payload
+instead.
+-}
+decodeWeights : String -> Result Json.Decode.Error EffortWeights
+decodeWeights json =
+    Json.Decode.decodeString GT.effortWeightsDecoder json
 
 
 {-| Decodes a `--format json` payload straight into a `Model`, turning a

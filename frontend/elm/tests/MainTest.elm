@@ -12,8 +12,9 @@ data).
 Phase 4 added `flags.section`, so this suite now also pins down the
 multi-mount selection logic itself: a `monthly_trends` mount renders no
 chart at all when given only weighted-breakdown data (and vice versa for a
-`weighted_breakdown` mount given only monthly-trend data, and for a
-`delivered_charts` mount given only monthly-trend data) -- proving
+`weighted_breakdown` mount given only monthly-trend data, for a
+`delivered_charts` mount given only monthly-trend data, and for a
+`loc_velocity` mount given only monthly-trend data) -- proving
 `viewSection` actually dispatches on `section` rather than happening to
 render _something_ regardless of which gallery was asked for.
 
@@ -209,6 +210,69 @@ totalRowJson =
     """
 
 
+{-| Two `RowType.LocVelocity` rows, same user, two distinct buckets --
+`LocVelocity.view`'s own "needs at least two buckets" gate (mirrors
+`render_velocity_charts_html`'s early return) requires at least this
+much to render anything.
+-}
+locVelocityRowsJson : String
+locVelocityRowsJson =
+    """
+    {
+        "identity": {
+            "row_type": "loc_velocity",
+            "user": "Alice",
+            "repo": "",
+            "pr_id": null,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": null,
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 0, "removed": 0, "net": 0, "total_change": 0 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": null,
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": { "bucket": "2026-08", "lines_added": 120, "lines_removed": 10, "prs_opened": 3, "prs_merged": 2 },
+        "churn": null,
+        "weighted_loc": null
+    },
+    {
+        "identity": {
+            "row_type": "loc_velocity",
+            "user": "Alice",
+            "repo": "",
+            "pr_id": null,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": null,
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 0, "removed": 0, "net": 0, "total_change": 0 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": null,
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": { "bucket": "2026-09", "lines_added": 75, "lines_removed": 8, "prs_opened": 2, "prs_merged": 2 },
+        "churn": null,
+        "weighted_loc": null
+    }
+    """
+
+
 suite : Test
 suite =
     describe "Main"
@@ -295,6 +359,24 @@ suite =
                 let
                     ( model, _ ) =
                         init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "svg" ]
+        , test "a loc_velocity mount with two-bucket loc-velocity data renders LocVelocity.view's SVG charts" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "svg" ]
+        , test "a loc_velocity mount with only monthly-trend data renders no chart" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]" }
                 in
                 view model
                     |> Query.fromHtml

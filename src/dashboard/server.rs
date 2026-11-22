@@ -711,8 +711,8 @@ fn render_history_html(
 /// plus a pivot table (buckets as columns, per the user's answer for
 /// this feature -- see `ROADMAP.md` §1.2) of `GET /api/trends/loc`'s
 /// per-user LOC velocity, hand-rolled like every other dashboard page --
-/// no chart library or client-side JS dependency, unlike the CLI's
-/// inline-SVG `emit::charts_svg` (the dashboard has never reused CLI
+/// no chart library or client-side JS dependency, unlike the CLI's own
+/// `terezka/elm-charts` charts (the dashboard has never reused CLI
 /// rendering code -- see `store.rs`'s module doc comment on why `prs`'s
 /// row shape mirrors `stats::PrDetail`/`Row` without actually depending
 /// on either crate module). A trailing data table under the PR chart

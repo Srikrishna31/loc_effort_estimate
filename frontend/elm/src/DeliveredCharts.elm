@@ -505,13 +505,26 @@ viewBarChart cfg =
             -- bleeding into whichever chart card sits to this one's left
             -- in the gallery's flex row. These values aren't log-scaled
             -- (unlike Weighted Breakdown's), so there's no outsized top
-            -- label to additionally guard against.
-            , CA.margin { top = 20, bottom = 0, left = 70, right = 0 }
+            -- label to additionally guard against. `bottom` reserves real
+            -- room (same rationale as `LocVelocity.elm`'s own chart) for
+            -- `C.binLabels` below, instead of a bare `moveDown` bleeding
+            -- it past the box into `viewLegend`'s plain HTML row.
+            , CA.margin { top = 20, bottom = 74, left = 70, right = 0 }
             ]
-            ([ C.xLabels []
-             , C.yLabels [ CA.withGrid, CA.format (\v -> formatValue cfg.decimals v) ]
+            ([ C.yLabels [ CA.withGrid, CA.format (\v -> formatValue cfg.decimals v) ]
              , C.bars [] properties cfg.entries
-             , C.binLabels .user [ CA.moveDown 20 ]
+
+             -- `C.xLabels []` (a numeric axis, meant for a continuous
+             -- x-axis) used to sit here too, rendering its own index-based
+             -- tick numbers on top of `C.binLabels`' own category text --
+             -- this axis is categorical, so only `binLabels` belongs here.
+             -- Rotated + right-anchored so multiple user names don't crowd
+             -- into each other horizontally. `moveDown` has to clear more
+             -- than just the tick gap -- see `LocVelocity.elm`'s own
+             -- comment -- and full names (e.g. "Krishna Addepalli") are
+             -- long enough that 20 still bled the rotated text's start
+             -- back up into whichever bar was nonzero at that tick.
+             , C.binLabels .user [ CA.moveDown 50, CA.rotate -35, CA.alignRight ]
              ]
                 ++ List.map
                     (\item ->
@@ -744,25 +757,44 @@ viewParetoChart cfg =
             -- Same top/left rationale as `viewBarChart`'s margin; `right`
             -- additionally reserves room for the secondary (flipped) %
             -- axis's own tick labels, matching `svg_pareto_chart`'s own
-            -- `margin_right = 55.0`.
-            , CA.margin { top = 20, bottom = 0, left = 70, right = 55 }
+            -- `margin_right = 55.0`. `bottom` reserves real room for
+            -- `C.binLabels` below (same rationale as `viewBarChart`'s own
+            -- margin fix), instead of a bare `moveDown` bleeding it past
+            -- the box into `viewParetoLegend`'s plain HTML row.
+            , CA.margin { top = 20, bottom = 74, left = 70, right = 55 }
             ]
-            ([ C.xLabels []
-             , C.yAxis [ CA.limits [ CA.lowest 0 CA.exactly, CA.highest axisMax CA.exactly ] ]
+            ([ C.yAxis [ CA.limits [ CA.lowest 0 CA.exactly, CA.highest axisMax CA.exactly ] ]
              , C.yLabels
                 [ CA.limits [ CA.lowest 0 CA.exactly, CA.highest axisMax CA.exactly ]
                 , CA.withGrid
                 , CA.format (\v -> formatValue cfg.decimals v)
                 ]
              , C.yAxis [ CA.pinned .max, CA.limits [ CA.lowest 0 CA.exactly, CA.highest axisMax CA.exactly ] ]
+
+             -- `CA.flip` alone only mirrors a label's own text anchor --
+             -- it does NOT move the label to the axis it visually sits
+             -- next to. Without its own `CA.pinned .max` (matching the
+             -- `C.yAxis` line above), these defaulted to `pinned = zero`
+             -- (elm-charts' own default) and rendered at the LEFT, stacked
+             -- directly on top of the primary axis' own tick numbers --
+             -- right on top of the plotted bars. `CA.pinned .max` here
+             -- moves the label positions themselves to the right edge,
+             -- matching where their axis line actually is.
              , C.yLabels
-                [ CA.flip
+                [ CA.pinned .max
+                , CA.flip
                 , CA.limits [ CA.lowest 0 CA.exactly, CA.highest axisMax CA.exactly ]
                 , CA.amount 6
                 , CA.format (\v -> String.fromInt (round (v / axisMax * 100)) ++ "%")
                 ]
              , C.bars [] [ C.bar .value [ CA.color paretoBarColor ] |> C.named cfg.yAxisLabel ] points
-             , C.binLabels .category [ CA.moveDown 20 ]
+
+             -- `C.xLabels []` (a numeric axis) used to render its own
+             -- index-based tick numbers on top of this categorical
+             -- `C.binLabels` text -- see `viewBarChart`'s own comment.
+             -- Rotated + right-anchored so multiple category names don't
+             -- crowd into each other horizontally.
+             , C.binLabels .category [ CA.moveDown 50, CA.rotate -35, CA.alignRight ]
              , C.series (\p -> p.index + 1)
                 [ C.interpolated .lineY
                     [ CA.color paretoLineColor, CA.width 2 ]

@@ -111,15 +111,29 @@ view state rows =
                 , CA.width 640
                 , CE.onMouseMove OnHover (CE.getNearest CI.bars)
                 , CE.onMouseLeave (OnHover [])
+
+                -- `bottom` reserves real room for `C.binLabels` below,
+                -- same rationale as `DeliveredCharts.elm`/`LocVelocity.elm`'s
+                -- own chart margins -- a bare `moveDown` with the default
+                -- `bottom = 0` was pushing the label past this chart's own
+                -- box.
+                , CA.margin { top = 0, bottom = 58, left = 0, right = 0 }
                 ]
-                [ C.xLabels []
-                , C.yLabels []
+                [ C.yLabels []
                 , C.bars []
                     [ C.bar .opened [ CA.color "#4472C4" ] |> C.named "Opened PRs"
                     , C.bar .merged [ CA.color "#ED7D31" ] |> C.named "Merged PRs"
                     ]
                     data
-                , C.binLabels .month [ CA.moveDown 20 ]
+
+                -- `C.xLabels []` (a numeric axis, meant for a continuous
+                -- x-axis) used to sit here too, rendering its own
+                -- index-based tick numbers on top of this categorical
+                -- `C.binLabels` text -- see `DeliveredCharts.elm`'s own
+                -- comment on its identical `viewBarChart`. Rotated +
+                -- right-anchored so multiple month labels don't crowd into
+                -- each other horizontally.
+                , C.binLabels .month [ CA.moveDown 34, CA.rotate -35, CA.alignRight ]
                 , C.legendsAt .max
                     .max
                     [ CA.column, CA.alignRight, CA.moveRight 20 ]

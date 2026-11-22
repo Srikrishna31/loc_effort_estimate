@@ -4,7 +4,6 @@
 //! table on stdout). Each format has its own submodule; `shared.rs`/
 //! `legend.rs` hold the layout data every renderer draws from so headers/
 //! columns/descriptions stay in sync across formats.
-mod charts_svg;
 mod csv;
 mod html;
 mod legend;

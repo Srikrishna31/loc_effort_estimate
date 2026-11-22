@@ -1,8 +1,10 @@
 //! The eight native XLSX charts on the Delivered sheet -- seven over
 //! per-user data plus "Opened vs Merged PRs by Month" (Monthly Trends has
 //! no sheet of its own; its chart is folded into this same stack) --
-//! mirroring the inline-SVG HTML charts in `charts_svg.rs` exactly (same
-//! titles, same data, GRAND TOTAL/trailing TOTAL row excluded).
+//! mirroring the HTML report's own `terezka/elm-charts` charts exactly
+//! (same titles, same data, GRAND TOTAL/trailing TOTAL row excluded;
+//! before Phase 4's migration these mirrored `charts_svg.rs`'s inline-SVG
+//! charts instead, now retired).
 use anyhow::Result;
 use rust_xlsxwriter::{
     Chart, ChartDataLabel, ChartFormat, ChartLegendPosition, ChartSolidFill, ChartType,
@@ -14,7 +16,9 @@ use rust_xlsxwriter::{
 /// reproduce) -- for the 8-segment Novelty chart below that silently
 /// aliased "Copy"/"New" onto "Formatting"/"Low"'s colors, making the
 /// Novelty chart's legend lie about which segment is which. Pins each
-/// series to the same literal hex values as `charts_svg::CHART_COLORS`
+/// series to the same literal hex values this report's Elm chart modules
+/// (`DeliveredCharts.elm`/`WeightedBreakdown.elm`/`LocVelocity.elm`, each
+/// keeping its own copy of the list by hand) use for the same series,
 /// instead of trusting Excel's auto-theme, so this module's doc-comment
 /// claim of "same colors" between the HTML and XLSX charts actually
 /// holds for every series count, not just <=6.

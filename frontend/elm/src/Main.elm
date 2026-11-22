@@ -6,21 +6,26 @@ replacing Phase 0's toolchain-proof `Browser.sandbox` click counter.
 Phase 4 switched this to a **multi-mount** entry point (same compiled
 `Elm.Main`, instantiated once per chart-gallery section -- see
 `templates/shared/elm_mount.js`): `flags.section` tells one `Elm.Main.init()`
-call which gallery it is responsible for, so `WeightedBreakdown`'s charts
-(living in their own `<details>` block, structurally separate from the
-Monthly Trends chart's own mount point) don't have to be forced into one
-shared `view`. `flags.rows` is still the same flat JSON array of `Row` that
-`--format json` emits (`Decode.decodeRows`'s own doc comment) for every
-mount, regardless of which section consumes it -- each mount point embeds
-its own copy of the same payload (see `render_elm_monthly_trends_mount`/
-`render_weighted_loc_breakdown_charts_html`) rather than trying to share one
-`<script>` tag across two unrelated DOM positions.
+call which gallery it is responsible for, so e.g. `WeightedBreakdown`'s
+charts (living in their own `<details>` block, structurally separate from
+the Monthly Trends chart's own mount point) don't have to be forced into
+one shared `view`. `flags.rows` is still the same flat JSON array of `Row`
+that `--format json` emits (`Decode.decodeRows`'s own doc comment) for
+every mount, regardless of which section consumes it -- each mount point
+embeds its own copy of the same payload (see `render_elm_monthly_trends_mount`/
+`render_weighted_loc_breakdown_charts_html`/`render_elm_delivered_charts_mount`/
+`render_elm_loc_velocity_mount`) rather than trying to share one `<script>`
+tag across unrelated DOM positions. `LocVelocity`'s mount (Phase 4's
+fourth and final migration target) was the last raw-SVG chart gallery
+this report had left -- every chart this app renders now goes through
+`terezka/elm-charts`.
 
-`Browser.element` (not `sandbox`) because both chart galleries have their
-own interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State` hover
-tracking) that a `Msg` must flow through -- a plain sandbox has no
-`Cmd`/subscriptions, but it still has `update`, which is all a chart hover
-needs; no HTTP or ports are involved anywhere in this app yet.
+`Browser.element` (not `sandbox`) because every chart gallery has its own
+interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State`/
+`DeliveredCharts.State`/`LocVelocity.State` hover tracking) that a `Msg`
+must flow through -- a plain sandbox has no `Cmd`/subscriptions, but it
+still has `update`, which is all a chart hover needs; no HTTP or ports are
+involved anywhere in this app yet.
 
 -}
 
@@ -28,6 +33,7 @@ import Browser
 import Decode
 import DeliveredCharts
 import Html exposing (Html)
+import LocVelocity
 import Model exposing (Model(..))
 import MonthlyTrends
 import WeightedBreakdown
@@ -50,6 +56,7 @@ type Section
     = MonthlyTrendsSection
     | WeightedBreakdownSection
     | DeliveredChartsSection
+    | LocVelocitySection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -67,6 +74,9 @@ sectionFromString raw =
         "delivered_charts" ->
             DeliveredChartsSection
 
+        "loc_velocity" ->
+            LocVelocitySection
+
         _ ->
             MonthlyTrendsSection
 
@@ -83,6 +93,7 @@ type alias AppModel =
     , trend : MonthlyTrends.State
     , weightedBreakdown : WeightedBreakdown.State
     , deliveredCharts : DeliveredCharts.State
+    , locVelocity : LocVelocity.State
     }
 
 
@@ -93,6 +104,7 @@ init flags =
       , trend = MonthlyTrends.init
       , weightedBreakdown = WeightedBreakdown.init
       , deliveredCharts = DeliveredCharts.init
+      , locVelocity = LocVelocity.init
       }
     , Cmd.none
     )
@@ -102,6 +114,7 @@ type Msg
     = TrendMsg MonthlyTrends.Msg
     | WeightedBreakdownMsg WeightedBreakdown.Msg
     | DeliveredChartsMsg DeliveredCharts.Msg
+    | LocVelocityMsg LocVelocity.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -115,6 +128,9 @@ update msg model =
 
         DeliveredChartsMsg deliveredMsg ->
             ( { model | deliveredCharts = DeliveredCharts.update deliveredMsg model.deliveredCharts }, Cmd.none )
+
+        LocVelocityMsg locVelocityMsg ->
+            ( { model | locVelocity = LocVelocity.update locVelocityMsg model.locVelocity }, Cmd.none )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -145,3 +161,6 @@ viewSection model rows =
 
         DeliveredChartsSection ->
             Html.map DeliveredChartsMsg (DeliveredCharts.view model.deliveredCharts rows)
+
+        LocVelocitySection ->
+            Html.map LocVelocityMsg (LocVelocity.view model.locVelocity rows)

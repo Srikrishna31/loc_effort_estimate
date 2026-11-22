@@ -6,13 +6,16 @@
 //! reader only opens the section they actually need -- see
 //! `inject_heading_anchors`'s doc comment for how a Contents nav click
 //! still auto-expands the right one -- with its own legend, plus (when
-//! `--charts` is set) its own inline-SVG chart gallery placed directly
-//! after the table it illustrates -- e.g. the LOC Velocity charts follow
-//! the LOC Velocity table -- rather than one combined "Charts" section
-//! for the whole document. The Delivered Summary's gallery also carries
-//! the "Opened vs Merged PRs by Month" chart (Monthly Trends has no
-//! table/section of its own in HTML).
-use super::charts_svg::svg_bar_chart;
+//! `--charts` is set) its own `terezka/elm-charts` chart gallery mount
+//! placed directly after the table it illustrates -- e.g. the LOC
+//! Velocity charts follow the LOC Velocity table -- rather than one
+//! combined "Charts" section for the whole document. The Delivered
+//! Summary's gallery also carries the "Opened vs Merged PRs by Month"
+//! chart (Monthly Trends has no table/section of its own in HTML). Every
+//! chart gallery is now one of these elm-rendered mounts (Phase 4,
+//! `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`, finished with LOC Velocity's own
+//! migration) -- this module itself renders no SVG anymore, only each
+//! mount's empty `<div>` plus its JSON flags `<script>` tag.
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns,
@@ -459,72 +462,47 @@ fn render_elm_delivered_charts_mount(rows: &[Row]) -> String {
 /// Same "needs at least two buckets for a meaningful trend" gate as the
 /// XLSX LOC Velocity charts (see `write_loc_velocity_charts`); empty when
 /// that gate fails, same as every other chart gallery here.
+///
+/// Phase 4's fourth and final `terezka/elm-charts` migration target
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the gate above is still
+/// computed here (so a report with fewer than two buckets gets no mount
+/// at all, matching every other gallery's "don't boot Elm for nothing"
+/// convention), but the actual per-user tiles are `LocVelocity.elm`'s own
+/// responsibility now -- see `render_elm_loc_velocity_mount`.
 fn render_velocity_charts_html(rows: &[Row]) -> String {
-    let (velocity_buckets, velocity_users, velocity_cells) = loc_velocity_pivot(rows);
+    let (velocity_buckets, velocity_users, _velocity_cells) = loc_velocity_pivot(rows);
     if velocity_buckets.len() < 2 || velocity_users.is_empty() {
         return String::new();
     }
+    render_elm_loc_velocity_mount(rows)
+}
 
-    let mut out = String::new();
-    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
-
-    let categories: Vec<String> = velocity_buckets.iter().map(|b| b.to_string()).collect();
-    let cell = |bucket: &str, user: &str| velocity_cells.get(&(bucket, user)).copied();
-
-    for user in &velocity_users {
-        let opened: Vec<f64> = velocity_buckets
-            .iter()
-            .map(|b| {
-                cell(b, user)
-                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.prs_opened))
-                    .unwrap_or(0) as f64
-            })
-            .collect();
-        let merged: Vec<f64> = velocity_buckets
-            .iter()
-            .map(|b| {
-                cell(b, user)
-                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.prs_merged))
-                    .unwrap_or(0) as f64
-            })
-            .collect();
-        let added: Vec<f64> = velocity_buckets
-            .iter()
-            .map(|b| {
-                cell(b, user)
-                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.lines_added))
-                    .unwrap_or(0) as f64
-            })
-            .collect();
-        let removed: Vec<f64> = velocity_buckets
-            .iter()
-            .map(|b| {
-                cell(b, user)
-                    .and_then(|r| r.loc_velocity.as_ref().map(|lv| lv.lines_removed))
-                    .unwrap_or(0) as f64
-            })
-            .collect();
-
-        out.push_str(&svg_bar_chart(
-            &format!("PRs Opened & Merged by User per Bucket - {user}"),
-            &categories,
-            &[("Opened", opened), ("Merged", merged)],
-            false,
-            "PR Count",
-            0,
-        ));
-        out.push_str(&svg_bar_chart(
-            &format!("Lines Added vs Removed by User per Bucket - {user}"),
-            &categories,
-            &[("Added", added), ("Removed", removed)],
-            false,
-            "Lines of Code",
-            0,
-        ));
-    }
-
-    out.push_str("</div>\n");
-    out
+/// Replaces the per-user `svg_bar_chart` pairs `render_velocity_charts_html`'s
+/// own doc comment enumerates with an empty mount point plus its JSON
+/// flags payload: `LocVelocity.elm` renders every user's small-multiple
+/// pair client-side via `terezka/elm-charts`, same "mount + JSON flags"
+/// pattern as the other three galleries, at a fourth, independent mount
+/// point (`#loc-velocity-chart-root`/`#loc-velocity-chart-data`). Unlike
+/// those three, this gallery's tile *count* is dynamic (one pair per
+/// user), so `LocVelocity.elm` recovers the bucket/user axes itself from
+/// the flags payload rather than being told them -- see
+/// `LocVelocity.velocityBuckets`/`velocityUsers`, direct ports of this
+/// module's own `loc_velocity_pivot`.
+///
+/// The flags payload is the *whole* `rows` slice, not just the
+/// `LocVelocity` rows -- same convention as every other mount's own
+/// flags, so `LocVelocity.elm` does its own row-type filtering
+/// client-side rather than trusting a pre-filtered slice shaped
+/// specifically for the Rust-side SVG renderer this replaces. `</script`
+/// is escaped the same way for the same reason (a row's title/user/repo
+/// text must never be able to prematurely close the
+/// `<script type="application/json">` tag this is embedded in).
+fn render_elm_loc_velocity_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<h3>Charts</h3>\n<div class=\"charts\">\n<div id=\"loc-velocity-chart-root\"></div>\n<script type=\"application/json\" id=\"loc-velocity-chart-data\">{json}</script>\n</div>\n"
+    )
 }
 
 /// Recovers the bucket/user pivot axes from `LocVelocity` rows -- same
@@ -1186,10 +1164,11 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // its chart is folded into the Delivered Summary's own gallery (see
     // `render_delivered_charts_html`) rather than getting a second
     // "<h2>"/"Charts" heading pair, and it carries no separate legend --
-    // the chart's own inline per-series legend (drawn by `svg_bar_chart`
+    // the chart's own inline per-series legend (drawn by `MonthlyTrends.elm`
     // itself) is already everything a reader needs, since there's no data
     // table left for a Column/Meaning legend to describe.
-    // (See `render_velocity_charts_html` for its own chart redesign note.)
+    // (See `render_velocity_charts_html`'s own doc comment for why its
+    // small-multiple gallery is one pair of charts per user instead.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
     out.push_str(
         "<details>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
@@ -1299,14 +1278,15 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc.push_str(&body_with_ids);
     doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
     doc.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    // Only pulled in when the body actually contains one of the three
+    // Only pulled in when the body actually contains one of the four
     // elm-rendered mount points (`#monthly-trends-chart-root`,
-    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`) --
-    // otherwise this ~100KB compiled Elm bundle would bloat every HTML
-    // report even when it has nothing to render. Checking the rendered
-    // body directly (rather than re-deriving each mount's own `charts &&`
-    // gate here) means a future fourth mount can't silently go un-booted
-    // the way `has_monthly_trend_rows` alone did for the other two.
+    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`,
+    // `#loc-velocity-chart-root`) -- otherwise this ~100KB compiled Elm
+    // bundle would bloat every HTML report even when it has nothing to
+    // render. Checking the rendered body directly (rather than
+    // re-deriving each mount's own `charts &&` gate here) means a future
+    // fifth mount can't silently go un-booted the way `has_monthly_trend_rows`
+    // alone did for the other two.
     if charts && has_elm_chart_mount(&body_with_ids) {
         doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
         doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
@@ -1315,13 +1295,14 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc
 }
 
-/// Whether the already-rendered body contains any of the three
+/// Whether the already-rendered body contains any of the four
 /// elm-rendered mount points -- see `render_html`'s own call site for why
 /// this replaced a per-mount (and previously incomplete) boolean check.
 fn has_elm_chart_mount(body: &str) -> bool {
     body.contains("id=\"monthly-trends-chart-root\"")
         || body.contains("id=\"delivered-charts-chart-root\"")
         || body.contains("id=\"weighted-breakdown-chart-root\"")
+        || body.contains("id=\"loc-velocity-chart-root\"")
 }
 
 #[cfg(test)]

@@ -426,9 +426,13 @@ fn html_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
             .filter(|r| r.loc_velocity.as_ref().map(|lv| lv.bucket.as_str()) == Some("2026-08")),
     );
 
+    // Same "don't boot an Elm mount with nothing to render" gate as
+    // every other gallery: `render_velocity_charts_html` still checks
+    // the bucket count server-side (see its own doc comment) even
+    // though the tiles themselves are now `LocVelocity.elm`'s job.
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(!text.contains("PRs Opened &amp; Merged by User per Bucket"));
-    assert!(!text.contains("Lines Added vs Removed by User per Bucket"));
+    assert!(!text.contains("<div id=\"loc-velocity-chart-root\">"));
+    assert!(!text.contains("id=\"loc-velocity-chart-data\">"));
 }
 
 #[test]
@@ -437,14 +441,23 @@ fn html_renders_loc_velocity_charts_per_user_when_enabled() {
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
 
+    // Phase 4 moved this gallery's small-multiple per-user tiles
+    // client-side into `LocVelocity.elm`, mirroring
+    // `html_has_all_charts_when_enabled`: the server only emits one
+    // empty mount point plus its JSON flags, not the chart titles/pixels
+    // themselves (those are asserted against in `LocVelocityTest.elm`,
+    // not here).
     let text = render_html(&rows, true, &EffortWeights::default());
-    // Small multiples: one chart pair per user, titled with that
-    // user's name, rather than one combined chart with a 2*N-series
-    // legend (see the redesign comment in render_velocity_charts_html).
-    assert!(text.contains("PRs Opened &amp; Merged by User per Bucket - Krishna Addepalli"));
-    assert!(text.contains("Lines Added vs Removed by User per Bucket - Krishna Addepalli"));
-    assert!(text.contains("PRs Opened &amp; Merged by User per Bucket - Bhargav Nammi"));
-    assert!(text.contains("Lines Added vs Removed by User per Bucket - Bhargav Nammi"));
+    assert!(text.contains("id=\"loc-velocity-chart-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"loc-velocity-chart-data\">"));
+    // The JSON flags payload carries every user's rows regardless of
+    // bucket, so both real users' names still appear somewhere in this
+    // section (user-level filtering is now `LocVelocity.elm`'s own
+    // `velocityUsers` responsibility, client-side).
+    let charts_idx = text.find("<h3>Charts</h3>").unwrap();
+    let charts_section = &text[charts_idx..];
+    assert!(charts_section.contains("Krishna Addepalli"));
+    assert!(charts_section.contains("Bhargav Nammi"));
 }
 
 #[test]

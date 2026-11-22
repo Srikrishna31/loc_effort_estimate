@@ -295,24 +295,44 @@ Exit criteria:
 
 ## Phase 4 — Migrate remaining charts
 
-Status: Weighted Change Breakdown done (`WeightedBreakdown.elm`,
-`#weighted-breakdown-chart-root`) and Delivered Charts done
+Status: **Done.** Weighted Change Breakdown done (`WeightedBreakdown.elm`,
+`#weighted-breakdown-chart-root`), Delivered Charts done
 (`DeliveredCharts.elm`, `#delivered-charts-chart-root` --
 `render_delivered_charts_html`'s 7 `charts_svg` tiles, including the
 Pareto/share-of-effort chart; `svg_pareto_chart`/`PARETO_LINE_COLOR` and
 the now-unused `DeliveredChartExtras` struct were deleted from
-`charts_svg.rs`/`shared.rs` once the migration was verified). Each
-mount's own JSON-flags-content tests live in
-`frontend/elm/tests/MainTest.elm`/`DeliveredChartsTest.elm`
+`charts_svg.rs`/`shared.rs` once the migration was verified), and LOC
+Velocity done (`LocVelocity.elm`, `#loc-velocity-chart-root` --
+`render_velocity_charts_html`'s per-user `svg_bar_chart` pairs; with this
+group migrated, `charts_svg.rs` had no remaining non-test call sites and
+the whole module (along with `mod charts_svg;` in `src/emit/mod.rs`) was
+deleted). Each mount's own JSON-flags-content tests live in
+`frontend/elm/tests/MainTest.elm`/`DeliveredChartsTest.elm`/`LocVelocityTest.elm`
 (`paretoPoints`/`userEntries` parity-tested against
-`pareto_sort_and_accumulate`'s own Rust unit tests). Novelty/Artifact/
-Move-Locality and High-Churn not yet started.
+`pareto_sort_and_accumulate`'s own Rust unit tests;
+`velocityBuckets`/`velocityUsers`/`velocityCells`/`pointsForUser`
+parity-tested against `loc_velocity_pivot`'s own fixture,
+`sample_loc_velocity_rows` in `src/emit/test_fixtures.rs`).
+**Correction (re-verified against the actual codebase, not assumed):**
+"Novelty/Artifact/Move-Locality" below was never a separate chart group
+-- it's exactly `WeightedBreakdown.elm`'s own 6 dimensions (Novelty, Net
+Direction, Reuse Volume, Move Locality, Artifact, Production-vs-Test),
+already done as part of the Weighted Change Breakdown migration above.
+"High-Churn" never had a chart at all -- `render_churn_html`
+("High-Churn Files" section) is, and always was, table-only; there is
+nothing there to port. The one actual remaining raw-SVG gallery was LOC
+Velocity's small-multiple charts (`render_velocity_charts_html`,
+`html.rs:462` -- one Opened/Merged + one Added/Removed bar chart per
+user), which this task list never mentioned, and is now done -- this was
+the last chart gallery in the report; every chart now goes through
+`terezka/elm-charts`.
 
 Tasks:
-1. Port `src/emit/charts_svg.rs`'s `svg_bar_chart` (`charts_svg.rs:192`)
-   and sibling layout functions into `View/Charts.elm`, one chart group at
-   a time: Weighted Change Breakdown, Novelty/Artifact/Move-Locality
-   (grouped + log-scale), High-Churn.
+1. ~~Port `src/emit/charts_svg.rs`'s `svg_bar_chart` (`charts_svg.rs:192`)
+   into a new `LocVelocity.elm` mount (`#loc-velocity-chart-root`),
+   mirroring `WeightedBreakdown.elm`/`DeliveredCharts.elm`'s own
+   mount+JSON-flags pattern -- one small-multiple pair (Opened vs Merged
+   PRs, Added vs Removed Lines) per user, same as the SVG version.~~ Done.
 2. Preserve every hard-won behavior from earlier sessions as each group
    migrates: legend wrapping, hover tooltips, log-scale axes, grouped-bar
    layout — these were deliberate fixes, not incidental current behavior.

@@ -183,27 +183,28 @@ fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
     let text = render_html(&rows, false, &EffortWeights::default());
-    // LOC Velocity is the only `table.data-table` left in this fixture --
-    // Delivered (Merged) Summary, Module Summary, and Detailed LOC
-    // Report all moved to Elm mounts (see
+    // No server-rendered `table.data-table` left in this fixture at all
+    // -- Delivered (Merged) Summary, Module Summary, Detailed LOC
+    // Report, and now LOC Velocity all moved to Elm mounts (see
     // `html_delivered_summary_table_section_has_elm_table_mount`/
     // `html_module_summary_table_section_has_elm_table_mount`/
-    // `html_report_table_section_has_elm_table_mount`), and there's no
-    // churn/weighted-loc/open rows here.
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
+    // `html_report_table_section_has_elm_table_mount`/
+    // `html_loc_velocity_table_section_has_elm_table_mount`), and
+    // there's no churn/weighted-loc/open rows here.
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 0);
     // The legend table (sample fixture has no coefficients section)
     // never gets the class.
     assert!(text.contains("<table class=\"legend\">"));
     assert!(!text.contains("<table class=\"legend data-table\">"));
-    // The controls script is present exactly once, after the last
-    // table, right before the closing </body>.
+    // The controls script is still present exactly once, before the
+    // closing </body> -- unconditionally emitted regardless of whether
+    // any server-rendered `table.data-table` remains, since it's a
+    // static template, not gated on a presence check of its own.
     let needle = "querySelectorAll('table.data-table')";
     assert_eq!(text.matches(needle).count(), 1);
     let script_idx = text.find(needle).unwrap();
     let body_close_idx = text.rfind("</body>").unwrap();
     assert!(script_idx < body_close_idx);
-    let last_table_idx = text.rfind("</table>").unwrap();
-    assert!(last_table_idx < script_idx);
 }
 
 #[test]
@@ -236,19 +237,18 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
     ] {
         assert!(text.contains(expected), "missing section: {expected}");
     }
-    // One `data-table` per rendered section above except Delivered
-    // (Merged) Summary, Module Summary, High-Churn Files, Weighted
-    // Change Breakdown, Detailed LOC Report, and Open/WIP PRs (this
-    // phase plus Phase 5 moved all six tables into Elm mounts, see
+    // No server-rendered `data-table` for any section at all anymore --
+    // Delivered (Merged) Summary, Module Summary, High-Churn Files,
+    // Weighted Change Breakdown, Detailed LOC Report, Open/WIP PRs, and
+    // now LOC Velocity all moved into Elm mounts (see
     // `html_delivered_summary_table_section_has_elm_table_mount`/
     // `html_module_summary_table_section_has_elm_table_mount`/
     // `html_churn_section_has_elm_table_mount`/
     // `html_weighted_breakdown_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount`/
-    // `html_open_prs_table_section_has_elm_table_mount` -- no
-    // server-rendered `table.data-table` for any of the six anymore).
-    // Only LOC Velocity remains.
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
+    // `html_open_prs_table_section_has_elm_table_mount`/
+    // `html_loc_velocity_table_section_has_elm_table_mount`).
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 0);
 }
 
 #[test]
@@ -494,17 +494,34 @@ fn html_omits_module_summary_section_when_absent() {
 
 #[test]
 fn html_escapes_special_characters() {
-    // LOC Velocity's own `<td>{user}</td>` cell is now the one place
-    // sample row content still becomes Rust-rendered HTML body text --
-    // Delivered (Merged) Summary's user cell (this phase) and Detailed
-    // LOC Report/Open-WIP PRs row content (Phase 5, where `title` used
-    // to render) all moved into a client-side JSON payload inside a
-    // `<script type="application/json">` block, which the browser never
-    // parses as HTML to begin with (only its own `</script>` sequence is
-    // neutralized, not HTML-escaped -- see
+    // With the LOC Velocity table's migration this phase, no sample row
+    // content renders as Rust-built HTML body text anywhere left in the
+    // document -- every section (Delivered (Merged) Summary, Module
+    // Summary, LOC Velocity, Detailed LOC Report, Open/WIP PRs, Churn,
+    // Weighted Change Breakdown) is now an Elm mount reading the one
+    // shared `#page-data` JSON payload (see
     // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`'s doc
-    // comment), so mutating `user`/`title` there wouldn't exercise
-    // `html_escape` at all anymore.
+    // comment). `html_escape` itself still exists and is still called
+    // (legend "Column | Meaning" text, the TOC's heading labels, the KPI
+    // strip's card labels -- all static/server-authored strings, never
+    // row-derived user content), so this is now a direct unit test of
+    // the function rather than an end-to-end render assertion.
+    assert_eq!(
+        html_escape("Fix <script>alert('x')</script> & \"quote\""),
+        "Fix &lt;script&gt;alert('x')&lt;/script&gt; &amp; &quot;quote&quot;"
+    );
+}
+
+#[test]
+fn html_neutralizes_script_close_sequences_in_the_shared_json_payload() {
+    // Row content (e.g. a PR title or LOC Velocity user) can't
+    // prematurely close the `<script type="application/json">` tag the
+    // shared `#page-data` payload is embedded in -- JSON string escaping
+    // alone only neutralizes `"`/`\`/control chars, not `<`/`>`, so the
+    // raw value would otherwise still contain a literal `</script>` the
+    // browser's HTML parser (not its JSON parser) would act on before
+    // the JSON is ever decoded. See `render_elm_page_data_script`'s own
+    // doc comment.
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
@@ -514,20 +531,14 @@ fn html_escapes_special_characters() {
         .expect("sample_loc_velocity_rows has a LocVelocity row");
     velocity_row.identity.user = "Fix <script>alert('x')</script> & \"quote\"".to_string();
     let text = render_html(&rows, false, &EffortWeights::default());
-    // LOC Velocity's own cell is properly HTML-escaped.
-    assert!(text.contains("&lt;script&gt;"));
-    assert!(text.contains("&amp;"));
-    assert!(text.contains("&quot;quote&quot;"));
-    // Not `!text.contains("<script>alert")`: the shared `#page-data`
-    // payload always embeds the *whole* `rows` slice (this same
-    // LocVelocity row included), and JSON string escaping only
-    // neutralizes `"`/`\`/control chars, not `<`/`>` -- so the raw value
-    // legitimately also appears there, inert, inside a `<script
+    // The shared `#page-data` payload always embeds the *whole* `rows`
+    // slice (this LocVelocity row included), and the raw value
+    // legitimately appears there, inert, inside a `<script
     // type="application/json">` block the browser never parses as HTML.
-    // What must hold is that the value can't prematurely close *that*
-    // container: its own `</script>` sequence is neutralized to
-    // `<\/script>`.
+    // What must hold is that its own `</script>` sequence is neutralized
+    // to `<\/script>`, so it can't prematurely close that container.
     assert!(!text.contains("<script>alert('x')</script>"));
+    assert!(text.contains("Fix <script>alert('x')<\\/script> & \\\"quote\\\""));
 }
 
 #[test]
@@ -673,31 +684,80 @@ fn html_omits_loc_velocity_section_when_absent() {
 
 #[test]
 fn html_renders_loc_velocity_section_with_headers_and_spacing_before_report() {
+    // Column headers/cell content (bucket-indexed Opened/Merged/Added/
+    // Removed groups, per-user rows) are `LocVelocityTable.elm`'s
+    // responsibility now -- see
+    // `html_loc_velocity_table_section_has_elm_table_mount`/
+    // `html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount`
+    // for the checks that moved client-side. This only pins down the
+    // server-rendered wrapper: the section exists, sits ahead of
+    // Report, and its own legend trails it.
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains(">LOC Velocity by User</h2>"));
-    assert!(text.contains(
-        "<th>User</th><th>2026-08 PRs Opened</th><th>2026-08 PRs Merged</th><th>2026-08 Added</th><th>2026-08 Removed</th><th>2026-09 PRs Opened</th><th>2026-09 PRs Merged</th><th>2026-09 Added</th><th>2026-09 Removed</th>"
-    ));
-    assert!(text.contains(
-        "<tr><td>Krishna Addepalli</td><td>3</td><td>2</td><td>120</td><td>10</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>"
-    ));
-    assert!(text.contains(
-        "<tr><td>Bhargav Nammi</td><td>1</td><td>1</td><td>40</td><td>5</td><td>2</td><td>2</td><td>75</td><td>8</td></tr>"
-    ));
 
     // Own section ahead of Report, with its own legend in between --
-    // never leaking its rows into the Report table.
+    // never leaking its mount/legend into the Report table.
     let velocity_idx = text.find(">LOC Velocity by User</h2>").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(velocity_idx < report_idx);
-    let velocity_section = &text[velocity_idx..report_idx];
+    let velocity_details_end = velocity_idx + text[velocity_idx..].find("</details>").unwrap();
+    let velocity_section = &text[velocity_idx..velocity_details_end];
+    assert!(velocity_section.contains("id=\"loc-velocity-table-root\""));
     assert!(velocity_section.contains("<h3>Legend</h3>"));
     let report_section = &text[report_idx..];
-    assert!(!report_section.contains("2026-08 PRs Opened"));
+    assert!(!report_section.contains("id=\"loc-velocity-table-root\""));
+}
+
+#[test]
+fn html_loc_velocity_table_section_has_elm_table_mount() {
+    // Mirrors `html_module_summary_table_section_has_elm_table_mount`:
+    // the server only emits one empty mount point plus its JSON flags,
+    // not the table rows themselves (the bucket/user pivot, per-cell
+    // Opened/Merged/Added/Removed lookup, are `LocVelocityTable.elm`'s
+    // responsibility, not asserted against here). Gated on the same
+    // "at least one LocVelocity row present" check as the section it
+    // replaces (`--bucket` was used).
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(!text.contains("id=\"loc-velocity-table-root\""));
+
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+    let text = render_html(&rows, false, &EffortWeights::default());
+    assert!(text.contains("id=\"loc-velocity-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_module_rows_as_json_flags_for_elm_table_mount`:
+    // the table's own bucket/user pivot and cell lookup are
+    // `LocVelocityTable.elm`'s responsibility, this only guards the
+    // Rust->JSON handoff.
+    use super::super::test_fixtures::sample_loc_velocity_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+    let text = render_html(&rows, false, &EffortWeights::default());
+    let payload = page_data_rows(&text);
+
+    let velocity_row = payload
+        .iter()
+        .find(|row| {
+            row["identity"]["row_type"] == "loc_velocity"
+                && row["identity"]["user"] == "Krishna Addepalli"
+                && row["loc_velocity"]["bucket"] == "2026-08"
+        })
+        .expect("Krishna Addepalli's 2026-08 LocVelocity row present");
+    assert_eq!(velocity_row["loc_velocity"]["prs_opened"], 3);
+    assert_eq!(velocity_row["loc_velocity"]["prs_merged"], 2);
+    assert_eq!(velocity_row["loc_velocity"]["lines_added"], 120);
+    assert_eq!(velocity_row["loc_velocity"]["lines_removed"], 10);
 }
 
 #[test]
@@ -1300,4 +1360,3 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
-

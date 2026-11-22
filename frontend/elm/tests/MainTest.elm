@@ -672,6 +672,24 @@ suite =
                 view model
                     |> Query.fromHtml
                     |> Query.hasNot [ tag "table" ]
+        , test "a loc_velocity_table mount with two-bucket loc-velocity data renders LocVelocityTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a loc_velocity_table mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "loc_velocity_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
         , test "a coefficients mount with valid weights renders Coefficients.view's tables" <|
             \_ ->
                 let

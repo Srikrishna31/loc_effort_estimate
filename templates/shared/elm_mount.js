@@ -25,7 +25,8 @@
     { root: 'open-prs-table-root', section: 'open_prs_table' },
     { root: 'coefficients-root', section: 'coefficients' },
     { root: 'delivered-summary-table-root', section: 'delivered_summary_table' },
-    { root: 'module-summary-table-root', section: 'module_summary_table' }
+    { root: 'module-summary-table-root', section: 'module_summary_table' },
+    { root: 'loc-velocity-table-root', section: 'loc_velocity_table' }
   ];
   mounts.forEach(function (mount) {
     var node = document.getElementById(mount.root);

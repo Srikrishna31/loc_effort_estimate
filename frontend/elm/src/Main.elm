@@ -54,6 +54,7 @@ import DeliveredSummaryTable
 import Html exposing (Html, text)
 import Json.Decode
 import LocVelocity
+import LocVelocityTable
 import Model exposing (EffortWeights, Model(..))
 import ModuleSummaryTable
 import MonthlyTrends
@@ -88,6 +89,7 @@ type Section
     | CoefficientsSection
     | DeliveredSummaryTableSection
     | ModuleSummaryTableSection
+    | LocVelocityTableSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -129,6 +131,9 @@ sectionFromString raw =
         "module_summary_table" ->
             ModuleSummaryTableSection
 
+        "loc_velocity_table" ->
+            LocVelocityTableSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -154,6 +159,7 @@ type alias AppModel =
     , openPrsTable : OpenPrsTable.State
     , deliveredSummaryTable : DeliveredSummaryTable.State
     , moduleSummaryTable : ModuleSummaryTable.State
+    , locVelocityTable : LocVelocityTable.State
     }
 
 
@@ -172,6 +178,7 @@ init flags =
       , openPrsTable = OpenPrsTable.init
       , deliveredSummaryTable = DeliveredSummaryTable.init
       , moduleSummaryTable = ModuleSummaryTable.init
+      , locVelocityTable = LocVelocityTable.init
       }
     , Cmd.none
     )
@@ -188,6 +195,7 @@ type Msg
     | OpenPrsTableMsg OpenPrsTable.Msg
     | DeliveredSummaryTableMsg DeliveredSummaryTable.Msg
     | ModuleSummaryTableMsg ModuleSummaryTable.Msg
+    | LocVelocityTableMsg LocVelocityTable.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -247,6 +255,13 @@ update msg model =
             in
             ( { model | moduleSummaryTable = next }, Cmd.map ModuleSummaryTableMsg cmd )
 
+        LocVelocityTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    LocVelocityTable.update tableMsg model.locVelocityTable
+            in
+            ( { model | locVelocityTable = next }, Cmd.map LocVelocityTableMsg cmd )
+
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
 visible content at all, back when no section had a real view yet -- now
@@ -305,3 +320,6 @@ viewSection model rows =
 
         ModuleSummaryTableSection ->
             Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable rows)
+
+        LocVelocityTableSection ->
+            Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable rows)

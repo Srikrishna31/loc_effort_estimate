@@ -494,48 +494,56 @@ fn loc_velocity_pivot(
 /// `charts: true`, its own chart gallery (see `render_velocity_charts_html`)
 /// follows the legend, directly under the table it illustrates.
 fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
-    let (buckets, users, cells) = loc_velocity_pivot(rows);
+    // `loc_velocity_pivot` is used only for its emptiness gate here -- the
+    // pivot itself (bucket/user axis recovery, per-(bucket, user) cell
+    // lookup, "N/A"-free zero-fallback) is `LocVelocityTable.elm`'s
+    // responsibility now, same "wrapper stays, table body goes
+    // client-side" split as the Module Summary section above. It isn't
+    // re-derived a second time client-side either: `LocVelocity.elm`
+    // (this section's own chart gallery) already ported this same
+    // pivot-recovery technique to Elm for its small-multiple tiles
+    // (`velocityBuckets`/`velocityUsers`/`velocityCells`), and
+    // `LocVelocityTable.elm` reuses those directly.
+    let (buckets, users, _cells) = loc_velocity_pivot(rows);
     if buckets.is_empty() || users.is_empty() {
         return String::new();
     }
 
     let mut out = String::new();
-    out.push_str("<details>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n<table class=\"data-table\">\n<thead><tr><th>User</th>");
-    for b in &buckets {
-        out.push_str(&format!(
-            "<th>{b} PRs Opened</th><th>{b} PRs Merged</th><th>{b} Added</th><th>{b} Removed</th>",
-            b = html_escape(b)
-        ));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for user in &users {
-        out.push_str(&format!("<tr><td>{}</td>", html_escape(user)));
-        for b in &buckets {
-            let (opened, merged, added, removed) = cells
-                .get(&(*b, *user))
-                .map(|r| {
-                    let lv = r.loc_velocity.as_ref();
-                    (
-                        lv.map(|lv| lv.prs_opened).unwrap_or(0),
-                        lv.map(|lv| lv.prs_merged).unwrap_or(0),
-                        lv.map(|lv| lv.lines_added).unwrap_or(0),
-                        lv.map(|lv| lv.lines_removed).unwrap_or(0),
-                    )
-                })
-                .unwrap_or((0, 0, 0, 0));
-            out.push_str(&format!(
-                "<td>{opened}</td><td>{merged}</td><td>{added}</td><td>{removed}</td>"
-            ));
-        }
-        out.push_str("</tr>\n");
-    }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str(
+        "<details>\n<summary><h2 style=\"display:inline\">LOC Velocity by User</h2></summary>\n",
+    );
+    out.push_str(&render_elm_loc_velocity_table_mount());
     out.push_str(&html_legend_section(&loc_velocity_legend_columns()));
     if charts {
         out.push_str(&render_velocity_charts_html(rows));
     }
     out.push_str("</details>\n");
     out
+}
+
+/// Empty mount point for `LocVelocityTable.elm`, which renders the
+/// optional "LOC Velocity by User" table (one row per user, a "PRs
+/// Opened / PRs Merged / Added / Removed" column group per bucket --
+/// unlike every other `Table.elm` caller, the column *list* itself is
+/// data-dependent, built dynamically off the bucket axis rather than
+/// written out by hand) -- the twelfth, independent mount point
+/// (`#loc-velocity-table-root`), same "mount + JSON flags" pattern as
+/// `render_elm_module_summary_mount`.
+///
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `LocVelocityTable.elm` does its own
+/// `LocVelocity`-row filtering and bucket/user pivot client-side rather
+/// than trusting a pre-pivoted slice.
+///
+/// Only ever called from inside `render_loc_velocity_html`'s own
+/// `if buckets.is_empty() || users.is_empty()` gate, same as the
+/// server-rendered table it replaces -- a report with no `LocVelocity`
+/// rows at all (`--bucket` never used) never renders this mount, or the
+/// `<details>` wrapper around it, at all.
+fn render_elm_loc_velocity_table_mount() -> String {
+    "<div id=\"loc-velocity-table-root\"></div>\n".to_string()
 }
 
 /// Renders the optional "High-Churn Files" section (`--file-churn`, see
@@ -962,6 +970,7 @@ fn has_elm_table_mount(body: &str) -> bool {
         || body.contains("id=\"coefficients-root\"")
         || body.contains("id=\"delivered-summary-table-root\"")
         || body.contains("id=\"module-summary-table-root\"")
+        || body.contains("id=\"loc-velocity-table-root\"")
 }
 
 #[cfg(test)]

@@ -273,6 +273,43 @@ locVelocityRowsJson =
     """
 
 
+{-| One `RowType.ChurnFile` row -- the shape `Churn.elm`'s `view` reads
+(`churnRows`'s own `row_type == ChurnFile` filter), with a non-null `churn`
+and `file` so `Table.view`'s "File"/"Churn %" cells both have something
+real to render.
+-}
+churnFileRowJson : String
+churnFileRowJson =
+    """
+    {
+        "identity": {
+            "row_type": "churn_file",
+            "user": "Alice",
+            "repo": "eve",
+            "pr_id": 101,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": "merged",
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 80, "removed": 20, "net": 60, "total_change": 100 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": { "path": "src/hotspot.py", "status": "modified" },
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": { "pre_pr_lines": 100, "churn_pct": 100.0 },
+        "weighted_loc": null
+    }
+    """
+
+
 suite : Test
 suite =
     describe "Main"
@@ -381,4 +418,22 @@ suite =
                 view model
                     |> Query.fromHtml
                     |> Query.hasNot [ tag "svg" ]
+        , test "a churn mount with churn-file data renders Churn.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a churn mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
         ]

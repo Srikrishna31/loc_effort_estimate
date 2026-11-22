@@ -6,7 +6,8 @@
     { root: 'monthly-trends-chart-root', data: 'monthly-trends-chart-data', section: 'monthly_trends' },
     { root: 'weighted-breakdown-chart-root', data: 'weighted-breakdown-chart-data', section: 'weighted_breakdown' },
     { root: 'delivered-charts-chart-root', data: 'delivered-charts-chart-data', section: 'delivered_charts' },
-    { root: 'loc-velocity-chart-root', data: 'loc-velocity-chart-data', section: 'loc_velocity' }
+    { root: 'loc-velocity-chart-root', data: 'loc-velocity-chart-data', section: 'loc_velocity' },
+    { root: 'churn-table-root', data: 'churn-table-data', section: 'churn' }
   ];
   mounts.forEach(function (mount) {
     var node = document.getElementById(mount.root);

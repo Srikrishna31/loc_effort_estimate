@@ -620,59 +620,60 @@ fn render_loc_velocity_html(rows: &[Row], charts: bool) -> String {
 /// element that's collapsed by default (no `open` attribute) -- per the
 /// user's explicit ask for "collapsible controls so the user won't be
 /// overwhelmed" -- so the file list stays out of the way until expanded.
+///
+/// Phase 5's first `Table.elm` migration target
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the table body itself is now
+/// `render_elm_churn_mount`'s empty mount point plus JSON flags --
+/// `Churn.elm` (`Table.elm`'s first caller) owns sort/filter/sticky-col
+/// client-side, replacing `table_controls_script.js`'s enhancement of
+/// what used to be a server-rendered `table.data-table` here. The
+/// `<details>`/heading/legend wrapper is unchanged.
 fn render_churn_html(rows: &[Row]) -> String {
-    let churn_rows: Vec<&Row> = rows
+    let churn_count = rows
         .iter()
         .filter(|r| matches!(r.identity.row_type, RowType::ChurnFile))
-        .collect();
-    if churn_rows.is_empty() {
+        .count();
+    if churn_count == 0 {
         return String::new();
     }
 
     let mut out = String::new();
     out.push_str(&format!(
-        "<details>\n<summary><h2 style=\"display:inline\">High-Churn Files ({} files)</h2></summary>\n",
-        churn_rows.len()
+        "<details>\n<summary><h2 style=\"display:inline\">High-Churn Files ({churn_count} files)</h2></summary>\n",
     ));
-    out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th class=\"sticky-col\">File</th><th>Churn %</th><th>Pre-PR Lines</th><th>Lines Added</th><th>Lines Removed</th><th>Total Change</th><th>PR #</th><th>PR State</th><th>User</th><th>Repo</th></tr></thead>\n<tbody>\n",
-    );
-    for r in &churn_rows {
-        let churn_pct = r
-            .churn
-            .as_ref()
-            .and_then(|c| c.churn_pct)
-            .map(|p| format!("{p:.2}%"))
-            .unwrap_or_else(|| "N/A".to_string());
-        let pre_pr_lines = r
-            .churn
-            .as_ref()
-            .and_then(|c| c.pre_pr_lines)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "N/A".to_string());
-        let file_cell = match r.identity.pr_url.as_deref() {
-            Some(url) => format!(
-                "<a class=\"pr-link\" href=\"{}\">{}</a>",
-                html_escape(url),
-                html_escape(r.file.as_ref().map(|f| f.path.as_str()).unwrap_or(""))
-            ),
-            None => html_escape(r.file.as_ref().map(|f| f.path.as_str()).unwrap_or("")),
-        };
-        out.push_str(&format!(
-            "<tr><td class=\"sticky-col\">{file_cell}</td><td>{churn_pct}</td><td>{pre_pr_lines}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
-            r.counts.total.added,
-            r.counts.total.removed,
-            r.counts.total.total_change,
-            r.identity.pr_id.unwrap_or(0),
-            html_escape(r.identity.pr_state.as_deref().unwrap_or("")),
-            html_escape(&r.identity.user),
-            html_escape(&r.identity.repo),
-        ));
-    }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str(&render_elm_churn_mount(rows));
     out.push_str(&html_legend_section(&churn_legend_columns()));
     out.push_str("</details>\n");
     out
+}
+
+/// Replaces `render_churn_html`'s old server-rendered `table.data-table`
+/// with an empty mount point plus its JSON flags payload: `Churn.elm`
+/// renders the sortable/filterable table client-side via `Table.elm`,
+/// same "mount + JSON flags" pattern as every Phase 4 chart gallery mount
+/// (`render_elm_monthly_trends_mount` etc.) -- just a table instead of a
+/// chart, at a fifth, independent mount point
+/// (`#churn-table-root`/`#churn-table-data`).
+///
+/// The flags payload is the *whole* `rows` slice, not just the
+/// `ChurnFile` rows -- same convention as every other mount's own flags,
+/// so `Churn.elm` does its own row-type filtering client-side rather than
+/// trusting a pre-filtered slice. `</script` is escaped the same way for
+/// the same reason (a row's title/user/repo text must never be able to
+/// prematurely close the `<script type="application/json">` tag this is
+/// embedded in).
+///
+/// Unlike the four chart mounts, this one isn't gated behind `--charts`
+/// (see `render_html`'s own `has_elm_table_mount` check) -- sort/filter
+/// was always-on functionality for this table before this migration, via
+/// `table_controls_script.js`, so losing it without `--charts` would be a
+/// regression, not a chart feature a reader opted out of.
+fn render_elm_churn_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<div id=\"churn-table-root\"></div>\n<script type=\"application/json\" id=\"churn-table-data\">{json}</script>\n"
+    )
 }
 
 /// Renders one state-scoped table ("Merged PRs"/"Closed PRs") of the
@@ -1278,16 +1279,25 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     doc.push_str(&body_with_ids);
     doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
     doc.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    // Only pulled in when the body actually contains one of the four
-    // elm-rendered mount points (`#monthly-trends-chart-root`,
-    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`,
-    // `#loc-velocity-chart-root`) -- otherwise this ~100KB compiled Elm
+    // Only pulled in when the body actually contains one of the known
+    // elm-rendered mount points -- otherwise this ~100KB compiled Elm
     // bundle would bloat every HTML report even when it has nothing to
     // render. Checking the rendered body directly (rather than
-    // re-deriving each mount's own `charts &&` gate here) means a future
-    // fifth mount can't silently go un-booted the way `has_monthly_trend_rows`
-    // alone did for the other two.
-    if charts && has_elm_chart_mount(&body_with_ids) {
+    // re-deriving each mount's own gate here) means a future mount can't
+    // silently go un-booted the way `has_monthly_trend_rows` alone did
+    // for the other two.
+    //
+    // The four chart mounts (`#monthly-trends-chart-root`,
+    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`,
+    // `#loc-velocity-chart-root`) still gate on `charts` -- a reader who
+    // didn't pass `--charts` shouldn't pay for the Elm bundle just to get
+    // charts they didn't ask for. `#churn-table-root` (Phase 5's first
+    // `Table.elm` mount) doesn't: sort/filter was always-on functionality
+    // for that table via `table_controls_script.js` before this
+    // migration, so it must still boot the bundle with `charts: false`,
+    // or a reader who never asked for `--charts` would silently lose
+    // sort/filter they always had.
+    if (charts && has_elm_chart_mount(&body_with_ids)) || has_elm_table_mount(&body_with_ids) {
         doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
         doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
     }
@@ -1303,6 +1313,14 @@ fn has_elm_chart_mount(body: &str) -> bool {
         || body.contains("id=\"delivered-charts-chart-root\"")
         || body.contains("id=\"weighted-breakdown-chart-root\"")
         || body.contains("id=\"loc-velocity-chart-root\"")
+}
+
+/// Whether the already-rendered body contains a Phase 5 table mount
+/// (currently just `#churn-table-root`) -- kept separate from
+/// `has_elm_chart_mount` since a table mount's Elm bundle isn't gated on
+/// `--charts` (see `render_html`'s own call site).
+fn has_elm_table_mount(body: &str) -> bool {
+    body.contains("id=\"churn-table-root\"")
 }
 
 #[cfg(test)]

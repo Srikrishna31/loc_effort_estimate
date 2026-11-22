@@ -82,21 +82,25 @@ pub(crate) struct TableControlsScript;
 #[template(path = "shared/app.js", escape = "none")]
 pub(crate) struct ElmAppScript;
 
-/// Boots one independent `Elm.Main.init()` call per known chart-gallery
-/// mount point still present in the page -- Phase 4's multi-mount design
+/// Boots one independent `Elm.Main.init()` call per known mount point
+/// still present in the page -- Phase 4's multi-mount design
 /// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the Monthly Trends chart's
 /// `#monthly-trends-chart-root`/`#monthly-trends-chart-data` pair, and the
 /// Weighted Change Breakdown gallery's own
 /// `#weighted-breakdown-chart-root`/`#weighted-breakdown-chart-data` pair
 /// (see `emit::html::render_elm_monthly_trends_mount`/
-/// `render_weighted_loc_breakdown_charts_html`). Each mount's `<script
+/// `render_weighted_loc_breakdown_charts_html`). Phase 5 added a fifth,
+/// non-chart mount the same way: the High-Churn Files table's
+/// `#churn-table-root`/`#churn-table-data` pair (see
+/// `render_elm_churn_mount`) -- a mount doesn't have to be a chart
+/// gallery for this script to boot it. Each mount's `<script
 /// type="application/json">` holds the same flat `Row` array `--format
 /// json` emits; `flags.section` (not the JSON payload shape) is what tells
-/// that particular `Elm.Main` instance which gallery to render (`Main.elm`'s
+/// that particular `Elm.Main` instance which section to render (`Main.elm`'s
 /// own `sectionFromString`). A mount whose root or data element is absent
 /// (charts disabled, or that section had no data to show) is silently
 /// skipped rather than throwing, same as a missing `Elm.Main` itself --
-/// this script always runs, regardless of which galleries `ElmAppScript`
+/// this script always runs, regardless of which sections `ElmAppScript`
 /// actually had anything to mount for.
 #[derive(Template)]
 #[template(path = "shared/elm_mount.js", escape = "none")]
@@ -240,8 +244,11 @@ mod tests {
         assert!(js.contains("monthly-trends-chart-data"));
         assert!(js.contains("weighted-breakdown-chart-root"));
         assert!(js.contains("weighted-breakdown-chart-data"));
+        assert!(js.contains("churn-table-root"));
+        assert!(js.contains("churn-table-data"));
         assert!(js.contains("monthly_trends"));
         assert!(js.contains("weighted_breakdown"));
+        assert!(js.contains("churn"));
         assert!(js.contains("Elm.Main.init"));
         assert!(js.trim_end().ends_with("</script>"));
     }

@@ -111,8 +111,11 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
         assert!(text.contains(expected), "missing section: {expected}");
     }
     // One `data-table` per rendered section above except Weighted
-    // Change Breakdown, which renders two (Merged PRs + Closed PRs).
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 8);
+    // Change Breakdown (renders two: Merged PRs + Closed PRs) and
+    // High-Churn Files (Phase 5 moved its table into an Elm mount, see
+    // `html_churn_section_has_elm_table_mount` -- no server-rendered
+    // `table.data-table` for it anymore).
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 7);
 }
 
 #[test]
@@ -467,7 +470,17 @@ fn html_omits_churn_section_when_absent() {
 }
 
 #[test]
-fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
+fn html_churn_section_has_elm_table_mount() {
+    // Phase 5 moved this section's table client-side into `Churn.elm`
+    // (`Table.elm`'s first caller), mirroring
+    // `render_weighted_loc_breakdown_charts_html`'s "mount + JSON flags"
+    // convention: the server only emits one empty mount point plus its
+    // JSON flags, not the table rows themselves (sort/filter/content are
+    // asserted against in `ChurnTest.elm`/`TableTest.elm`, not here).
+    // Unlike the Phase 4 chart mounts, this one isn't gated behind
+    // `--charts` -- sort/filter was always-on functionality for this
+    // table, so `render_html` loads the Elm bundle for it regardless
+    // (`charts: false` below still gets it, see `has_elm_table_mount`).
     use super::super::test_fixtures::sample_churn_file_rows;
     let mut rows = sample_rows();
     rows.extend(sample_churn_file_rows());
@@ -478,13 +491,9 @@ fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
     assert!(text.contains("<details>\n<summary>"));
     assert!(!text.contains("<details open>"));
     assert!(text.contains("High-Churn Files (3 files)"));
-    assert!(text.contains("src/hotspot.py"));
-    assert!(text.contains("100.00%"));
-    assert!(text.contains("src/existing.py"));
-    assert!(text.contains("2.00%"));
-    // Binary/untrackable file: churn is 0.00%, never N/A.
-    assert!(text.contains("assets/logo.png"));
-    assert!(text.contains("0.00%"));
+    assert!(text.contains("id=\"churn-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"churn-table-data\">"));
+    assert!(text.contains("Elm.Main.init"));
 
     // Must come before the Report section, must not leak into it. Find
     // the actual heading's `<details><summary><h2...` markup, not the
@@ -497,7 +506,58 @@ fn html_renders_churn_section_collapsed_with_zero_for_binary_file() {
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(churn_idx < report_idx);
     let report_section = &text[report_idx..];
-    assert!(!report_section.contains("hotspot.py"));
+    // Checks for the actual mount `<div>`, not the bare id string -- the
+    // latter also appears, legitimately, inside `ElmMountScript`'s own
+    // `mounts` array literal (`templates/shared/elm_mount.js`), which is
+    // boilerplate shared by every section and always renders after the
+    // last one.
+    assert!(!report_section.contains("<div id=\"churn-table-root\">"));
+}
+
+#[test]
+fn html_embeds_churn_rows_as_json_flags_for_elm() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm`:
+    // the table's own sort/filter/rendered cells are `ChurnTest.elm`'s
+    // responsibility, this only guards the Rust->JSON handoff -- in
+    // particular that `churn_pct`/`pre_pr_lines` survive as raw numbers
+    // (`Churn.elm`'s own `churnPctText`/`prePrLinesText` do the
+    // "{:.2}%"/"N/A" formatting client-side now, not Rust).
+    use super::super::test_fixtures::sample_churn_file_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_churn_file_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"churn-table-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    // The whole `rows` slice is embedded, same convention as every other
+    // mount -- not just the three `ChurnFile` rows.
+    let churn_files: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["file"].as_object())
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert!(churn_files.contains(&"src/hotspot.py"));
+    assert!(churn_files.contains(&"src/existing.py"));
+    assert!(churn_files.contains(&"assets/logo.png"));
+
+    let hotspot = payload
+        .iter()
+        .find(|row| row["file"]["path"] == "src/hotspot.py")
+        .expect("hotspot row present");
+    assert_eq!(hotspot["churn"]["churn_pct"], 100.0);
+    assert_eq!(hotspot["churn"]["pre_pr_lines"], 100);
+
+    // Binary/untrackable file: churn is 0.0, never null/absent.
+    let logo = payload
+        .iter()
+        .find(|row| row["file"]["path"] == "assets/logo.png")
+        .expect("logo row present");
+    assert_eq!(logo["churn"]["churn_pct"], 0.0);
 }
 
 #[test]

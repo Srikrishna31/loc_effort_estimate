@@ -15,10 +15,15 @@ every mount, regardless of which section consumes it -- each mount point
 embeds its own copy of the same payload (see `render_elm_monthly_trends_mount`/
 `render_weighted_loc_breakdown_charts_html`/`render_elm_delivered_charts_mount`/
 `render_elm_loc_velocity_mount`) rather than trying to share one `<script>`
-tag across unrelated DOM positions. `LocVelocity`'s mount (Phase 4's
-fourth and final migration target) was the last raw-SVG chart gallery
+tag across unrelated DOM positions. `LocVelocity`'s mount (Phase 4's fourth and final migration target) was the last raw-SVG chart gallery
 this report had left -- every chart this app renders now goes through
 `terezka/elm-charts`.
+
+Phase 5 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) adds a fifth kind of mount
+alongside those four chart galleries: `Churn`'s `#churn-table-root`, a
+sortable/filterable table (`Table.elm`) rather than a chart. It plugs into
+the same per-mount `Section`/`flags.section` dispatch unchanged -- a mount
+doesn't have to be a chart for this pattern to fit it.
 
 `Browser.element` (not `sandbox`) because every chart gallery has its own
 interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State`/
@@ -30,6 +35,7 @@ involved anywhere in this app yet.
 -}
 
 import Browser
+import Churn
 import Decode
 import DeliveredCharts
 import Html exposing (Html)
@@ -57,6 +63,7 @@ type Section
     | WeightedBreakdownSection
     | DeliveredChartsSection
     | LocVelocitySection
+    | ChurnSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -77,6 +84,9 @@ sectionFromString raw =
         "loc_velocity" ->
             LocVelocitySection
 
+        "churn" ->
+            ChurnSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -94,6 +104,7 @@ type alias AppModel =
     , weightedBreakdown : WeightedBreakdown.State
     , deliveredCharts : DeliveredCharts.State
     , locVelocity : LocVelocity.State
+    , churn : Churn.State
     }
 
 
@@ -105,6 +116,7 @@ init flags =
       , weightedBreakdown = WeightedBreakdown.init
       , deliveredCharts = DeliveredCharts.init
       , locVelocity = LocVelocity.init
+      , churn = Churn.init
       }
     , Cmd.none
     )
@@ -115,6 +127,7 @@ type Msg
     | WeightedBreakdownMsg WeightedBreakdown.Msg
     | DeliveredChartsMsg DeliveredCharts.Msg
     | LocVelocityMsg LocVelocity.Msg
+    | ChurnMsg Churn.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -131,6 +144,13 @@ update msg model =
 
         LocVelocityMsg locVelocityMsg ->
             ( { model | locVelocity = LocVelocity.update locVelocityMsg model.locVelocity }, Cmd.none )
+
+        ChurnMsg churnMsg ->
+            let
+                ( nextChurn, cmd ) =
+                    Churn.update churnMsg model.churn
+            in
+            ( { model | churn = nextChurn }, Cmd.map ChurnMsg cmd )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -164,3 +184,6 @@ viewSection model rows =
 
         LocVelocitySection ->
             Html.map LocVelocityMsg (LocVelocity.view model.locVelocity rows)
+
+        ChurnSection ->
+            Html.map ChurnMsg (Churn.view model.churn rows)

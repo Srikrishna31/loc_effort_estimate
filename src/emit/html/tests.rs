@@ -23,7 +23,13 @@ fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn html_has_three_tables_with_expected_content() {
+fn html_renders_delivered_summary_and_report_sections_in_order() {
+    // Renamed from `html_has_three_tables_with_expected_content`: neither
+    // section renders a literal `<table>` anymore -- both the Delivered
+    // (Merged) Summary (this phase) and the Detailed LOC Report (Phase 5)
+    // are now Elm mounts, see `html_delivered_summary_table_section_has_elm_table_mount`/
+    // `html_report_table_section_has_elm_table_mount` for the row
+    // content/GRAND-TOTAL checks that moved client-side.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains(">Detailed LOC Report</h2>"));
     assert!(text.contains(">Delivered (Merged) Summary</h2>"));
@@ -34,22 +40,16 @@ fn html_has_three_tables_with_expected_content() {
     // -- not a separate one per table.
     assert!(!text.contains(">Legend</h2>"));
     assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
-    assert!(text.contains("<th>User</th>"));
-    assert!(text.contains("<th data-agg=\"sum\">Production Lines Added</th>"));
-    assert!(text.contains("<th data-agg=\"sum\">Test Lines Added</th>"));
     // Delivered Summary leads the document, ahead of Report.
     let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(summary_idx < report_idx);
-    // Delivered Summary headers: Production/Test right after Delivered
-    // PRs, no New/Modified Lines Added columns. Its own legend
-    // (between it and Report) covers only Delivered columns.
-    let summary_section = &text[summary_idx..report_idx];
-    assert!(summary_section.contains(
-        "<th>User</th><th data-agg=\"sum\">Delivered PRs</th><th data-agg=\"sum\">Production Lines Added</th><th data-agg=\"sum\">Test Lines Added</th>"
-    ));
-    assert!(!summary_section.contains("New Lines Added"));
-    assert!(!summary_section.contains("Modified Lines Added"));
+    // The Delivered Summary section is now just its Elm mount plus its
+    // own legend trailing it (column order/GRAND-TOTAL math are
+    // `DeliveredSummaryTable.elm`'s responsibility, not asserted here).
+    let summary_details_end = summary_idx + text[summary_idx..].find("</details>").unwrap();
+    let summary_section = &text[summary_idx..summary_details_end];
+    assert!(summary_section.contains("id=\"delivered-summary-table-root\""));
     assert!(summary_section.contains("<h3>Legend</h3>"));
     assert!(summary_section.contains("Avg Delivered Lines/PR"));
     assert!(!summary_section.contains("Row types"));
@@ -72,6 +72,49 @@ fn html_has_three_tables_with_expected_content() {
     assert!(report_section.contains("Row types"));
     assert!(report_section.contains("Comment/Source/Blank Lines Added/Removed"));
     assert!(!report_section.contains("Avg Delivered Lines/PR"));
+}
+
+#[test]
+fn html_delivered_summary_table_section_has_elm_table_mount() {
+    // The entire-HTML-rewrite's next post-stage-1 migration target after
+    // Phase A's `Coefficients.elm`: the server only emits one empty mount
+    // point plus its JSON flags, not the table rows themselves (sort/
+    // filter/content, including the reactive GRAND TOTAL row, are
+    // `DeliveredSummaryTable.elm`'s responsibility, not asserted against
+    // here). Always rendered unconditionally, same as
+    // `html_report_table_section_has_elm_table_mount` -- the Delivered
+    // Summary section was never gated behind a presence check of its own.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(text.contains("id=\"delivered-summary-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_report_rows_as_json_flags_for_elm_table_mount`:
+    // the table's own row-type filtering, cell formatting, and GRAND
+    // TOTAL accumulation are `DeliveredSummaryTable.elm`'s responsibility,
+    // this only guards the Rust->JSON handoff -- in particular that
+    // `summary.delivered`/`summary.closed`/`counts.breakdown` survive as
+    // raw numbers `DeliveredSummaryTable.elm`'s own accessors read
+    // directly, not a pre-computed `avg_per_pr`/GRAND TOTAL row.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let payload = page_data_rows(&text);
+
+    let total_row = payload
+        .iter()
+        .find(|row| {
+            row["identity"]["row_type"] == "total" && row["identity"]["user"] == "Krishna Addepalli"
+        })
+        .expect("Krishna Addepalli's Total row present");
+    assert_eq!(total_row["summary"]["delivered"]["prs"], 2);
+    assert_eq!(total_row["summary"]["delivered"]["lines"]["added"], 150);
+    assert_eq!(total_row["summary"]["delivered"]["lines"]["removed"], 45);
+    assert_eq!(total_row["summary"]["closed"]["prs"], 1);
+    assert_eq!(total_row["counts"]["breakdown"]["test"]["added"], 30);
+    assert_eq!(total_row["counts"]["breakdown"]["production"]["added"], 120);
 }
 
 #[test]
@@ -136,11 +179,16 @@ fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
 
 #[test]
 fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    // Delivered Summary is the only `table.data-table` in the base
-    // fixture now -- Detailed LOC Report moved to an Elm mount (Phase 5,
-    // see `html_report_table_section_has_elm_table_mount`), and there's
-    // no Module Summary/LOC Velocity/churn/weighted-loc/open rows here.
+    use crate::row_builders::module_row_no_activity;
+    let mut rows = sample_rows();
+    rows.push(module_row_no_activity("Util"));
+    let text = render_html(&rows, false, &EffortWeights::default());
+    // Module Summary is the only `table.data-table` left in this fixture
+    // -- Delivered (Merged) Summary and Detailed LOC Report both moved to
+    // Elm mounts (this phase and Phase 5 respectively, see
+    // `html_delivered_summary_table_section_has_elm_table_mount`/
+    // `html_report_table_section_has_elm_table_mount`), and there's no
+    // LOC Velocity/churn/weighted-loc/open rows here.
     assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
     // The legend table (sample fixture has no coefficients section)
     // never gets the class.
@@ -187,17 +235,18 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
     ] {
         assert!(text.contains(expected), "missing section: {expected}");
     }
-    // One `data-table` per rendered section above except High-Churn
-    // Files, Weighted Change Breakdown, Detailed LOC Report, and
-    // Open/WIP PRs (Phase 5 moved all four tables into Elm mounts, see
+    // One `data-table` per rendered section above except Delivered
+    // (Merged) Summary, High-Churn Files, Weighted Change Breakdown,
+    // Detailed LOC Report, and Open/WIP PRs (this phase plus Phase 5
+    // moved all five tables into Elm mounts, see
+    // `html_delivered_summary_table_section_has_elm_table_mount`/
     // `html_churn_section_has_elm_table_mount`/
     // `html_weighted_breakdown_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount`/
     // `html_open_prs_table_section_has_elm_table_mount` -- no
-    // server-rendered `table.data-table` for any of the four anymore).
-    // Only Delivered (Merged) Summary, Module Summary, and LOC Velocity
-    // remain.
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 3);
+    // server-rendered `table.data-table` for any of the five anymore).
+    // Only Module Summary and LOC Velocity remain.
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 2);
 }
 
 #[test]
@@ -378,35 +427,39 @@ fn html_omits_module_summary_section_when_absent() {
 
 #[test]
 fn html_escapes_special_characters() {
-    // Delivered Summary's own `<td>{user}</td>` cell is the one place
+    // LOC Velocity's own `<td>{user}</td>` cell is now the one place
     // sample row content still becomes Rust-rendered HTML body text --
-    // Detailed LOC Report/Open-WIP PRs row content (where `title` used
-    // to render) moved into a client-side JSON payload inside a
+    // Delivered (Merged) Summary's user cell (this phase) and Detailed
+    // LOC Report/Open-WIP PRs row content (Phase 5, where `title` used
+    // to render) all moved into a client-side JSON payload inside a
     // `<script type="application/json">` block, which the browser never
     // parses as HTML to begin with (only its own `</script>` sequence is
     // neutralized, not HTML-escaped -- see
     // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`'s doc
-    // comment), so mutating `title` there wouldn't exercise `html_escape`
-    // at all anymore.
+    // comment), so mutating `user`/`title` there wouldn't exercise
+    // `html_escape` at all anymore.
+    use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
-    let total_row = rows
+    rows.extend(sample_loc_velocity_rows());
+    let velocity_row = rows
         .iter_mut()
-        .find(|r| matches!(r.identity.row_type, RowType::Total))
-        .expect("sample_rows has a Total row");
-    total_row.identity.user = "Fix <script>alert('x')</script> & \"quote\"".to_string();
+        .find(|r| matches!(r.identity.row_type, RowType::LocVelocity))
+        .expect("sample_loc_velocity_rows has a LocVelocity row");
+    velocity_row.identity.user = "Fix <script>alert('x')</script> & \"quote\"".to_string();
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Delivered Summary's own cell is properly HTML-escaped.
+    // LOC Velocity's own cell is properly HTML-escaped.
     assert!(text.contains("&lt;script&gt;"));
     assert!(text.contains("&amp;"));
     assert!(text.contains("&quot;quote&quot;"));
-    // Not `!text.contains("<script>alert")`: the Report mount's JSON
-    // flags payload always embeds the *whole* `rows` slice (this same
-    // Total row included), and JSON string escaping only neutralizes
-    // `"`/`\`/control chars, not `<`/`>` -- so the raw value legitimately
-    // also appears there, inert, inside a `<script type="application/
-    // json">` block the browser never parses as HTML. What must hold is
-    // that the value can't prematurely close *that* container: its own
-    // `</script>` sequence is neutralized to `<\/script>`.
+    // Not `!text.contains("<script>alert")`: the shared `#page-data`
+    // payload always embeds the *whole* `rows` slice (this same
+    // LocVelocity row included), and JSON string escaping only
+    // neutralizes `"`/`\`/control chars, not `<`/`>` -- so the raw value
+    // legitimately also appears there, inert, inside a `<script
+    // type="application/json">` block the browser never parses as HTML.
+    // What must hold is that the value can't prematurely close *that*
+    // container: its own `</script>` sequence is neutralized to
+    // `<\/script>`.
     assert!(!text.contains("<script>alert('x')</script>"));
 }
 

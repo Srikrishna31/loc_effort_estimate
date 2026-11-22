@@ -22,9 +22,9 @@ use super::legend::{
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
-    delivered_summary_headers, delivered_summary_rows, has_weighted_loc_rows, module_cell_i64,
-    module_cell_u64, module_row_style_class, module_summary_headers, module_summary_rows,
-    monthly_trend_rows, weighted_loc_breakdown_rows_for_state,
+    delivered_summary_rows, has_weighted_loc_rows, module_cell_i64, module_cell_u64,
+    module_row_style_class, module_summary_headers, module_summary_rows, monthly_trend_rows,
+    weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
@@ -690,6 +690,30 @@ fn render_elm_coefficients_mount() -> String {
     "<div id=\"coefficients-root\"></div>\n".to_string()
 }
 
+/// Empty mount point for `DeliveredSummaryTable.elm`, which renders the
+/// Delivered (Merged) Summary table (ten columns, ending in its own
+/// reactive GRAND TOTAL row -- `Table.Config.grandTotal`) client-side --
+/// the entire-HTML-rewrite's next post-stage-1 migration target after
+/// Phase A's `Coefficients.elm`, a tenth, independent mount point
+/// (`#delivered-summary-table-root`).
+///
+/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
+/// doc comment: every elm-rendered mount in this document now reads the one
+/// shared `#page-data` tag instead, so `DeliveredSummaryTable.elm` does its
+/// own `Total`-row filtering and GRAND TOTAL accumulation client-side
+/// rather than trusting a pre-filtered/pre-summed slice.
+///
+/// Not gated behind `--charts` (see `render_html`'s own
+/// `has_elm_table_mount` check) -- same "sort/filter was always-on"
+/// reasoning as `render_elm_churn_mount`. Unlike the four Phase 5 table
+/// mounts, this one is always called unconditionally from `render_html`
+/// (same as `render_elm_report_table_mount`) -- the Delivered Summary
+/// section (unlike Churn/Open PRs) was never gated behind a presence
+/// check of its own.
+fn render_elm_delivered_summary_mount() -> String {
+    "<div id=\"delivered-summary-table-root\"></div>\n".to_string()
+}
+
 /// Renders the optional "Weighted Change Breakdown" section (`--weighted-
 /// loc`, see `Row::weighted_loc_breakdown`): two separate tables, "Merged
 /// PRs" then "Closed PRs" (see `render_weighted_loc_breakdown_table_html`),
@@ -781,42 +805,9 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     let mut out = String::new();
 
     out.push_str(
-        "<details>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
+        "<details>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n",
     );
-    // "Avg Delivered Lines/PR" (index 8) recomputes as sum(col 4, "Delivered
-    // Lines Added") / sum(col 1, "Delivered PRs") -- see `th_tag`'s doc
-    // comment for the `avg:N:D` grammar.
-    const DELIVERED_SUMMARY_AGG: [&str; 10] = [
-        "", "sum", "sum", "sum", "sum", "sum", "sum", "sum", "avg:4:1", "sum",
-    ];
-    for (h, agg) in delivered_summary_headers()
-        .iter()
-        .zip(DELIVERED_SUMMARY_AGG)
-    {
-        out.push_str(&th_tag(h, agg));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for entry in delivered_summary_rows(rows) {
-        let class_attr = if entry.user == "GRAND TOTAL" {
-            " class=\"grand-total\""
-        } else {
-            ""
-        };
-        let prs = entry.prs;
-        let production_added = entry.production_added;
-        let test_added = entry.test_added;
-        let added = entry.added;
-        let removed = entry.removed;
-        let net = entry.net;
-        let total_change = entry.total_change;
-        let avg_per_pr = entry.avg_per_pr;
-        let closed = entry.closed;
-        out.push_str(&format!(
-            "<tr{class_attr}><td>{}</td><td>{prs}</td><td>{production_added}</td><td>{test_added}</td><td>{added}</td><td>{removed}</td><td>{net}</td><td>{total_change}</td><td>{avg_per_pr:.2}</td><td>{closed}</td></tr>\n",
-            html_escape(&entry.user)
-        ));
-    }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str(&render_elm_delivered_summary_mount());
     out.push_str(&html_legend_section(&delivered_legend_columns()));
 
     if charts {
@@ -976,8 +967,9 @@ fn has_elm_chart_mount(body: &str) -> bool {
 
 /// Whether the already-rendered body contains a Phase 5 table mount
 /// (`#churn-table-root`, `#weighted-breakdown-table-root`,
-/// `#report-table-root`, `#open-prs-table-root`) or the Phase A
-/// `#coefficients-root` reference mount -- kept separate from
+/// `#report-table-root`, `#open-prs-table-root`), the Phase A
+/// `#coefficients-root` reference mount, or the
+/// `#delivered-summary-table-root` table mount -- kept separate from
 /// `has_elm_chart_mount` since none of these Elm bundles are gated on
 /// `--charts` (see `render_html`'s own call site).
 fn has_elm_table_mount(body: &str) -> bool {
@@ -986,6 +978,7 @@ fn has_elm_table_mount(body: &str) -> bool {
         || body.contains("id=\"report-table-root\"")
         || body.contains("id=\"open-prs-table-root\"")
         || body.contains("id=\"coefficients-root\"")
+        || body.contains("id=\"delivered-summary-table-root\"")
 }
 
 #[cfg(test)]

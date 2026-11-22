@@ -50,6 +50,7 @@ import Churn
 import Coefficients
 import Decode
 import DeliveredCharts
+import DeliveredSummaryTable
 import Html exposing (Html, text)
 import Json.Decode
 import LocVelocity
@@ -84,6 +85,7 @@ type Section
     | ReportTableSection
     | OpenPrsTableSection
     | CoefficientsSection
+    | DeliveredSummaryTableSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -119,6 +121,9 @@ sectionFromString raw =
         "coefficients" ->
             CoefficientsSection
 
+        "delivered_summary_table" ->
+            DeliveredSummaryTableSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -142,6 +147,7 @@ type alias AppModel =
     , weightedBreakdownTable : WeightedBreakdownTable.State
     , reportTable : ReportTable.State
     , openPrsTable : OpenPrsTable.State
+    , deliveredSummaryTable : DeliveredSummaryTable.State
     }
 
 
@@ -158,6 +164,7 @@ init flags =
       , weightedBreakdownTable = WeightedBreakdownTable.init
       , reportTable = ReportTable.init
       , openPrsTable = OpenPrsTable.init
+      , deliveredSummaryTable = DeliveredSummaryTable.init
       }
     , Cmd.none
     )
@@ -172,6 +179,7 @@ type Msg
     | WeightedBreakdownTableMsg WeightedBreakdownTable.Msg
     | ReportTableMsg ReportTable.Msg
     | OpenPrsTableMsg OpenPrsTable.Msg
+    | DeliveredSummaryTableMsg DeliveredSummaryTable.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -216,6 +224,13 @@ update msg model =
                     OpenPrsTable.update tableMsg model.openPrsTable
             in
             ( { model | openPrsTable = next }, Cmd.map OpenPrsTableMsg cmd )
+
+        DeliveredSummaryTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    DeliveredSummaryTable.update tableMsg model.deliveredSummaryTable
+            in
+            ( { model | deliveredSummaryTable = next }, Cmd.map DeliveredSummaryTableMsg cmd )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -269,3 +284,6 @@ viewSection model rows =
 
                 Err err ->
                     text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)
+
+        DeliveredSummaryTableSection ->
+            Html.map DeliveredSummaryTableMsg (DeliveredSummaryTable.view model.deliveredSummaryTable rows)

@@ -591,6 +591,24 @@ suite =
                 view model
                     |> Query.fromHtml
                     |> Query.hasNot [ tag "table" ]
+        , test "a delivered_summary_table mount with a total row renders DeliveredSummaryTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a delivered_summary_table mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
         , test "a coefficients mount with valid weights renders Coefficients.view's tables" <|
             \_ ->
                 let

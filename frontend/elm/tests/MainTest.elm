@@ -310,6 +310,43 @@ churnFileRowJson =
     """
 
 
+{-| One `RowType.OpenPr` row -- the shape `OpenPrsTable.elm`'s `isOpenRowType`
+filter accepts (and `ReportTable.elm`'s `isReportRowType` rejects), so it
+tells the two sections' dispatch apart the same way `churnFileRowJson`
+does for `Churn.elm` vs. every other mount.
+-}
+openPrRowJson : String
+openPrRowJson =
+    """
+    {
+        "identity": {
+            "row_type": "open_pr",
+            "user": "Alice",
+            "repo": "eve",
+            "pr_id": 301,
+            "title": "WIP: refactor telemetry pipeline",
+            "created_on": "2026-08-01",
+            "merged_on": null,
+            "pr_state": "open",
+            "pr_url": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 20, "removed": 2, "net": 18, "total_change": 22 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": null,
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": null,
+        "weighted_loc": null
+    }
+    """
+
+
 suite : Test
 suite =
     describe "Main"
@@ -432,6 +469,51 @@ suite =
                 let
                     ( model, _ ) =
                         init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
+        , test "a weighted_breakdown_table mount with merged-breakdown data renders WeightedBreakdownTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "a weighted_breakdown_table mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ tag "table" ]
+        , test "a report_table mount with pr data renders ReportTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "an open_prs_table mount with open-pr data renders OpenPrsTable.view's table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ tag "table" ]
+        , test "an open_prs_table mount with only monthly-trend data renders no table" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]" }
                 in
                 view model
                     |> Query.fromHtml

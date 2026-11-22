@@ -1,0 +1,332 @@
+module WeightedBreakdownTable exposing (Msg, State, init, update, view)
+
+{-| The "Weighted Change Breakdown" section's two tables ("Merged PRs"/
+"Closed PRs") -- Phase 5's second `Table.elm` caller
+(`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`), replacing
+`render_weighted_loc_breakdown_table_html`'s pair of server-rendered
+`table.data-table`s with one mount point plus flat JSON flags, same
+"mount + JSON flags" pattern `Churn.elm` already uses. Unlike `Churn.elm`
+(one table, no total row), this section needs **two** independently
+sortable/filterable `Table.elm` instances under one `Msg` (mirrors
+`weighted_loc_breakdown_rows_for_state(rows, "merged"/"closed")`'s own
+split -- delivered and declined effort are never mixed in one table, same
+convention as the `delivered_*`/`closed_*` split everywhere else in this
+report), each ending in its own GRAND TOTAL row scoped to just that
+state's rows (`Table.Config.grandTotal`, this field's first real caller).
+
+Column order mirrors `render_weighted_loc_breakdown_table_html`'s own
+`<thead>` exactly: Title (sticky, link when `pr_url` is present), User,
+nine points columns (Production/Test/Formatting/Low/Medium-Low/
+Medium-High/High/Move/Copy), four reuse-volume columns (Moved Lines/
+% PR Moved/Cross-PR Moved Lines/Copied Lines), four more points columns
+(New/Comment/Doc/Traceability), Added Points, Removed Points, then Repo
+trailing (not following User, matching the original's own "Repo at the
+end" convention). No "PR State" column -- the two tables' own "Merged
+PRs"/"Closed PRs" headings already say each row's state.
+
+The `<details>`/heading/"How to read this table"/legend/coefficients
+wrapper around these two tables is unchanged server-rendered HTML (see
+`render_weighted_loc_breakdown_html`) -- only the per-state `<h3>` heading
+and the table itself move here, same "wrapper stays, table body goes
+client-side" split `Churn.elm`'s own module doc describes.
+
+-}
+
+import Generated.Types as GT
+import Html exposing (Html)
+import Model exposing (Row, WeightedLocBreakdown)
+import Table
+
+
+type alias State =
+    { merged : Table.State, closed : Table.State }
+
+
+init : State
+init =
+    { merged = Table.init, closed = Table.init }
+
+
+type Msg
+    = MergedMsg Table.Msg
+    | ClosedMsg Table.Msg
+
+
+{-| Same "`Table.update` itself returns a `Cmd`" plumbing as `Churn.update`
+-- each sub-table's filter-panel `Browser.Dom.getElement` round-trip must
+flow back out through its own `Cmd.map`.
+-}
+update : Msg -> State -> ( State, Cmd Msg )
+update msg state =
+    case msg of
+        MergedMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    Table.update tableMsg state.merged
+            in
+            ( { state | merged = next }, Cmd.map MergedMsg cmd )
+
+        ClosedMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    Table.update tableMsg state.closed
+            in
+            ( { state | closed = next }, Cmd.map ClosedMsg cmd )
+
+
+breakdownOf : Row -> Maybe WeightedLocBreakdown
+breakdownOf row =
+    row.weightedLoc |> Maybe.andThen .breakdown
+
+
+{-| Mirrors `weighted_loc_breakdown_rows_for_state`: `Pr` rows in this
+`state` ("merged"/"closed") carrying a scored `breakdown` -- a PR whose
+weighted-loc score came back "unavailable" (no breakdown) never appears
+in either table, only in the main Report table with "N/A" cells.
+-}
+rowsForState : String -> List Row -> List Row
+rowsForState state rows =
+    rows
+        |> List.filter
+            (\r ->
+                r.identity.rowType
+                    == GT.Pr
+                    && r.identity.prState
+                    == Just state
+                    && breakdownOf r
+                    /= Nothing
+            )
+
+
+titleText : Row -> String
+titleText row =
+    Maybe.withDefault "" row.identity.title
+
+
+{-| A points field, `{:.2}`-formatted exactly like the Rust original --
+"N/A" is never actually reached (`rowsForState` already filtered to rows
+with a present `breakdown`), kept only so this is a total function.
+-}
+pointsText : (WeightedLocBreakdown -> Float) -> Row -> String
+pointsText accessor row =
+    case breakdownOf row of
+        Just b ->
+            formatFixed 2 (accessor b)
+
+        Nothing ->
+            "N/A"
+
+
+intText : (WeightedLocBreakdown -> Int) -> Row -> String
+intText accessor row =
+    case breakdownOf row of
+        Just b ->
+            String.fromInt (accessor b)
+
+        Nothing ->
+            "N/A"
+
+
+{-| `moved_lines / pr_touched_lines * 100`, mirroring
+`WeightedLocBreakdown::move_pct` exactly (`0.0`, not NaN, when
+`pr_touched_lines` is `0`).
+-}
+movePct : WeightedLocBreakdown -> Float
+movePct b =
+    if b.prTouchedLines == 0 then
+        0
+
+    else
+        toFloat b.movedLines / toFloat b.prTouchedLines * 100
+
+
+movePctText : Row -> String
+movePctText row =
+    case breakdownOf row of
+        Just b ->
+            formatFixed 2 (movePct b) ++ "%"
+
+        Nothing ->
+            "N/A"
+
+
+{-| Zero-padded fixed-point formatting assuming a non-negative input --
+every `WeightedLocBreakdown` field this module reads is an additive
+points/line total, never negative -- same duplicated-per-module
+convention as `Churn.formatFixed`/`WeightedBreakdown.formatValue`.
+-}
+formatFixed : Int -> Float -> String
+formatFixed decimals v =
+    let
+        factor : Float
+        factor =
+            10 ^ toFloat decimals
+
+        scaled : Float
+        scaled =
+            toFloat (round (v * factor))
+
+        whole : Int
+        whole =
+            floor (scaled / factor)
+
+        fracDigits : String
+        fracDigits =
+            round (scaled - toFloat whole * factor)
+                |> String.fromInt
+                |> String.padLeft decimals '0'
+    in
+    String.fromInt whole ++ "." ++ fracDigits
+
+
+{-| The trailing GRAND TOTAL row's cell text, one per column in
+`configFor`'s own order -- mirrors `weighted_loc_breakdown_grand_total`
+field-for-field, except "% PR Moved" is the *ratio of sums*
+(`sum(moved_lines) / sum(pr_touched_lines) * 100`), not a sum/average of
+each row's own already-computed percentage, same as the Rust original's
+`g.move_pct()` called on its own already-summed `WeightedLocBreakdown`
+total. Reactive to this table's current filters -- `visibleRows` is
+`Table.view`'s own post-filter row list (see `Table.elm`'s module doc on
+`Config.grandTotal`), so this recomputes whenever a filter does, same as
+`table_controls_script.js`'s `recomputeGrandTotals` did for the
+server-rendered table this replaces.
+-}
+grandTotalCells : List Row -> List String
+grandTotalCells visibleRows =
+    let
+        bs : List WeightedLocBreakdown
+        bs =
+            List.filterMap breakdownOf visibleRows
+
+        sumF : (WeightedLocBreakdown -> Float) -> Float
+        sumF f =
+            List.sum (List.map f bs)
+
+        sumI : (WeightedLocBreakdown -> Int) -> Int
+        sumI f =
+            List.sum (List.map f bs)
+
+        movedSum : Int
+        movedSum =
+            sumI .movedLines
+
+        touchedSum : Int
+        touchedSum =
+            sumI .prTouchedLines
+
+        pct : Float
+        pct =
+            if touchedSum == 0 then
+                0
+
+            else
+                toFloat movedSum / toFloat touchedSum * 100
+    in
+    [ "GRAND TOTAL"
+    , ""
+    , formatFixed 2 (sumF .productionPoints)
+    , formatFixed 2 (sumF .testPoints)
+    , formatFixed 2 (sumF .formattingPoints)
+    , formatFixed 2 (sumF .lowPoints)
+    , formatFixed 2 (sumF .mediumLowPoints)
+    , formatFixed 2 (sumF .mediumHighPoints)
+    , formatFixed 2 (sumF .highPoints)
+    , formatFixed 2 (sumF .movePoints)
+    , formatFixed 2 (sumF .copyPoints)
+    , String.fromInt movedSum
+    , formatFixed 2 pct ++ "%"
+    , String.fromInt (sumI .movedLinesCrossPr)
+    , String.fromInt (sumI .copiedLines)
+    , formatFixed 2 (sumF .newPoints)
+    , formatFixed 2 (sumF .commentPoints)
+    , formatFixed 2 (sumF .docPoints)
+    , formatFixed 2 (sumF .traceabilityPoints)
+    , formatFixed 2 (sumF .addedPoints)
+    , formatFixed 2 (sumF .removedPoints)
+    , ""
+    ]
+
+
+{-| One state-scoped table's column set -- identical for "Merged PRs" and
+"Closed PRs", just under a different `Table.Config.id` (so the two
+tables' own generated filter-button DOM ids never collide on the same
+page, see `Table.elm`'s own doc on `Config.id`).
+-}
+configFor : String -> Table.Config Row
+configFor tableId =
+    { id = tableId
+    , columns =
+        [ Table.linkColumn
+            { label = "Title"
+            , sticky = True
+            , toText = titleText
+            , href = \row -> row.identity.prUrl
+            }
+        , Table.textColumn { label = "User", sticky = False, toText = \r -> r.identity.user }
+        , Table.numericColumn { label = "Production Pts", sticky = False, toText = pointsText .productionPoints }
+        , Table.numericColumn { label = "Test Pts", sticky = False, toText = pointsText .testPoints }
+        , Table.numericColumn { label = "Formatting Pts", sticky = False, toText = pointsText .formattingPoints }
+        , Table.numericColumn { label = "Low Pts", sticky = False, toText = pointsText .lowPoints }
+        , Table.numericColumn { label = "Medium-Low Pts", sticky = False, toText = pointsText .mediumLowPoints }
+        , Table.numericColumn { label = "Medium-High Pts", sticky = False, toText = pointsText .mediumHighPoints }
+        , Table.numericColumn { label = "High Pts", sticky = False, toText = pointsText .highPoints }
+        , Table.numericColumn { label = "Move Pts", sticky = False, toText = pointsText .movePoints }
+        , Table.numericColumn { label = "Copy Pts", sticky = False, toText = pointsText .copyPoints }
+        , Table.numericColumn { label = "Moved Lines", sticky = False, toText = intText .movedLines }
+        , Table.numericColumn { label = "% PR Moved", sticky = False, toText = movePctText }
+        , Table.numericColumn { label = "Cross-PR Moved Lines", sticky = False, toText = intText .movedLinesCrossPr }
+        , Table.numericColumn { label = "Copied Lines", sticky = False, toText = intText .copiedLines }
+        , Table.numericColumn { label = "New Pts", sticky = False, toText = pointsText .newPoints }
+        , Table.numericColumn { label = "Comment Pts", sticky = False, toText = pointsText .commentPoints }
+        , Table.numericColumn { label = "Doc Pts", sticky = False, toText = pointsText .docPoints }
+        , Table.numericColumn { label = "Traceability Pts", sticky = False, toText = pointsText .traceabilityPoints }
+        , Table.numericColumn { label = "Added Points", sticky = False, toText = pointsText .addedPoints }
+        , Table.numericColumn { label = "Removed Points", sticky = False, toText = pointsText .removedPoints }
+        , Table.textColumn { label = "Repo", sticky = False, toText = \r -> r.identity.repo }
+        ]
+    , grandTotal = Just grandTotalCells
+    , rowClass = always Nothing
+    }
+
+
+{-| Mirrors `render_weighted_loc_breakdown_html`'s overall early return
+(neither state has a scored row at all): renders nothing, not two empty
+table shells.
+-}
+view : State -> List Row -> Html Msg
+view state rows =
+    let
+        merged : List Row
+        merged =
+            rowsForState "merged" rows
+
+        closed : List Row
+        closed =
+            rowsForState "closed" rows
+    in
+    if List.isEmpty merged && List.isEmpty closed then
+        Html.text ""
+
+    else
+        Html.div []
+            [ viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
+            , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
+            ]
+
+
+{-| One state's own heading + table -- mirrors
+`render_weighted_loc_breakdown_table_html`'s own per-state early return:
+a state with zero scored rows (e.g. only "Closed PRs" has data) renders
+nothing at all for its half, not an empty table.
+-}
+viewStateTable : String -> (Table.Msg -> Msg) -> Table.Config Row -> Table.State -> List Row -> Html Msg
+viewStateTable label toMsg config tableState rows =
+    case rows of
+        [] ->
+            Html.text ""
+
+        nonEmpty ->
+            Html.div []
+                [ Html.h3 [] [ Html.text (label ++ " (" ++ String.fromInt (List.length nonEmpty) ++ ")") ]
+                , Html.map toMsg (Table.view config tableState nonEmpty)
+                ]

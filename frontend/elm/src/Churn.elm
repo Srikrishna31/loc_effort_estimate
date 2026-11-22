@@ -136,6 +136,8 @@ config =
         , Table.textColumn { label = "User", sticky = False, toText = \r -> r.identity.user }
         , Table.textColumn { label = "Repo", sticky = False, toText = \r -> r.identity.repo }
         ]
+    , grandTotal = Nothing
+    , rowClass = always Nothing
     }
 
 

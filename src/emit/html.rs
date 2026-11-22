@@ -22,31 +22,12 @@ use super::legend::{
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
-    compute_serial_numbers, delivered_summary_headers, delivered_summary_rows, has_file_rows,
-    has_open_file_rows, has_weighted_loc_rows, main_col_agg, main_row_values, main_table_headers,
-    module_cell_i64, module_cell_u64, module_row_style_class, module_summary_headers,
-    module_summary_rows, monthly_trend_rows, row_style_class,
-    weighted_loc_breakdown_grand_total, weighted_loc_breakdown_rows_for_state,
+    delivered_summary_headers, delivered_summary_rows, has_weighted_loc_rows, module_cell_i64,
+    module_cell_u64, module_row_style_class, module_summary_headers, module_summary_rows,
+    monthly_trend_rows, weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
-
-/// True for any row belonging to the Report table proper (see
-/// `markdown::is_report_row`'s mirror in this renderer).
-fn is_report_row(r: &Row) -> bool {
-    !matches!(
-        r.identity.row_type,
-        RowType::Module
-            | RowType::MonthlyTrend
-            | RowType::LocVelocity
-            | RowType::ChurnFile
-            | RowType::OpenPr
-            | RowType::OpenFile
-            | RowType::OpenSubtotal
-            | RowType::OpenTotal
-            | RowType::OpenGrandTotal
-    )
-}
 
 fn is_open_row(r: &Row) -> bool {
     matches!(
@@ -66,36 +47,23 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Renders one `<th>` for a `table.data-table` header row: plain
-/// `<th>{label}</th>` when `agg` is empty, or `<th data-agg="{agg}">`
-/// when it isn't -- `webtemplates::TableControlsScript`'s filter-apply code path
-/// reads that attribute to decide whether/how to recompute the table's
-/// GRAND TOTAL row from currently-visible rows (`"sum"`/`"sum2"` =
-/// numeric sum, `"avg:N:D"` = sum(col N)/sum(col D), `"ratio"` = reads
-/// each leaf row's own `data-num`/`data-den` cell attributes instead of
-/// its visible text -- see `render_weighted_loc_breakdown_table_html`'s
-/// "% PR Moved" column, whose true denominator isn't a displayed column).
-/// No attribute at all (not even empty `data-agg=""`) for a non-numeric
-/// column, so the recompute's `th.getAttribute('data-agg')` truthiness
-/// check skips it with zero special-casing on the JS side.
-///
-/// "Title / File" (the Detailed LOC Report/Open-WIP-PRs tables' PR-link
-/// column) also gets `class="sticky-col"` so it stays pinned to the left
-/// edge on horizontal scroll -- see `.sticky-col` in `head.html` and the
-/// matching `td class="sticky-col"` the Detailed Report/Open-WIP row
-/// loops emit for the same column. The other three `th_tag` call sites
-/// (Delivered/Module Summary) never pass this label, so they're
-/// unaffected.
+/// Renders one `<th>` for a `table.data-table` header row (now only the
+/// Delivered/Module Summary tables -- the Detailed LOC Report and
+/// Open/WIP PRs tables moved to `Table.elm`/`ReportTable.elm`/
+/// `OpenPrsTable.elm`, client-side): plain `<th>{label}</th>` when `agg`
+/// is empty, or `<th data-agg="{agg}">` when it isn't --
+/// `webtemplates::TableControlsScript`'s filter-apply code path reads
+/// that attribute to decide whether/how to recompute the table's GRAND
+/// TOTAL row from currently-visible rows (`"sum"` = numeric sum,
+/// `"avg:N:D"` = sum(col N)/sum(col D)). No attribute at all (not even
+/// empty `data-agg=""`) for a non-numeric column, so the recompute's
+/// `th.getAttribute('data-agg')` truthiness check skips it with zero
+/// special-casing on the JS side.
 fn th_tag(label: &str, agg: &str) -> String {
-    let class = if label == "Title / File" {
-        " class=\"sticky-col\""
-    } else {
-        ""
-    };
     if agg.is_empty() {
-        format!("<th{class}>{}</th>", html_escape(label))
+        format!("<th>{}</th>", html_escape(label))
     } else {
-        format!("<th{class} data-agg=\"{agg}\">{}</th>", html_escape(label))
+        format!("<th data-agg=\"{agg}\">{}</th>", html_escape(label))
     }
 }
 
@@ -676,100 +644,87 @@ fn render_elm_churn_mount(rows: &[Row]) -> String {
     )
 }
 
-/// Renders one state-scoped table ("Merged PRs"/"Closed PRs") of the
-/// "Weighted Change Breakdown" section: a `<h3>{label} (N)</h3>` heading,
-/// then a table with `"Title"` leading (the PR's title text as a
-/// clickable link, same `main_row_values`-style "cell text is the link"
-/// convention the main Report table's "Title / File" column uses,
-/// replacing this section's old bare "PR #" column), one row per entry in
-/// `breakdown_rows`, and a trailing `grand-total`-styled GRAND TOTAL row
-/// scoped to just this subset. No "PR State" column -- the two separate
-/// tables (`label`, "Merged PRs"/"Closed PRs") already say each row's
-/// state, so repeating it per-row would be redundant; `Repo` trails the
-/// row instead of following `User`, matching the Report table's own
-/// "Repo at the end" convention. Empty string for an empty
-/// `breakdown_rows` (caller skips the state entirely rather than
-/// rendering an empty table).
-fn render_weighted_loc_breakdown_table_html(label: &str, breakdown_rows: &[&Row]) -> String {
-    if breakdown_rows.is_empty() {
-        return String::new();
-    }
+/// Replaces `render_weighted_loc_breakdown_table_html`'s old pair of
+/// server-rendered `table.data-table`s (one per state) with a single
+/// empty mount point plus its JSON flags payload: `WeightedBreakdownTable.elm`
+/// renders both the "Merged PRs" and "Closed PRs" tables (each its own
+/// sortable/filterable `Table.elm` instance, each ending in its own
+/// GRAND TOTAL row) client-side, same "mount + JSON flags" pattern as
+/// `render_elm_churn_mount` -- a sixth, independent mount point
+/// (`#weighted-breakdown-table-root`/`#weighted-breakdown-table-data`).
+///
+/// The flags payload is the *whole* `rows` slice, not just the merged/
+/// closed breakdown rows -- same convention as every other mount's own
+/// flags, so `WeightedBreakdownTable.elm` does its own state-split and
+/// row-type/breakdown-presence filtering client-side rather than
+/// trusting a pre-filtered slice. `</script` is escaped the same way for
+/// the same reason (a row's title/user/repo text must never be able to
+/// prematurely close the `<script type="application/json">` tag this is
+/// embedded in).
+///
+/// Not gated behind `--charts` (see `render_html`'s own
+/// `has_elm_table_mount` check) -- same "sort/filter was always-on"
+/// reasoning as `render_elm_churn_mount`.
+fn render_elm_weighted_breakdown_table_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<div id=\"weighted-breakdown-table-root\"></div>\n<script type=\"application/json\" id=\"weighted-breakdown-table-data\">{json}</script>\n"
+    )
+}
 
-    let mut out = String::new();
-    out.push_str(&format!(
-        "<h3>{} ({})</h3>\n",
-        html_escape(label),
-        breakdown_rows.len()
-    ));
-    out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th class=\"sticky-col\">Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th><th data-agg=\"sum2\">Low Pts</th><th data-agg=\"sum2\">Medium-Low Pts</th><th data-agg=\"sum2\">Medium-High Pts</th><th data-agg=\"sum2\">High Pts</th><th data-agg=\"sum2\">Move Pts</th><th data-agg=\"sum2\">Copy Pts</th><th data-agg=\"sum\">Moved Lines</th><th data-agg=\"ratio\">% PR Moved</th><th data-agg=\"sum\">Cross-PR Moved Lines</th><th data-agg=\"sum\">Copied Lines</th><th data-agg=\"sum2\">New Pts</th><th data-agg=\"sum2\">Comment Pts</th><th data-agg=\"sum2\">Doc Pts</th><th data-agg=\"sum2\">Traceability Pts</th><th data-agg=\"sum2\">Added Points</th><th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr></thead>\n<tbody>\n",
-    );
-    for r in breakdown_rows {
-        // Callers already filtered to `Some(_)` only.
-        let Some(b) = r.weighted_loc.as_ref().and_then(|w| w.breakdown.as_ref()) else {
-            continue;
-        };
-        let title = r.identity.title.as_deref().unwrap_or("");
-        let title_cell = match r.identity.pr_url.as_deref() {
-            Some(url) => format!(
-                "<a class=\"pr-link\" href=\"{}\">{}</a>",
-                html_escape(url),
-                html_escape(title)
-            ),
-            None => html_escape(title),
-        };
-        out.push_str(&format!(
-            "<tr><td class=\"sticky-col\">{title_cell}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td data-num=\"{}\" data-den=\"{}\">{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
-            html_escape(&r.identity.user),
-            b.artifact.production_points,
-            b.artifact.test_points,
-            b.novelty.formatting_points,
-            b.novelty.low_points,
-            b.novelty.medium_low_points,
-            b.novelty.medium_high_points,
-            b.novelty.high_points,
-            b.novelty.move_points,
-            b.novelty.copy_points,
-            b.moved_lines,
-            b.moved_lines,
-            b.pr_touched_lines,
-            b.move_pct(),
-            b.moved_lines_cross_pr,
-            b.copied_lines,
-            b.novelty.new_points,
-            b.artifact.comment_points,
-            b.artifact.doc_points,
-            b.artifact.traceability_points,
-            b.rollup.added_points,
-            b.rollup.removed_points,
-            html_escape(&r.identity.repo),
-        ));
-    }
-    let g = weighted_loc_breakdown_grand_total(breakdown_rows);
-    out.push_str(&format!(
-        "<tr class=\"grand-total\"><td class=\"sticky-col\">GRAND TOTAL</td><td></td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{}</td><td>{:.2}%</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td></td></tr>\n",
-        g.artifact.production_points,
-        g.artifact.test_points,
-        g.novelty.formatting_points,
-        g.novelty.low_points,
-        g.novelty.medium_low_points,
-        g.novelty.medium_high_points,
-        g.novelty.high_points,
-        g.novelty.move_points,
-        g.novelty.copy_points,
-        g.moved_lines,
-        g.move_pct(),
-        g.moved_lines_cross_pr,
-        g.copied_lines,
-        g.novelty.new_points,
-        g.artifact.comment_points,
-        g.artifact.doc_points,
-        g.artifact.traceability_points,
-        g.rollup.added_points,
-        g.rollup.removed_points,
-    ));
-    out.push_str("</tbody>\n</table>\n");
-    out
+/// Replaces the Detailed LOC Report's old server-rendered
+/// `table.data-table` (built from `main_table_headers`/`main_row_values`/
+/// `row_style_class`/`compute_serial_numbers`, `is_report_row`-filtered)
+/// with an empty mount point plus its JSON flags payload:
+/// `ReportTable.elm` (via the shared `ReportRow.elm` column/row-filter
+/// helpers it and `render_elm_open_prs_mount`'s own `OpenPrsTable.elm`
+/// both use) renders the sortable/filterable table client-side, same
+/// "mount + JSON flags" pattern as `render_elm_churn_mount`/
+/// `render_elm_weighted_breakdown_table_mount` -- a seventh, independent
+/// mount point (`#report-table-root`/`#report-table-data`).
+///
+/// The flags payload is the *whole* `rows` slice, not just the rows this
+/// table shows -- same convention as every other mount's own flags, so
+/// `ReportTable.elm` does its own row-type filtering, S.No computation,
+/// and File Status/Weighted Change Score column-presence checks client-
+/// side rather than trusting pre-filtered/pre-computed inputs. `</script`
+/// is escaped the same way for the same reason.
+///
+/// Not gated behind `--charts` (see `render_html`'s own
+/// `has_elm_table_mount` check) -- same "sort/filter was always-on"
+/// reasoning as `render_elm_churn_mount`. Unlike `render_elm_churn_mount`,
+/// this one is also never conditionally skipped by its caller -- the
+/// Detailed LOC Report table always renders, even with zero rows past
+/// the header.
+fn render_elm_report_table_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<div id=\"report-table-root\"></div>\n<script type=\"application/json\" id=\"report-table-data\">{json}</script>\n"
+    )
+}
+
+/// Replaces the Open/WIP PRs table's old server-rendered
+/// `table.data-table` (same `main_table_headers`/`main_row_values` shape
+/// as the Detailed LOC Report, just `is_open_row`-filtered and never
+/// including the Weighted Change Score columns) with an empty mount
+/// point plus its JSON flags payload: `OpenPrsTable.elm` renders it
+/// client-side, same pattern as `render_elm_report_table_mount` -- an
+/// eighth, independent mount point (`#open-prs-table-root`/
+/// `#open-prs-table-data`).
+///
+/// Only ever called from inside `render_html`'s own
+/// `if rows.iter().any(is_open_row)` gate, same as the server-rendered
+/// section it replaces -- a report with no open/WIP PRs at all never
+/// pays for this mount's JSON payload, matching every other table/chart
+/// mount's own "don't render an empty shell" convention.
+fn render_elm_open_prs_mount(rows: &[Row]) -> String {
+    let json = serde_json::to_string(rows).unwrap_or_default();
+    let json = json.replace("</", "<\\/");
+    format!(
+        "<div id=\"open-prs-table-root\"></div>\n<script type=\"application/json\" id=\"open-prs-table-data\">{json}</script>\n"
+    )
 }
 
 /// Renders one coefficients sub-table: a `<h4>` label, an optional lead-in
@@ -1006,14 +961,7 @@ fn render_weighted_loc_breakdown_html(
         "How to read this table",
         &weighted_loc_breakdown_orientation()[1..],
     ));
-    out.push_str(&render_weighted_loc_breakdown_table_html(
-        "Merged PRs",
-        &merged_rows,
-    ));
-    out.push_str(&render_weighted_loc_breakdown_table_html(
-        "Closed PRs",
-        &closed_rows,
-    ));
+    out.push_str(&render_elm_weighted_breakdown_table_mount(rows));
     out.push_str(&html_legend_section(
         &weighted_loc_breakdown_legend_columns(),
     ));
@@ -1075,8 +1023,6 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // "Contents" nav built from what that scan finds) is assembled around
     // `out` once all sections are in it, below.
     let mut out = String::new();
-    let include_file_status = has_file_rows(rows);
-    let serials = compute_serial_numbers(rows);
 
     out.push_str(
         "<details>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
@@ -1171,48 +1117,8 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // (See `render_velocity_charts_html`'s own doc comment for why its
     // small-multiple gallery is one pair of charts per user instead.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
-    out.push_str(
-        "<details>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
-    );
-    for h in main_table_headers(include_file_status, include_weighted_loc) {
-        out.push_str(&th_tag(h, main_col_agg(h)));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for (r, serial) in rows
-        .iter()
-        .zip(serials.iter())
-        .filter(|(r, _)| is_report_row(r))
-    {
-        let class_attr = row_style_class(r.identity.row_type)
-            .map(|c| format!(" class=\"{c}\""))
-            .unwrap_or_default();
-        out.push_str(&format!("<tr{class_attr}>"));
-        let (cells, pr_url) =
-            main_row_values(r, include_file_status, include_weighted_loc, *serial);
-        for (i, c) in cells.iter().enumerate() {
-            // "Title / File" is cell index 2; when a PR URL exists, make
-            // the title itself the clickable link straight through to
-            // Bitbucket, rather than a separate trailing link column.
-            // `sticky-col` (matching this column's `th_tag`) pins it to
-            // the left edge on horizontal scroll, so a reader scrolled
-            // deep into the table can still see which PR a row is.
-            if i == 2 {
-                let cell = match &pr_url {
-                    Some(url) => format!(
-                        "<a class=\"pr-link\" href=\"{}\">{}</a>",
-                        html_escape(url),
-                        html_escape(c)
-                    ),
-                    None => html_escape(c),
-                };
-                out.push_str(&format!("<td class=\"sticky-col\">{cell}</td>"));
-                continue;
-            }
-            out.push_str(&format!("<td>{}</td>", html_escape(c)));
-        }
-        out.push_str("</tr>\n");
-    }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("<details>\n<summary><h2 style=\"display:inline\">Detailed LOC Report</h2></summary>\n");
+    out.push_str(&render_elm_report_table_mount(rows));
     // One combined legend covers both this table and the Open/WIP PRs
     // table below (when present) -- they share almost every column, so a
     // second near-identical "Column | Meaning" table right after this one
@@ -1224,42 +1130,8 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     out.push_str("</details>\n");
 
     if rows.iter().any(is_open_row) {
-        let open_include_file_status = has_open_file_rows(rows);
-        out.push_str(
-            "<details>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n<table class=\"data-table\">\n<thead><tr>",
-        );
-        for h in main_table_headers(open_include_file_status, false) {
-            out.push_str(&th_tag(h, main_col_agg(h)));
-        }
-        out.push_str("</tr></thead>\n<tbody>\n");
-        for (r, serial) in rows
-            .iter()
-            .zip(serials.iter())
-            .filter(|(r, _)| is_open_row(r))
-        {
-            let class_attr = row_style_class(r.identity.row_type)
-                .map(|c| format!(" class=\"{c}\""))
-                .unwrap_or_default();
-            out.push_str(&format!("<tr{class_attr}>"));
-            let (cells, pr_url) = main_row_values(r, open_include_file_status, false, *serial);
-            for (i, c) in cells.iter().enumerate() {
-                if i == 2 {
-                    let cell = match &pr_url {
-                        Some(url) => format!(
-                            "<a class=\"pr-link\" href=\"{}\">{}</a>",
-                            html_escape(url),
-                            html_escape(c)
-                        ),
-                        None => html_escape(c),
-                    };
-                    out.push_str(&format!("<td class=\"sticky-col\">{cell}</td>"));
-                    continue;
-                }
-                out.push_str(&format!("<td>{}</td>", html_escape(c)));
-            }
-            out.push_str("</tr>\n");
-        }
-        out.push_str("</tbody>\n</table>\n");
+        out.push_str("<details>\n<summary><h2 style=\"display:inline\">Open/WIP PRs</h2></summary>\n");
+        out.push_str(&render_elm_open_prs_mount(rows));
         // No separate legend here -- the combined legend above the Report
         // table already covers this table's columns too (see item 8's
         // rationale at that call site).
@@ -1316,11 +1188,15 @@ fn has_elm_chart_mount(body: &str) -> bool {
 }
 
 /// Whether the already-rendered body contains a Phase 5 table mount
-/// (currently just `#churn-table-root`) -- kept separate from
+/// (`#churn-table-root`, `#weighted-breakdown-table-root`,
+/// `#report-table-root`, `#open-prs-table-root`) -- kept separate from
 /// `has_elm_chart_mount` since a table mount's Elm bundle isn't gated on
 /// `--charts` (see `render_html`'s own call site).
 fn has_elm_table_mount(body: &str) -> bool {
     body.contains("id=\"churn-table-root\"")
+        || body.contains("id=\"weighted-breakdown-table-root\"")
+        || body.contains("id=\"report-table-root\"")
+        || body.contains("id=\"open-prs-table-root\"")
 }
 
 #[cfg(test)]

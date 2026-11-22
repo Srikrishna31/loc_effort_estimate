@@ -9,30 +9,16 @@ fn html_has_three_tables_with_expected_content() {
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains(">Detailed LOC Report</h2>"));
     assert!(text.contains(">Delivered (Merged) Summary</h2>"));
-    // No combined ">Legend</h2>" section anymore -- each table gets
-    // its own "<h3>Legend</h3>" sub-section right below it instead.
+    // No combined ">Legend</h2>" section -- Delivered Summary gets its
+    // own "<h3>Legend</h3>" sub-section, and the Report section gets one
+    // combined "<h3>Legend</h3>" that also documents the Open/WIP PRs
+    // table (see `html_renders_open_prs_section_after_report_when_present`)
+    // -- not a separate one per table.
     assert!(!text.contains(">Legend</h2>"));
     assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
     assert!(text.contains("<th>User</th>"));
-    assert!(text.contains("<th data-agg=\"sum\">Added (Test)</th>"));
-    assert!(text.contains("<th data-agg=\"sum\">Added (Production)</th>"));
-    // No separate "PR #"/"PR Link" columns -- the PR title cell
-    // itself is the hyperlink straight through to Bitbucket.
-    assert!(!text.contains("<th>PR #</th>"));
-    assert!(!text.contains("<th>PR Link</th>"));
-    assert!(
-        text.contains(
-            "<a class=\"pr-link\" href=\"https://bitbucket.org/aevainc/eve/pull-requests/101\">Fix sensor fusion race condition</a>"
-        )
-    );
-    assert!(text.contains("src/new_file.py"));
-    // Row-type CSS classes match the XLSX fill-color scheme.
-    assert!(text.contains("class=\"subtotal\""));
-    assert!(text.contains("class=\"total\""));
-    assert!(text.contains("class=\"grand-total\""));
-    assert!(text.contains("class=\"file-row\""));
-    assert!(text.contains("<td>GRAND TOTAL</td>"));
-    assert!(text.contains("Comment/Source/Blank Lines Added/Removed"));
+    assert!(text.contains("<th data-agg=\"sum\">Production Lines Added</th>"));
+    assert!(text.contains("<th data-agg=\"sum\">Test Lines Added</th>"));
     // Delivered Summary leads the document, ahead of Report.
     let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
@@ -49,22 +35,96 @@ fn html_has_three_tables_with_expected_content() {
     assert!(summary_section.contains("<h3>Legend</h3>"));
     assert!(summary_section.contains("Avg Delivered Lines/PR"));
     assert!(!summary_section.contains("Row types"));
-    // The Report table's own legend trails it (no Module Summary here)
-    // and covers only Report columns.
-    let report_legend_idx = text.rfind("<h3>Legend</h3>").unwrap();
-    assert!(report_legend_idx > report_idx);
-    let report_legend_section = &text[report_legend_idx..];
-    assert!(report_legend_section.contains("Row types"));
-    assert!(!report_legend_section.contains("Avg Delivered Lines/PR"));
+    // The Report section itself is now just its Elm mount (Phase 5, see
+    // `html_report_table_section_has_elm_table_mount`/
+    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount` for the
+    // row content/PR-link/GRAND-TOTAL/CSS-shading checks that moved
+    // client-side) plus the combined legend trailing it.
+    // Bounded by the Report `<details>`'s own closing tag, not sliced to
+    // the end of the document: the compiled Elm bundle is now always
+    // inlined after it (`has_elm_table_mount` -- see `html.rs:1172`), and
+    // that bundle's own `DeliveredCharts.elm` chart title literally
+    // contains "Avg Delivered Lines/PR" too, which would otherwise leak
+    // into an unbounded slice regardless of what the Report section
+    // itself renders.
+    let report_details_end = report_idx + text[report_idx..].find("</details>").unwrap();
+    let report_section = &text[report_idx..report_details_end];
+    assert!(report_section.contains("id=\"report-table-root\""));
+    assert!(report_section.contains("<h3>Legend</h3>"));
+    assert!(report_section.contains("Row types"));
+    assert!(report_section.contains("Comment/Source/Blank Lines Added/Removed"));
+    assert!(!report_section.contains("Avg Delivered Lines/PR"));
+}
+
+#[test]
+fn html_report_table_section_has_elm_table_mount() {
+    // Phase 5 moved the Detailed LOC Report table client-side into
+    // `ReportTable.elm` (`Table.elm`'s third caller), mirroring
+    // `html_churn_section_has_elm_table_mount`/
+    // `html_weighted_breakdown_section_has_elm_table_mount`: the server
+    // only emits one empty mount point plus its JSON flags, not the
+    // table rows themselves (sort/filter/content are `ReportTable.elm`'s
+    // responsibility, not asserted against here). Unlike those two
+    // sections, this one is never conditionally skipped -- it always
+    // renders, even with zero PR rows past the header.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(text.contains("id=\"report-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"report-table-data\">"));
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_churn_rows_as_json_flags_for_elm`: the
+    // table's own sort/filter/rendered cells (PR link, GRAND TOTAL row,
+    // subtotal/total/file-row shading) are `ReportTable.elm`'s
+    // responsibility, this only guards the Rust->JSON handoff.
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"report-table-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    // The whole `rows` slice is embedded, same convention as every other
+    // mount -- `ReportTable.elm`'s own `isReportRowType` does the row-type
+    // filtering client-side rather than trusting a pre-filtered input.
+    let pr_row = payload
+        .iter()
+        .find(|row| row["identity"]["pr_id"] == 101 && row["identity"]["row_type"] == "pr")
+        .expect("PR 101 row present");
+    assert_eq!(
+        pr_row["identity"]["title"],
+        "Fix sensor fusion race condition"
+    );
+    assert_eq!(
+        pr_row["identity"]["pr_url"],
+        "https://bitbucket.org/aevainc/eve/pull-requests/101"
+    );
+
+    let file_paths: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["file"].as_object())
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert!(file_paths.contains(&"src/new_file.py"));
+
+    let grand_total = payload
+        .iter()
+        .find(|row| row["identity"]["row_type"] == "grand_total")
+        .expect("GRAND TOTAL row present");
+    assert_eq!(grand_total["identity"]["user"], "GRAND TOTAL");
 }
 
 #[test]
 fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    // Delivered Summary and Detailed LOC Report are the only two
-    // `table.data-table`s in the base fixture (no Module Summary/LOC
-    // Velocity/churn/weighted-loc/open rows here).
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 2);
+    // Delivered Summary is the only `table.data-table` in the base
+    // fixture now -- Detailed LOC Report moved to an Elm mount (Phase 5,
+    // see `html_report_table_section_has_elm_table_mount`), and there's
+    // no Module Summary/LOC Velocity/churn/weighted-loc/open rows here.
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 1);
     // The legend table (sample fixture has no coefficients section)
     // never gets the class.
     assert!(text.contains("<table class=\"legend\">"));
@@ -110,26 +170,17 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
     ] {
         assert!(text.contains(expected), "missing section: {expected}");
     }
-    // One `data-table` per rendered section above except Weighted
-    // Change Breakdown (renders two: Merged PRs + Closed PRs) and
-    // High-Churn Files (Phase 5 moved its table into an Elm mount, see
-    // `html_churn_section_has_elm_table_mount` -- no server-rendered
-    // `table.data-table` for it anymore).
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 7);
-}
-
-#[test]
-fn file_status_column_omitted_without_file_details() {
-    use crate::rows::RowType;
-    let rows: Vec<Row> = sample_rows()
-        .into_iter()
-        .filter(|r| !matches!(r.identity.row_type, RowType::File))
-        .collect();
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(!text.contains("<th>File Status</th>"));
-    assert!(text.contains(
-        "<th>S.No</th><th>User</th><th class=\"sticky-col\">Title / File</th><th>Merged On</th>"
-    ));
+    // One `data-table` per rendered section above except High-Churn
+    // Files, Weighted Change Breakdown, Detailed LOC Report, and
+    // Open/WIP PRs (Phase 5 moved all four tables into Elm mounts, see
+    // `html_churn_section_has_elm_table_mount`/
+    // `html_weighted_breakdown_section_has_elm_table_mount`/
+    // `html_report_table_section_has_elm_table_mount`/
+    // `html_open_prs_table_section_has_elm_table_mount` -- no
+    // server-rendered `table.data-table` for any of the four anymore).
+    // Only Delivered (Merged) Summary, Module Summary, and LOC Velocity
+    // remain.
+    assert_eq!(text.matches("<table class=\"data-table\">").count(), 3);
 }
 
 #[test]
@@ -182,9 +233,14 @@ fn html_renders_module_summary_section_when_present() {
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(summary_idx < module_idx);
     assert!(module_idx < report_idx);
-    // Module rows must not leak into the main Report table.
-    let report_section = &text[report_idx..];
-    assert!(!report_section.contains("Comms"));
+    // Module rows must not leak into the Detailed LOC Report table --
+    // now enforced client-side by `ReportTable.elm`'s own
+    // `isReportRowType` (`GT.Module -> False`), not here: the Report
+    // mount's JSON payload legitimately carries the *whole* `rows`
+    // slice, same convention as every other mount (see
+    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`), so
+    // a bare `!report_section.contains("Comms")` would be a false
+    // guarantee now.
     // The Module Summary's own legend sits between it and Report.
     let module_legend_idx = text[module_idx..report_idx]
         .find("<h3>Legend</h3>")
@@ -221,7 +277,16 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("Monthly Trends"));
     assert!(!text.contains("Opened vs Merged PRs by Month"));
-    assert!(!text.contains("2026-08"));
+    // Not a bare `!text.contains("2026-08")`: the Report mount's own JSON
+    // flags payload legitimately embeds the *whole* `rows` slice,
+    // including these monthly-trend rows' month labels, same convention
+    // as every other mount (see
+    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`). What
+    // must be absent is the monthly-trends chart's own mount div/data
+    // tag, not the bare "2026-08" string anywhere in the document (same
+    // reasoning as `html_weighted_loc_breakdown_charts_absent_when_charts_disabled`).
+    assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
+    assert!(!text.contains("id=\"monthly-trends-chart-data\">"));
 }
 
 #[test]
@@ -300,13 +365,36 @@ fn html_omits_module_summary_section_when_absent() {
 
 #[test]
 fn html_escapes_special_characters() {
+    // Delivered Summary's own `<td>{user}</td>` cell is the one place
+    // sample row content still becomes Rust-rendered HTML body text --
+    // Detailed LOC Report/Open-WIP PRs row content (where `title` used
+    // to render) moved into a client-side JSON payload inside a
+    // `<script type="application/json">` block, which the browser never
+    // parses as HTML to begin with (only its own `</script>` sequence is
+    // neutralized, not HTML-escaped -- see
+    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`'s doc
+    // comment), so mutating `title` there wouldn't exercise `html_escape`
+    // at all anymore.
     let mut rows = sample_rows();
-    rows[0].identity.title = Some("Fix <script>alert('x')</script> & \"quote\"".to_string());
+    let total_row = rows
+        .iter_mut()
+        .find(|r| matches!(r.identity.row_type, RowType::Total))
+        .expect("sample_rows has a Total row");
+    total_row.identity.user = "Fix <script>alert('x')</script> & \"quote\"".to_string();
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(!text.contains("<script>alert"));
+    // Delivered Summary's own cell is properly HTML-escaped.
     assert!(text.contains("&lt;script&gt;"));
     assert!(text.contains("&amp;"));
     assert!(text.contains("&quot;quote&quot;"));
+    // Not `!text.contains("<script>alert")`: the Report mount's JSON
+    // flags payload always embeds the *whole* `rows` slice (this same
+    // Total row included), and JSON string escaping only neutralizes
+    // `"`/`\`/control chars, not `<`/`>` -- so the raw value legitimately
+    // also appears there, inert, inside a `<script type="application/
+    // json">` block the browser never parses as HTML. What must hold is
+    // that the value can't prematurely close *that* container: its own
+    // `</script>` sequence is neutralized to `<\/script>`.
+    assert!(!text.contains("<script>alert('x')</script>"));
 }
 
 #[test]
@@ -375,13 +463,78 @@ fn html_renders_open_prs_section_after_report_when_present() {
     let open_idx = text.find(">Open/WIP PRs</h2>").unwrap();
     assert!(open_idx > report_idx);
 
+    // Not a bare `!report_section.contains("refactor telemetry pipeline")`:
+    // the Report mount's own JSON flags payload legitimately embeds the
+    // *whole* `rows` slice, including these Open/WIP PRs rows, same
+    // convention as every other mount (see
+    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`). What
+    // must be absent is the Open/WIP PRs table's own mount div, not the
+    // bare row-content string anywhere in the document.
     let report_section = &text[report_idx..open_idx];
-    assert!(!report_section.contains("refactor telemetry pipeline"));
+    assert!(!report_section.contains("<div id=\"open-prs-table-root\">"));
     // The combined legend lives in the Report section (ahead of
     // Open/WIP), and explicitly documents the Open/WIP PRs table too.
     assert!(report_section.contains("<h3>Legend</h3>"));
     assert!(report_section.contains("Open/WIP PRs table"));
     assert_eq!(text[open_idx..].matches("<h3>Legend</h3>").count(), 0);
+}
+
+#[test]
+fn html_open_prs_table_section_has_elm_table_mount() {
+    // Phase 5 moved the Open/WIP PRs table client-side into
+    // `OpenPrsTable.elm` (`Table.elm`'s fourth caller), mirroring
+    // `html_report_table_section_has_elm_table_mount`: the server only
+    // emits one empty mount point plus its JSON flags, not the table
+    // rows themselves. Only ever rendered inside `render_html`'s own
+    // `if rows.iter().any(is_open_row)` gate, same as the section it
+    // replaces.
+    use super::super::test_fixtures::sample_open_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_open_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    assert!(text.contains("id=\"open-prs-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"open-prs-table-data\">"));
+    assert!(text.contains("Elm.Main.init"));
+}
+
+#[test]
+fn html_omits_open_prs_table_mount_when_no_open_rows() {
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(!text.contains("<div id=\"open-prs-table-root\">"));
+    assert!(!text.contains("id=\"open-prs-table-data\">"));
+}
+
+#[test]
+fn html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_report_rows_as_json_flags_for_elm_table_mount`.
+    use super::super::test_fixtures::sample_open_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_open_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"open-prs-table-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    let open_pr = payload
+        .iter()
+        .find(|row| row["identity"]["row_type"] == "open_pr")
+        .expect("OpenPr row present");
+    assert_eq!(
+        open_pr["identity"]["title"],
+        "WIP: refactor telemetry pipeline"
+    );
+
+    let file_paths: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["file"].as_object())
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert!(file_paths.contains(&"src/telemetry.py"));
 }
 
 #[test]
@@ -567,7 +720,16 @@ fn html_omits_weighted_loc_breakdown_section_when_absent() {
 }
 
 #[test]
-fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_prs() {
+fn html_weighted_breakdown_section_has_elm_table_mount() {
+    // Phase 5 moved this section's two state-scoped tables (Merged PRs/
+    // Closed PRs) client-side into `WeightedBreakdownTable.elm`, mirroring
+    // `html_churn_section_has_elm_table_mount`: the server only emits one
+    // empty mount point plus its JSON flags, not the table rows/GRAND
+    // TOTAL rows themselves (sort/filter/content are asserted against in
+    // `WeightedBreakdownTableTest.elm`/`TableTest.elm`, not here). Not
+    // gated behind `--charts` -- sort/filter was always-on functionality
+    // for this table too, same as Churn's own mount (`charts: false`
+    // below still gets it, see `has_elm_table_mount`).
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
@@ -576,6 +738,9 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     // Collapsed by default -- no `open` attribute on `<details>`.
     // One scored merged PR (201) plus one scored closed PR (203).
     assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
+    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
+    assert!(text.contains("<script type=\"application/json\" id=\"weighted-breakdown-table-data\">"));
+    assert!(text.contains("Elm.Main.init"));
 
     // Must come before the Report section, must not leak into it. Find
     // the actual heading's `<details><summary><h2...` markup, not the
@@ -589,42 +754,52 @@ fn html_renders_weighted_loc_breakdown_section_collapsed_skipping_unavailable_pr
     assert!(breakdown_idx < report_idx);
 
     let breakdown_section = &text[breakdown_idx..report_idx];
-    // Orientation blurb is its own bulleted sub-section, before either table.
+    // Orientation blurb is its own bulleted sub-section, before the mount.
     let orientation_idx = breakdown_section
         .find("<h4>How to read this table</h4>")
         .unwrap();
-    let merged_idx = breakdown_section.find("<h3>Merged PRs (1)</h3>").unwrap();
-    assert!(orientation_idx < merged_idx);
-    // Two separate tables, one row each, title text leading.
-    assert!(breakdown_section.contains("<h3>Merged PRs (1)</h3>"));
-    assert!(breakdown_section.contains("<h3>Closed PRs (1)</h3>"));
-    assert!(breakdown_section.contains("Refactor move-detection scoring"));
-    assert!(breakdown_section.contains("Attempt async retry rework (declined)"));
-    // PR 202 scored "unavailable" (no breakdown) -- must not appear.
-    assert!(!breakdown_section.contains("Bump dependency pin"));
-    // Title leads, then User, then the per-category columns (Production
-    // Pts/Test Pts next) -- no "PR State" column (the table's own
-    // "Merged PRs"/"Closed PRs" heading already says the state).
-    assert!(breakdown_section.contains(
-        "<th class=\"sticky-col\">Title</th><th>User</th><th data-agg=\"sum2\">Production Pts</th><th data-agg=\"sum2\">Test Pts</th><th data-agg=\"sum2\">Formatting Pts</th>"
-    ));
-    assert!(!breakdown_section.contains("<th>PR State</th>"));
-    // Repo trails the row, after Removed Points, not right after User.
-    assert!(
-        breakdown_section.contains("<th data-agg=\"sum2\">Removed Points</th><th>Repo</th></tr>")
-    );
-    // Both tables end in their own GRAND TOTAL row, styled like the
-    // main table's own, scoped to just that table's one scored PR.
-    assert_eq!(
-        breakdown_section
-            .matches("<tr class=\"grand-total\"><td class=\"sticky-col\">GRAND TOTAL</td>")
-            .count(),
-        2
-    );
-    // These match the GRAND TOTAL row (blank Repo), not the PR's own
-    // row, since the single-scored-PR GRAND TOTAL mirrors its values.
-    assert!(breakdown_section.contains("<td>12.50</td><td>2.50</td><td></td></tr>\n</tbody>"));
-    assert!(breakdown_section.contains("<td>6.00</td><td>1.00</td><td></td></tr>\n</tbody>"));
+    let mount_idx = breakdown_section
+        .find("id=\"weighted-breakdown-table-root\"")
+        .unwrap();
+    assert!(orientation_idx < mount_idx);
+
+    let report_section = &text[report_idx..];
+    // Checks for the actual mount `<div>`, not the bare id string -- the
+    // latter also appears, legitimately, inside `ElmMountScript`'s own
+    // `mounts` array literal (`templates/shared/elm_mount.js`).
+    assert!(!report_section.contains("<div id=\"weighted-breakdown-table-root\">"));
+}
+
+#[test]
+fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount() {
+    // Same "assert on the decoded JSON payload, not an HTML string"
+    // convention as `html_embeds_churn_rows_as_json_flags_for_elm`: the
+    // table's own sort/filter/rendered cells (including both states'
+    // GRAND TOTAL rows) are `WeightedBreakdownTableTest.elm`'s
+    // responsibility, this only guards the Rust->JSON handoff.
+    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
+    let mut rows = sample_rows();
+    rows.extend(sample_weighted_loc_breakdown_rows());
+
+    let text = render_html(&rows, false, &EffortWeights::default());
+    let open_tag = "<script type=\"application/json\" id=\"weighted-breakdown-table-data\">";
+    let start = text.find(open_tag).expect("flags script present") + open_tag.len();
+    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let payload: Vec<serde_json::Value> =
+        serde_json::from_str(&text[start..end]).expect("flags payload is valid JSON");
+
+    // The whole `rows` slice is embedded, same convention as every other
+    // mount -- not just the scored breakdown rows.
+    let titles: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["identity"]["title"].as_str())
+        .collect();
+    assert!(titles.contains(&"Refactor move-detection scoring"));
+    assert!(titles.contains(&"Attempt async retry rework (declined)"));
+    // PR 202 scored "unavailable" (no breakdown) is still embedded --
+    // `WeightedBreakdownTable.elm` itself is responsible for skipping it
+    // client-side (no `breakdown` field to score on), not Rust.
+    assert!(titles.contains(&"Bump dependency pin"));
 }
 
 #[test]
@@ -687,14 +862,24 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm() {
 
 #[test]
 fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
+    // Not a bare `!text.contains("weighted-breakdown-chart-root")`: the
+    // section's table mount is never gated on `--charts` (see
+    // `html_weighted_breakdown_section_has_elm_table_mount`), so
+    // `ElmMountScript` is always pulled in here regardless -- and its own
+    // JS source (`templates/shared/elm_mount.js`) mentions every known
+    // mount id, including this chart's, regardless of whether that
+    // mount's div is actually on the page. What must be absent is the
+    // mount div/data tag themselves, not the bare id string anywhere in
+    // the document (same reasoning as
+    // `html_weighted_loc_breakdown_charts_absent_when_no_merged_rows`).
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
-    assert!(!text.contains("weighted-breakdown-chart-root"));
-    assert!(!text.contains("weighted-breakdown-chart-data"));
+    assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
+    assert!(!text.contains("id=\"weighted-breakdown-chart-data\">"));
 }
 
 #[test]
@@ -710,7 +895,10 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
 
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(text.contains("Weighted Change Breakdown"));
-    assert!(text.contains("Closed PRs (1)"));
+    // "Closed PRs (1)" is rendered client-side by
+    // `WeightedBreakdownTable.elm` now, not asserted against here --
+    // see `html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount`
+    // for the JSON payload this heading's row count is derived from.
     // Not a bare `!text.contains("weighted-breakdown-chart-root")`: with
     // `sample_rows()` also providing delivered users, `ElmMountScript` is
     // still pulled in for that *other* mount -- and its own JS source
@@ -1033,3 +1221,4 @@ fn html_coefficients_table_reflects_overridden_weights_not_hardcoded_defaults() 
     assert!(coeff_section.contains("<td>Low</td><td>0.42</td>"));
     assert!(!coeff_section.contains("<td>Branching</td><td>1.30</td>"));
 }
+

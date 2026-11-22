@@ -42,7 +42,10 @@ import Html exposing (Html)
 import LocVelocity
 import Model exposing (Model(..))
 import MonthlyTrends
+import OpenPrsTable
+import ReportTable
 import WeightedBreakdown
+import WeightedBreakdownTable
 
 
 main : Program Flags AppModel Msg
@@ -64,6 +67,9 @@ type Section
     | DeliveredChartsSection
     | LocVelocitySection
     | ChurnSection
+    | WeightedBreakdownTableSection
+    | ReportTableSection
+    | OpenPrsTableSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -87,6 +93,15 @@ sectionFromString raw =
         "churn" ->
             ChurnSection
 
+        "weighted_breakdown_table" ->
+            WeightedBreakdownTableSection
+
+        "report_table" ->
+            ReportTableSection
+
+        "open_prs_table" ->
+            OpenPrsTableSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -105,6 +120,9 @@ type alias AppModel =
     , deliveredCharts : DeliveredCharts.State
     , locVelocity : LocVelocity.State
     , churn : Churn.State
+    , weightedBreakdownTable : WeightedBreakdownTable.State
+    , reportTable : ReportTable.State
+    , openPrsTable : OpenPrsTable.State
     }
 
 
@@ -117,6 +135,9 @@ init flags =
       , deliveredCharts = DeliveredCharts.init
       , locVelocity = LocVelocity.init
       , churn = Churn.init
+      , weightedBreakdownTable = WeightedBreakdownTable.init
+      , reportTable = ReportTable.init
+      , openPrsTable = OpenPrsTable.init
       }
     , Cmd.none
     )
@@ -128,6 +149,9 @@ type Msg
     | DeliveredChartsMsg DeliveredCharts.Msg
     | LocVelocityMsg LocVelocity.Msg
     | ChurnMsg Churn.Msg
+    | WeightedBreakdownTableMsg WeightedBreakdownTable.Msg
+    | ReportTableMsg ReportTable.Msg
+    | OpenPrsTableMsg OpenPrsTable.Msg
 
 
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
@@ -151,6 +175,27 @@ update msg model =
                     Churn.update churnMsg model.churn
             in
             ( { model | churn = nextChurn }, Cmd.map ChurnMsg cmd )
+
+        WeightedBreakdownTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    WeightedBreakdownTable.update tableMsg model.weightedBreakdownTable
+            in
+            ( { model | weightedBreakdownTable = next }, Cmd.map WeightedBreakdownTableMsg cmd )
+
+        ReportTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    ReportTable.update tableMsg model.reportTable
+            in
+            ( { model | reportTable = next }, Cmd.map ReportTableMsg cmd )
+
+        OpenPrsTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    OpenPrsTable.update tableMsg model.openPrsTable
+            in
+            ( { model | openPrsTable = next }, Cmd.map OpenPrsTableMsg cmd )
 
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
@@ -187,3 +232,12 @@ viewSection model rows =
 
         ChurnSection ->
             Html.map ChurnMsg (Churn.view model.churn rows)
+
+        WeightedBreakdownTableSection ->
+            Html.map WeightedBreakdownTableMsg (WeightedBreakdownTable.view model.weightedBreakdownTable rows)
+
+        ReportTableSection ->
+            Html.map ReportTableMsg (ReportTable.view model.reportTable rows)
+
+        OpenPrsTableSection ->
+            Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)

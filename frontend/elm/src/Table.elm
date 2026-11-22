@@ -52,10 +52,18 @@ than functional ones:
     can't express generically. `Cancel`/`Apply`, or clicking the same
     filter button again, close the panel instead.
 
-No `data-agg`/GRAND-TOTAL recompute here -- High-Churn Files (`Churn.elm`,
-this module's first caller) has no GRAND TOTAL row. A later table that does
-need one is expected to extend `Config`/`Column` for it rather than this
-module trying to guess that shape upfront.
+`Config.grandTotal` reproduces `recomputeGrandTotals`'s own "filter-reactive
+GRAND TOTAL" behavior (the Weighted Change Breakdown table's first caller
+needing one, see `WeightedBreakdownTable.elm`): a `Just fn` renders one
+extra `<tr class="grand-total">` after the body, with `fn` given exactly
+the rows currently passing every active filter (same `visible` list the
+body itself renders, so toggling a filter recomputes both at once, no
+separate recompute step the way the JS original needs one). Unlike
+`recomputeGrandTotals`'s three `data-agg` text-parsing grammars
+("sum"/"sum2"/"ratio"/"avg:N:D"), `fn` works directly off the strongly-
+typed `a` rows themselves -- `WeightedBreakdownTable.elm` sums
+`WeightedLocBreakdown` fields directly rather than re-parsing its own
+already-`{:.2}`-formatted cell text back into a number.
 
 -}
 
@@ -134,11 +142,21 @@ linkColumn opts =
 
 {-| One table instance's full column set, plus its DOM id prefix -- every
 filter-button id this module generates is namespaced under it, so two
-`Table.view` calls on the same page never collide.
+`Table.view` calls on the same page never collide. `grandTotal` is `Nothing`
+for a table with no such row (`Churn.elm`, this module's first caller) --
+see the module doc comment for `Just`'s behavior. `rowClass` mirrors
+`shared::row_style_class`'s own per-row CSS class (subtotal/total/
+grand-total/file-row shading) -- `ReportTable.elm`/`OpenPrsTable.elm`'s
+first real caller (every earlier table either had no such row-type mix,
+`Churn.elm`, or built its own single always-"grand-total" trailing row
+directly, `WeightedBreakdownTable.elm`'s `grandTotal`); `always Nothing`
+for a table with no row-level shading of its own.
 -}
 type alias Config a =
     { id : String
     , columns : List (Column a)
+    , grandTotal : Maybe (List a -> List String)
+    , rowClass : a -> Maybe String
     }
 
 
@@ -462,6 +480,15 @@ view config state allRows =
         visible : List a
         visible =
             filteredAndSorted config state allRows
+
+        grandTotalRow : List (Html Msg)
+        grandTotalRow =
+            case config.grandTotal of
+                Nothing ->
+                    []
+
+                Just fn ->
+                    [ viewGrandTotalRow config (fn visible) ]
     in
     Html.div []
         [ Html.table [ HA.class "data-table" ]
@@ -469,10 +496,29 @@ view config state allRows =
                 [ viewHeaderRow config state
                 , viewFilterRow config state allRows
                 ]
-            , Html.tbody [] (List.map (viewRow config) visible)
+            , Html.tbody [] (List.map (viewRow config) visible ++ grandTotalRow)
             ]
         , viewOpenPanel state
         ]
+
+
+{-| Same "always shown, one `<tr class=\"grand-total\">`, cell text per
+column from `grandTotal`'s own function" rendering as `recomputeGrandTotals`
+writes into -- `cells` is assumed to line up 1:1 with `config.columns` (a
+`grandTotal` function with a differently-sized result is a caller bug, not
+guarded against here, same as the original leaving an extra/missing
+`data-agg` `<th>` unhandled).
+-}
+viewGrandTotalRow : Config a -> List String -> Html Msg
+viewGrandTotalRow config cells =
+    Html.tr [ HA.class "grand-total" ]
+        (List.map2
+            (\col text ->
+                Html.td (stickyAttrs col) [ Html.text text ]
+            )
+            config.columns
+            cells
+        )
 
 
 viewHeaderRow : Config a -> State -> Html Msg
@@ -566,9 +612,22 @@ stickyAttrs col =
         []
 
 
+{-| `config.rowClass row`'s CSS class, if any, as a `<tr>` attribute list
+-- mirrors `row_style_class`'s own `.map(|c| format!(" class=\"{c}\""))`.
+-}
+rowClassAttrs : Config a -> a -> List (Html.Attribute msg)
+rowClassAttrs config row =
+    case config.rowClass row of
+        Just c ->
+            [ HA.class c ]
+
+        Nothing ->
+            []
+
+
 viewRow : Config a -> a -> Html Msg
 viewRow config row =
-    Html.tr []
+    Html.tr (rowClassAttrs config row)
         (List.map
             (\col ->
                 Html.td (stickyAttrs col)

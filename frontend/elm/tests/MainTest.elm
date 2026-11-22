@@ -36,7 +36,7 @@ import Main exposing (init, view)
 import Model exposing (Model(..))
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
-import Test.Html.Selector exposing (tag)
+import Test.Html.Selector exposing (class, tag)
 
 
 monthlyTrendRowJson : String
@@ -708,4 +708,22 @@ suite =
                 view model
                     |> Query.fromHtml
                     |> Query.hasNot [ tag "table" ]
+        , test "a kpi_strip mount with a total row renders KpiStrip.view's card strip" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "kpi_strip", rows = "[" ++ totalRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.has [ class "kpi-strip" ]
+        , test "a kpi_strip mount with only monthly-trend data renders no card strip" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init { section = "kpi_strip", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}" }
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ class "kpi-strip" ]
         ]

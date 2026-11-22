@@ -231,39 +231,34 @@ fn render_toc_html(toc: &[(String, String)]) -> String {
 
 /// Renders the headline-numbers card strip shown right under the title:
 /// contributor count plus the same merged/closed PR and delivered-LOC
-/// totals as the Delivered (Merged) Summary table's own GRAND TOTAL row
-/// (see `delivered_summary_rows`), so a reader gets the whole report's
-/// shape before scrolling to any one section. Renders nothing when there
-/// are no contributors (only the GRAND TOTAL entry, or no rows at all) --
-/// same "nothing meaningful to show" gate as `render_delivered_charts_html`.
+/// totals as the Delivered (Merged) Summary table's own GRAND TOTAL row,
+/// now `KpiStrip.elm`'s responsibility client-side (recomputed from
+/// `Total` rows the same way `DeliveredSummaryTable.elm`'s own
+/// `grandTotalCells` does) -- same "wrapper stays, body goes client-side"
+/// split as every other migrated section. `delivered_summary_rows` is
+/// used only for its `.len() < 2` gate here, mirroring `KpiStrip.view`'s
+/// own "no `Total` rows at all" early return so the mount div isn't left
+/// in the page when there's nothing for it to render.
+///
+/// Unlike every other Elm mount in this file, this one is emitted
+/// *outside* `render_html`'s own `out`/`body_with_ids` (see that
+/// function's call site) -- same "page chrome, not section content" spot
+/// `render_toc_html`/`ThemeToggleButton` occupy -- so it's deliberately
+/// left out of `has_elm_table_mount`'s own `body_with_ids` scan: that
+/// check would never see this div anyway, and the Elm bundle it gates is
+/// already guaranteed to load regardless, since the Delivered (Merged)
+/// Summary section's own mount above is unconditional.
 fn render_kpi_stats_html(rows: &[Row]) -> String {
     let summary = delivered_summary_rows(rows);
     if summary.len() < 2 {
         return String::new();
     }
-    let grand = &summary[summary.len() - 1];
-    let contributors = summary.len() - 1;
+    render_elm_kpi_strip_mount()
+}
 
-    let cards: [(&str, String); 6] = [
-        ("Contributors", contributors.to_string()),
-        ("Delivered PRs", grand.prs.to_string()),
-        ("Lines Added", grand.added.to_string()),
-        ("Lines Removed", grand.removed.to_string()),
-        ("Net Change", grand.net.to_string()),
-        ("Closed PRs", grand.closed.to_string()),
-    ];
-
-    let mut out = String::new();
-    out.push_str("<div class=\"kpi-strip\">\n");
-    for (label, value) in cards {
-        out.push_str(&format!(
-            "<div class=\"kpi-card\"><div class=\"kpi-value\">{}</div><div class=\"kpi-label\">{}</div></div>\n",
-            html_escape(&value),
-            html_escape(label)
-        ));
-    }
-    out.push_str("</div>\n");
-    out
+/// Empty mount point for `KpiStrip.elm` -- see `render_kpi_stats_html`.
+fn render_elm_kpi_strip_mount() -> String {
+    "<div id=\"kpi-strip-root\"></div>\n".to_string()
 }
 
 /// The same seven charts as the XLSX Delivered sheet (see

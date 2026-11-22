@@ -1257,49 +1257,33 @@ fn html_omits_contents_nav_when_fewer_than_two_sections() {
 }
 
 #[test]
-fn html_renders_kpi_stat_card_strip_before_the_contents_nav() {
+fn html_renders_kpi_strip_mount_before_the_contents_nav() {
+    // Renamed from `html_renders_kpi_stat_card_strip_before_the_contents_nav`:
+    // the card strip itself (six cards, GRAND-TOTAL-equivalent figures) is
+    // now `KpiStrip.elm`'s responsibility, not asserted here -- see
+    // `html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount`
+    // for the `Total`-row JSON content `KpiStrip.elm` reads the same
+    // `summary.delivered`/`summary.closed` fields from. This only guards
+    // the mount's presence/placement/bundle.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    let kpi_idx = text.find("<div class=\"kpi-strip\">").unwrap();
+    let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
     let nav_idx = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
     assert!(
         kpi_idx < nav_idx,
-        "KPI strip must render before the Contents nav"
+        "KPI strip mount must render before the Contents nav"
     );
-
-    let strip = &text[kpi_idx..nav_idx];
-    assert_eq!(strip.matches("<div class=\"kpi-card\">").count(), 6);
-    for label in [
-        "Contributors",
-        "Delivered PRs",
-        "Lines Added",
-        "Lines Removed",
-        "Net Change",
-        "Closed PRs",
-    ] {
-        assert!(
-            strip.contains(&format!("class=\"kpi-label\">{label}</div>")),
-            "missing KPI card for {label:?}"
-        );
-    }
-    // Grand-total figures line up with the Delivered (Merged) Summary
-    // table's own GRAND TOTAL row for the same fixture (two
-    // contributors: Krishna Addepalli, Bhargav Nammi).
-    assert!(
-        strip.contains(
-            "<div class=\"kpi-value\">2</div><div class=\"kpi-label\">Contributors</div>"
-        )
-    );
+    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
+    assert!(text.contains("Elm.Main.init"));
 }
 
 #[test]
-fn html_omits_kpi_stat_card_strip_when_no_contributors() {
+fn html_omits_kpi_strip_mount_when_no_contributors() {
     // No `Total` rows at all -- `delivered_summary_rows` returns only
-    // its synthetic GRAND TOTAL entry, which alone isn't a report
-    // worth headlining. (The CSS rule for `.kpi-strip` is always in
-    // the shared head template regardless, so check for the actual
-    // element, not just the class name appearing anywhere in the document.)
+    // its synthetic GRAND TOTAL entry, which alone isn't a report worth
+    // headlining, same gate `KpiStrip.view`'s own "no `Total` rows"
+    // early return mirrors client-side.
     let text = render_html(&[], false, &EffortWeights::default());
-    assert!(!text.contains("<div class=\"kpi-strip\">"));
+    assert!(!text.contains("id=\"kpi-strip-root\""));
 }
 
 #[test]
@@ -1360,3 +1344,4 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
+

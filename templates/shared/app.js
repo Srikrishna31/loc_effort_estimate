@@ -7081,6 +7081,7 @@ var $author$project$Main$ChurnSection = 4;
 var $author$project$Main$CoefficientsSection = 8;
 var $author$project$Main$DeliveredChartsSection = 2;
 var $author$project$Main$DeliveredSummaryTableSection = 9;
+var $author$project$Main$KpiStripSection = 12;
 var $author$project$Main$LocVelocitySection = 3;
 var $author$project$Main$LocVelocityTableSection = 11;
 var $author$project$Main$ModuleSummaryTableSection = 10;
@@ -7113,6 +7114,8 @@ var $author$project$Main$sectionFromString = function (raw) {
 			return 10;
 		case 'loc_velocity_table':
 			return 11;
+		case 'kpi_strip':
+			return 12;
 		default:
 			return 0;
 	}
@@ -18785,6 +18788,193 @@ var $author$project$DeliveredSummaryTable$view = F2(
 				A3($author$project$Table$view, $author$project$DeliveredSummaryTable$config, state, nonEmpty));
 		}
 	});
+var $author$project$KpiStrip$card = F2(
+	function (label, value) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('kpi-card')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('kpi-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(value)
+						])),
+					A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('kpi-label')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label)
+						]))
+				]));
+	});
+var $author$project$KpiStrip$closedPrs = function (row) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		0,
+		A2(
+			$elm$core$Maybe$map,
+			A2(
+				$elm$core$Basics$composeR,
+				function ($) {
+					return $.bO;
+				},
+				function ($) {
+					return $.bt;
+				}),
+			row.eC));
+};
+var $author$project$KpiStrip$deliveredAdded = function (row) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		0,
+		A2(
+			$elm$core$Maybe$map,
+			A2(
+				$elm$core$Basics$composeR,
+				function ($) {
+					return $.fG;
+				},
+				A2(
+					$elm$core$Basics$composeR,
+					function ($) {
+						return $.cs;
+					},
+					function ($) {
+						return $.eU;
+					})),
+			row.eC));
+};
+var $author$project$KpiStrip$deliveredNet = function (row) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		0,
+		A2(
+			$elm$core$Maybe$map,
+			A2(
+				$elm$core$Basics$composeR,
+				function ($) {
+					return $.fG;
+				},
+				A2(
+					$elm$core$Basics$composeR,
+					function ($) {
+						return $.cs;
+					},
+					function ($) {
+						return $.g1;
+					})),
+			row.eC));
+};
+var $author$project$KpiStrip$deliveredPrs = function (row) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		0,
+		A2(
+			$elm$core$Maybe$map,
+			A2(
+				$elm$core$Basics$composeR,
+				function ($) {
+					return $.fG;
+				},
+				function ($) {
+					return $.bt;
+				}),
+			row.eC));
+};
+var $author$project$KpiStrip$deliveredRemoved = function (row) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		0,
+		A2(
+			$elm$core$Maybe$map,
+			A2(
+				$elm$core$Basics$composeR,
+				function ($) {
+					return $.fG;
+				},
+				A2(
+					$elm$core$Basics$composeR,
+					function ($) {
+						return $.cs;
+					},
+					function ($) {
+						return $.hD;
+					})),
+			row.eC));
+};
+var $author$project$KpiStrip$totalRows = function (rows) {
+	return A2(
+		$elm$core$List$filter,
+		function (r) {
+			return r.a1.hO === 3;
+		},
+		rows);
+};
+var $author$project$KpiStrip$view = function (rows) {
+	var _v0 = $author$project$KpiStrip$totalRows(rows);
+	if (!_v0.b) {
+		return $elm$html$Html$text('');
+	} else {
+		var contributors = _v0;
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('kpi-strip')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$author$project$KpiStrip$card,
+					'Contributors',
+					$elm$core$String$fromInt(
+						$elm$core$List$length(contributors))),
+					A2(
+					$author$project$KpiStrip$card,
+					'Delivered PRs',
+					$elm$core$String$fromInt(
+						$elm$core$List$sum(
+							A2($elm$core$List$map, $author$project$KpiStrip$deliveredPrs, contributors)))),
+					A2(
+					$author$project$KpiStrip$card,
+					'Lines Added',
+					$elm$core$String$fromInt(
+						$elm$core$List$sum(
+							A2($elm$core$List$map, $author$project$KpiStrip$deliveredAdded, contributors)))),
+					A2(
+					$author$project$KpiStrip$card,
+					'Lines Removed',
+					$elm$core$String$fromInt(
+						$elm$core$List$sum(
+							A2($elm$core$List$map, $author$project$KpiStrip$deliveredRemoved, contributors)))),
+					A2(
+					$author$project$KpiStrip$card,
+					'Net Change',
+					$elm$core$String$fromInt(
+						$elm$core$List$sum(
+							A2($elm$core$List$map, $author$project$KpiStrip$deliveredNet, contributors)))),
+					A2(
+					$author$project$KpiStrip$card,
+					'Closed PRs',
+					$elm$core$String$fromInt(
+						$elm$core$List$sum(
+							A2($elm$core$List$map, $author$project$KpiStrip$closedPrs, contributors))))
+				]));
+	}
+};
 var $author$project$LocVelocity$OnHoverAddedRemoved = F2(
 	function (a, b) {
 		return {$: 1, a: a, b: b};
@@ -21920,11 +22110,13 @@ var $author$project$Main$viewSection = F2(
 					$elm$html$Html$map,
 					$author$project$Main$ModuleSummaryTableMsg,
 					A2($author$project$ModuleSummaryTable$view, model.bn, rows));
-			default:
+			case 11:
 				return A2(
 					$elm$html$Html$map,
 					$author$project$Main$LocVelocityTableMsg,
 					A2($author$project$LocVelocityTable$view, model.bm, rows));
+			default:
+				return $author$project$KpiStrip$view(rows);
 		}
 	});
 var $author$project$Main$view = function (model) {

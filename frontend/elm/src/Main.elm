@@ -53,6 +53,7 @@ import DeliveredCharts
 import DeliveredSummaryTable
 import Html exposing (Html, text)
 import Json.Decode
+import KpiStrip
 import LocVelocity
 import LocVelocityTable
 import Model exposing (EffortWeights, Model(..))
@@ -90,6 +91,7 @@ type Section
     | DeliveredSummaryTableSection
     | ModuleSummaryTableSection
     | LocVelocityTableSection
+    | KpiStripSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -133,6 +135,9 @@ sectionFromString raw =
 
         "loc_velocity_table" ->
             LocVelocityTableSection
+
+        "kpi_strip" ->
+            KpiStripSection
 
         _ ->
             MonthlyTrendsSection
@@ -323,3 +328,6 @@ viewSection model rows =
 
         LocVelocityTableSection ->
             Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable rows)
+
+        KpiStripSection ->
+            KpiStrip.view rows

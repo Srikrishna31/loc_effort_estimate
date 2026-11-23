@@ -483,6 +483,48 @@ mod tests {
         );
     }
 
+    /// Regression guard for the bug that shipped `ScoringResult::raw_grid`
+    /// with `#[serde(default)]` (so a pre-existing cache entry still
+    /// deserializes) without also bumping `ALGORITHM_VERSION` -- a stale
+    /// entry computed before `raw_grid` existed would otherwise still
+    /// match the current `ALGORITHM_VERSION`, returning a cache "hit"
+    /// whose `raw_grid` is an empty map (deserialized from nothing, per
+    /// `#[serde(default)]`) even though its `by_category`/`by_artifact`
+    /// baked points are genuinely non-zero. The dynamic-weights panel
+    /// (`Score.elm`'s `applyLiveWeights`) unconditionally recomputes
+    /// every bucket Pts column from `raw_grid` on every load, so this
+    /// silently zeroed those columns in the rendered report even though
+    /// the PR's score was never actually zero -- `ALGORITHM_VERSION`
+    /// being bumped to 6 for this field is what makes such an entry a
+    /// cache miss instead, forcing a rescore that populates `raw_grid`.
+    #[test]
+    fn cached_weighted_loc_misses_on_pre_raw_grid_entry_despite_matching_fingerprint() {
+        let mut cache = Cache::new();
+        store_cache_files(&mut cache, "ws/repo/5".to_string(), vec![file("a.rs")]);
+        let pre_raw_grid_entry = WeightedLocCacheEntry {
+            // Mirrors a real pre-Tier-1 cache file: `raw_grid` is empty
+            // (as `#[serde(default)]` would produce), `added_points`
+            // non-zero (this PR was genuinely scored, just before
+            // `raw_grid` existed).
+            summary: sample_weighted_loc_summary(42),
+            config_fingerprint: 42,
+            algorithm_version: 5,
+        };
+        match cache.get_mut("ws/repo/5").unwrap() {
+            CacheEntry::V2 { weighted_loc, .. } => {
+                *weighted_loc = Some(Box::new(pre_raw_grid_entry));
+            }
+            CacheEntry::Legacy(..) | CacheEntry::TreeIndex { .. } => {
+                unreachable!("store_cache_files always writes v2")
+            }
+        }
+        assert!(
+            cached_weighted_loc(&cache, "ws/repo/5", 42).is_none(),
+            "a pre-raw_grid (algorithm_version 5) cache entry must miss under the \
+             current ALGORITHM_VERSION, not be silently reused with an empty raw_grid"
+        );
+    }
+
     #[test]
     fn cached_weighted_loc_hits_on_matching_fingerprint_and_version() {
         let mut cache = Cache::new();

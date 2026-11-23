@@ -107,6 +107,38 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.artifact.comment_points += b.artifact.comment_points;
         total.artifact.doc_points += b.artifact.doc_points;
         total.artifact.traceability_points += b.artifact.traceability_points;
+        total.raw_grid.formatting_production += b.raw_grid.formatting_production;
+        total.raw_grid.formatting_test += b.raw_grid.formatting_test;
+        total.raw_grid.formatting_comment += b.raw_grid.formatting_comment;
+        total.raw_grid.formatting_doc += b.raw_grid.formatting_doc;
+        total.raw_grid.low_production += b.raw_grid.low_production;
+        total.raw_grid.low_test += b.raw_grid.low_test;
+        total.raw_grid.low_comment += b.raw_grid.low_comment;
+        total.raw_grid.low_doc += b.raw_grid.low_doc;
+        total.raw_grid.medium_low_production += b.raw_grid.medium_low_production;
+        total.raw_grid.medium_low_test += b.raw_grid.medium_low_test;
+        total.raw_grid.medium_low_comment += b.raw_grid.medium_low_comment;
+        total.raw_grid.medium_low_doc += b.raw_grid.medium_low_doc;
+        total.raw_grid.medium_high_production += b.raw_grid.medium_high_production;
+        total.raw_grid.medium_high_test += b.raw_grid.medium_high_test;
+        total.raw_grid.medium_high_comment += b.raw_grid.medium_high_comment;
+        total.raw_grid.medium_high_doc += b.raw_grid.medium_high_doc;
+        total.raw_grid.high_production += b.raw_grid.high_production;
+        total.raw_grid.high_test += b.raw_grid.high_test;
+        total.raw_grid.high_comment += b.raw_grid.high_comment;
+        total.raw_grid.high_doc += b.raw_grid.high_doc;
+        total.raw_grid.move_production += b.raw_grid.move_production;
+        total.raw_grid.move_test += b.raw_grid.move_test;
+        total.raw_grid.move_comment += b.raw_grid.move_comment;
+        total.raw_grid.move_doc += b.raw_grid.move_doc;
+        total.raw_grid.copy_production += b.raw_grid.copy_production;
+        total.raw_grid.copy_test += b.raw_grid.copy_test;
+        total.raw_grid.copy_comment += b.raw_grid.copy_comment;
+        total.raw_grid.copy_doc += b.raw_grid.copy_doc;
+        total.raw_grid.new_production += b.raw_grid.new_production;
+        total.raw_grid.new_test += b.raw_grid.new_test;
+        total.raw_grid.new_comment += b.raw_grid.new_comment;
+        total.raw_grid.new_doc += b.raw_grid.new_doc;
         total.moved_lines += b.moved_lines;
         total.moved_lines_cross_pr += b.moved_lines_cross_pr;
         total.copied_lines += b.copied_lines;
@@ -905,5 +937,81 @@ mod tests {
         assert!(cats.is_empty());
         assert!(vals.is_empty());
         assert!(cumulative.is_empty());
+    }
+
+    // Regression test for a bug where `weighted_loc_breakdown_grand_total`
+    // summed every `WeightedLocBreakdown` field except `raw_grid`, leaving
+    // the GRAND TOTAL row's 32 raw-grid fields at `RawScoringGrid::default()`
+    // (all zero) even though the contributing PR rows had real values. The
+    // client-side live-weights recompute (`Score.applyLiveWeights`) derives
+    // its Pts columns and chart data from exactly this raw grid, so the
+    // GRAND TOTAL row -- and anything chart-wise built from it -- rendered
+    // as all zeros.
+    #[test]
+    fn weighted_loc_breakdown_grand_total_sums_raw_grid_fields() {
+        use crate::rows::{
+            ArtifactBucketPoints, NoveltyBucketPoints, RawScoringGrid, WeightedLocBreakdown,
+            WeightedLocInfo, WlbRollup,
+        };
+        use super::super::test_fixtures::base_row;
+
+        let row_a = Row {
+            weighted_loc: Some(WeightedLocInfo {
+                status: "ok".to_string(),
+                points_added: Some(1.0),
+                points_removed: Some(0.0),
+                breakdown: Some(WeightedLocBreakdown {
+                    rollup: WlbRollup {
+                        added_points: 1.0,
+                        removed_points: 0.0,
+                    },
+                    novelty: NoveltyBucketPoints::default(),
+                    artifact: ArtifactBucketPoints::default(),
+                    raw_grid: RawScoringGrid {
+                        low_production: 3.0,
+                        copy_test: 2.0,
+                        ..RawScoringGrid::default()
+                    },
+                    moved_lines: 0,
+                    moved_lines_cross_pr: 0,
+                    copied_lines: 0,
+                    pr_touched_lines: 10,
+                }),
+            }),
+            ..base_row(RowType::Pr, "A")
+        };
+        let row_b = Row {
+            weighted_loc: Some(WeightedLocInfo {
+                status: "ok".to_string(),
+                points_added: Some(1.0),
+                points_removed: Some(0.0),
+                breakdown: Some(WeightedLocBreakdown {
+                    rollup: WlbRollup {
+                        added_points: 1.0,
+                        removed_points: 0.0,
+                    },
+                    novelty: NoveltyBucketPoints::default(),
+                    artifact: ArtifactBucketPoints::default(),
+                    raw_grid: RawScoringGrid {
+                        low_production: 4.0,
+                        new_doc: 5.0,
+                        ..RawScoringGrid::default()
+                    },
+                    moved_lines: 0,
+                    moved_lines_cross_pr: 0,
+                    copied_lines: 0,
+                    pr_touched_lines: 5,
+                }),
+            }),
+            ..base_row(RowType::Pr, "B")
+        };
+        let rows = [row_a, row_b];
+        let refs: Vec<&Row> = rows.iter().collect();
+        let total = weighted_loc_breakdown_grand_total(&refs);
+        assert_eq!(total.raw_grid.low_production, 7.0);
+        assert_eq!(total.raw_grid.copy_test, 2.0);
+        assert_eq!(total.raw_grid.new_doc, 5.0);
+        // Every untouched field stays exactly 0, not accidentally summed.
+        assert_eq!(total.raw_grid.high_production, 0.0);
     }
 }

@@ -73,6 +73,17 @@
   table.coefficients { max-width: 900px; }
   table.coefficients td:nth-child(2) { text-align: right; white-space: normal; }
   table.coefficients td:last-child { white-space: normal; color: var(--muted); }
+  /* `WeightsPanel.elm`'s dynamic-weights sliders -- same card look as
+     `.filter-panel` (`--panel-bg`/`--panel-border`) but inline in the flow
+     rather than `position: fixed`, since this panel is always visible
+     while its section is open, not a click-to-reveal popover. */
+  .weights-panel { max-width: 900px; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; padding: 0.8em 1em; margin-bottom: 1em; }
+  .weights-panel-row { display: flex; align-items: center; gap: 0.6em; margin-bottom: 0.4em; }
+  .weights-panel-row label { flex: 0 0 110px; }
+  .weights-panel-row input[type="range"] { flex: 1 1 auto; }
+  .weights-panel-value { flex: 0 0 3em; text-align: right; font-variant-numeric: tabular-nums; }
+  .weights-panel button { margin-top: 0.4em; padding: 4px 12px; cursor: pointer; }
+  .weights-panel button:disabled { cursor: default; opacity: 0.5; }
   /* Every "Column | Meaning" legend table (see `html_legend_section`): the
      Meaning column is prose, often much longer than the viewport is wide,
      so it wraps instead of forcing the whole table into the same

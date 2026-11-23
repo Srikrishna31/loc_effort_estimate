@@ -59,8 +59,10 @@ import Json.Decode
 import Legend
 import Model exposing (EffortWeights, Row, WeightedLocBreakdown)
 import Notices
+import Score
 import Table
 import WeightedBreakdown
+import WeightsPanel
 
 
 {-| The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
@@ -72,18 +74,23 @@ of its own to absorb, see `view`'s own call site) -- only its mount
 `<div>` placeholder is replaced by its actual rendered output now.
 -}
 type alias State =
-    { merged : Table.State, closed : Table.State, chart : WeightedBreakdown.State }
+    { merged : Table.State
+    , closed : Table.State
+    , chart : WeightedBreakdown.State
+    , panel : WeightsPanel.State
+    }
 
 
 init : State
 init =
-    { merged = Table.init, closed = Table.init, chart = WeightedBreakdown.init }
+    { merged = Table.init, closed = Table.init, chart = WeightedBreakdown.init, panel = WeightsPanel.init }
 
 
 type Msg
     = MergedMsg Table.Msg
     | ClosedMsg Table.Msg
     | ChartMsg WeightedBreakdown.Msg
+    | PanelMsg WeightsPanel.Msg
 
 
 {-| Same "`Table.update` itself returns a `Cmd`" plumbing as `Churn.update`
@@ -112,10 +119,40 @@ update msg state =
         ChartMsg chartMsg ->
             ( { state | chart = WeightedBreakdown.update chartMsg state.chart }, Cmd.none )
 
+        PanelMsg panelMsg ->
+            ( { state | panel = WeightsPanel.update panelMsg state.panel }, Cmd.none )
+
 
 breakdownOf : Row -> Maybe WeightedLocBreakdown
 breakdownOf row =
     row.weightedLoc |> Maybe.andThen .breakdown
+
+
+{-| Rescales every row's breakdown under `liveBuckets` (`WeightsPanel`'s
+effective weights) before anything in this module reads it -- both
+tables, their GRAND TOTAL rows, and the chart gallery (`WeightedBreakdown.elm`)
+all read `.weightedLoc.breakdown` fields directly, so transforming the
+`Row` list once here is the only change any of them need (see
+`Score.applyLiveWeights`'s own doc comment). Rows without a scored
+breakdown pass through unchanged.
+-}
+applyLiveWeightsToRows : Model.BucketWeights -> List Row -> List Row
+applyLiveWeightsToRows liveBuckets rows =
+    List.map
+        (\row ->
+            case row.weightedLoc of
+                Nothing ->
+                    row
+
+                Just info ->
+                    case info.breakdown of
+                        Nothing ->
+                            row
+
+                        Just b ->
+                            { row | weightedLoc = Just { info | breakdown = Just (Score.applyLiveWeights liveBuckets b) } }
+        )
+        rows
 
 
 {-| Mirrors `weighted_loc_breakdown_rows_for_state`: `Pr` rows in this
@@ -342,13 +379,22 @@ other now-single-root section reads shared flags straight off `model`.
 view : State -> List Legend.Column -> List String -> Result Json.Decode.Error EffortWeights -> Bool -> List Row -> Html Msg
 view state legendColumns orientationLines weights chartsEnabled rows =
     let
+        scoredRows : List Row
+        scoredRows =
+            case weights of
+                Ok w ->
+                    applyLiveWeightsToRows (WeightsPanel.effectiveBuckets w.buckets state.panel) rows
+
+                Err _ ->
+                    rows
+
         merged : List Row
         merged =
-            rowsForState "merged" rows
+            rowsForState "merged" scoredRows
 
         closed : List Row
         closed =
-            rowsForState "closed" rows
+            rowsForState "closed" scoredRows
     in
     if List.isEmpty merged && List.isEmpty closed then
         Html.text ""
@@ -366,12 +412,23 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                 ]
             , Html.a [ HA.id "weighted-breakdown" ] []
             , Notices.bulletSection "How to read this table" orientationLines
+            , case weights of
+                Ok w ->
+                    let
+                        showCopySlider : Bool
+                        showCopySlider =
+                            List.any (\r -> breakdownOf r |> Maybe.map (\b -> b.copiedLines > 0) |> Maybe.withDefault False) (merged ++ closed)
+                    in
+                    Html.map PanelMsg (WeightsPanel.view w.buckets showCopySlider state.panel)
+
+                Err _ ->
+                    Html.text ""
             , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
             , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
             , Legend.view legendColumns
             , case weights of
                 Ok w ->
-                    Coefficients.view w
+                    Coefficients.view (WeightsPanel.effectiveBuckets w.buckets state.panel) w
 
                 Err err ->
                     Html.text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)

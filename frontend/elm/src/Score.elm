@@ -1,4 +1,4 @@
-module Score exposing (points)
+module Score exposing (applyLiveWeights, points)
 
 {-| Tier-1 scoring: pure `points = Σ grid × weight`, reimplemented from
 `src/weighted_loc/summary/stages/edits.rs`/`content.rs`'s actual bucket-
@@ -29,7 +29,7 @@ needs a recomputed total.
 
 -}
 
-import Model exposing (BucketWeights, EffortWeights, RawScoringGrid)
+import Model exposing (BucketWeights, EffortWeights, RawScoringGrid, WeightedLocBreakdown, rawScoringGrid)
 
 
 points : EffortWeights -> RawScoringGrid -> Float
@@ -51,3 +51,201 @@ points weights grid =
         + cell grid.moveProduction grid.moveTest grid.moveComment grid.moveDoc b.bucketMove
         + cell grid.copyProduction grid.copyTest grid.copyComment grid.copyDoc b.bucketCopy
         + cell grid.newProduction grid.newTest grid.newComment grid.newDoc b.bucketNew
+
+
+{-| The subset of a `WeightedLocBreakdown` that is genuinely a pure
+function of `(raw_grid, bucket weights)` -- see this module's own doc
+comment on the Tier-1/Tier-2 split. Every other field on
+`WeightedLocBreakdown` (Removed Points, Traceability Pts, the
+moved/copied/touched line counts) is priced by scoring stages that run
+*before* the bucket-weight multiply ever happens, or never go through
+`raw_grid` at all, so `applyLiveWeights` leaves them untouched.
+-}
+type alias LiveBreakdownPoints =
+    { productionPoints : Float
+    , testPoints : Float
+    , commentPoints : Float
+    , docPoints : Float
+    , formattingPoints : Float
+    , lowPoints : Float
+    , mediumLowPoints : Float
+    , mediumHighPoints : Float
+    , highPoints : Float
+    , movePoints : Float
+    , copyPoints : Float
+    , newPoints : Float
+    , addedPoints : Float
+    }
+
+
+{-| Same `cell`-style arithmetic as `points`, just keeping each addend
+(per-bucket total, and per-content-type total across buckets) instead of
+collapsing straight to a grand total -- `WeightedLocBreakdown`'s
+Production/Test/Comment/Doc Pts are a *content-type* split of the same
+already-bucket-weighted points `points` sums as bucket totals, not an
+independent weight axis (see `src/weighted_loc/summary/stages/content.rs`:
+each block routes its own share of already-bucket-weighted
+`block_added_points`, the ratio is fixed by `content_ratio` at
+report-generation time, not re-derivable from `raw_grid` alone -- only
+*which* bucket a given content-typed cell belongs to can still move with
+a live bucket-weight edit, which is exactly what summing each
+content-type's cells across all eight buckets captures). `addedPoints`
+necessarily equals `points weights grid` for the same `weights.buckets` --
+`ScoreTest.elm` checks this invariant directly.
+-}
+breakdownPoints : BucketWeights -> RawScoringGrid -> LiveBreakdownPoints
+breakdownPoints b grid =
+    let
+        formattingPoints : Float
+        formattingPoints =
+            (grid.formattingProduction + grid.formattingTest + grid.formattingComment + grid.formattingDoc) * b.bucketFormatting
+
+        lowPoints : Float
+        lowPoints =
+            (grid.lowProduction + grid.lowTest + grid.lowComment + grid.lowDoc) * b.bucketLow
+
+        mediumLowPoints : Float
+        mediumLowPoints =
+            (grid.mediumLowProduction + grid.mediumLowTest + grid.mediumLowComment + grid.mediumLowDoc) * b.bucketMediumLow
+
+        mediumHighPoints : Float
+        mediumHighPoints =
+            (grid.mediumHighProduction + grid.mediumHighTest + grid.mediumHighComment + grid.mediumHighDoc) * b.bucketMediumHigh
+
+        highPoints : Float
+        highPoints =
+            (grid.highProduction + grid.highTest + grid.highComment + grid.highDoc) * b.bucketHigh
+
+        movePoints : Float
+        movePoints =
+            (grid.moveProduction + grid.moveTest + grid.moveComment + grid.moveDoc) * b.bucketMove
+
+        copyPoints : Float
+        copyPoints =
+            (grid.copyProduction + grid.copyTest + grid.copyComment + grid.copyDoc) * b.bucketCopy
+
+        newPoints : Float
+        newPoints =
+            (grid.newProduction + grid.newTest + grid.newComment + grid.newDoc) * b.bucketNew
+
+        productionPoints : Float
+        productionPoints =
+            grid.formattingProduction
+                * b.bucketFormatting
+                + grid.lowProduction
+                * b.bucketLow
+                + grid.mediumLowProduction
+                * b.bucketMediumLow
+                + grid.mediumHighProduction
+                * b.bucketMediumHigh
+                + grid.highProduction
+                * b.bucketHigh
+                + grid.moveProduction
+                * b.bucketMove
+                + grid.copyProduction
+                * b.bucketCopy
+                + grid.newProduction
+                * b.bucketNew
+
+        testPoints : Float
+        testPoints =
+            grid.formattingTest
+                * b.bucketFormatting
+                + grid.lowTest
+                * b.bucketLow
+                + grid.mediumLowTest
+                * b.bucketMediumLow
+                + grid.mediumHighTest
+                * b.bucketMediumHigh
+                + grid.highTest
+                * b.bucketHigh
+                + grid.moveTest
+                * b.bucketMove
+                + grid.copyTest
+                * b.bucketCopy
+                + grid.newTest
+                * b.bucketNew
+
+        commentPoints : Float
+        commentPoints =
+            grid.formattingComment
+                * b.bucketFormatting
+                + grid.lowComment
+                * b.bucketLow
+                + grid.mediumLowComment
+                * b.bucketMediumLow
+                + grid.mediumHighComment
+                * b.bucketMediumHigh
+                + grid.highComment
+                * b.bucketHigh
+                + grid.moveComment
+                * b.bucketMove
+                + grid.copyComment
+                * b.bucketCopy
+                + grid.newComment
+                * b.bucketNew
+
+        docPoints : Float
+        docPoints =
+            grid.formattingDoc
+                * b.bucketFormatting
+                + grid.lowDoc
+                * b.bucketLow
+                + grid.mediumLowDoc
+                * b.bucketMediumLow
+                + grid.mediumHighDoc
+                * b.bucketMediumHigh
+                + grid.highDoc
+                * b.bucketHigh
+                + grid.moveDoc
+                * b.bucketMove
+                + grid.copyDoc
+                * b.bucketCopy
+                + grid.newDoc
+                * b.bucketNew
+    in
+    { productionPoints = productionPoints
+    , testPoints = testPoints
+    , commentPoints = commentPoints
+    , docPoints = docPoints
+    , formattingPoints = formattingPoints
+    , lowPoints = lowPoints
+    , mediumLowPoints = mediumLowPoints
+    , mediumHighPoints = mediumHighPoints
+    , highPoints = highPoints
+    , movePoints = movePoints
+    , copyPoints = copyPoints
+    , newPoints = newPoints
+    , addedPoints =
+        formattingPoints + lowPoints + mediumLowPoints + mediumHighPoints + highPoints + movePoints + copyPoints + newPoints
+    }
+
+
+{-| The dynamic-weights panel's one entry point: recompute a PR's
+bucket/content-type Pts columns (and Added Points) under `liveBuckets`,
+otherwise returning `breakdown` unchanged. Removed Points, Traceability
+Pts, and every line-count field are carried over as-is -- see
+`LiveBreakdownPoints`'s own doc comment for why those can't live-update.
+-}
+applyLiveWeights : BucketWeights -> WeightedLocBreakdown -> WeightedLocBreakdown
+applyLiveWeights liveBuckets breakdown =
+    let
+        p : LiveBreakdownPoints
+        p =
+            breakdownPoints liveBuckets (rawScoringGrid breakdown)
+    in
+    { breakdown
+        | productionPoints = p.productionPoints
+        , testPoints = p.testPoints
+        , commentPoints = p.commentPoints
+        , docPoints = p.docPoints
+        , formattingPoints = p.formattingPoints
+        , lowPoints = p.lowPoints
+        , mediumLowPoints = p.mediumLowPoints
+        , mediumHighPoints = p.mediumHighPoints
+        , highPoints = p.highPoints
+        , movePoints = p.movePoints
+        , copyPoints = p.copyPoints
+        , newPoints = p.newPoints
+        , addedPoints = p.addedPoints
+    }

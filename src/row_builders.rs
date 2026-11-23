@@ -554,3 +554,124 @@ pub(crate) fn loc_velocity_row(
         weighted_loc: None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::comments::CommentStyleTable;
+    use crate::filters::ExcludeMatcher;
+    use crate::pr_state::PrState;
+    use crate::weighted_loc::{
+        CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights,
+        InputCompleteness, score_pr_diff,
+    };
+
+    // Same synthetic diff as
+    // `weighted_loc::summary::tests::raw_grid_weighted_by_bucket_reproduces_added_points`,
+    // scored through the real pipeline -- this exercises the full
+    // `score_pr_diff` -> `PrDetail` -> `pr_row` path end-to-end (not a
+    // hand-crafted `WeightedLocBreakdown`), the same path a real report
+    // generation run takes. Regression guard for a bug where only
+    // hand-built fixtures (used by earlier ad-hoc visual verification)
+    // had non-zero `raw_grid`, masking that a real-diff-scored PR row's
+    // JSON-embedded breakdown could come back all-zero.
+    #[test]
+    fn pr_row_from_real_scored_diff_has_non_zero_raw_grid_and_novelty_points() {
+        let diff_text = [
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 222222222;",
+            " int b;",
+            "@@ -10,0 +11,3 @@",
+            "+int newvar = 5;",
+            "+// a new helper comment",
+            "+int othervar = 6;",
+            "",
+        ]
+        .join("\n");
+
+        let input = DiffAnalysisInput {
+            diff_text,
+            source_commit_hash: "abc123".to_string(),
+            dest_commit_hash: "def456".to_string(),
+            comparison_mode: crate::weighted_loc::ComparisonMode::DirectDiff,
+            original_snapshots: HashMap::new(),
+            completeness: InputCompleteness::default(),
+        };
+        let weights = EffortWeights::default();
+        let summary = score_pr_diff(
+            &input,
+            &CommentStyleTable::built_in(),
+            &ComplexityStyleTable::built_in(),
+            &CompiledTagPatterns::new(&[]).unwrap(),
+            &ExcludeMatcher::new(&[]).unwrap(),
+            &ExcludeMatcher::new(&[]).unwrap(),
+            &weights,
+        )
+        .unwrap();
+        assert!(
+            summary.result.added_points > 0.0,
+            "fixture must actually score something"
+        );
+
+        let pr = PrDetail {
+            id: 1,
+            title: "Test PR".to_string(),
+            merged_on: "2024-01-01".to_string(),
+            created_on: "2024-01-01".to_string(),
+            state: PrState::Merged,
+            dest_commit_hash: "def456".to_string(),
+            url: "https://example.test/pr/1".to_string(),
+            total: crate::stats::LineDelta::default(),
+            new: crate::stats::LineDelta::default(),
+            modified: crate::stats::LineDelta::default(),
+            test: crate::stats::LineDelta::default(),
+            production: crate::stats::LineDelta::default(),
+            files: Vec::new(),
+            line_stats: None,
+            weighted_loc: Some(summary.clone()),
+        };
+        let row = pr_row("Jane", "repo-a", &pr, true);
+        let breakdown = row
+            .weighted_loc
+            .expect("weighted_loc requested")
+            .breakdown
+            .expect("breakdown present for a scored PR");
+
+        // The row's flattened `raw_grid` must reproduce the same
+        // non-empty, non-zero picture `summary.result.raw_grid` has --
+        // this is the exact conversion `weighted_loc_breakdown`/
+        // `raw_scoring_grid` perform, asserted end-to-end rather than
+        // just unit-tested on a hand-built `HashMap`.
+        let grid_sum = breakdown.raw_grid.low_production
+            + breakdown.raw_grid.low_test
+            + breakdown.raw_grid.low_comment
+            + breakdown.raw_grid.low_doc
+            + breakdown.raw_grid.medium_low_production
+            + breakdown.raw_grid.medium_low_test
+            + breakdown.raw_grid.medium_low_comment
+            + breakdown.raw_grid.medium_low_doc
+            + breakdown.raw_grid.new_production
+            + breakdown.raw_grid.new_test
+            + breakdown.raw_grid.new_comment
+            + breakdown.raw_grid.new_doc;
+        assert!(
+            grid_sum > 0.0,
+            "pr_row's embedded raw_grid must not be all-zero for a real scored diff: {:?}",
+            breakdown.raw_grid
+        );
+
+        // And the baked novelty bucket points (the server-computed
+        // figures the Elm table falls back on before Tier-1's
+        // `applyLiveWeights` runs) must likewise be non-zero.
+        assert!(
+            breakdown.novelty.low_points + breakdown.novelty.medium_low_points > 0.0,
+            "pr_row's novelty bucket points must not be all-zero for a real scored diff: {:?}",
+            breakdown.novelty
+        );
+    }
+}

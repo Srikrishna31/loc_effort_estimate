@@ -48,4 +48,18 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// before this fix reports Production + Test + Comment + Doc short of
 /// Added Points on any PR with such a block; the version bump forces
 /// those entries to be recomputed instead of silently reused.
-pub(crate) const ALGORITHM_VERSION: u32 = 5;
+/// Bumped to 6: `ScoringResult` gained `raw_grid` (the per-bucket x
+/// content-type joint size-unit grid behind the dynamic-weights/Tier-1
+/// feature's client-side `points = Σ grid × weight` recompute --
+/// `Score.elm`). `raw_grid` is `#[serde(default)]` so a pre-6 cache entry
+/// still *deserializes* (as an empty map) rather than becoming an
+/// unreadable cache file, but an empty `raw_grid` is not an equivalent
+/// score: every bucket Pts column the dynamic-weights panel recomputes
+/// client-side would silently come back zero for such a PR (even though
+/// its server-baked `by_category`/`by_artifact` points, computed before
+/// this field existed, are genuinely non-zero), since the panel
+/// unconditionally re-derives those columns from `raw_grid` on every
+/// load, not just after a slider edit. The version bump forces a pre-6
+/// entry to be rescored instead of silently reused with a lossy
+/// `raw_grid`.
+pub(crate) const ALGORITHM_VERSION: u32 = 6;

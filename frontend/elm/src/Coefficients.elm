@@ -27,6 +27,15 @@ Deliberately stops at the same six sub-tables/rows the Rust version had
 `Generated.Types.BucketWeights` carries it) -- `bucket_copy` only matters
 when `--copy-detect` is passed, same opt-in spirit as the config's own
 `copy_detect` section, and the pre-Elm reference never surfaced it either.
+
+`view`'s first argument is the Novelty Bucket Weights table's own source
+of truth -- `WeightedBreakdownTable.elm`'s `WeightsPanel.effectiveBuckets`,
+the report's own defaults merged with any in-progress slider edits -- not
+necessarily `w.buckets` itself, so this table always matches whatever
+bucket weights the tables/charts next to it are actually scoring with.
+Every other sub-table still reads straight off `w` (unedited, since
+Tier-1 never touches complexity/content-type/traceability weights -- see
+`Score.elm`'s own doc comment).
 -}
 
 import Html exposing (Html, code, h3, h4, p, table, tbody, td, text, th, thead, tr)
@@ -60,11 +69,20 @@ subTable label leadIn headers rows =
         ]
 
 
-noveltyBucketWeightsTable : BucketWeights -> Html msg
-noveltyBucketWeightsTable b =
+noveltyBucketWeightsTable : Bool -> BucketWeights -> Html msg
+noveltyBucketWeightsTable adjusted b =
     subTable
         "Novelty Bucket Weights (Added Points)"
-        (Just "Keyed by edit_fraction, the share of a change unit's tokens that changed.")
+        (Just
+            ("Keyed by edit_fraction, the share of a change unit's tokens that changed."
+                ++ (if adjusted then
+                        " Adjusted from the report's own defaults via the panel above."
+
+                    else
+                        ""
+                   )
+            )
+        )
         [ "Bucket", "Weight", "Applies When" ]
         [ [ "Formatting", f2 b.bucketFormatting, "Whitespace/reflow only" ]
         , [ "Low", f2 b.bucketLow, "edit_fraction < " ++ percent b.thresholdLow ]
@@ -146,8 +164,8 @@ sizeUnitTable w =
         ]
 
 
-view : EffortWeights -> Html msg
-view w =
+view : BucketWeights -> EffortWeights -> Html msg
+view effectiveBuckets w =
     Html.div []
         [ h3 [] [ text "Coefficients (Weighted Change Score)" ]
         , p []
@@ -157,7 +175,7 @@ view w =
             , code [] [ text "report_settings.yaml" ]
             , text "."
             ]
-        , noveltyBucketWeightsTable w.buckets
+        , noveltyBucketWeightsTable (effectiveBuckets /= w.buckets) effectiveBuckets
         , complexityMultiplierTable w
         , contentTypeFactorsTable w
         , removedPointsTable w

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::super::test_fixtures::sample_rows;
 use super::*;
-use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowLineCounts, RowType};
+use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowType};
 use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 
 /// Pulls the shared `#page-data` tag's `rows` array back out of a
@@ -42,47 +42,84 @@ fn markup_before_scripts(text: &str) -> &str {
 }
 
 #[test]
-fn html_renders_delivered_summary_and_report_sections_in_order() {
-    // Renamed from `html_has_three_tables_with_expected_content`: no
-    // section renders a literal `<table>`, `<h2>`, `<details>`, or
-    // `<h3>Legend</h3>` server-side anymore -- every section this phase's
-    // migration covers (Delivered Summary, Module Summary, LOC Velocity,
-    // Churn, Weighted Breakdown, Report, Open/WIP PRs) is now an Elm
-    // mount that renders its own heading/legend/wrapper client-side (see
-    // each section's own `html_*_section_has_elm_table_mount` test for
-    // the mount-presence/JSON-payload checks that replace this), so this
-    // only pins down the server-rendered document's own mount order.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    // Scoped to the `<body>` (not the whole document): `head.html`'s own
-    // static CSS carries a `<h2>` *reference* in one of its comments
-    // (documenting the jump-nav this file's doc comment says is now dead
-    // capability) -- a literal substring match against the whole `text`
-    // would false-positive on that comment, not on any actually-rendered
-    // heading.
+fn html_renders_a_single_app_root_elm_mount() {
+    // The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+    // replaced the eleven once-separate per-section mount points (one
+    // per migrated section plus Theme toggle/KPI strip/TOC/Coefficients)
+    // with this one `#app-root` div, right after `<h1>` and before the
+    // shared `#page-data` payload -- `Main.elm`'s own `AppModel`/
+    // `viewApp` renders every section into it client-side, in document
+    // order (pinned down by `MainTest.elm`, not here). Replaces every
+    // former per-section `html_*_section_has_elm_table_mount`/
+    // `html_renders_*_in_order`/`html_every_*_mount_is_bare` test: with
+    // only one mount left, there is nothing left to distinguish between
+    // them at this layer. Exercised with a broad fixture so every
+    // optional section's own data is present, to guard that none of
+    // those retired per-section mount ids (nor a leftover server-
+    // rendered heading/`<details>`/legend table) ever leaks back in.
+    use super::super::test_fixtures::{
+        sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
+        sample_weighted_loc_breakdown_rows,
+    };
+    use crate::row_builders::module_row_no_activity;
+    let mut rows = sample_rows();
+    rows.push(module_row_no_activity("Util"));
+    rows.extend(sample_loc_velocity_rows());
+    rows.extend(sample_churn_file_rows());
+    rows.extend(sample_weighted_loc_breakdown_rows());
+    rows.extend(sample_open_rows());
+
+    let text = render_html(&rows, true, &EffortWeights::default());
+
+    let h1_idx = text.find("<h1>LOC Report</h1>").expect("h1 present");
+    let mount_idx = text
+        .find("<div id=\"app-root\"></div>")
+        .expect("single app-root mount present");
+    let data_idx = text
+        .find("<script type=\"application/json\" id=\"page-data\">")
+        .expect("page-data present");
+    assert!(
+        h1_idx < mount_idx,
+        "app-root mount must render right after <h1>"
+    );
+    assert!(
+        mount_idx < data_idx,
+        "app-root mount must render before page-data"
+    );
+    assert_eq!(text.matches("id=\"app-root\"").count(), 1);
+    assert!(text.contains("Elm.Main.init"));
+
+    // No leftover per-section server-rendered markup: every heading,
+    // `<details>` wrapper, legend table, and the eleven once-separate
+    // mount ids this phase retired are entirely `Main.elm`'s/each
+    // section's own client-rendered responsibility now. Scoped to
+    // `<body>`: `head.html`'s own static CSS carries a `<h2>`/`<table>`
+    // *reference* in one of its comments (documenting dead jump-nav
+    // capability this file's module doc comment already notes), which
+    // would false-positive a whole-`text` substring match.
     let body = &text[text.find("<body>").unwrap()..];
     assert!(!body.contains("<h2"));
     assert!(!body.contains("<details"));
     assert!(!body.contains("<h3>Legend</h3>"));
-
-    let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    assert!(summary_idx < report_idx);
-}
-
-#[test]
-fn html_delivered_summary_table_section_has_elm_table_mount() {
-    // The entire-HTML-rewrite's next post-stage-1 migration target after
-    // Phase A's `Coefficients.elm`: the server only emits one empty mount
-    // point plus its JSON flags, not the table rows themselves (sort/
-    // filter/content, including the reactive GRAND TOTAL row, are
-    // `DeliveredSummaryTable.elm`'s responsibility, not asserted against
-    // here). Always rendered unconditionally, same as
-    // `html_report_table_section_has_elm_table_mount` -- the Delivered
-    // Summary section was never gated behind a presence check of its own.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(text.contains("id=\"delivered-summary-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
+    assert_eq!(body.matches("<table").count(), 0);
+    for id in [
+        "delivered-summary-table-root",
+        "module-summary-table-root",
+        "loc-velocity-table-root",
+        "churn-table-root",
+        "weighted-breakdown-table-root",
+        "report-table-root",
+        "open-prs-table-root",
+        "coefficients-root",
+        "kpi-strip-root",
+        "theme-toggle-root",
+        "toc-root",
+    ] {
+        assert!(
+            !text.contains(&format!("id=\"{id}\"")),
+            "stale per-section mount id leaked back in: {id}"
+        );
+    }
 }
 
 #[test]
@@ -110,23 +147,6 @@ fn html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount() {
     assert_eq!(total_row["summary"]["closed"]["prs"], 1);
     assert_eq!(total_row["counts"]["breakdown"]["test"]["added"], 30);
     assert_eq!(total_row["counts"]["breakdown"]["production"]["added"], 120);
-}
-
-#[test]
-fn html_report_table_section_has_elm_table_mount() {
-    // Phase 5 moved the Detailed LOC Report table client-side into
-    // `ReportTable.elm` (`Table.elm`'s third caller), mirroring
-    // `html_churn_section_has_elm_table_mount`/
-    // `html_weighted_breakdown_section_has_elm_table_mount`: the server
-    // only emits one empty mount point plus its JSON flags, not the
-    // table rows themselves (sort/filter/content are `ReportTable.elm`'s
-    // responsibility, not asserted against here). Unlike those two
-    // sections, this one is never conditionally skipped -- it always
-    // renders, even with zero PR rows past the header.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(text.contains("id=\"report-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
 }
 
 #[test]
@@ -186,8 +206,8 @@ fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     // tables client-side instead (`Table.elm`/`Legend.elm`). Scoped to
     // the `<body>`: `head.html`'s own static CSS has an unrelated
     // `<table>` mention in a comment (see
-    // `html_renders_delivered_summary_and_report_sections_in_order`'s
-    // own `<h2>` doc comment for the same head-vs-body scoping note).
+    // `html_renders_a_single_app_root_elm_mount`'s own `<h2>` doc
+    // comment for the same head-vs-body scoping note).
     let body = &text[text.find("<body>").unwrap()..];
     assert_eq!(body.matches("<table").count(), 0);
     // The controls script is still present exactly once, before the
@@ -199,127 +219,6 @@ fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     let script_idx = text.find(needle).unwrap();
     let body_close_idx = text.rfind("</body>").unwrap();
     assert!(script_idx < body_close_idx);
-}
-
-#[test]
-fn html_every_declared_data_table_opening_tag_is_well_formed() {
-    // Every section that should be sortable/filterable (per the
-    // user's "similar to xlsx file" ask) actually carries the class
-    // -- exercised with a fixture broad enough to render every
-    // optional section at once.
-    use super::super::test_fixtures::{
-        sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
-        sample_weighted_loc_breakdown_rows,
-    };
-    use crate::row_builders::module_row_no_activity;
-    let mut rows = sample_rows();
-    rows.push(module_row_no_activity("Util"));
-    rows.extend(sample_loc_velocity_rows());
-    rows.extend(sample_churn_file_rows());
-    rows.extend(sample_weighted_loc_breakdown_rows());
-    rows.extend(sample_open_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    // Every section's own heading/legend/wrapper now lives entirely
-    // inside its Elm mount's client-rendered output -- `render_html`
-    // itself just drops each section's bare mount `<div>`, unconditionally,
-    // regardless of this fixture's data (see
-    // `html_delivered_summary_table_section_has_elm_table_mount`/
-    // `html_module_summary_table_section_has_elm_table_mount`/
-    // `html_churn_section_has_elm_table_mount`/
-    // `html_weighted_breakdown_section_has_elm_table_mount`/
-    // `html_report_table_section_has_elm_table_mount`/
-    // `html_open_prs_table_section_has_elm_table_mount`/
-    // `html_loc_velocity_table_section_has_elm_table_mount` for the
-    // mount-presence/JSON-payload checks that replace server-rendered
-    // heading/legend/table assertions here).
-    for id in [
-        "delivered-summary-table-root",
-        "module-summary-table-root",
-        "loc-velocity-table-root",
-        "churn-table-root",
-        "weighted-breakdown-table-root",
-        "report-table-root",
-        "open-prs-table-root",
-    ] {
-        assert!(
-            text.contains(&format!("id=\"{id}\"")),
-            "missing mount: {id}"
-        );
-    }
-    // Scoped to `<body>`: `head.html`'s own static CSS has an unrelated
-    // `<table>` mention in a comment (see
-    // `html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont`'s
-    // own note on the same scoping).
-    let body = &text[text.find("<body>").unwrap()..];
-    assert_eq!(body.matches("<table").count(), 0);
-}
-
-#[test]
-fn html_renders_module_summary_and_legend_sections_in_order() {
-    // Renamed from `html_renders_module_summary_section_when_present`:
-    // neither the table's cell content, GRAND TOTAL row, heading, nor
-    // legend render server-side anymore -- see
-    // `html_module_summary_table_section_has_elm_table_mount`/
-    // `html_embeds_module_rows_as_json_flags_for_elm_table_mount` for
-    // the checks that moved client-side (`ModuleSummaryTable.elm`'s
-    // responsibility now). This only pins down the server-rendered
-    // mount order: Module Summary's bare `<div>` sits between Delivered
-    // Summary's and Report's.
-    use super::super::test_fixtures::base_row;
-    let mut rows = sample_rows();
-    let m = Row {
-        module: Some(ModuleInfo {
-            module: "Comms".to_string(),
-            prs: 3,
-            file_count: 4,
-            delivered: ModuleEffortTotals {
-                prs: 2,
-                file_count: 3,
-                lines: LineTotal::new(40, 5),
-            },
-            closed: ModuleEffortTotals {
-                prs: 1,
-                file_count: 0,
-                lines: LineTotal::new(7, 1),
-            },
-            no_activity: false,
-        }),
-        counts: RowLineCounts {
-            total: LineTotal::new(47, 6),
-            ..RowLineCounts::default()
-        },
-        ..base_row(RowType::Module, "")
-    };
-    rows.push(m);
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
-    let module_idx = text.find("id=\"module-summary-table-root\"").unwrap();
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    assert!(summary_idx < module_idx);
-    assert!(module_idx < report_idx);
-}
-
-#[test]
-fn html_module_summary_table_section_has_elm_table_mount() {
-    // Mirrors `html_delivered_summary_table_section_has_elm_table_mount`:
-    // the server only emits one empty mount point plus its JSON flags,
-    // not the table rows themselves (sort/filter/content, including the
-    // reactive GRAND TOTAL row, no-activity "N/A"/red-row styling, the
-    // heading, and the "no `Module` rows at all" presence gate, are all
-    // `ModuleSummaryTable.elm`'s responsibility, not asserted against
-    // here) -- unconditional now, same as every other migrated section,
-    // but a `Module` row is still included here to match
-    // `html_embeds_module_rows_as_json_flags_for_elm_table_mount`'s own
-    // fixture.
-    use crate::row_builders::module_row_no_activity;
-    let mut rows = sample_rows();
-    rows.push(module_row_no_activity("Util"));
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("id=\"module-summary-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
 }
 
 #[test]
@@ -564,52 +463,15 @@ fn html_omits_open_prs_section_when_absent() {
 }
 
 #[test]
-fn html_renders_open_prs_section_after_report_when_present() {
-    // The heading/legend/row-content checks this test used to make are
-    // now `OpenPrsTable.elm`'s/`ReportTable.elm`'s own responsibility
-    // client-side (see `html_open_prs_table_section_has_elm_table_mount`/
-    // `html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount`) --
-    // this only pins down the server-rendered mount order: Open/WIP
-    // PRs's bare `<div>` sits after Report's.
-    use super::super::test_fixtures::sample_open_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_open_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    let open_idx = text.find("id=\"open-prs-table-root\"").unwrap();
-    assert!(open_idx > report_idx);
-}
-
-#[test]
-fn html_open_prs_table_section_has_elm_table_mount() {
-    // Phase 5 moved the Open/WIP PRs table client-side into
-    // `OpenPrsTable.elm` (`Table.elm`'s fourth caller), mirroring
-    // `html_report_table_section_has_elm_table_mount`: the server only
-    // emits one empty mount point plus its JSON flags, not the table
-    // rows themselves. Only ever rendered inside `render_html`'s own
-    // `if rows.iter().any(is_open_row)` gate, same as the section it
-    // replaces.
-    use super::super::test_fixtures::sample_open_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_open_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("id=\"open-prs-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
-}
-
-#[test]
 fn html_renders_open_prs_table_mount_even_when_no_open_rows() {
     // Renamed from `html_omits_open_prs_table_mount_when_no_open_rows`:
-    // every mount is now unconditional from `render_html`'s own point of
-    // view (see this module's own doc comment) -- the "no open/WIP PRs
-    // at all" presence gate is `OpenPrsTable.elm`'s own job client-side
-    // now, not something this server-rendered mount `<div>` itself can
-    // still gate on.
+    // the "no open/WIP PRs at all" presence gate is `OpenPrsTable.elm`'s
+    // own job client-side now (reading the shared `#page-data` payload),
+    // not something a separate server-rendered mount could gate on --
+    // there is no such mount left to check for here (see
+    // `html_renders_a_single_app_root_elm_mount`), only that the payload
+    // itself carries no `open_pr` rows for `OpenPrsTable.elm` to find.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(text.contains("<div id=\"open-prs-table-root\">"));
     let payload = page_data_rows(&text);
     assert!(!payload.iter().any(|row| row["identity"]["row_type"] == "open_pr"));
 }
@@ -649,47 +511,6 @@ fn html_omits_loc_velocity_section_when_absent() {
     // the compiled Elm bundle's view code regardless of data.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("LOC Velocity by User"));
-}
-
-#[test]
-fn html_renders_loc_velocity_section_with_headers_and_spacing_before_report() {
-    // Column headers/cell content (bucket-indexed Opened/Merged/Added/
-    // Removed groups, per-user rows), the heading, and the legend are
-    // all `LocVelocityTable.elm`'s responsibility now -- see
-    // `html_loc_velocity_table_section_has_elm_table_mount`/
-    // `html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount`
-    // for the checks that moved client-side. This only pins down the
-    // server-rendered mount order: LOC Velocity's bare `<div>` sits
-    // ahead of Report's.
-    use super::super::test_fixtures::sample_loc_velocity_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_loc_velocity_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    let velocity_idx = text.find("id=\"loc-velocity-table-root\"").unwrap();
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    assert!(velocity_idx < report_idx);
-}
-
-#[test]
-fn html_loc_velocity_table_section_has_elm_table_mount() {
-    // Mirrors `html_module_summary_table_section_has_elm_table_mount`:
-    // the server only emits one empty mount point plus its JSON flags,
-    // not the table rows themselves (the bucket/user pivot, per-cell
-    // Opened/Merged/Added/Removed lookup, and the "no `LocVelocity` rows
-    // at all" presence gate are `LocVelocityTable.elm`'s responsibility,
-    // not asserted against here) -- unconditional now, same as every
-    // other migrated section, but a `LocVelocity` row is still included
-    // here to match
-    // `html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount`'s
-    // own fixture.
-    use super::super::test_fixtures::sample_loc_velocity_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_loc_velocity_rows());
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("id=\"loc-velocity-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
 }
 
 #[test]
@@ -746,16 +567,14 @@ fn html_renders_loc_velocity_charts_per_user_when_enabled() {
     // Phase 4 moved this gallery's small-multiple per-user tiles
     // client-side into `LocVelocity.elm`, mirroring
     // `html_has_all_charts_when_enabled`: the server only emits the
-    // LOC Velocity table's one empty mount point plus its JSON flags,
-    // not the chart titles/pixels themselves (those are asserted against
-    // in `LocVelocityTest.elm`, not here) -- the chart gallery's own
-    // mount `<div>` (`#loc-velocity-chart-root`) is rendered by
-    // `LocVelocityTable.elm` itself, nested inside
-    // `#loc-velocity-table-root`'s client-rendered output, so it's never
-    // actually server-rendered (see `has_elm_chart_mount`'s own doc
-    // comment) -- not asserted against here.
+    // single `#app-root` mount plus its JSON flags, not the chart
+    // titles/pixels themselves (those are asserted against in
+    // `LocVelocityTest.elm`, not here) -- the chart gallery's own mount
+    // `<div>` (`#loc-velocity-chart-root`) is rendered by
+    // `LocVelocityTable.elm` itself, nested inside `#app-root`'s
+    // client-rendered output, so it's never actually server-rendered --
+    // not asserted against here.
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(text.contains("id=\"loc-velocity-table-root\""));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     // The JSON flags payload carries every user's rows regardless of
     // bucket, so both real users' names are embedded somewhere in it
@@ -777,36 +596,6 @@ fn html_omits_churn_section_when_absent() {
     // compiled Elm bundle's view code regardless of data.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("High-Churn Files"));
-}
-
-#[test]
-fn html_churn_section_has_elm_table_mount() {
-    // Phase 5 moved this section's table client-side into `Churn.elm`
-    // (`Table.elm`'s first caller), mirroring
-    // `render_weighted_loc_breakdown_charts_html`'s "mount + JSON flags"
-    // convention: the server only emits one empty mount point plus its
-    // JSON flags, not the table rows themselves (sort/filter/content are
-    // asserted against in `ChurnTest.elm`/`TableTest.elm`, not here).
-    // Unlike the Phase 4 chart mounts, this one isn't gated behind
-    // `--charts` -- sort/filter was always-on functionality for this
-    // table, so `render_html` loads the Elm bundle for it regardless
-    // (`charts: false` below still gets it, see `has_elm_table_mount`).
-    use super::super::test_fixtures::sample_churn_file_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_churn_file_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    // Collapsed-by-default, the heading, file count, and legend are all
-    // `Churn.elm`'s own responsibility client-side now -- this only pins
-    // down the mount's presence/order and bundle.
-    assert!(text.contains("id=\"churn-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
-
-    // Must come before the Report section, must not leak into it.
-    let churn_idx = text.find("id=\"churn-table-root\"").unwrap();
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    assert!(churn_idx < report_idx);
 }
 
 #[test]
@@ -861,36 +650,6 @@ fn html_omits_weighted_loc_breakdown_section_when_absent() {
 }
 
 #[test]
-fn html_weighted_breakdown_section_has_elm_table_mount() {
-    // Phase 5 moved this section's two state-scoped tables (Merged PRs/
-    // Closed PRs) client-side into `WeightedBreakdownTable.elm`, mirroring
-    // `html_churn_section_has_elm_table_mount`: the server only emits one
-    // empty mount point plus its JSON flags, not the table rows/GRAND
-    // TOTAL rows themselves (sort/filter/content are asserted against in
-    // `WeightedBreakdownTableTest.elm`/`TableTest.elm`, not here). Not
-    // gated behind `--charts` -- sort/filter was always-on functionality
-    // for this table too, same as Churn's own mount (`charts: false`
-    // below still gets it, see `has_elm_table_mount`).
-    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_weighted_loc_breakdown_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    // Collapsed-by-default, the heading, scored-PR count, orientation
-    // blurb, and legend are all `WeightedBreakdownTable.elm`'s own
-    // responsibility client-side now -- this only pins down the mount's
-    // presence/order and bundle.
-    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
-
-    // Must come before the Report section, must not leak into it.
-    let breakdown_idx = text.find("id=\"weighted-breakdown-table-root\"").unwrap();
-    let report_idx = text.find("id=\"report-table-root\"").unwrap();
-    assert!(breakdown_idx < report_idx);
-}
-
-#[test]
 fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount() {
     // Same "assert on the decoded JSON payload, not an HTML string"
     // convention as `html_embeds_churn_rows_as_json_flags_for_elm`: the
@@ -916,31 +675,6 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount() {
     // `WeightedBreakdownTable.elm` itself is responsible for skipping it
     // client-side (no `breakdown` field to score on), not Rust.
     assert!(titles.contains(&"Bump dependency pin"));
-}
-
-#[test]
-fn html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled() {
-    // Phase 4 moved this gallery's six charts (Novelty, Net Direction,
-    // Reuse Volume, Move Locality, Artifact, Production-vs-Test) client-
-    // side into `WeightedBreakdown.elm`, mirroring `render_elm_monthly_trends_mount`:
-    // the server only emits one empty mount point plus its JSON flags,
-    // not the chart titles/pixels themselves (those are asserted against
-    // in `WeightedBreakdownTest.elm`, not here).
-    use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_weighted_loc_breakdown_rows());
-
-    // The chart gallery's own mount `<div>` (`#weighted-breakdown-chart-root`)
-    // is rendered by `WeightedBreakdownTable.elm` itself, nested inside
-    // `#weighted-breakdown-table-root`'s client-rendered output once it
-    // mounts, so it's never actually server-rendered regardless of
-    // `charts` (see `has_elm_chart_mount`'s own doc comment) -- this only
-    // guards the table mount/bundle that gates `WeightedBreakdownTable.elm`
-    // running at all.
-    let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
-    assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
 }
 
 #[test]
@@ -973,22 +707,16 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm() {
 
 #[test]
 fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
-    // Not a bare `!text.contains("weighted-breakdown-chart-root")`: the
-    // section's table mount is never gated on `--charts` (see
-    // `html_weighted_breakdown_section_has_elm_table_mount`), so
-    // `ElmMountScript` is always pulled in here regardless -- and its own
-    // JS source (`templates/shared/elm_mount.js`) mentions every known
-    // mount id, including this chart's, regardless of whether that
-    // mount's div is actually on the page. What must be absent is the
-    // mount div/data tag themselves, not the bare id string anywhere in
-    // the document (same reasoning as
-    // `html_weighted_loc_breakdown_charts_absent_when_no_merged_rows`).
+    // This gallery's own mount `<div>` (`#weighted-breakdown-chart-root`)
+    // is rendered by `WeightedBreakdownTable.elm` itself, nested inside
+    // the single `#app-root` mount's client-rendered output, so it is
+    // never actually server-rendered regardless of `--charts` -- this
+    // just guards that `render_html` itself never emits it directly.
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
 }
 
@@ -1004,148 +732,15 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     rows.extend(sample_weighted_loc_breakdown_rows().into_iter().skip(1));
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
     // "Closed PRs (1)" is rendered client-side by
     // `WeightedBreakdownTable.elm` now, not asserted against here --
     // see `html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount`
     // for the JSON payload this heading's row count is derived from.
-    // Not a bare `!text.contains("weighted-breakdown-chart-root")`: with
-    // `sample_rows()` also providing delivered users, `ElmMountScript` is
-    // still pulled in for that *other* mount -- and its own JS source
-    // (`templates/shared/elm_mount.js`) mentions every known mount id,
-    // including this one, regardless of whether that mount's div is
-    // actually on the page. What must be absent is the mount div/data
-    // tag themselves, not the bare id string anywhere in the document.
+    // This gallery's own mount `<div>` is never server-rendered at all
+    // (see `html_weighted_loc_breakdown_charts_absent_when_charts_disabled`'s
+    // own doc comment), so it is absent here regardless of this
+    // fixture's lack of merged rows.
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
-}
-
-#[test]
-fn html_every_section_mount_is_bare_with_no_server_rendered_details_wrapper() {
-    // Every section's own `<details>`/`<summary>`/`<h2>` disclosure
-    // wrapper is now each section's own Elm module's responsibility
-    // (`Html.details []`, collapsed by construction, no `open` attribute
-    // ever added -- see each `render_elm_*_mount` function's own doc
-    // comment, and that module's own tests folded into `MainTest.elm`).
-    // This only guards that `render_html` itself drops a bare mount
-    // `<div>` per section, with no leftover server-rendered `<details>`
-    // anywhere in the document.
-    use super::super::test_fixtures::{
-        sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
-        sample_weighted_loc_breakdown_rows,
-    };
-    let mut rows = sample_rows();
-    rows.push(Row {
-        module: Some(ModuleInfo {
-            module: "Comms".to_string(),
-            prs: 3,
-            file_count: 4,
-            delivered: ModuleEffortTotals {
-                prs: 2,
-                file_count: 3,
-                lines: LineTotal::new(40, 5),
-            },
-            closed: ModuleEffortTotals {
-                prs: 1,
-                file_count: 1,
-                lines: LineTotal::new(10, 2),
-            },
-            no_activity: false,
-        }),
-        ..super::super::test_fixtures::base_row(RowType::Module, "")
-    });
-    rows.extend(sample_loc_velocity_rows());
-    rows.extend(sample_churn_file_rows());
-    rows.extend(sample_weighted_loc_breakdown_rows());
-    rows.extend(sample_open_rows());
-
-    let text = render_html(&rows, true, &EffortWeights::default());
-    let body = &text[text.find("<body>").unwrap()..];
-    assert!(!body.contains("<details>"));
-    assert!(!body.contains("<details open>"));
-
-    for id in [
-        "delivered-summary-table-root",
-        "module-summary-table-root",
-        "loc-velocity-table-root",
-        "churn-table-root",
-        "weighted-breakdown-table-root",
-        "report-table-root",
-        "open-prs-table-root",
-    ] {
-        assert!(
-            text.contains(&format!("<div id=\"{id}\"></div>")),
-            "expected a bare mount div for {id:?}"
-        );
-    }
-}
-
-#[test]
-fn html_renders_a_toc_mount_now_that_the_contents_nav_is_toc_elms_job() {
-    // The "Contents" nav itself (which sections it lists, the ">=2
-    // sections" gate, the "Back to Contents" control) is now entirely
-    // `Toc.elm`'s own responsibility -- derived client-side from each
-    // migrated section's own `tocLabel` off the shared `#page-data`
-    // `rows` -- so this only guards that `render_html` still drops the
-    // bare `#toc-root` mount for it to render into, same convention as
-    // every other migrated section's own "has an Elm mount" test (see
-    // `html_every_section_mount_is_bare_with_no_server_rendered_details_wrapper`).
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(text.contains("<div id=\"toc-root\"></div>"));
-}
-
-#[test]
-fn html_renders_kpi_strip_mount_before_the_delivered_summary_mount() {
-    // Renamed from `html_renders_kpi_strip_mount_before_the_contents_nav`:
-    // the Contents nav is now `Toc.elm`'s own client-rendered output
-    // inside the (always-present, position-fixed) `#toc-root` mount (see
-    // `html_renders_a_toc_mount_now_that_the_contents_nav_is_toc_elms_job`),
-    // so it's no longer a usable position anchor -- the KPI strip's
-    // own neighbor, the Delivered Summary mount right after it, still is.
-    //
-    // The card strip itself (six cards, GRAND-TOTAL-equivalent figures)
-    // is `KpiStrip.elm`'s responsibility, not asserted here -- see
-    // `html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount`
-    // for the `Total`-row JSON content `KpiStrip.elm` reads the same
-    // `summary.delivered`/`summary.closed` fields from. This only guards
-    // the mount's presence/placement/bundle.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
-    let delivered_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
-    assert!(
-        kpi_idx < delivered_idx,
-        "KPI strip mount must render before the Delivered Summary mount"
-    );
-    assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    assert!(text.contains("Elm.Main.init"));
-}
-
-#[test]
-fn html_omits_kpi_strip_mount_when_no_contributors() {
-    // No `Total` rows at all -- `delivered_summary_rows` returns only
-    // its synthetic GRAND TOTAL entry, which alone isn't a report worth
-    // headlining, same gate `KpiStrip.view`'s own "no `Total` rows"
-    // early return mirrors client-side.
-    let text = render_html(&[], false, &EffortWeights::default());
-    assert!(!text.contains("id=\"kpi-strip-root\""));
-}
-
-#[test]
-fn html_renders_theme_toggle_mount_right_after_the_h1() {
-    // `ThemeToggle.elm`'s mount replaces `webtemplates::ThemeToggleButton`
-    // for the CLI report only -- the actual button markup/label/click
-    // behavior are that module's responsibility (see `MainTest.elm`'s own
-    // `theme_toggle` coverage), this only guards the mount's
-    // presence/placement, same convention as every other migrated
-    // section's own "has an Elm mount" test.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    let h1_idx = text.find("<h1>LOC Report</h1>").unwrap();
-    let mount_idx = text.find("id=\"theme-toggle-root\"").unwrap();
-    let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
-    assert!(
-        h1_idx < mount_idx && mount_idx < kpi_idx,
-        "theme toggle mount must render right after <h1>, before the KPI strip"
-    );
-    assert!(text.contains("Elm.Main.init"));
 }
 
 #[test]
@@ -1214,3 +809,4 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
+

@@ -1,4 +1,4 @@
-port module Main exposing (AppModel, Flags, Msg, Section, init, main, view)
+port module Main exposing (AppModel, Flags, Msg, init, main, view)
 
 {-| Phase 3's real entry point (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`),
 replacing Phase 0's toolchain-proof `Browser.sandbox` click counter.
@@ -66,29 +66,42 @@ click handler body -- the dashboard (`src/dashboard/server.rs`,
 explicitly out of scope for this rewrite) keeps that original
 button/script pair untouched.
 
+The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+retired all of the above multi-mount/`Section`/`flags.section` machinery:
+this is now a genuinely single-page `Browser.element`, one
+`Elm.Main.init()` call into one root `<div>` (`elm_mount.js`), rendering
+every section in document order from one `AppModel`. The four
+once-independent chart-gallery mounts (`MonthlyTrends`/`WeightedBreakdown`/
+`DeliveredCharts`/`LocVelocity`) and the once-stateless `Coefficients`
+mount aren't top-level concerns of this module anymore either -- each
+chart gallery is now a nested TEA child of whichever table section it
+always rendered directly underneath (`DeliveredSummaryTable.elm`/
+`WeightedBreakdownTable.elm`/`LocVelocityTable.elm`'s own `State`/`Msg`/
+`update`), and `Coefficients.view` is called directly by
+`WeightedBreakdownTable.view` using this model's own already-decoded
+`weights`. `flags.rows`/`weights`/`legends`/`notices`/`charts`/`theme`
+are unchanged -- every section still reads whichever of these shared
+flags it always needed, just off one `AppModel` instead of being handed
+them as `Elm.Main.init()` flags once per mount.
+
 -}
 
 import Browser
 import Churn
-import Coefficients
 import Decode
-import DeliveredCharts
 import DeliveredSummaryTable
-import Html exposing (Html, text)
+import Html exposing (Html)
 import Json.Decode
 import KpiStrip
 import Legend
-import LocVelocity
 import LocVelocityTable
 import Model exposing (EffortWeights, Model(..))
 import ModuleSummaryTable
-import MonthlyTrends
 import Notices
 import OpenPrsTable
 import ReportTable
 import ThemeToggle
 import Toc
-import WeightedBreakdown
 import WeightedBreakdownTable
 
 
@@ -109,85 +122,8 @@ main =
         }
 
 
-{-| Which chart gallery this particular `Elm.Main.init()` call is
-responsible for mounting -- see `sectionFromString`.
--}
-type Section
-    = MonthlyTrendsSection
-    | WeightedBreakdownSection
-    | DeliveredChartsSection
-    | LocVelocitySection
-    | ChurnSection
-    | WeightedBreakdownTableSection
-    | ReportTableSection
-    | OpenPrsTableSection
-    | CoefficientsSection
-    | DeliveredSummaryTableSection
-    | ModuleSummaryTableSection
-    | LocVelocityTableSection
-    | KpiStripSection
-    | ThemeToggleSection
-    | TocSection
-
-
-{-| Unrecognized/missing `section` strings fall back to
-`MonthlyTrendsSection` (Phase 3's original, single-section behavior) rather
-than failing `init` outright -- `flags.section` is plain JS-authored config
-(`elm_mount.js`), not user input, so a typo there is a bug to notice via a
-wrong-looking page, not a crash.
--}
-sectionFromString : String -> Section
-sectionFromString raw =
-    case raw of
-        "weighted_breakdown" ->
-            WeightedBreakdownSection
-
-        "delivered_charts" ->
-            DeliveredChartsSection
-
-        "loc_velocity" ->
-            LocVelocitySection
-
-        "churn" ->
-            ChurnSection
-
-        "weighted_breakdown_table" ->
-            WeightedBreakdownTableSection
-
-        "report_table" ->
-            ReportTableSection
-
-        "open_prs_table" ->
-            OpenPrsTableSection
-
-        "coefficients" ->
-            CoefficientsSection
-
-        "delivered_summary_table" ->
-            DeliveredSummaryTableSection
-
-        "module_summary_table" ->
-            ModuleSummaryTableSection
-
-        "loc_velocity_table" ->
-            LocVelocityTableSection
-
-        "kpi_strip" ->
-            KpiStripSection
-
-        "theme_toggle" ->
-            ThemeToggleSection
-
-        "toc" ->
-            TocSection
-
-        _ ->
-            MonthlyTrendsSection
-
-
 type alias Flags =
-    { section : String
-    , rows : String
+    { rows : String
     , weights : String
     , theme : String
     , legends : String
@@ -197,16 +133,11 @@ type alias Flags =
 
 
 type alias AppModel =
-    { section : Section
-    , report : Model
+    { report : Model
     , weights : Result Json.Decode.Error EffortWeights
     , legends : Result Json.Decode.Error Legend.Legends
     , notices : Result Json.Decode.Error Notices.Notices
     , charts : Bool
-    , trend : MonthlyTrends.State
-    , weightedBreakdown : WeightedBreakdown.State
-    , deliveredCharts : DeliveredCharts.State
-    , locVelocity : LocVelocity.State
     , churn : Churn.State
     , weightedBreakdownTable : WeightedBreakdownTable.State
     , reportTable : ReportTable.State
@@ -220,16 +151,11 @@ type alias AppModel =
 
 init : Flags -> ( AppModel, Cmd Msg )
 init flags =
-    ( { section = sectionFromString flags.section
-      , report = Decode.modelFromRowsJson flags.rows
+    ( { report = Decode.modelFromRowsJson flags.rows
       , weights = Decode.decodeWeights flags.weights
       , legends = Decode.decodeLegends flags.legends
       , notices = Decode.decodeNotices flags.notices
       , charts = flags.charts
-      , trend = MonthlyTrends.init
-      , weightedBreakdown = WeightedBreakdown.init
-      , deliveredCharts = DeliveredCharts.init
-      , locVelocity = LocVelocity.init
       , churn = Churn.init
       , weightedBreakdownTable = WeightedBreakdownTable.init
       , reportTable = ReportTable.init
@@ -244,11 +170,7 @@ init flags =
 
 
 type Msg
-    = TrendMsg MonthlyTrends.Msg
-    | WeightedBreakdownMsg WeightedBreakdown.Msg
-    | DeliveredChartsMsg DeliveredCharts.Msg
-    | LocVelocityMsg LocVelocity.Msg
-    | ChurnMsg Churn.Msg
+    = ChurnMsg Churn.Msg
     | WeightedBreakdownTableMsg WeightedBreakdownTable.Msg
     | ReportTableMsg ReportTable.Msg
     | OpenPrsTableMsg OpenPrsTable.Msg
@@ -261,18 +183,6 @@ type Msg
 update : Msg -> AppModel -> ( AppModel, Cmd Msg )
 update msg model =
     case msg of
-        TrendMsg trendMsg ->
-            ( { model | trend = MonthlyTrends.update trendMsg model.trend }, Cmd.none )
-
-        WeightedBreakdownMsg weightedMsg ->
-            ( { model | weightedBreakdown = WeightedBreakdown.update weightedMsg model.weightedBreakdown }, Cmd.none )
-
-        DeliveredChartsMsg deliveredMsg ->
-            ( { model | deliveredCharts = DeliveredCharts.update deliveredMsg model.deliveredCharts }, Cmd.none )
-
-        LocVelocityMsg locVelocityMsg ->
-            ( { model | locVelocity = LocVelocity.update locVelocityMsg model.locVelocity }, Cmd.none )
-
         ChurnMsg churnMsg ->
             let
                 ( nextChurn, cmd ) =
@@ -333,110 +243,62 @@ update msg model =
 
 {-| `Model.view`'s row-count text was Phase 2's placeholder for _any_
 visible content at all, back when no section had a real view yet -- now
-that every mount has one (`viewSection`), it only still earns its keep on
-`DecodeError` (so a malformed payload still lands somewhere visible instead
-of silently rendering nothing); a `Loaded` report renders only whichever
-chart gallery `flags.section` asked for, not that debug text as well.
+that every section has one (`viewApp`), it only still earns its keep on
+`DecodeError` (so a malformed payload still lands somewhere visible
+instead of silently rendering nothing); a `Loaded` report renders every
+section in document order instead.
 -}
 view : AppModel -> Html Msg
 view model =
     case model.report of
         Loaded rows ->
-            viewSection model rows
+            viewApp model rows
 
         DecodeError _ ->
             Model.view model.report
 
 
-viewSection : AppModel -> List Model.Row -> Html Msg
-viewSection model rows =
-    case model.section of
-        MonthlyTrendsSection ->
-            Html.map TrendMsg (MonthlyTrends.view model.trend rows)
+{-| The whole single-root document body, every section in the same order
+`render_html`'s own former static markup always placed them in (and
+`Toc.entries`' own list mirrors) -- Theme toggle and the KPI strip first
+(always present, no `<details>` of their own), then "Contents", then
+each migrated `<details>` section, each reading only the shared flags
+(`legends`/`notices`/`charts`/`weights`) it always needed. Every section
+already renders nothing (`Html.text ""`) on its own "nothing to show"
+gate, so there is no additional presence check to do here -- same as
+every `viewSection` branch this replaced never needed one either.
+-}
+viewApp : AppModel -> List Model.Row -> Html Msg
+viewApp model rows =
+    let
+        legendFor : (Legend.Legends -> List Legend.Column) -> List Legend.Column
+        legendFor pick =
+            model.legends |> Result.map pick |> Result.withDefault []
 
-        WeightedBreakdownSection ->
-            Html.map WeightedBreakdownMsg (WeightedBreakdown.view model.weightedBreakdown rows)
-
-        DeliveredChartsSection ->
-            Html.map DeliveredChartsMsg (DeliveredCharts.view model.deliveredCharts rows)
-
-        LocVelocitySection ->
-            Html.map LocVelocityMsg (LocVelocity.view model.locVelocity rows)
-
-        ChurnSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .churn |> Result.withDefault []
-            in
-            Html.map ChurnMsg (Churn.view model.churn legendColumns rows)
-
-        WeightedBreakdownTableSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .weightedBreakdown |> Result.withDefault []
-
-                orientationLines : List String
-                orientationLines =
-                    model.notices |> Result.map .weightedBreakdownOrientation |> Result.withDefault []
-            in
-            Html.map WeightedBreakdownTableMsg
-                (WeightedBreakdownTable.view model.weightedBreakdownTable legendColumns orientationLines model.charts rows)
-
-        ReportTableSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .reportAndOpenPrs |> Result.withDefault []
-
-                weightedLocNotices : List String
-                weightedLocNotices =
-                    model.notices |> Result.map .weightedLoc |> Result.withDefault []
-            in
-            Html.map ReportTableMsg (ReportTable.view model.reportTable legendColumns weightedLocNotices rows)
-
-        OpenPrsTableSection ->
-            Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)
-
-        CoefficientsSection ->
-            case model.weights of
-                Ok w ->
-                    Coefficients.view w
-
-                Err err ->
-                    text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)
-
-        DeliveredSummaryTableSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .delivered |> Result.withDefault []
-            in
-            Html.map DeliveredSummaryTableMsg
-                (DeliveredSummaryTable.view model.deliveredSummaryTable legendColumns model.charts rows)
-
-        ModuleSummaryTableSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .module_ |> Result.withDefault []
-            in
-            Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable legendColumns rows)
-
-        LocVelocityTableSection ->
-            let
-                legendColumns : List Legend.Column
-                legendColumns =
-                    model.legends |> Result.map .locVelocity |> Result.withDefault []
-            in
-            Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable legendColumns model.charts rows)
-
-        KpiStripSection ->
-            KpiStrip.view rows
-
-        ThemeToggleSection ->
-            Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
-
-        TocSection ->
-            Toc.view rows
+        noticesFor : (Notices.Notices -> List String) -> List String
+        noticesFor pick =
+            model.notices |> Result.map pick |> Result.withDefault []
+    in
+    Html.div []
+        [ Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
+        , KpiStrip.view rows
+        , Toc.view rows
+        , Html.map DeliveredSummaryTableMsg
+            (DeliveredSummaryTable.view model.deliveredSummaryTable (legendFor .delivered) model.charts rows)
+        , Html.map ModuleSummaryTableMsg
+            (ModuleSummaryTable.view model.moduleSummaryTable (legendFor .module_) rows)
+        , Html.map LocVelocityTableMsg
+            (LocVelocityTable.view model.locVelocityTable (legendFor .locVelocity) model.charts rows)
+        , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) rows)
+        , Html.map WeightedBreakdownTableMsg
+            (WeightedBreakdownTable.view model.weightedBreakdownTable
+                (legendFor .weightedBreakdown)
+                (noticesFor .weightedBreakdownOrientation)
+                model.weights
+                model.charts
+                rows
+            )
+        , Html.map ReportTableMsg
+            (ReportTable.view model.reportTable (legendFor .reportAndOpenPrs) (noticesFor .weightedLoc) rows)
+        , Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)
+        ]

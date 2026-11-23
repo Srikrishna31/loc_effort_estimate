@@ -39,41 +39,58 @@ own `Flags`) carry what the server-rendered wrapper used to know
 statically -- the legend's column data, the "How to read this table"
 orientation bullets (already `[1..]`-sliced server-side, see
 `Notices.elm`), and whether `--charts` was passed. The Coefficients
-reference (`#coefficients-root`) and the charts gallery
-(`#weighted-breakdown-chart-root`) are both still separate, independent
-`Elm.Main.init()` mounts -- this module only decides whether (and where)
-their mount `<div>`s are worth placing in the DOM, same "don't boot Elm
-for nothing"/"nested mount" convention `LocVelocityTable.elm`'s own
-`chartsMount` uses.
+reference and the charts gallery (`WeightedBreakdown.elm`) are both now
+rendered/managed directly by this module (`State.chart`, `view`'s own
+`weights` param) rather than separate `Elm.Main.init()` mounts -- the
+mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) folded
+them in, same "don't boot Elm for nothing" spirit the former separate
+mounts used to follow, just applied one level up: this module still
+decides whether (and where) they're worth placing in the DOM, it just
+does the placing itself now instead of leaving a `<div id="...-root">`
+for a second Elm program to find.
 
 -}
 
+import Coefficients
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
+import Json.Decode
 import Legend
-import Model exposing (Row, WeightedLocBreakdown)
+import Model exposing (EffortWeights, Row, WeightedLocBreakdown)
 import Notices
 import Table
+import WeightedBreakdown
 
 
+{-| The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+folded this section's own chart gallery (`WeightedBreakdown.elm`) into
+this module's own `State` as a nested TEA child -- see `chartsMount`'s
+own doc comment for why it can no longer be a separate, independent
+`Elm.Main.init()` instance. `Coefficients.elm` stays stateless (no `Msg`
+of its own to absorb, see `view`'s own call site) -- only its mount
+`<div>` placeholder is replaced by its actual rendered output now.
+-}
 type alias State =
-    { merged : Table.State, closed : Table.State }
+    { merged : Table.State, closed : Table.State, chart : WeightedBreakdown.State }
 
 
 init : State
 init =
-    { merged = Table.init, closed = Table.init }
+    { merged = Table.init, closed = Table.init, chart = WeightedBreakdown.init }
 
 
 type Msg
     = MergedMsg Table.Msg
     | ClosedMsg Table.Msg
+    | ChartMsg WeightedBreakdown.Msg
 
 
 {-| Same "`Table.update` itself returns a `Cmd`" plumbing as `Churn.update`
 -- each sub-table's filter-panel `Browser.Dom.getElement` round-trip must
-flow back out through its own `Cmd.map`.
+flow back out through its own `Cmd.map`. `WeightedBreakdown.update` is
+plain (no `Cmd` of its own, just hover-state tracking), so that branch
+needs no `Cmd.map`.
 -}
 update : Msg -> State -> ( State, Cmd Msg )
 update msg state =
@@ -91,6 +108,9 @@ update msg state =
                     Table.update tableMsg state.closed
             in
             ( { state | closed = next }, Cmd.map ClosedMsg cmd )
+
+        ChartMsg chartMsg ->
+            ( { state | chart = WeightedBreakdown.update chartMsg state.chart }, Cmd.none )
 
 
 breakdownOf : Row -> Maybe WeightedLocBreakdown
@@ -311,10 +331,16 @@ configFor tableId =
 {-| Mirrors `render_weighted_loc_breakdown_html`'s overall early return
 (neither state has a scored row at all), now guarding the whole
 `<details>` disclosure: renders nothing at all, not an empty `<details>`
-shell with a heading/orientation/legend but no tables.
+shell with a heading/orientation/legend but no tables. `weights` is
+`Main.elm`'s already-decoded `Result Json.Decode.Error EffortWeights`
+(`AppModel.weights`) -- `Coefficients.view` used to be its own,
+independent `Elm.Main.init()` mount (`#coefficients-root`) that decoded
+these flags itself; the mount-collapsing phase folds that decode-once,
+render-everywhere value straight into this call instead, same as every
+other now-single-root section reads shared flags straight off `model`.
 -}
-view : State -> List Legend.Column -> List String -> Bool -> List Row -> Html Msg
-view state legendColumns orientationLines chartsEnabled rows =
+view : State -> List Legend.Column -> List String -> Result Json.Decode.Error EffortWeights -> Bool -> List Row -> Html Msg
+view state legendColumns orientationLines weights chartsEnabled rows =
     let
         merged : List Row
         merged =
@@ -343,8 +369,13 @@ view state legendColumns orientationLines chartsEnabled rows =
             , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
             , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
             , Legend.view legendColumns
-            , Html.div [ HA.id "coefficients-root" ] []
-            , chartsMount chartsEnabled merged
+            , case weights of
+                Ok w ->
+                    Coefficients.view w
+
+                Err err ->
+                    Html.text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)
+            , chartsMount state chartsEnabled merged
             ]
 
 
@@ -352,14 +383,14 @@ view state legendColumns orientationLines chartsEnabled rows =
 `if charts && !merged_rows.is_empty()` gate -- merged PRs only, same
 "delivered effort" convention as every other chart in this report (see
 `render_weighted_loc_breakdown_charts_html`'s own doc comment). The
-mount itself is a separate, independent `Elm.Main.init()` instance
-(`WeightedBreakdown.elm`, `elm_mount.js`'s own second mounting pass --
-this nested `<div>` doesn't exist in the DOM until this module's own
-`view` runs, same reason `LocVelocityTable.elm`'s own `chartsMount` does
-it this way), not rendered by this module.
+chart is now a nested TEA child (`state.chart`, `ChartMsg`) rather than
+a separate `Elm.Main.init()` instance -- the mount-collapsing phase
+retired `elm_mount.js`'s former second mounting pass entirely, so this
+module's own `view`/`update` render and react to it directly instead,
+same as the two tables above.
 -}
-chartsMount : Bool -> List Row -> Html msg
-chartsMount chartsEnabled merged =
+chartsMount : State -> Bool -> List Row -> Html Msg
+chartsMount state chartsEnabled merged =
     if not chartsEnabled || List.isEmpty merged then
         Html.text ""
 
@@ -367,7 +398,7 @@ chartsMount chartsEnabled merged =
         Html.div []
             [ Html.h3 [] [ Html.text "Charts" ]
             , Html.div [ HA.class "charts" ]
-                [ Html.div [ HA.id "weighted-breakdown-chart-root" ] [] ]
+                [ Html.map ChartMsg (WeightedBreakdown.view state.chart merged) ]
             ]
 
 

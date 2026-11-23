@@ -1,42 +1,44 @@
 module MainTest exposing (suite)
 
-{-| Phase 3 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): replaces the Phase 0
-toolchain-proof smoke test now that `Main.elm` has real behavior --
-`init`'s `DecodeError`/`Loaded` branching on `flags.rows`, and `view`'s own
-branching on top of that (`Model.view`'s `DecodeError` fallback vs. a
-`Loaded` report's mounted chart gallery, told apart here via
-`Test.Html.Query`'s `tag "svg"` -- `Model.view` never renders one, both
-`MonthlyTrends.view` and `WeightedBreakdown.view` always do once they have
-data).
+{-| `Main.elm` is now a single-mount entry point: one `Elm.Main.init()`
+call decodes `flags.rows`/`weights`/`legends`/`notices`/`charts`/`theme`
+once in `init` and `viewApp` renders every migrated section in document
+order from that one `AppModel` -- there is no more `flags.section`
+dispatch to a particular gallery, so this suite no longer needs to pin
+that down.
 
-Phase 4 added `flags.section`, so this suite now also pins down the
-multi-mount selection logic itself: a `monthly_trends` mount renders no
-chart at all when given only weighted-breakdown data (and vice versa for a
-`weighted_breakdown` mount given only monthly-trend data, for a
-`delivered_charts` mount given only monthly-trend data, and for a
-`loc_velocity` mount given only monthly-trend data) -- proving
-`viewSection` actually dispatches on `section` rather than happening to
-render _something_ regardless of which gallery was asked for.
+What's covered here instead:
 
-`update`/`TrendMsg`/`WeightedBreakdownMsg` plumbing itself is a one-line
-pass-through to each section's own `update`, with nothing `Main`-specific to
-assert beyond what compiling it already proves, so it isn't separately
-tested here.
-
-Phase A of the entire-HTML-rewrite's post-stage-1 work added a ninth,
-stateless mount, `coefficients` (`Coefficients.elm`) -- told apart here via
-`tag "table"` instead of `tag "svg"`, and exercised against malformed
-`flags.weights` the same way the very first two tests above exercise
-malformed `flags.rows`.
+  - `init`'s own `DecodeError`/`Loaded` branching on `flags.rows`
+    (`Decode.modelFromRowsJson`), same as before the mount-collapsing
+    rewrite.
+  - `view`'s `DecodeError` fallback (`Model.view`'s row-count/error text,
+    no section content at all).
+  - A `Loaded` report with one representative row per migrated section
+    (Delivered/Module/LOC Velocity/Churn/Weighted Breakdown/Report/
+    Open PRs) renders every section's own distinguishing heading, in
+    `viewApp`'s own document order, after the Theme toggle/KPI strip/
+    Contents nav that always come first.
+  - Each chart-bearing section's chart gallery mounts its own `<svg>`
+    inside that section's own `<details>` when `flags.charts` is `True`,
+    and none of them do when it's `False` -- not the charts' own pixel/
+    tooltip details, which stay in `DeliveredChartsTest.elm`/
+    `LocVelocityTest.elm`/`MonthlyTrendsTest.elm`.
+  - A malformed `flags.weights` still yields a `Loaded` report (weights
+    decode failure is independent of the rows decode), and
+    `WeightedBreakdownTable.view`'s own `Coefficients.view`/`Err` branch
+    degrades to a "Failed to load coefficients" message in place of the
+    Coefficients tables, rather than omitting the whole section or
+    crashing.
 
 -}
 
 import Expect
-import Main exposing (init, view)
+import Main exposing (Flags, Msg, init, view)
 import Model exposing (Model(..))
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
-import Test.Html.Selector exposing (class, tag, text)
+import Test.Html.Selector exposing (class, id, tag, text)
 
 
 monthlyTrendRowJson : String
@@ -73,12 +75,8 @@ monthlyTrendRowJson =
 
 {-| A merged `Pr` row carrying a full `weighted_loc.breakdown` -- every
 `WeightedLocBreakdown` field must be present (`weightedLocBreakdownDecoder`
-has no per-field fallback), so every `raw_grid`-flattened field below is
-just `0` (unused by `WeightedBreakdown.elm`, which never reads
-`rawScoringGrid`); the rollup/novelty/artifact/moved-copied-lines fields
-carry distinct nonzero values so a decode-shape mistake (wrong field
-mapped to wrong chart) would show up as a wrong total, not just a missing
-one.
+has no per-field fallback). This is the one row `WeightedBreakdownTable`'s
+"Merged PRs" table reads (`pr_state: "merged"`).
 -}
 mergedBreakdownRowJson : String
 mergedBreakdownRowJson =
@@ -169,12 +167,10 @@ mergedBreakdownRowJson =
     """
 
 
-{-| One `RowType.Total` row carrying `summary`/`counts.breakdown`, the
-shape `DeliveredCharts.elm`'s `toEntry` reads (mirrors
-`shared::delivered_summary_rows`'s own per-user aggregation source) --
-`user` is non-empty so `userEntries` keeps it (unlike a synthetic "GRAND
-TOTAL", which never exists as a real row to begin with, this is a row
-`toEntry` must accept).
+{-| One `RowType.Total` row carrying `summary`/`counts.breakdown` --
+`DeliveredSummaryTable`'s table and chart gallery, and `KpiStrip`'s own
+grand-total recompute, all read this shape. `user` is non-empty so
+`DeliveredCharts.userEntries` keeps it.
 -}
 totalRowJson : String
 totalRowJson =
@@ -217,10 +213,8 @@ totalRowJson =
 
 
 {-| A `RowType.Module` row with real activity (`no_activity: false`) --
-the `module_summary_table` mount's analogue to `totalRowJson` above. Every
-existing row fixture in this file leaves `"module": null`; this is the
-first one that populates it, giving `ModuleSummaryTable.moduleRows`'s
-`GT.Module` filter something real to match.
+`ModuleSummaryTable.moduleRows`'s `GT.Module` filter needs this to have
+anything to show.
 -}
 moduleRowJson : String
 moduleRowJson =
@@ -262,9 +256,11 @@ moduleRowJson =
 
 
 {-| Two `RowType.LocVelocity` rows, same user, two distinct buckets --
-`LocVelocity.view`'s own "needs at least two buckets" gate (mirrors
-`render_velocity_charts_html`'s early return) requires at least this
-much to render anything.
+`LocVelocityTable.view`'s own "needs at least two buckets, and at least
+one user" chart gate (mirrors `render_velocity_charts_html`'s early
+return) requires at least this much to render its chart gallery. Not
+wrapped in `[` `]` itself, so a caller can splice it in alongside other
+row fixtures with a single `String.join ","`.
 -}
 locVelocityRowsJson : String
 locVelocityRowsJson =
@@ -324,10 +320,9 @@ locVelocityRowsJson =
     """
 
 
-{-| One `RowType.ChurnFile` row -- the shape `Churn.elm`'s `view` reads
-(`churnRows`'s own `row_type == ChurnFile` filter), with a non-null `churn`
-and `file` so `Table.view`'s "File"/"Churn %" cells both have something
-real to render.
+{-| One `RowType.ChurnFile` row -- the shape `Churn.view`'s own
+`row_type == ChurnFile` filter reads, with a non-null `churn` and `file`
+so `Table.view`'s "File"/"Churn %" cells both have something real.
 -}
 churnFileRowJson : String
 churnFileRowJson =
@@ -361,10 +356,9 @@ churnFileRowJson =
     """
 
 
-{-| One `RowType.OpenPr` row -- the shape `OpenPrsTable.elm`'s `isOpenRowType`
-filter accepts (and `ReportTable.elm`'s `isReportRowType` rejects), so it
-tells the two sections' dispatch apart the same way `churnFileRowJson`
-does for `Churn.elm` vs. every other mount.
+{-| One `RowType.OpenPr` row -- the shape `OpenPrsTable.isOpenRowType`
+accepts (and `ReportTable.isReportRowType` rejects), so it exercises the
+"Open/WIP PRs" section without also landing in "Detailed LOC Report".
 -}
 openPrRowJson : String
 openPrRowJson =
@@ -400,7 +394,7 @@ openPrRowJson =
 
 {-| A complete `EffortWeights` payload -- every field the generated
 `effortWeightsDecoder` requires must be present (same "no per-field
-fallback" caveat `mergedBreakdownRowJson`'s own doc comment notes for
+fallback" caveat as `mergedBreakdownRowJson`'s own doc comment notes for
 `weightedLocBreakdownDecoder`).
 -}
 effortWeightsJson : String
@@ -465,539 +459,193 @@ effortWeightsJson =
     """
 
 
+{-| Every migrated section's own row, one each, spliced into a single
+`flags.rows` array -- enough for `viewApp` to render all seven
+`<details>` sections (plus the Theme toggle/KPI strip/Contents nav that
+always come first) in one `Loaded` report.
+-}
+allRowsJson : String
+allRowsJson =
+    "["
+        ++ String.join ","
+            [ totalRowJson
+            , moduleRowJson
+            , locVelocityRowsJson
+            , churnFileRowJson
+            , mergedBreakdownRowJson
+            , monthlyTrendRowJson
+            , openPrRowJson
+            ]
+        ++ "]"
+
+
+{-| `Main.Flags` with the "always valid, never exercised by this suite"
+fields pinned to the same placeholders `Decode.decodeLegends`/
+`decodeNotices` already degrade gracefully on (`Result.withDefault []`
+in `viewApp`'s own `legendFor`/`noticesFor`), so every test only has to
+vary `rows`/`weights`/`charts`.
+-}
+flagsWith : { rows : String, weights : String, charts : Bool } -> Flags
+flagsWith config =
+    { rows = config.rows
+    , weights = config.weights
+    , theme = "light"
+    , legends = "{}"
+    , notices = "{}"
+    , charts = config.charts
+    }
+
+
+{-| The `N`th `<details>` section in `viewApp`'s own document order:
+Delivered Summary, Module Summary, LOC Velocity by User, High-Churn
+Files, Weighted Change Breakdown, Detailed LOC Report, Open/WIP PRs.
+-}
+detailsAt : Int -> Query.Single msg -> Query.Single msg
+detailsAt n rendered =
+    rendered |> Query.findAll [ tag "details" ] |> Query.index n
+
+
 suite : Test
 suite =
     describe "Main"
-        [ test "init on malformed flags yields a DecodeError report" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                case model.report of
-                    DecodeError _ ->
-                        Expect.pass
+        [ describe "init"
+            [ test "malformed flags.rows yields a DecodeError report" <|
+                \_ ->
+                    let
+                        ( model, _ ) =
+                            init (flagsWith { rows = "{ not valid Row JSON }", weights = "{}", charts = False })
+                    in
+                    case model.report of
+                        DecodeError _ ->
+                            Expect.pass
 
-                    Loaded _ ->
-                        Expect.fail "expected DecodeError from malformed flags"
-        , test "init on valid flags yields Loaded with the right row count" <|
+                        Loaded _ ->
+                            Expect.fail "expected DecodeError from malformed flags.rows"
+            , test "valid flags.rows yields Loaded with the right row count" <|
+                \_ ->
+                    let
+                        ( model, _ ) =
+                            init (flagsWith { rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", charts = False })
+                    in
+                    case model.report of
+                        Loaded rows ->
+                            Expect.equal 1 (List.length rows)
+
+                        DecodeError message ->
+                            Expect.fail ("expected Loaded, got DecodeError " ++ message)
+            ]
+        , test "view on a DecodeError report renders the fallback message and no section" <|
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
+                        init (flagsWith { rows = "{ not valid Row JSON }", weights = "{}", charts = True })
+
+                    rendered : Query.Single Msg
+                    rendered =
+                        Query.fromHtml (view model)
+                in
+                Expect.all
+                    [ \_ -> rendered |> Query.has [ text "Failed to load report data:" ]
+                    , \_ -> rendered |> Query.hasNot [ tag "details" ]
+                    , \_ -> rendered |> Query.hasNot [ id "theme-toggle" ]
+                    ]
+                    ()
+        , test "view on a Loaded report renders every section's heading in document order" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init (flagsWith { rows = allRowsJson, weights = effortWeightsJson, charts = False })
+
+                    rendered : Query.Single Msg
+                    rendered =
+                        Query.fromHtml (view model)
+
+                    topLevel : Query.Multiple Msg
+                    topLevel =
+                        Query.children [] rendered
+
+                    headings : Query.Multiple Msg
+                    headings =
+                        Query.findAll [ tag "h2" ] rendered
+                in
+                Expect.all
+                    [ \_ -> topLevel |> Query.index 0 |> Query.has [ tag "button", id "theme-toggle" ]
+                    , \_ -> topLevel |> Query.index 1 |> Query.has [ class "kpi-strip" ]
+                    , \_ -> topLevel |> Query.index 2 |> Query.has [ id "contents" ]
+                    , \_ -> headings |> Query.index 0 |> Query.has [ text "Delivered (Merged) Summary" ]
+                    , \_ -> headings |> Query.index 1 |> Query.has [ text "Module Summary" ]
+                    , \_ -> headings |> Query.index 2 |> Query.has [ text "LOC Velocity by User" ]
+                    , \_ -> headings |> Query.index 3 |> Query.has [ text "High-Churn Files (1 files)" ]
+                    , \_ -> headings |> Query.index 4 |> Query.has [ text "Weighted Change Breakdown (1 PRs)" ]
+                    , \_ -> headings |> Query.index 5 |> Query.has [ text "Detailed LOC Report" ]
+                    , \_ -> headings |> Query.index 6 |> Query.has [ text "Open/WIP PRs" ]
+                    ]
+                    ()
+        , test "view on a Loaded report renders no chart <svg> anywhere when flags.charts is False" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init (flagsWith { rows = allRowsJson, weights = effortWeightsJson, charts = False })
+                in
+                view model |> Query.fromHtml |> Query.hasNot [ tag "svg" ]
+        , describe "view on a Loaded report with flags.charts = True"
+            (let
+                rendered : () -> Query.Single Msg
+                rendered () =
+                    let
+                        ( model, _ ) =
+                            init (flagsWith { rows = allRowsJson, weights = effortWeightsJson, charts = True })
+                    in
+                    Query.fromHtml (view model)
+             in
+             [ test "Delivered Summary's own details mounts its chart gallery" <|
+                \_ -> rendered () |> detailsAt 0 |> Query.has [ tag "svg" ]
+             , test "Module Summary has no chart gallery of its own" <|
+                \_ -> rendered () |> detailsAt 1 |> Query.hasNot [ tag "svg" ]
+             , test "LOC Velocity by User's own details mounts its chart gallery" <|
+                \_ -> rendered () |> detailsAt 2 |> Query.has [ tag "svg" ]
+             , test "High-Churn Files has no chart gallery of its own" <|
+                \_ -> rendered () |> detailsAt 3 |> Query.hasNot [ tag "svg" ]
+             , test "Weighted Change Breakdown's own details mounts its chart gallery and Coefficients" <|
+                \_ ->
+                    Expect.all
+                        [ \details -> details |> Query.has [ tag "svg" ]
+                        , \details -> details |> Query.has [ text "Coefficients (Weighted Change Score)" ]
+                        ]
+                        (rendered () |> detailsAt 4)
+             , test "Detailed LOC Report has no chart gallery of its own" <|
+                \_ -> rendered () |> detailsAt 5 |> Query.hasNot [ tag "svg" ]
+             , test "Open/WIP PRs has no chart gallery of its own" <|
+                \_ -> rendered () |> detailsAt 6 |> Query.hasNot [ tag "svg" ]
+             ]
+            )
+        , test "malformed flags.weights still yields a Loaded report" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init (flagsWith { rows = allRowsJson, weights = "{}", charts = True })
                 in
                 case model.report of
                     Loaded rows ->
-                        Expect.equal 1 (List.length rows)
+                        Expect.equal 8 (List.length rows)
 
                     DecodeError message ->
                         Expect.fail ("expected Loaded, got DecodeError " ++ message)
-        , test "view on DecodeError renders no SVG chart" <|
+        , test "malformed flags.weights degrades Weighted Change Breakdown's Coefficients sub-view instead of omitting or crashing the section" <|
             \_ ->
                 let
                     ( model, _ ) =
-                        init { section = "monthly_trends", rows = "{ not valid Row JSON }", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
+                        init (flagsWith { rows = allRowsJson, weights = "{}", charts = True })
+
+                    weightedBreakdown : Query.Single Msg
+                    weightedBreakdown =
+                        Query.fromHtml (view model) |> detailsAt 4
                 in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "svg" ]
-        , test "a monthly_trends mount with monthly-trend data renders MonthlyTrends.view's SVG chart" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "svg" ]
-        , test "a monthly_trends mount with only weighted-breakdown data renders no chart" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "monthly_trends", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "svg" ]
-        , test "a weighted_breakdown mount with merged-breakdown data renders WeightedBreakdown.view's SVG charts" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "svg" ]
-        , test "a weighted_breakdown mount with only monthly-trend data renders no chart" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "svg" ]
-        , test "a delivered_charts mount with a total row renders DeliveredCharts.view's SVG charts" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "svg" ]
-        , test "a delivered_charts mount with only monthly-trend data renders no chart" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_charts", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "svg" ]
-        , test "a loc_velocity mount with two-bucket loc-velocity data renders LocVelocity.view's SVG charts" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "svg" ]
-        , test "a loc_velocity mount with only monthly-trend data renders no chart" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "svg" ]
-        , test "a churn mount with churn-file data renders Churn.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a churn mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a churn mount wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "churn", rows = "[" ++ churnFileRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a churn mount with legend data renders Legend.view's legend table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "churn"
-                            , rows = "[" ++ churnFileRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = """{ "delivered": [], "module": [], "loc_velocity": [], "churn": [ [ "Churn %", "Lines changed as a percentage of pre-PR size" ] ], "weighted_breakdown": [], "report_and_open_prs": [] }"""
-                            , notices = "{}"
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "Lines changed as a percentage of pre-PR size" ]
-        , test "a weighted_breakdown_table mount with merged-breakdown data renders WeightedBreakdownTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a weighted_breakdown_table mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a weighted_breakdown_table mount wraps its content in a <details> disclosure with the coefficients-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Expect.all
-                        [ Query.has [ tag "details" ]
-                        , Query.has [ Test.Html.Selector.id "coefficients-root" ]
-                        ]
-        , test "a weighted_breakdown_table mount with orientation notices renders Notices.bulletSection's heading" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "weighted_breakdown_table"
-                            , rows = "[" ++ mergedBreakdownRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = "{}"
-                            , notices = """{ "weighted_loc": [], "weighted_breakdown_orientation": [ "Scores reflect weighted effort, not raw line counts." ] }"""
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "Scores reflect weighted effort, not raw line counts." ]
-        , test "a weighted_breakdown_table mount with charts disabled renders no weighted-breakdown-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ Test.Html.Selector.id "weighted-breakdown-chart-root" ]
-        , test "a weighted_breakdown_table mount with charts enabled and merged rows renders the weighted-breakdown-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "weighted_breakdown_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = True }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ Test.Html.Selector.id "weighted-breakdown-chart-root" ]
-        , test "a report_table mount with pr data renders ReportTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a report_table mount wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "report_table", rows = "[" ++ mergedBreakdownRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a report_table mount with legend data renders Legend.view's legend table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "report_table"
-                            , rows = "[" ++ mergedBreakdownRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = """{ "delivered": [], "module": [], "loc_velocity": [], "churn": [], "weighted_breakdown": [], "report_and_open_prs": [ [ "PR #", "The pull request number" ] ] }"""
-                            , notices = "{}"
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "The pull request number" ]
-        , test "a report_table mount with weighted-loc rows renders Notices.paragraphs' weighted_loc disclaimer" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "report_table"
-                            , rows = "[" ++ mergedBreakdownRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = "{}"
-                            , notices = """{ "weighted_loc": [ "Weighted LOC is an estimate, not a precise measure." ], "weighted_breakdown_orientation": [] }"""
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "Weighted LOC is an estimate, not a precise measure." ]
-        , test "an open_prs_table mount with open-pr data renders OpenPrsTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "an open_prs_table mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "an open_prs_table mount with open-pr data wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "open_prs_table", rows = "[" ++ openPrRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a delivered_summary_table mount with a total row renders DeliveredSummaryTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a delivered_summary_table mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a delivered_summary_table mount wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a delivered_summary_table mount with legend data renders Legend.view's legend table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "delivered_summary_table"
-                            , rows = "[" ++ totalRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = """{ "delivered": [ [ "User", "The PR author" ] ], "module": [], "loc_velocity": [], "churn": [], "weighted_breakdown": [], "report_and_open_prs": [] }"""
-                            , notices = "{}", charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "The PR author" ]
-        , test "a delivered_summary_table mount with charts disabled renders no chart mount divs" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ Test.Html.Selector.id "delivered-charts-chart-root" ]
-        , test "a delivered_summary_table mount with charts enabled and a total row renders the delivered-charts-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = True }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ Test.Html.Selector.id "delivered-charts-chart-root" ]
-        , test "a delivered_summary_table mount with charts enabled and monthly-trend data renders the monthly-trends-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = True }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ Test.Html.Selector.id "monthly-trends-chart-root" ]
-        , test "a delivered_summary_table mount with charts enabled but no chartable data renders no Charts heading" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "delivered_summary_table", rows = "[]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = True }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "h3", text "Charts" ]
-        , test "a module_summary_table mount with a module row renders ModuleSummaryTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "module_summary_table", rows = "[" ++ moduleRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a module_summary_table mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "module_summary_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a module_summary_table mount wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "module_summary_table", rows = "[" ++ moduleRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a module_summary_table mount with legend data renders Legend.view's legend table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "module_summary_table"
-                            , rows = "[" ++ moduleRowJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = """{ "delivered": [], "module": [ [ "Module", "The configured module name" ] ], "loc_velocity": [], "churn": [], "weighted_breakdown": [], "report_and_open_prs": [] }"""
-                            , notices = "{}"
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "The configured module name" ]
-        , test "a loc_velocity_table mount with two-bucket loc-velocity data renders LocVelocityTable.view's table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a loc_velocity_table mount with only monthly-trend data renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a loc_velocity_table mount with two-bucket loc-velocity data wraps its content in a <details> disclosure" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "details" ]
-        , test "a loc_velocity_table mount with legend data renders Legend.view's legend table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init
-                            { section = "loc_velocity_table"
-                            , rows = "[" ++ locVelocityRowsJson ++ "]"
-                            , weights = "{}"
-                            , theme = "light"
-                            , legends = """{ "delivered": [], "module": [], "loc_velocity": [ [ "Bucket", "The time window this row's lines were added in" ] ], "churn": [], "weighted_breakdown": [], "report_and_open_prs": [] }"""
-                            , notices = "{}"
-                            , charts = False
-                            }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ text "The time window this row's lines were added in" ]
-        , test "a loc_velocity_table mount with charts disabled renders no loc-velocity-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ Test.Html.Selector.id "loc-velocity-chart-root" ]
-        , test "a loc_velocity_table mount with charts enabled and two-bucket data renders the loc-velocity-chart-root mount div" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "loc_velocity_table", rows = "[" ++ locVelocityRowsJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = True }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ Test.Html.Selector.id "loc-velocity-chart-root" ]
-        , test "a coefficients mount with valid weights renders Coefficients.view's tables" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "coefficients", rows = "[]", weights = effortWeightsJson, theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "table" ]
-        , test "a coefficients mount with malformed weights renders no table" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "coefficients", rows = "[]", weights = "{ not valid EffortWeights JSON }", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ tag "table" ]
-        , test "a kpi_strip mount with a total row renders KpiStrip.view's card strip" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "kpi_strip", rows = "[" ++ totalRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ class "kpi-strip" ]
-        , test "a kpi_strip mount with only monthly-trend data renders no card strip" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "kpi_strip", rows = "[" ++ monthlyTrendRowJson ++ "]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.hasNot [ class "kpi-strip" ]
-        , test "a theme_toggle mount starting from theme \"light\" renders ThemeToggle.view's button showing Dark mode" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "theme_toggle", rows = "[]", weights = "{}", theme = "light", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "button", text "\u{1F319} Dark mode" ]
-        , test "a theme_toggle mount starting from theme \"dark\" renders ThemeToggle.view's button showing Light mode" <|
-            \_ ->
-                let
-                    ( model, _ ) =
-                        init { section = "theme_toggle", rows = "[]", weights = "{}", theme = "dark", legends = "{}", notices = "{}", charts = False }
-                in
-                view model
-                    |> Query.fromHtml
-                    |> Query.has [ tag "button", text "\u{2600} Light mode" ]
+                Expect.all
+                    [ \_ -> weightedBreakdown |> Query.has [ text "Weighted Change Breakdown (1 PRs)" ]
+                    , \_ -> weightedBreakdown |> Query.has [ text "Merged PRs (1)" ]
+                    , \_ -> weightedBreakdown |> Query.has [ text "Failed to load coefficients:" ]
+                    , \_ -> weightedBreakdown |> Query.hasNot [ text "Coefficients (Weighted Change Score)" ]
+                    ]
+                    ()
         ]

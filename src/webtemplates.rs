@@ -82,26 +82,18 @@ pub(crate) struct TableControlsScript;
 #[template(path = "shared/app.js", escape = "none")]
 pub(crate) struct ElmAppScript;
 
-/// Boots one independent `Elm.Main.init()` call per known mount point
-/// still present in the page -- Phase 4's multi-mount design
-/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the Monthly Trends chart's
-/// `#monthly-trends-chart-root`/`#monthly-trends-chart-data` pair, and the
-/// Weighted Change Breakdown gallery's own
-/// `#weighted-breakdown-chart-root`/`#weighted-breakdown-chart-data` pair
-/// (see `emit::html::render_elm_monthly_trends_mount`/
-/// `render_weighted_loc_breakdown_charts_html`). Phase 5 added a fifth,
-/// non-chart mount the same way: the High-Churn Files table's
-/// `#churn-table-root`/`#churn-table-data` pair (see
-/// `render_elm_churn_mount`) -- a mount doesn't have to be a chart
-/// gallery for this script to boot it. Each mount's `<script
-/// type="application/json">` holds the same flat `Row` array `--format
-/// json` emits; `flags.section` (not the JSON payload shape) is what tells
-/// that particular `Elm.Main` instance which section to render (`Main.elm`'s
-/// own `sectionFromString`). A mount whose root or data element is absent
-/// (charts disabled, or that section had no data to show) is silently
-/// skipped rather than throwing, same as a missing `Elm.Main` itself --
-/// this script always runs, regardless of which sections `ElmAppScript`
-/// actually had anything to mount for.
+/// Boots the single `Elm.Main.init()` call into `#app-root`
+/// (`emit::html::render_elm_app_mount`), passing it the one shared
+/// `#page-data` JSON payload (`rows`/`weights`/`legends`/`notices`/
+/// `charts`) plus the theme already applied to `<html data-theme>`. The
+/// mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) retired
+/// this script's former per-mount loop (one independent `Elm.Main.init()`
+/// call per known mount point, `flags.section` telling each instance
+/// which section to render via `Main.elm`'s own `sectionFromString`) --
+/// `Main.elm`'s `AppModel`/`viewApp` now render every section into this
+/// one root instead. This script still no-ops silently (rather than
+/// throwing) when `#app-root`/`#page-data` is absent or `Elm.Main` itself
+/// is missing.
 #[derive(Template)]
 #[template(path = "shared/elm_mount.js", escape = "none")]
 pub(crate) struct ElmMountScript;
@@ -238,20 +230,17 @@ mod tests {
 
     #[test]
     fn elm_mount_script_renders() {
-        // Stage 1 of the entire-HTML rewrite (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
-        // consolidated the eight mounts' once-separate JSON payloads into
-        // one shared `#page-data` tag (`render_elm_page_data_script`):
-        // every mount now reads that one tag instead of its own
-        // `-chart-data`/`-table-data` sibling.
+        // The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+        // replaced the once-separate per-section mounts (and their own
+        // `-chart-data`/`-table-data` JSON payload tags) with a single
+        // `#app-root` mount reading the one shared `#page-data` tag
+        // (`render_elm_page_data_script`) and a single `Elm.Main.init()`
+        // call -- there is no per-section mount id left for this script
+        // to look up at all.
         let js = ElmMountScript::render_static();
         assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("app-root"));
         assert!(js.contains("page-data"));
-        assert!(js.contains("monthly-trends-chart-root"));
-        assert!(js.contains("weighted-breakdown-chart-root"));
-        assert!(js.contains("churn-table-root"));
-        assert!(js.contains("monthly_trends"));
-        assert!(js.contains("weighted_breakdown"));
-        assert!(js.contains("churn"));
         assert!(js.contains("Elm.Main.init"));
         assert!(js.trim_end().ends_with("</script>"));
     }

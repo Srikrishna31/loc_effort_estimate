@@ -38,6 +38,7 @@ them as literal markup.
 
 -}
 
+import DeliveredCharts
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
@@ -47,22 +48,42 @@ import MonthlyTrends
 import Table
 
 
+{-| The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+folded this gallery's two chart mounts (`MonthlyTrends.elm`/
+`DeliveredCharts.elm`) into this module's own `State` as nested TEA
+children, now that there is only one `Elm.Main.init()` call for the
+whole document (`Main.elm`) instead of one per mount -- see `chartsSection`'s
+own doc comment for why they can no longer be separate, independent
+`Elm.Main.init()` instances the way `elm_mount.js`'s former second
+mounting pass treated them.
+-}
 type alias State =
-    Table.State
+    { table : Table.State
+    , trend : MonthlyTrends.State
+    , deliveredCharts : DeliveredCharts.State
+    }
 
 
 type Msg
     = TableMsg Table.Msg
+    | TrendMsg MonthlyTrends.Msg
+    | DeliveredChartsMsg DeliveredCharts.Msg
 
 
 init : State
 init =
-    Table.init
+    { table = Table.init
+    , trend = MonthlyTrends.init
+    , deliveredCharts = DeliveredCharts.init
+    }
 
 
 {-| Same "`Table.update` itself returns a `Cmd`" plumbing as
 `Churn.update`/`WeightedBreakdownTable.update` -- the filter panel's
 `Browser.Dom.getElement` round-trip must flow back out through `Cmd.map`.
+`MonthlyTrends.update`/`DeliveredCharts.update` are both plain (no `Cmd`
+of their own, just hover-state tracking), so those two branches need no
+`Cmd.map`.
 -}
 update : Msg -> State -> ( State, Cmd Msg )
 update msg state =
@@ -70,9 +91,15 @@ update msg state =
         TableMsg tableMsg ->
             let
                 ( next, cmd ) =
-                    Table.update tableMsg state
+                    Table.update tableMsg state.table
             in
-            ( next, Cmd.map TableMsg cmd )
+            ( { state | table = next }, Cmd.map TableMsg cmd )
+
+        TrendMsg trendMsg ->
+            ( { state | trend = MonthlyTrends.update trendMsg state.trend }, Cmd.none )
+
+        DeliveredChartsMsg chartsMsg ->
+            ( { state | deliveredCharts = DeliveredCharts.update chartsMsg state.deliveredCharts }, Cmd.none )
 
 
 {-| Mirrors `delivered_summary_rows`'s own source filter
@@ -255,7 +282,7 @@ view state legendColumns chartsEnabled rows =
         , Html.a [ HA.id "delivered-summary" ] []
         , tableSection state rows
         , Legend.view legendColumns
-        , chartsSection chartsEnabled rows
+        , chartsSection state chartsEnabled rows
         ]
 
 
@@ -288,7 +315,7 @@ tableSection state rows =
             Html.text ""
 
         nonEmpty ->
-            Html.map TableMsg (Table.view config state nonEmpty)
+            Html.map TableMsg (Table.view config state.table nonEmpty)
 
 
 {-| Direct port of `render_delivered_charts_html`'s own gate: nothing at
@@ -298,18 +325,17 @@ has anything to draw -- same "each half renders independently of the
 other being present" rule that Rust function's own doc comment states,
 just re-derived here from the same raw `rows` flags every mount already
 reads (`totalRows`/`MonthlyTrends.points`) rather than a pre-filtered
-slice shaped for a Rust-side renderer that no longer exists. The two
-mount `<div>`s below are `DeliveredCharts.elm`/`MonthlyTrends.elm`'s own,
-separate `Elm.Main.init()` instances (`elm_mount.js`'s own `mounts`
-array, ordered after this one) -- not rendered by this module -- so each
-one being a static, never-changing leaf vnode (this `State`'s own table
-sort/filter `Msg`s never alter whether these divs appear at all, only
-`tableSection` above reacts to those) is what keeps this view's own
-re-renders from ever clobbering whatever that nested instance has
-mounted into them.
+slice shaped for a Rust-side renderer that no longer exists. Both charts
+are now nested TEA children (`state.deliveredCharts`/`state.trend`,
+`DeliveredChartsMsg`/`TrendMsg`) rather than separate `Elm.Main.init()`
+instances -- the mount-collapsing phase's single-root rewrite retired
+`elm_mount.js`'s former second mounting pass entirely, so there is no
+other Elm program left to mount `#delivered-charts-chart-root`/
+`#monthly-trends-chart-root` into; this module's own `view`/`update`
+render and react to them directly instead, same as the table above.
 -}
-chartsSection : Bool -> List Row -> Html msg
-chartsSection chartsEnabled rows =
+chartsSection : State -> Bool -> List Row -> Html Msg
+chartsSection state chartsEnabled rows =
     if not chartsEnabled then
         Html.text ""
 
@@ -331,7 +357,7 @@ chartsSection chartsEnabled rows =
                 [ Html.h3 [] [ Html.text "Charts" ]
                 , Html.div [ HA.class "charts" ]
                     ((if hasUserCharts then
-                        [ Html.div [ HA.id "delivered-charts-chart-root" ] [] ]
+                        [ Html.map DeliveredChartsMsg (DeliveredCharts.view state.deliveredCharts rows) ]
 
                       else
                         []
@@ -339,7 +365,7 @@ chartsSection chartsEnabled rows =
                         ++ (if hasMonthChart then
                                 [ Html.h4 [ HA.class "chart-title" ]
                                     [ Html.text "Opened vs Merged PRs by Month" ]
-                                , Html.div [ HA.id "monthly-trends-chart-root" ] []
+                                , Html.map TrendMsg (MonthlyTrends.view state.trend rows)
                                 ]
 
                             else

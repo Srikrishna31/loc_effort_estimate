@@ -42,12 +42,15 @@ bare mount `<div>` unconditionally (see
 `render_elm_loc_velocity_table_mount`), and `view` below renders the
 entire disclosure (or nothing at all, when `buckets`/`users` are empty,
 same gate `render_loc_velocity_html` used to check server-side). The
-chart gallery itself (`#loc-velocity-chart-root`) is still a separate,
-independent `Elm.Main.init()` mount (`LocVelocity.elm`'s own `view`
-already gates on its own "needs at least two buckets" rule) -- this
-module only decides whether that mount `<div>` is worth placing in the
-DOM at all, same "don't boot Elm for nothing" convention
-`render_velocity_charts_html` used to apply server-side.
+chart gallery itself (`LocVelocity.elm`, already gating on its own
+"needs at least two buckets" rule) is now a nested TEA child
+of this module's own `State` rather than a separate `Elm.Main.init()`
+mount -- the mount-collapsing phase
+(`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) folded it in; this module still
+decides whether it's worth placing in the DOM at all, same "don't boot
+Elm for nothing" convention `render_velocity_charts_html` used to apply
+server-side, it just does the placing (and the reacting to its `Msg`s)
+itself now.
 
 -}
 
@@ -61,27 +64,40 @@ import Table
 
 
 type alias State =
-    Table.State
+    { table : Table.State
+    , chart : LocVelocity.State
+    }
 
 
 type Msg
     = TableMsg Table.Msg
+    | ChartMsg LocVelocity.Msg
 
 
 init : State
 init =
-    Table.init
+    { table = Table.init
+    , chart = LocVelocity.init
+    }
 
 
+{-| `LocVelocity.update` is plain (no `Cmd` of its own, just hover-state
+tracking), so that branch needs no `Cmd.map` -- same split
+`DeliveredSummaryTable.update` already has between its own `TableMsg`
+and chart-`Msg` branches.
+-}
 update : Msg -> State -> ( State, Cmd Msg )
 update msg state =
     case msg of
         TableMsg tableMsg ->
             let
                 ( next, cmd ) =
-                    Table.update tableMsg state
+                    Table.update tableMsg state.table
             in
-            ( next, Cmd.map TableMsg cmd )
+            ( { state | table = next }, Cmd.map TableMsg cmd )
+
+        ChartMsg chartMsg ->
+            ( { state | chart = LocVelocity.update chartMsg state.chart }, Cmd.none )
 
 
 {-| One user's pivot row: their own `BucketPoint`s in the same order as
@@ -190,9 +206,9 @@ view state legendColumns chartsEnabled rows =
                     [ Html.text "LOC Velocity by User" ]
                 ]
             , Html.a [ HA.id "loc-velocity" ] []
-            , Html.map TableMsg (Table.view (buildConfig buckets) state rowsForTable)
+            , Html.map TableMsg (Table.view (buildConfig buckets) state.table rowsForTable)
             , Legend.view legendColumns
-            , chartsMount chartsEnabled rows
+            , chartsMount state chartsEnabled rows
             ]
 
 
@@ -215,16 +231,16 @@ tocLabel rows =
 all unless `--charts` was passed and there are at least two buckets and
 at least one user -- same `terezka/elm-charts`-is-worth-booting rule
 that Rust function applied before dropping its own
-`#loc-velocity-chart-root` mount `<div>`. The mount itself is a separate,
-independent `Elm.Main.init()` instance (`LocVelocity.elm`, `elm_mount.js`'s
-own second mounting pass -- this nested `<div>` doesn't exist in the DOM
-until this module's own `view` runs, same reason
-`DeliveredSummaryTable.elm`'s own `chartsSection` mounts
-`#monthly-trends-chart-root`/`#delivered-charts-chart-root` the same way),
-not rendered by this module.
+`#loc-velocity-chart-root` mount `<div>`. The chart is now a nested TEA
+child (`state.chart`, `ChartMsg`) rather than a separate
+`Elm.Main.init()` instance -- the mount-collapsing phase retired
+`elm_mount.js`'s former second mounting pass entirely, so this module's
+own `view`/`update` render and react to it directly instead, same as
+`DeliveredSummaryTable.elm`'s own `chartsSection` does for
+`MonthlyTrends.elm`/`DeliveredCharts.elm`.
 -}
-chartsMount : Bool -> List Row -> Html msg
-chartsMount chartsEnabled rows =
+chartsMount : State -> Bool -> List Row -> Html Msg
+chartsMount state chartsEnabled rows =
     if not chartsEnabled then
         Html.text ""
 
@@ -245,5 +261,5 @@ chartsMount chartsEnabled rows =
             Html.div []
                 [ Html.h3 [] [ Html.text "Charts" ]
                 , Html.div [ HA.class "charts" ]
-                    [ Html.div [ HA.id "loc-velocity-chart-root" ] [] ]
+                    [ Html.map ChartMsg (LocVelocity.view state.chart rows) ]
                 ]

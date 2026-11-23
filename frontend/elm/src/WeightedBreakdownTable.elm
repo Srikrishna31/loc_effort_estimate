@@ -24,9 +24,9 @@ trailing (not following User, matching the original's own "Repo at the
 end" convention). No "PR State" column -- the two tables' own "Merged
 PRs"/"Closed PRs" headings already say each row's state.
 
-The `<details>`/heading/"How to read this table"/legend/coefficients/
-charts wrapper around these two tables is now this module's own
-responsibility too (the `<details>`/legend/TOC phase): `render_html` no
+The `<details>`/heading/"How to read this table"/sliders-panel/charts/
+legend/coefficients wrapper around these two tables is now this module's
+own responsibility too (the `<details>`/legend/TOC phase): `render_html` no
 longer emits any static `<details><summary><h2>Weighted Change Breakdown
 (N PRs)</h2></summary>`/`html_bullet_section`/`html_legend_section`/
 charts-gallery markup around `#weighted-breakdown-table-root` at all --
@@ -452,6 +452,7 @@ view state legendColumns orientationLines weights chartsEnabled rows =
 
                 Err _ ->
                     Html.text ""
+            , chartsMount state chartsEnabled merged
             , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
             , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
             , Legend.view legendColumns
@@ -466,7 +467,6 @@ view state legendColumns orientationLines weights chartsEnabled rows =
 
                 Err err ->
                     Html.text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)
-            , chartsMount state chartsEnabled merged
             ]
 
 

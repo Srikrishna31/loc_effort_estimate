@@ -24762,6 +24762,7 @@ var $author$project$WeightedBreakdownTable$view = F6(
 						return $elm$html$Html$text('');
 					}
 				}(),
+					A3($author$project$WeightedBreakdownTable$chartsMount, state, chartsEnabled, merged),
 					A5(
 					$author$project$WeightedBreakdownTable$viewStateTable,
 					'Merged PRs',
@@ -24792,8 +24793,7 @@ var $author$project$WeightedBreakdownTable$view = F6(
 						return $elm$html$Html$text(
 							'Failed to load coefficients: ' + $elm$json$Json$Decode$errorToString(err));
 					}
-				}(),
-					A3($author$project$WeightedBreakdownTable$chartsMount, state, chartsEnabled, merged)
+				}()
 				]));
 	});
 var $elm$core$Result$withDefault = F2(

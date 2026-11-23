@@ -193,7 +193,7 @@ fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
 }
 
 #[test]
-fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
+fn html_has_no_server_rendered_tables_or_legacy_table_controls_script() {
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
@@ -210,15 +210,16 @@ fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     // comment for the same head-vs-body scoping note).
     let body = &text[text.find("<body>").unwrap()..];
     assert_eq!(body.matches("<table").count(), 0);
-    // The controls script is still present exactly once, before the
-    // closing </body> -- unconditionally emitted regardless of whether
-    // any server-rendered `table.data-table` remains, since it's a
-    // static template, not gated on a presence check of its own.
-    let needle = "querySelectorAll('table.data-table')";
-    assert_eq!(text.matches(needle).count(), 1);
-    let script_idx = text.find(needle).unwrap();
-    let body_close_idx = text.rfind("</body>").unwrap();
-    assert!(script_idx < body_close_idx);
+    // `TableControlsScript` (Phase 5's legacy vanilla-JS sort/filter/
+    // sticky-column enhancer) must never be emitted here any more: every
+    // `table.data-table` in this document is one of `Table.elm`'s own
+    // Elm-rendered tables now, and that script's direct DOM mutation of
+    // a table's `<thead>` would fight Elm's virtual-DOM diffing of the
+    // exact same elements (see `render_html`'s own doc comment). The
+    // dashboard (`src/dashboard/server.rs`) still emits this script for
+    // its own not-yet-migrated legacy tables -- this assertion is scoped
+    // to the static report only.
+    assert_eq!(text.matches("querySelectorAll('table.data-table')").count(), 0);
 }
 
 #[test]

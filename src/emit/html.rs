@@ -69,7 +69,18 @@ fn render_elm_app_mount() -> String {
 /// (see this module's own doc comment) -- this function itself does
 /// nothing but drop the single root mount `<div>`
 /// (`render_elm_app_mount`), the shared `#page-data` payload, and the Elm
-/// bundle scripts. Unlike the former per-section mounts, there is no
+/// bundle scripts. `TableControlsScript` (the vanilla-JS sort/filter/
+/// sticky-column enhancer `Table.elm` replaced, Phase 5) is deliberately
+/// *not* emitted here any more: every `table.data-table` left in this
+/// document is one of `Table.elm`'s own Elm-rendered tables, and that
+/// script's direct DOM mutation of a table's `<thead>` (new filter row,
+/// rewritten header cells) would fight Elm's own virtual-DOM diffing of
+/// the exact same elements, as well as duplicate the sort/filter controls
+/// `Table.elm` already renders natively. The dashboard
+/// (`src/dashboard/server.rs`) still emits this script, since its own
+/// legacy tables haven't migrated to `Table.elm` yet (Phase 6).
+///
+/// Unlike the former per-section mounts, there is no
 /// presence gate to re-derive here before loading the bundle: a single
 /// always-present root replaces the "does the body contain a known mount
 /// id" check those used to need (`has_elm_chart_mount`/
@@ -83,7 +94,6 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     ));
     doc.push_str("<body>\n<h1>LOC Report</h1>\n");
     doc.push_str(&render_elm_app_mount());
-    doc.push_str(&crate::webtemplates::TableControlsScript::render_static());
     doc.push_str(&render_elm_page_data_script(rows, weights, charts));
     doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
     doc.push_str(&crate::webtemplates::ElmMountScript::render_static());

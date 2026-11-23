@@ -36,17 +36,33 @@ reportDefaults =
     }
 
 
+reportDefaultTraceabilityWeight : Float
+reportDefaultTraceabilityWeight =
+    1.0
+
+
 {-| Row order in `WeightsPanel.view`'s own `rows` list when `showCopy =
-True`: Formatting, Low, Medium-Low, Medium-High, High, Move, Copy, New.
+True`: Formatting, Low, Medium-Low, Medium-High, High, Move, Copy, New,
+then the Traceability weight row on its own (outside this list, see
+`traceabilityRowIndex`).
 -}
 lowRowIndex : Int
 lowRowIndex =
     1
 
 
+{-| The Traceability weight row's own index among every
+`div.weights-panel-row` in `view`'s rendered output: eight bucket rows
+(Formatting..New, `showCopy = True`) come first, then this one.
+-}
+traceabilityRowIndex : Int
+traceabilityRowIndex =
+    8
+
+
 simulateSliderInput : WeightsPanel.State -> Int -> String -> Result String WeightsPanel.Msg
 simulateSliderInput state rowIndex value =
-    WeightsPanel.view reportDefaults True state
+    WeightsPanel.view reportDefaults reportDefaultTraceabilityWeight True state
         |> Query.fromHtml
         |> Query.findAll [ tag "div", class "weights-panel-row" ]
         |> Query.index rowIndex
@@ -57,7 +73,7 @@ simulateSliderInput state rowIndex value =
 
 simulateResetClick : WeightsPanel.State -> Result String WeightsPanel.Msg
 simulateResetClick state =
-    WeightsPanel.view reportDefaults True state
+    WeightsPanel.view reportDefaults reportDefaultTraceabilityWeight True state
         |> Query.fromHtml
         |> Query.find [ tag "button" ]
         |> Event.simulate Event.click
@@ -102,4 +118,50 @@ suite =
                             Ok resetMsg ->
                                 Expect.equal reportDefaults
                                     (WeightsPanel.effectiveBuckets reportDefaults (WeightsPanel.update resetMsg afterEdit))
+        , test "a fresh State's effective Traceability weight is the report's own default" <|
+            \_ ->
+                Expect.within (Expect.Absolute 1.0e-9)
+                    reportDefaultTraceabilityWeight
+                    (WeightsPanel.effectiveTraceabilityWeight reportDefaultTraceabilityWeight WeightsPanel.init)
+        , test "dragging the Traceability Weight slider updates only the live Traceability weight, leaving the buckets at their report defaults" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init traceabilityRowIndex "3.5" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        let
+                            next : WeightsPanel.State
+                            next =
+                                WeightsPanel.update msg WeightsPanel.init
+                        in
+                        Expect.all
+                            [ \_ ->
+                                Expect.within (Expect.Absolute 1.0e-9)
+                                    3.5
+                                    (WeightsPanel.effectiveTraceabilityWeight reportDefaultTraceabilityWeight next)
+                            , \_ ->
+                                Expect.equal reportDefaults (WeightsPanel.effectiveBuckets reportDefaults next)
+                            ]
+                            ()
+        , test "Reset after a Traceability-weight edit falls back to the report default again" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init traceabilityRowIndex "3.5" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok editMsg ->
+                        let
+                            afterEdit : WeightsPanel.State
+                            afterEdit =
+                                WeightsPanel.update editMsg WeightsPanel.init
+                        in
+                        case simulateResetClick afterEdit of
+                            Err err ->
+                                Expect.fail err
+
+                            Ok resetMsg ->
+                                Expect.within (Expect.Absolute 1.0e-9)
+                                    reportDefaultTraceabilityWeight
+                                    (WeightsPanel.effectiveTraceabilityWeight reportDefaultTraceabilityWeight (WeightsPanel.update resetMsg afterEdit))
         ]

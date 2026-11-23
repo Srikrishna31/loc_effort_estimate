@@ -72,6 +72,8 @@ struct WeightedLocBreakdown {
     comment_points: f64,
     doc_points: f64,
     traceability_points: f64,
+    traceability_added_removed_count: f64,
+    traceability_relocated_count: f64,
     // RawScoringGrid
     formatting_production: f64,
     formatting_test: f64,

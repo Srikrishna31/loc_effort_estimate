@@ -107,6 +107,8 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.artifact.comment_points += b.artifact.comment_points;
         total.artifact.doc_points += b.artifact.doc_points;
         total.artifact.traceability_points += b.artifact.traceability_points;
+        total.artifact.traceability_added_removed_count += b.artifact.traceability_added_removed_count;
+        total.artifact.traceability_relocated_count += b.artifact.traceability_relocated_count;
         total.raw_grid.formatting_production += b.raw_grid.formatting_production;
         total.raw_grid.formatting_test += b.raw_grid.formatting_test;
         total.raw_grid.formatting_comment += b.raw_grid.formatting_comment;

@@ -280,6 +280,17 @@ fn traceability_added_tag_counts_once_into_by_artifact() {
         summary.result.by_artifact.traceability,
         weights.traceability.traceability_weight
     );
+    assert_eq!(
+        summary.result.by_artifact.traceability_added_removed_count, 1.0,
+        "one Added-tag occurrence must count once into the raw \
+         Added/Updated/Removed count (dynamic-weights panel's \
+         client-side recompute replays this against a live \
+         traceability_weight slider)"
+    );
+    assert_eq!(
+        summary.result.by_artifact.traceability_relocated_count, 0.0,
+        "no Relocated occurrence here, so the relocated count must stay zero"
+    );
 }
 
 #[test]

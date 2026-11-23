@@ -1203,6 +1203,26 @@ pub(crate) struct ArtifactTotals {
     pub comment: f64,
     pub doc: f64,
     pub traceability: f64,
+    /// Raw occurrence count behind `traceability` above, for the
+    /// Added/Updated/Removed actions only (each scored at
+    /// `traceability_weight`) -- kept separately from the already-weighted
+    /// `traceability` sum so a client-side recompute (the dynamic-weights
+    /// panel's Traceability slider) can replay
+    /// `traceability_added_removed_count * live_traceability_weight +
+    /// traceability_relocated_count * live_bucket_move` without
+    /// re-running diff analysis. See `Score.elm`'s own doc comment for the
+    /// Tier-1-style wire-field rationale. `#[serde(default)]` so a cache
+    /// entry written before this field existed still deserializes (as
+    /// `0.0`), same convention `raw_grid` above already uses.
+    #[serde(default)]
+    pub traceability_added_removed_count: f64,
+    /// Raw occurrence count behind `traceability` above, for the
+    /// Relocated action only (scored at `bucket_move`, not
+    /// `traceability_weight`) -- see
+    /// `traceability_added_removed_count`'s own doc for why this is
+    /// tracked separately and `#[serde(default)]`.
+    #[serde(default)]
+    pub traceability_relocated_count: f64,
 }
 
 /// One `Bucket`'s raw (pre-bucket-weight, pre-complexity-multiplier)

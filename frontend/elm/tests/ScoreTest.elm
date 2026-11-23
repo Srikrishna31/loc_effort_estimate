@@ -211,10 +211,13 @@ suite =
 content-type cells (`production = 1, test = 10, comment = 100, doc =
 1000`), so each bucket's weight is the only thing distinguishing one
 bucket's point total from another's, and each content-type's cross-bucket
-sum stays easy to hand-check too. Every non-grid field (Removed/
-Traceability Pts, the four line counts) is a distinct sentinel so an
-accidental overwrite fails loudly, same "distinct value per field"
-convention as `ModelTest.sampleBreakdown`.
+sum stays easy to hand-check too. Every non-grid field (Removed Pts, the
+four line counts) is a distinct sentinel so an accidental overwrite fails
+loudly, same "distinct value per field" convention as
+`ModelTest.sampleBreakdown`. `traceabilityAddedRemovedCount = 2` and
+`traceabilityRelocatedCount = 3` are deliberately small, easy-to-hand-check
+numbers (not sentinels) since `applyLiveWeightsSuite` now exercises the
+live Traceability-Pts recompute those two feed.
 -}
 liveWeightsFixtureBreakdown : WeightedLocBreakdown
 liveWeightsFixtureBreakdown =
@@ -232,7 +235,9 @@ liveWeightsFixtureBreakdown =
     , testPoints = -1
     , commentPoints = -1
     , docPoints = -1
-    , traceabilityPoints = 7.25
+    , traceabilityPoints = -1
+    , traceabilityAddedRemovedCount = 2
+    , traceabilityRelocatedCount = 3
     , formattingProduction = 1
     , formattingTest = 10
     , formattingComment = 100
@@ -288,6 +293,17 @@ liveWeightsFixtureBuckets =
     }
 
 
+{-| Deliberately distinct from every `liveWeightsFixtureBuckets` field
+(including its own `bucketMove = 6`) so a mix-up between the Traceability
+slider's live weight and the live Move bucket weight fails loudly in
+`traceabilityPoints`'s `addedRemovedCount * liveTraceabilityWeight +
+relocatedCount * liveBucketMove` formula.
+-}
+liveTraceabilityWeightFixture : Float
+liveTraceabilityWeightFixture =
+    10
+
+
 applyLiveWeightsSuite : Test
 applyLiveWeightsSuite =
     describe "Score.applyLiveWeights"
@@ -296,7 +312,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .formattingPoints >> Expect.within (Expect.Absolute 1.0e-9) 1111
@@ -314,7 +330,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .productionPoints >> Expect.within (Expect.Absolute 1.0e-9) 36
@@ -328,7 +344,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.within (Expect.Absolute 1.0e-9) 39996 result.addedPoints
         , test "Added Points matches Score.points for the same (grid, bucket weights)" <|
@@ -340,21 +356,31 @@ applyLiveWeightsSuite =
 
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.within (Expect.Absolute 1.0e-9)
                     (Score.points weights (Model.rawScoringGrid liveWeightsFixtureBreakdown))
                     result.addedPoints
-        , test "Removed Points, Traceability Pts, and every line count pass through unchanged" <|
+        , test "Traceability Pts recomputes under the live Traceability weight and live Move bucket weight" <|
             \_ ->
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                in
+                -- traceabilityAddedRemovedCount (2) * liveTraceabilityWeightFixture (10)
+                --   + traceabilityRelocatedCount (3) * liveWeightsFixtureBuckets.bucketMove (6)
+                --   = 20 + 18 = 38
+                Expect.within (Expect.Absolute 1.0e-9) 38 result.traceabilityPoints
+        , test "Removed Points and every line count pass through unchanged" <|
+            \_ ->
+                let
+                    result : WeightedLocBreakdown
+                    result =
+                        Score.applyLiveWeights liveWeightsFixtureBuckets liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .removedPoints >> Expect.within (Expect.Absolute 1.0e-9) 42.5
-                    , .traceabilityPoints >> Expect.within (Expect.Absolute 1.0e-9) 7.25
                     , .movedLines >> Expect.equal 11
                     , .movedLinesCrossPr >> Expect.equal 12
                     , .copiedLines >> Expect.equal 13

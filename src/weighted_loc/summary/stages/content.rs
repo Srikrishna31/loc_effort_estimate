@@ -85,15 +85,18 @@ pub(crate) fn score_content_type_and_traceability(
                         new_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability +=
                             weights.traceability.traceability_weight;
+                        acc.artifact.by_artifact.traceability_added_removed_count += 1.0;
                     }
                     TraceabilityAction::Removed => {
                         old_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability +=
                             weights.traceability.traceability_weight;
+                        acc.artifact.by_artifact.traceability_added_removed_count += 1.0;
                     }
                     TraceabilityAction::Relocated => {
                         new_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability += weights.buckets.bucket_move;
+                        acc.artifact.by_artifact.traceability_relocated_count += 1.0;
                     }
                 }
             }

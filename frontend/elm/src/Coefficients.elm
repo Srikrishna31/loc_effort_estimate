@@ -138,14 +138,19 @@ removedPointsTable w =
         ]
 
 
-traceabilityPtsTable : EffortWeights -> Html msg
-traceabilityPtsTable w =
+traceabilityPtsTable : Bool -> Float -> Html msg
+traceabilityPtsTable adjusted effectiveTraceabilityWeight =
     subTable
         "Traceability Pts"
-        Nothing
+        (if adjusted then
+            Just "Adjusted from the report's own defaults via the panel above."
+
+         else
+            Nothing
+        )
         [ "Coefficient", "Weight", "Applies To" ]
         [ [ "traceability_weight (per tagged occurrence)"
-          , f2 w.traceability.traceabilityWeight
+          , f2 effectiveTraceabilityWeight
           , "Off by default -- empty effort_weights.traceability.traceability_tag_patterns unless your config sets it."
           ]
         ]
@@ -164,8 +169,8 @@ sizeUnitTable w =
         ]
 
 
-view : BucketWeights -> EffortWeights -> Html msg
-view effectiveBuckets w =
+view : BucketWeights -> Float -> EffortWeights -> Html msg
+view effectiveBuckets effectiveTraceabilityWeight w =
     Html.div []
         [ h3 [] [ text "Coefficients (Weighted Change Score)" ]
         , p []
@@ -179,6 +184,6 @@ view effectiveBuckets w =
         , complexityMultiplierTable w
         , contentTypeFactorsTable w
         , removedPointsTable w
-        , traceabilityPtsTable w
+        , traceabilityPtsTable (effectiveTraceabilityWeight /= w.traceability.traceabilityWeight) effectiveTraceabilityWeight
         , sizeUnitTable w
         ]

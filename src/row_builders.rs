@@ -95,6 +95,11 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
             comment_points: summary.result.by_artifact.comment,
             doc_points: summary.result.by_artifact.doc,
             traceability_points: summary.result.by_artifact.traceability,
+            traceability_added_removed_count: summary
+                .result
+                .by_artifact
+                .traceability_added_removed_count,
+            traceability_relocated_count: summary.result.by_artifact.traceability_relocated_count,
         },
         raw_grid: raw_scoring_grid(&summary.result.raw_grid),
         moved_lines: summary.metadata.moved_lines,

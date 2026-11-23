@@ -1,4 +1,4 @@
-module Score exposing (applyLiveWeights, points)
+module Score exposing (applyLiveWeights, points, traceabilityPoints)
 
 {-| Tier-1 scoring: pure `points = Σ grid × weight`, reimplemented from
 `src/weighted_loc/summary/stages/edits.rs`/`content.rs`'s actual bucket-
@@ -56,10 +56,16 @@ points weights grid =
 {-| The subset of a `WeightedLocBreakdown` that is genuinely a pure
 function of `(raw_grid, bucket weights)` -- see this module's own doc
 comment on the Tier-1/Tier-2 split. Every other field on
-`WeightedLocBreakdown` (Removed Points, Traceability Pts, the
-moved/copied/touched line counts) is priced by scoring stages that run
-*before* the bucket-weight multiply ever happens, or never go through
-`raw_grid` at all, so `applyLiveWeights` leaves them untouched.
+`WeightedLocBreakdown` (Removed Points, the moved/copied/touched line
+counts) is priced by scoring stages that run *before* the bucket-weight
+multiply ever happens, or never go through `raw_grid` at all, so
+`applyLiveWeights` leaves them untouched. Traceability Pts used to be in
+that same "untouched" set too, but it gets its own live recompute now --
+see `traceabilityPoints` and `applyLiveWeights`'s own trailing field
+update -- since its raw occurrence counts (unlike complexity/content-type)
+are on the wire (`WeightedLocBreakdown.traceabilityAddedRemovedCount`/
+`.traceabilityRelocatedCount`), so it never needed `raw_grid` to live-update
+in the first place.
 -}
 type alias LiveBreakdownPoints =
     { productionPoints : Float
@@ -221,14 +227,30 @@ breakdownPoints b grid =
     }
 
 
+{-| Traceability Pts under a live `traceabilityWeight`/`bucketMove`:
+`addedRemovedCount` tagged occurrences (Added/Updated/Removed, see
+`weighted_loc::ArtifactTotals`'s own doc) each score at the live
+Traceability slider's weight; `relocatedCount` occurrences instead score
+at the live Move bucket weight, mirroring
+`score_content_type_and_traceability`'s own split
+(`src/weighted_loc/summary/stages/content.rs`) exactly -- just replayed
+against whatever weight is live right now instead of the one baked in at
+report-generation time.
+-}
+traceabilityPoints : Float -> Float -> Float -> Float -> Float
+traceabilityPoints addedRemovedCount relocatedCount liveTraceabilityWeight liveBucketMove =
+    addedRemovedCount * liveTraceabilityWeight + relocatedCount * liveBucketMove
+
+
 {-| The dynamic-weights panel's one entry point: recompute a PR's
 bucket/content-type Pts columns (and Added Points) under `liveBuckets`,
-otherwise returning `breakdown` unchanged. Removed Points, Traceability
-Pts, and every line-count field are carried over as-is -- see
-`LiveBreakdownPoints`'s own doc comment for why those can't live-update.
+and Traceability Pts under `liveTraceabilityWeight`, otherwise returning
+`breakdown` unchanged. Removed Points and every line-count field are
+carried over as-is -- see `LiveBreakdownPoints`'s own doc comment for why
+those can't live-update.
 -}
-applyLiveWeights : BucketWeights -> WeightedLocBreakdown -> WeightedLocBreakdown
-applyLiveWeights liveBuckets breakdown =
+applyLiveWeights : BucketWeights -> Float -> WeightedLocBreakdown -> WeightedLocBreakdown
+applyLiveWeights liveBuckets liveTraceabilityWeight breakdown =
     let
         p : LiveBreakdownPoints
         p =
@@ -248,4 +270,10 @@ applyLiveWeights liveBuckets breakdown =
         , copyPoints = p.copyPoints
         , newPoints = p.newPoints
         , addedPoints = p.addedPoints
+        , traceabilityPoints =
+            traceabilityPoints
+                breakdown.traceabilityAddedRemovedCount
+                breakdown.traceabilityRelocatedCount
+                liveTraceabilityWeight
+                liveBuckets.bucketMove
     }

@@ -702,6 +702,8 @@ type alias WeightedLocBreakdown =
     , commentPoints : Float
     , docPoints : Float
     , traceabilityPoints : Float
+    , traceabilityAddedRemovedCount : Float
+    , traceabilityRelocatedCount : Float
     , formattingProduction : Float
     , formattingTest : Float
     , formattingComment : Float
@@ -759,6 +761,8 @@ weightedLocBreakdownDecoder =
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "comment_points" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "doc_points" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "traceability_points" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "traceability_added_removed_count" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "traceability_relocated_count" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_production" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_test" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_comment" Json.Decode.float))

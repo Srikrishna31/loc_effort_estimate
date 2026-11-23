@@ -62,4 +62,18 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// load, not just after a slider edit. The version bump forces a pre-6
 /// entry to be rescored instead of silently reused with a lossy
 /// `raw_grid`.
-pub(crate) const ALGORITHM_VERSION: u32 = 6;
+/// Bumped to 7: `ArtifactTotals` (and its wire mirror,
+/// `ArtifactBucketPoints`) gained `traceability_added_removed_count`/
+/// `traceability_relocated_count` -- raw occurrence counts behind
+/// `traceability`/`traceability_points`, for the dynamic-weights panel's
+/// new Traceability slider (`Score.elm`'s
+/// `traceability_added_removed_count * live_traceability_weight +
+/// traceability_relocated_count * live_bucket_move` recompute). Both are
+/// `#[serde(default)]`-free plain `f64` fields that default to `0.0` via
+/// `ArtifactTotals`/`ArtifactBucketPoints`'s own `#[derive(Default)]`, so
+/// a pre-7 cache entry still deserializes -- but, same reasoning as the
+/// version-6 bump above, with these two counts silently zero even though
+/// the already-weighted `traceability` sum they're computed alongside is
+/// genuinely non-zero. The version bump forces a pre-7 entry to be
+/// rescored instead of leaving the new slider inert for it.
+pub(crate) const ALGORITHM_VERSION: u32 = 7;

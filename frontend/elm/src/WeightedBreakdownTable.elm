@@ -136,8 +136,8 @@ all read `.weightedLoc.breakdown` fields directly, so transforming the
 `Score.applyLiveWeights`'s own doc comment). Rows without a scored
 breakdown pass through unchanged.
 -}
-applyLiveWeightsToRows : Model.BucketWeights -> List Row -> List Row
-applyLiveWeightsToRows liveBuckets rows =
+applyLiveWeightsToRows : Model.BucketWeights -> Float -> List Row -> List Row
+applyLiveWeightsToRows liveBuckets liveTraceabilityWeight rows =
     List.map
         (\row ->
             case row.weightedLoc of
@@ -150,7 +150,7 @@ applyLiveWeightsToRows liveBuckets rows =
                             row
 
                         Just b ->
-                            { row | weightedLoc = Just { info | breakdown = Just (Score.applyLiveWeights liveBuckets b) } }
+                            { row | weightedLoc = Just { info | breakdown = Just (Score.applyLiveWeights liveBuckets liveTraceabilityWeight b) } }
         )
         rows
 
@@ -383,7 +383,10 @@ view state legendColumns orientationLines weights chartsEnabled rows =
         scoredRows =
             case weights of
                 Ok w ->
-                    applyLiveWeightsToRows (WeightsPanel.effectiveBuckets w.buckets state.panel) rows
+                    applyLiveWeightsToRows
+                        (WeightsPanel.effectiveBuckets w.buckets state.panel)
+                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
+                        rows
 
                 Err _ ->
                     rows
@@ -419,7 +422,7 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                         showCopySlider =
                             List.any (\r -> breakdownOf r |> Maybe.map (\b -> b.copiedLines > 0) |> Maybe.withDefault False) (merged ++ closed)
                     in
-                    Html.map PanelMsg (WeightsPanel.view w.buckets showCopySlider state.panel)
+                    Html.map PanelMsg (WeightsPanel.view w.buckets w.traceability.traceabilityWeight showCopySlider state.panel)
 
                 Err _ ->
                     Html.text ""
@@ -428,7 +431,10 @@ view state legendColumns orientationLines weights chartsEnabled rows =
             , Legend.view legendColumns
             , case weights of
                 Ok w ->
-                    Coefficients.view (WeightsPanel.effectiveBuckets w.buckets state.panel) w
+                    Coefficients.view
+                        (WeightsPanel.effectiveBuckets w.buckets state.panel)
+                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
+                        w
 
                 Err err ->
                     Html.text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)

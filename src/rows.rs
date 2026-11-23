@@ -388,6 +388,13 @@ pub struct ArtifactBucketPoints {
     pub comment_points: f64,
     pub doc_points: f64,
     pub traceability_points: f64,
+    /// Raw (pre-`traceability_weight`) occurrence counts behind
+    /// `traceability_points` -- see `weighted_loc::ArtifactTotals`'s own
+    /// doc for the Added/Updated/Removed-vs-Relocated split and why each
+    /// needs its own count for a client-side dynamic-weights recompute
+    /// (`Score.elm`).
+    pub traceability_added_removed_count: f64,
+    pub traceability_relocated_count: f64,
 }
 
 /// Per-PR category/artifact breakdown behind a `Pr` row's

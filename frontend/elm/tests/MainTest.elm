@@ -125,6 +125,8 @@ mergedBreakdownRowJson =
                 "comment_points": 0.5,
                 "doc_points": 0.3,
                 "traceability_points": 0.2,
+                "traceability_added_removed_count": 0,
+                "traceability_relocated_count": 0,
                 "formatting_production": 0,
                 "formatting_test": 0,
                 "formatting_comment": 0,

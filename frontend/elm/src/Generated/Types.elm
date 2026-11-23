@@ -736,6 +736,126 @@ type alias WeightedLocBreakdown =
     , newTest : Float
     , newComment : Float
     , newDoc : Float
+    , formattingPlainProduction : Float
+    , formattingPlainTest : Float
+    , formattingPlainComment : Float
+    , formattingPlainDoc : Float
+    , formattingBranchProduction : Float
+    , formattingBranchTest : Float
+    , formattingBranchComment : Float
+    , formattingBranchDoc : Float
+    , formattingNestedProduction : Float
+    , formattingNestedTest : Float
+    , formattingNestedComment : Float
+    , formattingNestedDoc : Float
+    , lowPlainProduction : Float
+    , lowPlainTest : Float
+    , lowPlainComment : Float
+    , lowPlainDoc : Float
+    , lowBranchProduction : Float
+    , lowBranchTest : Float
+    , lowBranchComment : Float
+    , lowBranchDoc : Float
+    , lowNestedProduction : Float
+    , lowNestedTest : Float
+    , lowNestedComment : Float
+    , lowNestedDoc : Float
+    , mediumLowPlainProduction : Float
+    , mediumLowPlainTest : Float
+    , mediumLowPlainComment : Float
+    , mediumLowPlainDoc : Float
+    , mediumLowBranchProduction : Float
+    , mediumLowBranchTest : Float
+    , mediumLowBranchComment : Float
+    , mediumLowBranchDoc : Float
+    , mediumLowNestedProduction : Float
+    , mediumLowNestedTest : Float
+    , mediumLowNestedComment : Float
+    , mediumLowNestedDoc : Float
+    , mediumHighPlainProduction : Float
+    , mediumHighPlainTest : Float
+    , mediumHighPlainComment : Float
+    , mediumHighPlainDoc : Float
+    , mediumHighBranchProduction : Float
+    , mediumHighBranchTest : Float
+    , mediumHighBranchComment : Float
+    , mediumHighBranchDoc : Float
+    , mediumHighNestedProduction : Float
+    , mediumHighNestedTest : Float
+    , mediumHighNestedComment : Float
+    , mediumHighNestedDoc : Float
+    , highPlainProduction : Float
+    , highPlainTest : Float
+    , highPlainComment : Float
+    , highPlainDoc : Float
+    , highBranchProduction : Float
+    , highBranchTest : Float
+    , highBranchComment : Float
+    , highBranchDoc : Float
+    , highNestedProduction : Float
+    , highNestedTest : Float
+    , highNestedComment : Float
+    , highNestedDoc : Float
+    , movePlainProduction : Float
+    , movePlainTest : Float
+    , movePlainComment : Float
+    , movePlainDoc : Float
+    , moveBranchProduction : Float
+    , moveBranchTest : Float
+    , moveBranchComment : Float
+    , moveBranchDoc : Float
+    , moveNestedProduction : Float
+    , moveNestedTest : Float
+    , moveNestedComment : Float
+    , moveNestedDoc : Float
+    , copyPlainProduction : Float
+    , copyPlainTest : Float
+    , copyPlainComment : Float
+    , copyPlainDoc : Float
+    , copyBranchProduction : Float
+    , copyBranchTest : Float
+    , copyBranchComment : Float
+    , copyBranchDoc : Float
+    , copyNestedProduction : Float
+    , copyNestedTest : Float
+    , copyNestedComment : Float
+    , copyNestedDoc : Float
+    , newPlainProduction : Float
+    , newPlainTest : Float
+    , newPlainComment : Float
+    , newPlainDoc : Float
+    , newBranchProduction : Float
+    , newBranchTest : Float
+    , newBranchComment : Float
+    , newBranchDoc : Float
+    , newNestedProduction : Float
+    , newNestedTest : Float
+    , newNestedComment : Float
+    , newNestedDoc : Float
+    , formattingNeutralComment : Float
+    , formattingNeutralDoc : Float
+    , formattingNeutralCode : Float
+    , lowNeutralComment : Float
+    , lowNeutralDoc : Float
+    , lowNeutralCode : Float
+    , mediumLowNeutralComment : Float
+    , mediumLowNeutralDoc : Float
+    , mediumLowNeutralCode : Float
+    , mediumHighNeutralComment : Float
+    , mediumHighNeutralDoc : Float
+    , mediumHighNeutralCode : Float
+    , highNeutralComment : Float
+    , highNeutralDoc : Float
+    , highNeutralCode : Float
+    , moveNeutralComment : Float
+    , moveNeutralDoc : Float
+    , moveNeutralCode : Float
+    , copyNeutralComment : Float
+    , copyNeutralDoc : Float
+    , copyNeutralCode : Float
+    , newNeutralComment : Float
+    , newNeutralDoc : Float
+    , newNeutralCode : Float
     , movedLines : Int
     , movedLinesCrossPr : Int
     , copiedLines : Int
@@ -795,6 +915,126 @@ weightedLocBreakdownDecoder =
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_test" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_comment" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_plain_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_plain_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_plain_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_plain_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_branch_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_branch_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_branch_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_branch_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_nested_production" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_nested_test" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_nested_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_nested_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "formatting_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "low_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_low_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "medium_high_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "high_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "move_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copy_neutral_code" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_neutral_comment" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_neutral_doc" Json.Decode.float))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "new_neutral_code" Json.Decode.float))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "moved_lines" Json.Decode.int))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "moved_lines_cross_pr" Json.Decode.int))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "copied_lines" Json.Decode.int))

@@ -141,6 +141,127 @@ pub(super) fn weighted_loc_breakdown_grand_total(
         total.raw_grid.new_test += b.raw_grid.new_test;
         total.raw_grid.new_comment += b.raw_grid.new_comment;
         total.raw_grid.new_doc += b.raw_grid.new_doc;
+        total.raw_grid_by_shape.formatting_plain_production += b.raw_grid_by_shape.formatting_plain_production;
+        total.raw_grid_by_shape.formatting_plain_test += b.raw_grid_by_shape.formatting_plain_test;
+        total.raw_grid_by_shape.formatting_plain_comment += b.raw_grid_by_shape.formatting_plain_comment;
+        total.raw_grid_by_shape.formatting_plain_doc += b.raw_grid_by_shape.formatting_plain_doc;
+        total.raw_grid_by_shape.formatting_branch_production += b.raw_grid_by_shape.formatting_branch_production;
+        total.raw_grid_by_shape.formatting_branch_test += b.raw_grid_by_shape.formatting_branch_test;
+        total.raw_grid_by_shape.formatting_branch_comment += b.raw_grid_by_shape.formatting_branch_comment;
+        total.raw_grid_by_shape.formatting_branch_doc += b.raw_grid_by_shape.formatting_branch_doc;
+        total.raw_grid_by_shape.formatting_nested_production += b.raw_grid_by_shape.formatting_nested_production;
+        total.raw_grid_by_shape.formatting_nested_test += b.raw_grid_by_shape.formatting_nested_test;
+        total.raw_grid_by_shape.formatting_nested_comment += b.raw_grid_by_shape.formatting_nested_comment;
+        total.raw_grid_by_shape.formatting_nested_doc += b.raw_grid_by_shape.formatting_nested_doc;
+        total.raw_grid_by_shape.low_plain_production += b.raw_grid_by_shape.low_plain_production;
+        total.raw_grid_by_shape.low_plain_test += b.raw_grid_by_shape.low_plain_test;
+        total.raw_grid_by_shape.low_plain_comment += b.raw_grid_by_shape.low_plain_comment;
+        total.raw_grid_by_shape.low_plain_doc += b.raw_grid_by_shape.low_plain_doc;
+        total.raw_grid_by_shape.low_branch_production += b.raw_grid_by_shape.low_branch_production;
+        total.raw_grid_by_shape.low_branch_test += b.raw_grid_by_shape.low_branch_test;
+        total.raw_grid_by_shape.low_branch_comment += b.raw_grid_by_shape.low_branch_comment;
+        total.raw_grid_by_shape.low_branch_doc += b.raw_grid_by_shape.low_branch_doc;
+        total.raw_grid_by_shape.low_nested_production += b.raw_grid_by_shape.low_nested_production;
+        total.raw_grid_by_shape.low_nested_test += b.raw_grid_by_shape.low_nested_test;
+        total.raw_grid_by_shape.low_nested_comment += b.raw_grid_by_shape.low_nested_comment;
+        total.raw_grid_by_shape.low_nested_doc += b.raw_grid_by_shape.low_nested_doc;
+        total.raw_grid_by_shape.medium_low_plain_production += b.raw_grid_by_shape.medium_low_plain_production;
+        total.raw_grid_by_shape.medium_low_plain_test += b.raw_grid_by_shape.medium_low_plain_test;
+        total.raw_grid_by_shape.medium_low_plain_comment += b.raw_grid_by_shape.medium_low_plain_comment;
+        total.raw_grid_by_shape.medium_low_plain_doc += b.raw_grid_by_shape.medium_low_plain_doc;
+        total.raw_grid_by_shape.medium_low_branch_production += b.raw_grid_by_shape.medium_low_branch_production;
+        total.raw_grid_by_shape.medium_low_branch_test += b.raw_grid_by_shape.medium_low_branch_test;
+        total.raw_grid_by_shape.medium_low_branch_comment += b.raw_grid_by_shape.medium_low_branch_comment;
+        total.raw_grid_by_shape.medium_low_branch_doc += b.raw_grid_by_shape.medium_low_branch_doc;
+        total.raw_grid_by_shape.medium_low_nested_production += b.raw_grid_by_shape.medium_low_nested_production;
+        total.raw_grid_by_shape.medium_low_nested_test += b.raw_grid_by_shape.medium_low_nested_test;
+        total.raw_grid_by_shape.medium_low_nested_comment += b.raw_grid_by_shape.medium_low_nested_comment;
+        total.raw_grid_by_shape.medium_low_nested_doc += b.raw_grid_by_shape.medium_low_nested_doc;
+        total.raw_grid_by_shape.medium_high_plain_production += b.raw_grid_by_shape.medium_high_plain_production;
+        total.raw_grid_by_shape.medium_high_plain_test += b.raw_grid_by_shape.medium_high_plain_test;
+        total.raw_grid_by_shape.medium_high_plain_comment += b.raw_grid_by_shape.medium_high_plain_comment;
+        total.raw_grid_by_shape.medium_high_plain_doc += b.raw_grid_by_shape.medium_high_plain_doc;
+        total.raw_grid_by_shape.medium_high_branch_production += b.raw_grid_by_shape.medium_high_branch_production;
+        total.raw_grid_by_shape.medium_high_branch_test += b.raw_grid_by_shape.medium_high_branch_test;
+        total.raw_grid_by_shape.medium_high_branch_comment += b.raw_grid_by_shape.medium_high_branch_comment;
+        total.raw_grid_by_shape.medium_high_branch_doc += b.raw_grid_by_shape.medium_high_branch_doc;
+        total.raw_grid_by_shape.medium_high_nested_production += b.raw_grid_by_shape.medium_high_nested_production;
+        total.raw_grid_by_shape.medium_high_nested_test += b.raw_grid_by_shape.medium_high_nested_test;
+        total.raw_grid_by_shape.medium_high_nested_comment += b.raw_grid_by_shape.medium_high_nested_comment;
+        total.raw_grid_by_shape.medium_high_nested_doc += b.raw_grid_by_shape.medium_high_nested_doc;
+        total.raw_grid_by_shape.high_plain_production += b.raw_grid_by_shape.high_plain_production;
+        total.raw_grid_by_shape.high_plain_test += b.raw_grid_by_shape.high_plain_test;
+        total.raw_grid_by_shape.high_plain_comment += b.raw_grid_by_shape.high_plain_comment;
+        total.raw_grid_by_shape.high_plain_doc += b.raw_grid_by_shape.high_plain_doc;
+        total.raw_grid_by_shape.high_branch_production += b.raw_grid_by_shape.high_branch_production;
+        total.raw_grid_by_shape.high_branch_test += b.raw_grid_by_shape.high_branch_test;
+        total.raw_grid_by_shape.high_branch_comment += b.raw_grid_by_shape.high_branch_comment;
+        total.raw_grid_by_shape.high_branch_doc += b.raw_grid_by_shape.high_branch_doc;
+        total.raw_grid_by_shape.high_nested_production += b.raw_grid_by_shape.high_nested_production;
+        total.raw_grid_by_shape.high_nested_test += b.raw_grid_by_shape.high_nested_test;
+        total.raw_grid_by_shape.high_nested_comment += b.raw_grid_by_shape.high_nested_comment;
+        total.raw_grid_by_shape.high_nested_doc += b.raw_grid_by_shape.high_nested_doc;
+        total.raw_grid_by_shape.move_plain_production += b.raw_grid_by_shape.move_plain_production;
+        total.raw_grid_by_shape.move_plain_test += b.raw_grid_by_shape.move_plain_test;
+        total.raw_grid_by_shape.move_plain_comment += b.raw_grid_by_shape.move_plain_comment;
+        total.raw_grid_by_shape.move_plain_doc += b.raw_grid_by_shape.move_plain_doc;
+        total.raw_grid_by_shape.move_branch_production += b.raw_grid_by_shape.move_branch_production;
+        total.raw_grid_by_shape.move_branch_test += b.raw_grid_by_shape.move_branch_test;
+        total.raw_grid_by_shape.move_branch_comment += b.raw_grid_by_shape.move_branch_comment;
+        total.raw_grid_by_shape.move_branch_doc += b.raw_grid_by_shape.move_branch_doc;
+        total.raw_grid_by_shape.move_nested_production += b.raw_grid_by_shape.move_nested_production;
+        total.raw_grid_by_shape.move_nested_test += b.raw_grid_by_shape.move_nested_test;
+        total.raw_grid_by_shape.move_nested_comment += b.raw_grid_by_shape.move_nested_comment;
+        total.raw_grid_by_shape.move_nested_doc += b.raw_grid_by_shape.move_nested_doc;
+        total.raw_grid_by_shape.copy_plain_production += b.raw_grid_by_shape.copy_plain_production;
+        total.raw_grid_by_shape.copy_plain_test += b.raw_grid_by_shape.copy_plain_test;
+        total.raw_grid_by_shape.copy_plain_comment += b.raw_grid_by_shape.copy_plain_comment;
+        total.raw_grid_by_shape.copy_plain_doc += b.raw_grid_by_shape.copy_plain_doc;
+        total.raw_grid_by_shape.copy_branch_production += b.raw_grid_by_shape.copy_branch_production;
+        total.raw_grid_by_shape.copy_branch_test += b.raw_grid_by_shape.copy_branch_test;
+        total.raw_grid_by_shape.copy_branch_comment += b.raw_grid_by_shape.copy_branch_comment;
+        total.raw_grid_by_shape.copy_branch_doc += b.raw_grid_by_shape.copy_branch_doc;
+        total.raw_grid_by_shape.copy_nested_production += b.raw_grid_by_shape.copy_nested_production;
+        total.raw_grid_by_shape.copy_nested_test += b.raw_grid_by_shape.copy_nested_test;
+        total.raw_grid_by_shape.copy_nested_comment += b.raw_grid_by_shape.copy_nested_comment;
+        total.raw_grid_by_shape.copy_nested_doc += b.raw_grid_by_shape.copy_nested_doc;
+        total.raw_grid_by_shape.new_plain_production += b.raw_grid_by_shape.new_plain_production;
+        total.raw_grid_by_shape.new_plain_test += b.raw_grid_by_shape.new_plain_test;
+        total.raw_grid_by_shape.new_plain_comment += b.raw_grid_by_shape.new_plain_comment;
+        total.raw_grid_by_shape.new_plain_doc += b.raw_grid_by_shape.new_plain_doc;
+        total.raw_grid_by_shape.new_branch_production += b.raw_grid_by_shape.new_branch_production;
+        total.raw_grid_by_shape.new_branch_test += b.raw_grid_by_shape.new_branch_test;
+        total.raw_grid_by_shape.new_branch_comment += b.raw_grid_by_shape.new_branch_comment;
+        total.raw_grid_by_shape.new_branch_doc += b.raw_grid_by_shape.new_branch_doc;
+        total.raw_grid_by_shape.new_nested_production += b.raw_grid_by_shape.new_nested_production;
+        total.raw_grid_by_shape.new_nested_test += b.raw_grid_by_shape.new_nested_test;
+        total.raw_grid_by_shape.new_nested_comment += b.raw_grid_by_shape.new_nested_comment;
+        total.raw_grid_by_shape.new_nested_doc += b.raw_grid_by_shape.new_nested_doc;
+
+        total.neutral_content_grid.formatting_neutral_comment += b.neutral_content_grid.formatting_neutral_comment;
+        total.neutral_content_grid.formatting_neutral_doc += b.neutral_content_grid.formatting_neutral_doc;
+        total.neutral_content_grid.formatting_neutral_code += b.neutral_content_grid.formatting_neutral_code;
+        total.neutral_content_grid.low_neutral_comment += b.neutral_content_grid.low_neutral_comment;
+        total.neutral_content_grid.low_neutral_doc += b.neutral_content_grid.low_neutral_doc;
+        total.neutral_content_grid.low_neutral_code += b.neutral_content_grid.low_neutral_code;
+        total.neutral_content_grid.medium_low_neutral_comment += b.neutral_content_grid.medium_low_neutral_comment;
+        total.neutral_content_grid.medium_low_neutral_doc += b.neutral_content_grid.medium_low_neutral_doc;
+        total.neutral_content_grid.medium_low_neutral_code += b.neutral_content_grid.medium_low_neutral_code;
+        total.neutral_content_grid.medium_high_neutral_comment += b.neutral_content_grid.medium_high_neutral_comment;
+        total.neutral_content_grid.medium_high_neutral_doc += b.neutral_content_grid.medium_high_neutral_doc;
+        total.neutral_content_grid.medium_high_neutral_code += b.neutral_content_grid.medium_high_neutral_code;
+        total.neutral_content_grid.high_neutral_comment += b.neutral_content_grid.high_neutral_comment;
+        total.neutral_content_grid.high_neutral_doc += b.neutral_content_grid.high_neutral_doc;
+        total.neutral_content_grid.high_neutral_code += b.neutral_content_grid.high_neutral_code;
+        total.neutral_content_grid.move_neutral_comment += b.neutral_content_grid.move_neutral_comment;
+        total.neutral_content_grid.move_neutral_doc += b.neutral_content_grid.move_neutral_doc;
+        total.neutral_content_grid.move_neutral_code += b.neutral_content_grid.move_neutral_code;
+        total.neutral_content_grid.copy_neutral_comment += b.neutral_content_grid.copy_neutral_comment;
+        total.neutral_content_grid.copy_neutral_doc += b.neutral_content_grid.copy_neutral_doc;
+        total.neutral_content_grid.copy_neutral_code += b.neutral_content_grid.copy_neutral_code;
+        total.neutral_content_grid.new_neutral_comment += b.neutral_content_grid.new_neutral_comment;
+        total.neutral_content_grid.new_neutral_doc += b.neutral_content_grid.new_neutral_doc;
+        total.neutral_content_grid.new_neutral_code += b.neutral_content_grid.new_neutral_code;
         total.moved_lines += b.moved_lines;
         total.moved_lines_cross_pr += b.moved_lines_cross_pr;
         total.copied_lines += b.copied_lines;
@@ -952,8 +1073,8 @@ mod tests {
     #[test]
     fn weighted_loc_breakdown_grand_total_sums_raw_grid_fields() {
         use crate::rows::{
-            ArtifactBucketPoints, NoveltyBucketPoints, RawScoringGrid, WeightedLocBreakdown,
-            WeightedLocInfo, WlbRollup,
+            ArtifactBucketPoints, NeutralContentGrid, NoveltyBucketPoints, RawScoringGrid,
+            RawScoringGridByShape, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
         };
         use super::super::test_fixtures::base_row;
 
@@ -974,6 +1095,8 @@ mod tests {
                         copy_test: 2.0,
                         ..RawScoringGrid::default()
                     },
+                    raw_grid_by_shape: RawScoringGridByShape::default(),
+                    neutral_content_grid: NeutralContentGrid::default(),
                     moved_lines: 0,
                     moved_lines_cross_pr: 0,
                     copied_lines: 0,
@@ -999,6 +1122,8 @@ mod tests {
                         new_doc: 5.0,
                         ..RawScoringGrid::default()
                     },
+                    raw_grid_by_shape: RawScoringGridByShape::default(),
+                    neutral_content_grid: NeutralContentGrid::default(),
                     moved_lines: 0,
                     moved_lines_cross_pr: 0,
                     copied_lines: 0,

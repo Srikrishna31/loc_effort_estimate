@@ -10,13 +10,14 @@
 use std::collections::{HashMap, HashSet};
 
 pub(super) use super::super::{
-    ArtifactCategory, ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence,
-    CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludedCounts,
-    FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing, PureRenameFile, RawContentRatio,
-    RawContentSplit, RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token,
-    TokenKind, TraceabilityAction, UnresolvedSpan, classify_span, collect_leftover_spans,
-    content_factor, detect_moves, diff_tag_occurrences, lang_for_path, parse_replace_blocks,
-    resolve_relocated, score_block, score_complexity, tokenize,
+    ArtifactCategory, ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals,
+    ChangeEvidence, CompiledTagPatterns, ComplexityShape, ComplexityStyleTable, DiffAnalysisInput,
+    EffortWeights, ExcludedCounts, FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing,
+    NeutralContentSplit, PureRenameFile, RawContentRatio, RawContentSplit, RawCounts, ReplaceBlock,
+    ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction, UnresolvedSpan,
+    classify_span, collect_leftover_spans, content_factor, detect_moves, diff_tag_occurrences,
+    lang_for_path, parse_replace_blocks, resolve_relocated, score_block, score_complexity,
+    tokenize,
 };
 pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
 pub(super) use crate::filters::ExcludeMatcher;
@@ -196,6 +197,19 @@ pub(super) struct ScoreTotals {
     /// through `block_added_points` either, so they bypass this map too
     /// and update `raw_grid` directly -- see their own call sites.
     pub(super) block_bucket_raw_units: HashMap<(usize, Bucket), f64>,
+    /// Stage 3's `ComplexityShape` for each `block_bucket_raw_units`
+    /// contribution's block, keyed by `block_id` alone (not also
+    /// `Bucket`, unlike that map): a given block resolves to exactly one
+    /// shape regardless of how many buckets its raw units route to (the
+    /// Step B matched-span-plus-residual arm's Move and residual entries
+    /// share the one `complexity` value already computed for that
+    /// span-pair). Step C reads this to route each `block_bucket_raw_units`
+    /// contribution into `ArtifactAccumulator::raw_grid_by_shape`'s
+    /// matching shape cell. Steps D/D2 bypass this map the same way they
+    /// bypass `block_bucket_raw_units` itself -- they already have their
+    /// own local `complexity.shape` in scope and update
+    /// `raw_grid_by_shape` directly.
+    pub(super) block_shape: HashMap<usize, ComplexityShape>,
     /// Step B's never-matched/too-small/matching-limited spans, plus any
     /// pure span matched only to a mixed block's leftover -- see
     /// `UnresolvedSpan`'s own doc comment. Folded straight into
@@ -216,6 +230,15 @@ pub(super) struct ArtifactAccumulator {
     /// the matching `size_units` rather than the already-bucket-weighted
     /// points `by_artifact` itself is split from.
     pub(super) raw_grid: HashMap<Bucket, RawContentSplit>,
+    /// `raw_grid`'s own cells, further split by `ComplexityShape` -- see
+    /// `ByShapeRawSplit`'s own doc. Populated at the same update sites as
+    /// `raw_grid` (Steps C/D/D2), from `ScoreTotals::block_shape` (Step C)
+    /// or each step's own local `complexity.shape` (Steps D/D2).
+    pub(super) raw_grid_by_shape: HashMap<Bucket, ByShapeRawSplit>,
+    /// Pre-`factor_comment`/`factor_doc` content-type split, pooled per
+    /// bucket -- see `NeutralContentSplit`'s own doc. Populated at the
+    /// same update sites as `raw_grid`.
+    pub(super) neutral_content_grid: HashMap<Bucket, NeutralContentSplit>,
     /// One entry per Step-C-scored block whose `new_text` was non-empty
     /// -- see `RawContentRatio`'s own doc for why this is retained
     /// separately from `raw_grid` itself.

@@ -6,9 +6,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    Bucket, CategoryTotals, ChangeEvidence, ComplexityStyleTable, EffortWeights, LeftoverSpan,
-    MovePairing, ReplaceBlock, ScoredFileBlock, ScoringAccumulator, SpanOrigin, SpanOutcome, Token,
-    UnresolvedSpan, lang_for_path, score_complexity, substantive_count,
+    Bucket, CategoryTotals, ChangeEvidence, ComplexityShape, ComplexityStyleTable, EffortWeights,
+    LeftoverSpan, MovePairing, ReplaceBlock, ScoredFileBlock, ScoringAccumulator, SpanOrigin,
+    SpanOutcome, Token, UnresolvedSpan, lang_for_path, score_complexity, substantive_count,
 };
 
 /// Step A: mixed (in-place edit) blocks -- Stage 1 already produced a
@@ -48,6 +48,7 @@ pub(crate) fn score_mixed_blocks(
             .block_bucket_raw_units
             .entry((block_id, bucket))
             .or_insert(0.0) += unit.score.size_units;
+        acc.totals.block_shape.insert(block_id, complexity.shape);
         {
             let totals = acc.totals.by_category.entry(bucket).or_default();
             totals.points += points;
@@ -136,6 +137,7 @@ pub(crate) fn score_pure_block_spans(
                         &mut acc.totals.by_category,
                         &mut acc.totals.block_added_points,
                         &mut acc.totals.block_bucket_raw_units,
+                        &mut acc.totals.block_shape,
                         &mut acc.totals.evidence,
                         &mut acc.totals.unresolved_spans,
                     );
@@ -172,6 +174,7 @@ pub(crate) fn score_pure_block_spans(
                     .block_bucket_raw_units
                     .entry((block_id, Bucket::Move))
                     .or_insert(0.0) += *reused_size_units;
+                acc.totals.block_shape.insert(block_id, complexity.shape);
                 {
                     let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
                     totals.points += move_points;
@@ -260,6 +263,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
                     &mut acc.totals.block_bucket_raw_units,
+                    &mut acc.totals.block_shape,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
                 );
@@ -276,6 +280,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.by_category,
                     &mut acc.totals.block_added_points,
                     &mut acc.totals.block_bucket_raw_units,
+                    &mut acc.totals.block_shape,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
                 );
@@ -298,7 +303,7 @@ pub(crate) fn score_pure_block_spans(
 /// standalone rollup, and (Option A) it never feeds `block_added_points`
 /// either, so this content routes 0.0 to Production/Test just as it
 /// already contributes 0.0 to Added Points.
-// The 7 trailing `&mut` outputs are individual `ScoringAccumulator`
+// The 8 trailing `&mut` outputs are individual `ScoringAccumulator`
 // fields rather than the whole accumulator, keeping this leaf scorer's
 // effect on each field explicit at its one call site -- not accidental
 // parameter bloat.
@@ -313,6 +318,7 @@ fn score_unmatched_pure_span(
     by_category: &mut HashMap<Bucket, CategoryTotals>,
     block_added_points: &mut HashMap<usize, f64>,
     block_bucket_raw_units: &mut HashMap<(usize, Bucket), f64>,
+    block_shape: &mut HashMap<usize, ComplexityShape>,
     evidence: &mut Vec<ChangeEvidence>,
     unresolved_spans: &mut Vec<UnresolvedSpan>,
 ) {
@@ -336,6 +342,7 @@ fn score_unmatched_pure_span(
             *block_bucket_raw_units
                 .entry((span.block_id, Bucket::New))
                 .or_insert(0.0) += size_units;
+            block_shape.insert(span.block_id, complexity.shape);
             {
                 let totals = by_category.entry(Bucket::New).or_default();
                 totals.points += points;

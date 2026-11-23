@@ -575,6 +575,17 @@ pub(crate) fn apply_copy_detect_corrections(
 ///   type *composition* of a span's text cannot change just because its
 ///   bucket did. When `ratio` is `None`, `raw_grid` is left as-is for
 ///   this span (degraded fidelity, not a panic).
+/// - `raw_grid_by_shape`/`neutral_content_grid` (Stage 3/Slice 2's own
+///   per-bucket grids) are never corrected here either, in the same
+///   pre-existing-gap spirit as `by_artifact` above: `RawContentRatio`
+///   retains only the four content-type fractions this function needs
+///   for `raw_grid`, not this span's `ComplexityShape` or its unweighted
+///   comment/doc token split, so there is no stored data to move
+///   `Bucket::New`'s share of either grid into `Bucket::Copy` with. Left
+///   as `Bucket::New`-attributed in both grids for a copy-detected span
+///   (degraded fidelity, not a panic) -- same scope boundary `ratio ==
+///   None` already draws for `raw_grid` itself, just unconditional here
+///   rather than cache-age-dependent.
 fn correct_span_to_copy(
     summary: &mut WeightedLocSummary,
     span: &UnresolvedSpan,

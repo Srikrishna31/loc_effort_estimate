@@ -76,4 +76,20 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// the already-weighted `traceability` sum they're computed alongside is
 /// genuinely non-zero. The version bump forces a pre-7 entry to be
 /// rescored instead of leaving the new slider inert for it.
-pub(crate) const ALGORITHM_VERSION: u32 = 7;
+/// Bumped to 8: `ScoringResult` gained `raw_grid_by_shape` (`raw_grid`'s
+/// own cells, further split by `ComplexityShape`, behind the
+/// dynamic-weights panel's new Complexity sliders --
+/// `complexity_plain`/`complexity_branch`/`complexity_nested`/
+/// `complexity_cap`) and `neutral_content_grid` (a pre-`factor_comment`/
+/// `factor_doc` content-type split pooled per bucket, behind the new
+/// Content-Type Factor sliders). Both are `#[serde(default)]`, so a
+/// pre-8 cache entry still deserializes as empty maps -- but, same
+/// reasoning as the version-6/7 bumps above, every Complexity/
+/// Content-Type-Factor Pts column the dynamic-weights panel recomputes
+/// client-side would silently come back zero (or, for Content-Type
+/// Factor, fall back to the already-weighted `by_artifact` figure with
+/// no live-recompute headroom) for such a PR even though its
+/// server-baked totals are genuinely non-zero. The version bump forces
+/// a pre-8 entry to be rescored instead of leaving the new sliders
+/// inert for it.
+pub(crate) const ALGORITHM_VERSION: u32 = 8;

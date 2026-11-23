@@ -13,6 +13,7 @@ use std::collections::HashMap;
 // -- must carry it as part of the cached-summary output contract (see
 // `UnresolvedSpan`'s own doc comment for why it has to survive a cache
 // round-trip).
+use super::complexity::ComplexityShape;
 use super::move_detect::UnresolvedSpan;
 
 /// Stage 1 discrete bucket weights, keyed by `edit_fraction`, plus the
@@ -1253,6 +1254,78 @@ pub(crate) struct RawContentSplit {
     pub doc: f64,
 }
 
+/// `RawContentSplit`'s per-bucket cell, further split by Stage 3's
+/// `ComplexityShape` -- `ScoringResult::raw_grid_by_shape`'s per-bucket
+/// value. Reuses `RawContentSplit`'s own four content-type fields
+/// unchanged per shape, rather than a `(Bucket, ComplexityShape)` tuple
+/// map key: `serde_json` only supports a plain enum (not a tuple) as a
+/// `HashMap` key (see `Bucket`'s own existing precedent as `raw_grid`'s
+/// key), so nesting one more single-enum-keyed level inside
+/// `RawContentSplit`'s existing per-bucket shape is what still
+/// round-trips through `cache.rs`'s JSON exactly like `raw_grid`
+/// already does.
+///
+/// Each shape's cell stores the exact same pre-bucket-weight,
+/// pre-complexity-multiplier size units `raw_grid`'s own cells do (see
+/// its doc) -- summing `plain + branch + nested` field-for-field
+/// reproduces `raw_grid`'s own bucket cell exactly, since a
+/// `(block_id, bucket)` raw-unit contribution always resolves to
+/// exactly one shape (`score_complexity`'s own old/new "maximum of the
+/// two" rule still applies before this ever splits by shape). This is
+/// what lets `Score.elm`'s Complexity sliders recompute bit-for-bit
+/// exactly, unlike the Content-Type Factor sliders' `neutral_content_grid`
+/// below (see its own doc for why that one can't be exact in general).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct ByShapeRawSplit {
+    pub plain: RawContentSplit,
+    pub branch: RawContentSplit,
+    pub nested: RawContentSplit,
+}
+
+impl ByShapeRawSplit {
+    /// Mutable handle to one shape's cell -- the one call site (Step C,
+    /// `content.rs`) that needs to route a raw-unit contribution to the
+    /// right shape without a `match` at every call site.
+    pub(crate) fn cell_mut(&mut self, shape: ComplexityShape) -> &mut RawContentSplit {
+        match shape {
+            ComplexityShape::Plain => &mut self.plain,
+            ComplexityShape::Branch => &mut self.branch,
+            ComplexityShape::Nested => &mut self.nested,
+        }
+    }
+}
+
+/// `ScoringResult::neutral_content_grid`'s per-bucket cell -- the same
+/// content-type split `RawContentSplit` already makes, but computed
+/// with `factor_comment`/`factor_doc` pinned to a neutral `1.0` instead
+/// of whatever this run's actual `ContentFactors` were, so a
+/// client-side recompute under a *different* live `factor_comment`/
+/// `factor_doc` (the dynamic-weights panel's Content-Type Factor
+/// sliders) has a pre-factor baseline to reapply a new factor onto --
+/// see `Score.elm`'s own doc for the recompute formula.
+///
+/// Pooled per-bucket only (no shape/per-block axis), same scope
+/// decision as `raw_grid` itself originally shipped with before this
+/// struct's `ByShapeRawSplit` sibling added the shape axis: exact when
+/// a bucket's scored content is dominated by one comment:doc:code
+/// density (the common case -- most buckets' blocks share a language/
+/// file-type), a named, documented approximation when a single bucket
+/// pools blocks of very different density, in the same spirit as
+/// `Score.elm`'s pre-existing Tier-1 caveat ("only bit-for-bit exact
+/// when complexity multiplier is 1.0"). Production/Test are
+/// deliberately *not* split out here (unlike `RawContentSplit`'s four
+/// fields): the Production:Test ratio within `code` is independent of
+/// `factor_comment`/`factor_doc` entirely (neither factor touches
+/// Production/Test classification), so `Score.elm` rescales
+/// `RawContentSplit`'s own already-known Production/Test split by the
+/// live-recomputed `code` share instead of needing it twice.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct NeutralContentSplit {
+    pub comment: f64,
+    pub doc: f64,
+    pub code: f64,
+}
+
 /// One block's raw size-unit content-type split, as four per-size-unit
 /// fractions -- retained past Step C's own scoring (same "retained past
 /// its own scoring" rationale as `UnresolvedSpan`'s doc) so a later
@@ -1412,6 +1485,17 @@ pub(crate) struct ScoringResult {
     /// of becoming an unreadable cache entry.
     #[serde(default)]
     pub raw_grid: HashMap<Bucket, RawContentSplit>,
+    /// `raw_grid`'s own cells, further split by `ComplexityShape` -- see
+    /// `ByShapeRawSplit`'s own doc. `#[serde(default)]` for the same
+    /// pre-existing-cache-entry reason `raw_grid` itself has it.
+    #[serde(default)]
+    pub raw_grid_by_shape: HashMap<Bucket, ByShapeRawSplit>,
+    /// Pre-`factor_comment`/`factor_doc` content-type split, pooled per
+    /// bucket -- see `NeutralContentSplit`'s own doc. `#[serde(default)]`
+    /// for the same pre-existing-cache-entry reason `raw_grid` itself
+    /// has it.
+    #[serde(default)]
+    pub neutral_content_grid: HashMap<Bucket, NeutralContentSplit>,
 }
 
 /// Retained per-change evidence + the comparison/model identity a

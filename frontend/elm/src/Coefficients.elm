@@ -28,19 +28,19 @@ Deliberately stops at the same six sub-tables/rows the Rust version had
 when `--copy-detect` is passed, same opt-in spirit as the config's own
 `copy_detect` section, and the pre-Elm reference never surfaced it either.
 
-`view`'s first argument is the Novelty Bucket Weights table's own source
-of truth -- `WeightedBreakdownTable.elm`'s `WeightsPanel.effectiveBuckets`,
-the report's own defaults merged with any in-progress slider edits -- not
-necessarily `w.buckets` itself, so this table always matches whatever
-bucket weights the tables/charts next to it are actually scoring with.
-Every other sub-table still reads straight off `w` (unedited, since
-Tier-1 never touches complexity/content-type/traceability weights -- see
-`Score.elm`'s own doc comment).
+`view`'s first three arguments are each sub-table's own source of truth
+-- `WeightedBreakdownTable.elm`'s `WeightsPanel.effectiveBuckets`/
+`effectiveComplexity`/`effectiveContentFactors`, the report's own
+defaults merged with any in-progress slider edits -- not necessarily
+`w.buckets`/`w.complexity`/`w.content` themselves, so these tables always
+match whatever weights the tables/charts next to them are actually
+scoring with. Removed Points/Size Unit still read straight off `w`
+(unedited -- neither has a slider of its own).
 -}
 
 import Html exposing (Html, code, h3, h4, p, table, tbody, td, text, th, thead, tr)
 import Html.Attributes exposing (class)
-import Model exposing (BucketWeights, EffortWeights)
+import Model exposing (BucketWeights, ComplexityWeights, ContentFactors, EffortWeights)
 import Round
 
 
@@ -99,28 +99,48 @@ percent fraction =
     Round.round 0 (fraction * 100) ++ "%"
 
 
-complexityMultiplierTable : EffortWeights -> Html msg
-complexityMultiplierTable w =
+complexityMultiplierTable : Bool -> ComplexityWeights -> Html msg
+complexityMultiplierTable adjusted c =
     subTable
         "Complexity Multiplier"
-        (Just ("Stacks on the bucket weight above; result capped at " ++ f2 w.complexity.complexityCap ++ "."))
+        (Just
+            ("Stacks on the bucket weight above; result capped at "
+                ++ f2 c.complexityCap
+                ++ "."
+                ++ (if adjusted then
+                        " Adjusted from the report's own defaults via the panel above."
+
+                    else
+                        ""
+                   )
+            )
+        )
         [ "Complexity", "Multiplier" ]
-        [ [ "Plain", f2 w.complexity.complexityPlain ]
-        , [ "Branching", f2 w.complexity.complexityBranch ]
-        , [ "Nested", f2 w.complexity.complexityNested ]
+        [ [ "Plain", f2 c.complexityPlain ]
+        , [ "Branching", f2 c.complexityBranch ]
+        , [ "Nested", f2 c.complexityNested ]
         ]
 
 
-contentTypeFactorsTable : EffortWeights -> Html msg
-contentTypeFactorsTable w =
+contentTypeFactorsTable : Bool -> EffortWeights -> ContentFactors -> Html msg
+contentTypeFactorsTable adjusted w f =
     subTable
         "Content-Type Factors"
-        (Just "Stacks alongside the bucket weight and complexity multiplier (Production/Test/Comment/Doc/Traceability Pts).")
+        (Just
+            ("Stacks alongside the bucket weight and complexity multiplier (Production/Test/Comment/Doc/Traceability Pts)."
+                ++ (if adjusted then
+                        " Comment/Doc adjusted from the report's own defaults via the panel above."
+
+                    else
+                        ""
+                   )
+            )
+        )
         [ "Factor", "Weight" ]
         [ [ "Production", f2 w.content.factorProduction ]
         , [ "Test", f2 w.content.factorTest ]
-        , [ "Comment", f2 w.content.factorComment ]
-        , [ "Doc", f2 w.content.factorDoc ]
+        , [ "Comment", f2 f.factorComment ]
+        , [ "Doc", f2 f.factorDoc ]
         , [ "Blank", f2 w.content.factorBlank ]
         ]
 
@@ -169,8 +189,8 @@ sizeUnitTable w =
         ]
 
 
-view : BucketWeights -> Float -> EffortWeights -> Html msg
-view effectiveBuckets effectiveTraceabilityWeight w =
+view : BucketWeights -> ComplexityWeights -> ContentFactors -> Float -> EffortWeights -> Html msg
+view effectiveBuckets effectiveComplexity effectiveContentFactors effectiveTraceabilityWeight w =
     Html.div []
         [ h3 [] [ text "Coefficients (Weighted Change Score)" ]
         , p []
@@ -181,8 +201,8 @@ view effectiveBuckets effectiveTraceabilityWeight w =
             , text "."
             ]
         , noveltyBucketWeightsTable (effectiveBuckets /= w.buckets) effectiveBuckets
-        , complexityMultiplierTable w
-        , contentTypeFactorsTable w
+        , complexityMultiplierTable (effectiveComplexity /= w.complexity) effectiveComplexity
+        , contentTypeFactorsTable (effectiveContentFactors /= w.content) w effectiveContentFactors
         , removedPointsTable w
         , traceabilityPtsTable (effectiveTraceabilityWeight /= w.traceability.traceabilityWeight) effectiveTraceabilityWeight
         , sizeUnitTable w

@@ -6,12 +6,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    ArtifactCategory, ArtifactTotals, Bucket, ChangeEvidence, CommentStyle, CommentStyleTable,
-    CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, EffortWeights, ExcludeMatcher,
-    FileBaseline, Lang, MoveConfidence, MovePairing, PureRenameFile, RawContentRatio,
-    RawContentSplit, ReplaceBlock, ScoringAccumulator, TraceabilityAction, classify_span,
-    content_factor, diff_tag_occurrences, lang_for_path, resolve_relocated, score_complexity,
-    substantive_count, tokenize,
+    ArtifactCategory, ArtifactTotals, Bucket, ByShapeRawSplit, ChangeEvidence, CommentStyle,
+    CommentStyleTable, CompiledTagPatterns, ComplexityShape, ComplexityStyleTable,
+    DiffAnalysisInput, EffortWeights, ExcludeMatcher, FileBaseline, Lang, MoveConfidence,
+    MovePairing, NeutralContentSplit, PureRenameFile, RawContentRatio, RawContentSplit,
+    ReplaceBlock, ScoringAccumulator, TraceabilityAction, classify_span, content_factor,
+    diff_tag_occurrences, lang_for_path, resolve_relocated, score_complexity, substantive_count,
+    tokenize,
 };
 
 /// Step C: content-type (by_artifact) and traceability, over the same
@@ -122,6 +123,19 @@ pub(crate) fn score_content_type_and_traceability(
         // exactly `0.0` -- see `RawContentSplit`'s own doc.
         let raw_entries = raw_units_by_block.get(&block_id);
 
+        // Looked up once, regardless of branch: Step B's matched-span-
+        // plus-residual arm can route this block's raw units to two
+        // buckets, but (per `ScoreTotals::block_shape`'s own doc) they
+        // always share one shape. Defaults to `Plain` only in the
+        // (should-never-happen) case of a block with raw entries but no
+        // recorded shape, rather than panicking on a lookup miss.
+        let shape = acc
+            .totals
+            .block_shape
+            .get(&block_id)
+            .copied()
+            .unwrap_or(ComplexityShape::Plain);
+
         if !block.new_text.is_empty() {
             if block_points != 0.0 || raw_entries.is_some() {
                 let ratio = content_ratio(&block.new_text, lang, &style, weights, &new_excluded_lines);
@@ -133,6 +147,18 @@ pub(crate) fn score_content_type_and_traceability(
                             is_test,
                             units,
                             acc.artifact.raw_grid.entry(bucket).or_default(),
+                        );
+                        apply_content_split_raw_shape(
+                            &ratio,
+                            is_test,
+                            units,
+                            shape,
+                            acc.artifact.raw_grid_by_shape.entry(bucket).or_default(),
+                        );
+                        apply_neutral_content_split(
+                            &ratio,
+                            units,
+                            acc.artifact.neutral_content_grid.entry(bucket).or_default(),
                         );
                     }
                 }
@@ -176,6 +202,18 @@ pub(crate) fn score_content_type_and_traceability(
                             is_test,
                             units,
                             acc.artifact.raw_grid.entry(bucket).or_default(),
+                        );
+                        apply_content_split_raw_shape(
+                            &ratio,
+                            is_test,
+                            units,
+                            shape,
+                            acc.artifact.raw_grid_by_shape.entry(bucket).or_default(),
+                        );
+                        apply_neutral_content_split(
+                            &ratio,
+                            units,
+                            acc.artifact.neutral_content_grid.entry(bucket).or_default(),
                         );
                     }
                 }
@@ -271,6 +309,18 @@ pub(crate) fn score_pure_renames(
             is_test,
             size_units,
             acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
+        );
+        apply_content_split_raw_shape(
+            &ratio,
+            is_test,
+            size_units,
+            complexity.shape,
+            acc.artifact.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+        );
+        apply_neutral_content_split(
+            &ratio,
+            size_units,
+            acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
         );
     }
 }
@@ -408,6 +458,18 @@ pub(crate) fn score_renamed_with_edits(
             size_units,
             acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
         );
+        apply_content_split_raw_shape(
+            &ratio,
+            is_test,
+            size_units,
+            complexity.shape,
+            acc.artifact.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+        );
+        apply_neutral_content_split(
+            &ratio,
+            size_units,
+            acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
+        );
     }
 }
 
@@ -426,6 +488,18 @@ struct ContentRatio {
     comment_weighted: f64,
     doc_weighted: f64,
     total_weighted: f64,
+    /// `comment_weighted`/`doc_weighted`'s unweighted (`factor_comment`/
+    /// `factor_doc` pinned to `1.0`) counterparts -- `code_weighted`
+    /// below needs no unweighted twin of its own since no factor is
+    /// ever applied to it in the first place (see the loop in
+    /// `content_ratio` below). Backs `split_neutral`, which
+    /// `NeutralContentSplit`'s own doc explains the purpose of.
+    comment_tokens: f64,
+    doc_tokens: f64,
+    /// Retained alongside `total_weighted` (rather than re-derived from
+    /// it) purely so `split_neutral`'s denominator doesn't have to
+    /// subtract `comment_weighted`/`doc_weighted` back out of it.
+    code_weighted: f64,
 }
 
 /// Classify every line of `text` (one side of a block -- see the
@@ -463,6 +537,8 @@ fn content_ratio(
     let mut comment_weighted = 0.0;
     let mut doc_weighted = 0.0;
     let mut code_weighted = 0.0;
+    let mut comment_tokens = 0.0;
+    let mut doc_tokens = 0.0;
 
     for (line_idx, classification) in classifications.iter().enumerate() {
         let line_tokens = tokens_by_line.get(&line_idx).copied().unwrap_or(0.0);
@@ -476,8 +552,14 @@ fn content_ratio(
         let (factor, category) = content_factor(classification.kind, false, weights);
         let Some(category) = category else { continue };
         match category {
-            ArtifactCategory::Comment => comment_weighted += factor * line_tokens,
-            ArtifactCategory::Doc => doc_weighted += factor * line_tokens,
+            ArtifactCategory::Comment => {
+                comment_weighted += factor * line_tokens;
+                comment_tokens += line_tokens;
+            }
+            ArtifactCategory::Doc => {
+                doc_weighted += factor * line_tokens;
+                doc_tokens += line_tokens;
+            }
             ArtifactCategory::Production | ArtifactCategory::Test => code_weighted += line_tokens,
         }
     }
@@ -486,6 +568,9 @@ fn content_ratio(
         comment_weighted,
         doc_weighted,
         total_weighted: comment_weighted + doc_weighted + code_weighted,
+        comment_tokens,
+        doc_tokens,
+        code_weighted,
     }
 }
 
@@ -502,6 +587,23 @@ impl ContentRatio {
         if self.total_weighted > 0.0 {
             let comment = amount * (self.comment_weighted / self.total_weighted);
             let doc = amount * (self.doc_weighted / self.total_weighted);
+            let code = amount - comment - doc;
+            (comment, doc, code)
+        } else {
+            (0.0, 0.0, amount)
+        }
+    }
+
+    /// `split`'s pre-`factor_comment`/`factor_doc` counterpart -- same
+    /// (comment, doc, code) partition of `amount`, but by each
+    /// category's unweighted token share rather than its
+    /// `factor_comment`/`factor_doc`-weighted one. Backs
+    /// `NeutralContentSplit`; see its own doc.
+    fn split_neutral(&self, amount: f64) -> (f64, f64, f64) {
+        let total_tokens = self.comment_tokens + self.doc_tokens + self.code_weighted;
+        if total_tokens > 0.0 {
+            let comment = amount * (self.comment_tokens / total_tokens);
+            let doc = amount * (self.doc_tokens / total_tokens);
             let code = amount - comment - doc;
             (comment, doc, code)
         } else {
@@ -542,6 +644,33 @@ fn apply_content_split_raw(ratio: &ContentRatio, is_test: bool, amount: f64, cel
     } else {
         cell.production += code;
     }
+}
+
+/// `apply_content_split_raw`'s shape-routed sibling: the same
+/// `(bucket, units)` contribution `raw_grid` gets, routed instead into
+/// `raw_grid_by_shape`'s matching bucket-then-shape cell -- see
+/// `ByShapeRawSplit`'s own doc.
+fn apply_content_split_raw_shape(
+    ratio: &ContentRatio,
+    is_test: bool,
+    amount: f64,
+    shape: ComplexityShape,
+    cell: &mut ByShapeRawSplit,
+) {
+    apply_content_split_raw(ratio, is_test, amount, cell.cell_mut(shape));
+}
+
+/// `apply_content_split_raw`'s neutral (pre-`factor_comment`/
+/// `factor_doc`) analog -- splits one bucket's raw size-units share of
+/// this text into `NeutralContentSplit`'s three categories using
+/// `ratio.split_neutral` instead of `ratio.split`. See
+/// `NeutralContentSplit`'s own doc for why Production/Test aren't split
+/// out here the way `RawContentSplit`'s four fields are.
+fn apply_neutral_content_split(ratio: &ContentRatio, amount: f64, cell: &mut NeutralContentSplit) {
+    let (comment, doc, code) = ratio.split_neutral(amount);
+    cell.comment += comment;
+    cell.doc += doc;
+    cell.code += code;
 }
 
 fn empty_comment_style() -> CommentStyle {

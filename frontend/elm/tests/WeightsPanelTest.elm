@@ -12,7 +12,7 @@ runtime actually performs.
 -}
 
 import Expect
-import Model exposing (BucketWeights)
+import Model exposing (BucketWeights, ComplexityWeights, ContentFactors)
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -41,10 +41,31 @@ reportDefaultTraceabilityWeight =
     1.0
 
 
+reportDefaultComplexity : ComplexityWeights
+reportDefaultComplexity =
+    { complexityPlain = 1.0
+    , complexityBranch = 1.3
+    , complexityNested = 1.6
+    , complexityCap = 1.6
+    , tokensPerUnit = 10.0
+    }
+
+
+reportDefaultContentFactors : ContentFactors
+reportDefaultContentFactors =
+    { factorProduction = 1.0
+    , factorTest = 1.0
+    , factorComment = 1.0
+    , factorDoc = 1.0
+    , factorBlank = 0.0
+    , removedContentWeight = 0.3
+    }
+
+
 {-| Row order in `WeightsPanel.view`'s own `rows` list when `showCopy =
 True`: Formatting, Low, Medium-Low, Medium-High, High, Move, Copy, New,
-then the Traceability weight row on its own (outside this list, see
-`traceabilityRowIndex`).
+then the Traceability weight row, then the four Complexity rows, then
+the two Content-type rows (see `complexityRowIndex`/`contentRowIndex`).
 -}
 lowRowIndex : Int
 lowRowIndex =
@@ -60,9 +81,27 @@ traceabilityRowIndex =
     8
 
 
+{-| The Complexity "Plain" row's own index: eight bucket rows, then the
+Traceability row, then this one is the first of the four Complexity rows
+(Plain, Branching, Nested, Cap, in that order).
+-}
+complexityRowIndex : Int
+complexityRowIndex =
+    9
+
+
+{-| The Content-type "Comment" row's own index: eight bucket rows, the
+Traceability row, four Complexity rows, then this one is the first of
+the two Content-type rows (Comment, Doc).
+-}
+contentRowIndex : Int
+contentRowIndex =
+    13
+
+
 simulateSliderInput : WeightsPanel.State -> Int -> String -> Result String WeightsPanel.Msg
 simulateSliderInput state rowIndex value =
-    WeightsPanel.view reportDefaults reportDefaultTraceabilityWeight True state
+    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight True state
         |> Query.fromHtml
         |> Query.findAll [ tag "div", class "weights-panel-row" ]
         |> Query.index rowIndex
@@ -73,7 +112,7 @@ simulateSliderInput state rowIndex value =
 
 simulateResetClick : WeightsPanel.State -> Result String WeightsPanel.Msg
 simulateResetClick state =
-    WeightsPanel.view reportDefaults reportDefaultTraceabilityWeight True state
+    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight True state
         |> Query.fromHtml
         |> Query.find [ tag "button" ]
         |> Event.simulate Event.click
@@ -164,4 +203,114 @@ suite =
                                 Expect.within (Expect.Absolute 1.0e-9)
                                     reportDefaultTraceabilityWeight
                                     (WeightsPanel.effectiveTraceabilityWeight reportDefaultTraceabilityWeight (WeightsPanel.update resetMsg afterEdit))
+        , test "a fresh State's effective Complexity weights are the report's own defaults" <|
+            \_ ->
+                Expect.equal reportDefaultComplexity (WeightsPanel.effectiveComplexity reportDefaultComplexity WeightsPanel.init)
+        , test "a fresh State's live Complexity is Nothing (untouched)" <|
+            \_ ->
+                Expect.equal Nothing (WeightsPanel.liveComplexity WeightsPanel.init)
+        , test "dragging the Complexity Plain slider updates only complexityPlain, leaving buckets and other Complexity fields at their report defaults" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init complexityRowIndex "2.5" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        let
+                            next : WeightsPanel.State
+                            next =
+                                WeightsPanel.update msg WeightsPanel.init
+                        in
+                        Expect.all
+                            [ \_ ->
+                                Expect.equal { reportDefaultComplexity | complexityPlain = 2.5 }
+                                    (WeightsPanel.effectiveComplexity reportDefaultComplexity next)
+                            , \_ ->
+                                Expect.equal (Just { reportDefaultComplexity | complexityPlain = 2.5 }) (WeightsPanel.liveComplexity next)
+                            , \_ ->
+                                Expect.equal reportDefaults (WeightsPanel.effectiveBuckets reportDefaults next)
+                            ]
+                            ()
+        , test "Reset after a Complexity edit falls back to the report default again, and live Complexity goes back to Nothing" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init complexityRowIndex "2.5" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok editMsg ->
+                        let
+                            afterEdit : WeightsPanel.State
+                            afterEdit =
+                                WeightsPanel.update editMsg WeightsPanel.init
+                        in
+                        case simulateResetClick afterEdit of
+                            Err err ->
+                                Expect.fail err
+
+                            Ok resetMsg ->
+                                let
+                                    afterReset : WeightsPanel.State
+                                    afterReset =
+                                        WeightsPanel.update resetMsg afterEdit
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal reportDefaultComplexity (WeightsPanel.effectiveComplexity reportDefaultComplexity afterReset)
+                                    , \_ -> Expect.equal Nothing (WeightsPanel.liveComplexity afterReset)
+                                    ]
+                                    ()
+        , test "a fresh State's effective Content-type factors are the report's own defaults" <|
+            \_ ->
+                Expect.equal reportDefaultContentFactors (WeightsPanel.effectiveContentFactors reportDefaultContentFactors WeightsPanel.init)
+        , test "a fresh State's live Content-type factors is Nothing (untouched)" <|
+            \_ ->
+                Expect.equal Nothing (WeightsPanel.liveContentFactors WeightsPanel.init)
+        , test "dragging the Content-type Comment slider updates only factorComment, leaving buckets and factorDoc at their report defaults" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init contentRowIndex "3.0" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        let
+                            next : WeightsPanel.State
+                            next =
+                                WeightsPanel.update msg WeightsPanel.init
+                        in
+                        Expect.all
+                            [ \_ ->
+                                Expect.equal { reportDefaultContentFactors | factorComment = 3.0 }
+                                    (WeightsPanel.effectiveContentFactors reportDefaultContentFactors next)
+                            , \_ ->
+                                Expect.equal (Just { reportDefaultContentFactors | factorComment = 3.0 }) (WeightsPanel.liveContentFactors next)
+                            , \_ ->
+                                Expect.equal reportDefaults (WeightsPanel.effectiveBuckets reportDefaults next)
+                            ]
+                            ()
+        , test "Reset after a Content-type edit falls back to the report default again, and live Content-type factors goes back to Nothing" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init contentRowIndex "3.0" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok editMsg ->
+                        let
+                            afterEdit : WeightsPanel.State
+                            afterEdit =
+                                WeightsPanel.update editMsg WeightsPanel.init
+                        in
+                        case simulateResetClick afterEdit of
+                            Err err ->
+                                Expect.fail err
+
+                            Ok resetMsg ->
+                                let
+                                    afterReset : WeightsPanel.State
+                                    afterReset =
+                                        WeightsPanel.update resetMsg afterEdit
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal reportDefaultContentFactors (WeightsPanel.effectiveContentFactors reportDefaultContentFactors afterReset)
+                                    , \_ -> Expect.equal Nothing (WeightsPanel.liveContentFactors afterReset)
+                                    ]
+                                    ()
         ]

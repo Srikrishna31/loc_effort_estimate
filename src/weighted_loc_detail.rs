@@ -81,6 +81,8 @@ mod tests {
                 by_category: HashMap::new(),
                 by_artifact: Default::default(),
                 raw_grid: HashMap::new(),
+                raw_grid_by_shape: HashMap::new(),
+                neutral_content_grid: HashMap::new(),
             },
             provenance: ScoringProvenance {
                 evidence: Vec::new(),

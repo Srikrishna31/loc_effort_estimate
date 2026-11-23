@@ -61,18 +61,18 @@ pub(crate) use cross_pr_move::{
     resolved_new_span_locators,
 };
 
-pub(crate) use complexity::{ComplexityStyleTable, score_complexity};
+pub(crate) use complexity::{ComplexityShape, ComplexityStyleTable, score_complexity};
 
 pub(crate) use traceability::{
     CompiledTagPatterns, TraceabilityAction, diff_tag_occurrences, resolve_relocated,
 };
 
 pub(crate) use types::{
-    ArtifactTotals, BaselineScope, Bucket, CategoryTotals, ChangeEvidence, ComparisonIdentity,
-    ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams, DiffAnalysisInput, ExcludedCounts,
-    InputCompleteness, MoveConfidence, MoveDetectParams, MovePairing, RawContentRatio,
-    RawContentSplit, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
-    WeightedLocError, WeightedLocSummary,
+    ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals, ChangeEvidence,
+    ComparisonIdentity, ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams,
+    DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence, MoveDetectParams,
+    MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts,
+    ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
 };
 
 // `RepoTreeIndex` is cache.rs's on-disk shape for copy-detect's Step 4

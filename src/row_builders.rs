@@ -5,12 +5,15 @@ use crate::comments::LineCounts;
 use crate::pr_state::PrState;
 use crate::rows::{
     ArtifactBucketPoints, BreakdownCounts, ChurnInfo, EffortTotals, FileInfo, LineTotal,
-    LocVelocityInfo, ModuleEffortTotals, ModuleInfo, MonthlyTrendInfo, NoveltyBucketPoints,
-    PrIdentity, RawScoringGrid, Row, RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown,
-    WeightedLocInfo, WlbRollup,
+    LocVelocityInfo, ModuleEffortTotals, ModuleInfo, MonthlyTrendInfo, NeutralContentGrid,
+    NoveltyBucketPoints, PrIdentity, RawScoringGrid, RawScoringGridByShape, Row, RowLineCounts,
+    RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
 };
 use crate::stats::{PrDetail, Stats};
-use crate::weighted_loc::{Bucket, CategoryTotals, RawContentSplit, WeightedLocSummary};
+use crate::weighted_loc::{
+    Bucket, ByShapeRawSplit, CategoryTotals, NeutralContentSplit, RawContentSplit,
+    WeightedLocSummary,
+};
 use std::collections::HashMap;
 
 /// This bucket's points from `summary`'s category breakdown, or `0.0`
@@ -73,6 +76,180 @@ fn raw_scoring_grid(raw_grid: &HashMap<Bucket, RawContentSplit>) -> RawScoringGr
     }
 }
 
+/// This bucket's raw content-type split, further broken out by
+/// `ComplexityShape`, from `summary.result.raw_grid_by_shape` -- an
+/// all-zero `ByShapeRawSplit` when the bucket had no scored raw content
+/// this PR, same "zero-filled, never missing" convention `raw_split`
+/// above already uses.
+fn raw_shape_split(
+    raw_grid_by_shape: &HashMap<Bucket, ByShapeRawSplit>,
+    bucket: Bucket,
+) -> ByShapeRawSplit {
+    raw_grid_by_shape.get(&bucket).copied().unwrap_or_default()
+}
+
+fn raw_scoring_grid_by_shape(
+    raw_grid_by_shape: &HashMap<Bucket, ByShapeRawSplit>,
+) -> RawScoringGridByShape {
+    let formatting = raw_shape_split(raw_grid_by_shape, Bucket::Formatting);
+    let low = raw_shape_split(raw_grid_by_shape, Bucket::Low);
+    let medium_low = raw_shape_split(raw_grid_by_shape, Bucket::MediumLow);
+    let medium_high = raw_shape_split(raw_grid_by_shape, Bucket::MediumHigh);
+    let high = raw_shape_split(raw_grid_by_shape, Bucket::High);
+    let move_ = raw_shape_split(raw_grid_by_shape, Bucket::Move);
+    let copy = raw_shape_split(raw_grid_by_shape, Bucket::Copy);
+    let new = raw_shape_split(raw_grid_by_shape, Bucket::New);
+    RawScoringGridByShape {
+        formatting_plain_production: formatting.plain.production,
+        formatting_plain_test: formatting.plain.test,
+        formatting_plain_comment: formatting.plain.comment,
+        formatting_plain_doc: formatting.plain.doc,
+        formatting_branch_production: formatting.branch.production,
+        formatting_branch_test: formatting.branch.test,
+        formatting_branch_comment: formatting.branch.comment,
+        formatting_branch_doc: formatting.branch.doc,
+        formatting_nested_production: formatting.nested.production,
+        formatting_nested_test: formatting.nested.test,
+        formatting_nested_comment: formatting.nested.comment,
+        formatting_nested_doc: formatting.nested.doc,
+        low_plain_production: low.plain.production,
+        low_plain_test: low.plain.test,
+        low_plain_comment: low.plain.comment,
+        low_plain_doc: low.plain.doc,
+        low_branch_production: low.branch.production,
+        low_branch_test: low.branch.test,
+        low_branch_comment: low.branch.comment,
+        low_branch_doc: low.branch.doc,
+        low_nested_production: low.nested.production,
+        low_nested_test: low.nested.test,
+        low_nested_comment: low.nested.comment,
+        low_nested_doc: low.nested.doc,
+        medium_low_plain_production: medium_low.plain.production,
+        medium_low_plain_test: medium_low.plain.test,
+        medium_low_plain_comment: medium_low.plain.comment,
+        medium_low_plain_doc: medium_low.plain.doc,
+        medium_low_branch_production: medium_low.branch.production,
+        medium_low_branch_test: medium_low.branch.test,
+        medium_low_branch_comment: medium_low.branch.comment,
+        medium_low_branch_doc: medium_low.branch.doc,
+        medium_low_nested_production: medium_low.nested.production,
+        medium_low_nested_test: medium_low.nested.test,
+        medium_low_nested_comment: medium_low.nested.comment,
+        medium_low_nested_doc: medium_low.nested.doc,
+        medium_high_plain_production: medium_high.plain.production,
+        medium_high_plain_test: medium_high.plain.test,
+        medium_high_plain_comment: medium_high.plain.comment,
+        medium_high_plain_doc: medium_high.plain.doc,
+        medium_high_branch_production: medium_high.branch.production,
+        medium_high_branch_test: medium_high.branch.test,
+        medium_high_branch_comment: medium_high.branch.comment,
+        medium_high_branch_doc: medium_high.branch.doc,
+        medium_high_nested_production: medium_high.nested.production,
+        medium_high_nested_test: medium_high.nested.test,
+        medium_high_nested_comment: medium_high.nested.comment,
+        medium_high_nested_doc: medium_high.nested.doc,
+        high_plain_production: high.plain.production,
+        high_plain_test: high.plain.test,
+        high_plain_comment: high.plain.comment,
+        high_plain_doc: high.plain.doc,
+        high_branch_production: high.branch.production,
+        high_branch_test: high.branch.test,
+        high_branch_comment: high.branch.comment,
+        high_branch_doc: high.branch.doc,
+        high_nested_production: high.nested.production,
+        high_nested_test: high.nested.test,
+        high_nested_comment: high.nested.comment,
+        high_nested_doc: high.nested.doc,
+        move_plain_production: move_.plain.production,
+        move_plain_test: move_.plain.test,
+        move_plain_comment: move_.plain.comment,
+        move_plain_doc: move_.plain.doc,
+        move_branch_production: move_.branch.production,
+        move_branch_test: move_.branch.test,
+        move_branch_comment: move_.branch.comment,
+        move_branch_doc: move_.branch.doc,
+        move_nested_production: move_.nested.production,
+        move_nested_test: move_.nested.test,
+        move_nested_comment: move_.nested.comment,
+        move_nested_doc: move_.nested.doc,
+        copy_plain_production: copy.plain.production,
+        copy_plain_test: copy.plain.test,
+        copy_plain_comment: copy.plain.comment,
+        copy_plain_doc: copy.plain.doc,
+        copy_branch_production: copy.branch.production,
+        copy_branch_test: copy.branch.test,
+        copy_branch_comment: copy.branch.comment,
+        copy_branch_doc: copy.branch.doc,
+        copy_nested_production: copy.nested.production,
+        copy_nested_test: copy.nested.test,
+        copy_nested_comment: copy.nested.comment,
+        copy_nested_doc: copy.nested.doc,
+        new_plain_production: new.plain.production,
+        new_plain_test: new.plain.test,
+        new_plain_comment: new.plain.comment,
+        new_plain_doc: new.plain.doc,
+        new_branch_production: new.branch.production,
+        new_branch_test: new.branch.test,
+        new_branch_comment: new.branch.comment,
+        new_branch_doc: new.branch.doc,
+        new_nested_production: new.nested.production,
+        new_nested_test: new.nested.test,
+        new_nested_comment: new.nested.comment,
+        new_nested_doc: new.nested.doc,
+    }
+}
+
+/// This bucket's pre-`factor_comment`/`factor_doc` content-type split
+/// from `summary.result.neutral_content_grid` -- an all-zero
+/// `NeutralContentSplit` when the bucket had no scored raw content this
+/// PR, same "zero-filled, never missing" convention `raw_split` above
+/// already uses.
+fn neutral_split(
+    neutral_content_grid: &HashMap<Bucket, NeutralContentSplit>,
+    bucket: Bucket,
+) -> NeutralContentSplit {
+    neutral_content_grid.get(&bucket).copied().unwrap_or_default()
+}
+
+fn neutral_content_grid(
+    neutral_content_grid: &HashMap<Bucket, NeutralContentSplit>,
+) -> NeutralContentGrid {
+    let formatting = neutral_split(neutral_content_grid, Bucket::Formatting);
+    let low = neutral_split(neutral_content_grid, Bucket::Low);
+    let medium_low = neutral_split(neutral_content_grid, Bucket::MediumLow);
+    let medium_high = neutral_split(neutral_content_grid, Bucket::MediumHigh);
+    let high = neutral_split(neutral_content_grid, Bucket::High);
+    let move_ = neutral_split(neutral_content_grid, Bucket::Move);
+    let copy = neutral_split(neutral_content_grid, Bucket::Copy);
+    let new = neutral_split(neutral_content_grid, Bucket::New);
+    NeutralContentGrid {
+        formatting_neutral_comment: formatting.comment,
+        formatting_neutral_doc: formatting.doc,
+        formatting_neutral_code: formatting.code,
+        low_neutral_comment: low.comment,
+        low_neutral_doc: low.doc,
+        low_neutral_code: low.code,
+        medium_low_neutral_comment: medium_low.comment,
+        medium_low_neutral_doc: medium_low.doc,
+        medium_low_neutral_code: medium_low.code,
+        medium_high_neutral_comment: medium_high.comment,
+        medium_high_neutral_doc: medium_high.doc,
+        medium_high_neutral_code: medium_high.code,
+        high_neutral_comment: high.comment,
+        high_neutral_doc: high.doc,
+        high_neutral_code: high.code,
+        move_neutral_comment: move_.comment,
+        move_neutral_doc: move_.doc,
+        move_neutral_code: move_.code,
+        copy_neutral_comment: copy.comment,
+        copy_neutral_doc: copy.doc,
+        copy_neutral_code: copy.code,
+        new_neutral_comment: new.comment,
+        new_neutral_doc: new.doc,
+        new_neutral_code: new.code,
+    }
+}
+
 fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown {
     WeightedLocBreakdown {
         rollup: WlbRollup {
@@ -102,6 +279,8 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
             traceability_relocated_count: summary.result.by_artifact.traceability_relocated_count,
         },
         raw_grid: raw_scoring_grid(&summary.result.raw_grid),
+        raw_grid_by_shape: raw_scoring_grid_by_shape(&summary.result.raw_grid_by_shape),
+        neutral_content_grid: neutral_content_grid(&summary.result.neutral_content_grid),
         moved_lines: summary.metadata.moved_lines,
         moved_lines_cross_pr: summary.metadata.moved_lines_cross_pr,
         copied_lines: summary.metadata.copied_lines,

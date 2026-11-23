@@ -420,6 +420,10 @@ pub struct WeightedLocBreakdown {
     pub artifact: ArtifactBucketPoints,
     #[serde(flatten)]
     pub raw_grid: RawScoringGrid,
+    #[serde(flatten)]
+    pub raw_grid_by_shape: RawScoringGridByShape,
+    #[serde(flatten)]
+    pub neutral_content_grid: NeutralContentGrid,
     /// Raw (unweighted) move-magnitude figures, independent of
     /// `move_points`'s `bucket_move`/complexity weighting -- see
     /// `weighted_loc::types::WeightedLocSummary`'s `moved_lines`/
@@ -495,6 +499,163 @@ pub struct RawScoringGrid {
     pub new_test: f64,
     pub new_comment: f64,
     pub new_doc: f64,
+}
+
+/// `raw_grid`'s own cells, further split by Stage 3's
+/// `weighted_loc::ComplexityShape` -- a flattened, publicly-serializable
+/// mirror of `weighted_loc::ScoringResult::raw_grid_by_shape`'s
+/// `HashMap<Bucket, ByShapeRawSplit>` (crate-private; `Row` itself is
+/// serialized straight to JSON/CSV/XLSX). One field per (bucket,
+/// complexity-shape, content-type) cell, in size-units (not points),
+/// same "zero-filled, never missing" convention `RawScoringGrid` already
+/// uses. Field names extend `RawScoringGrid`'s own `{bucket}_{content}`
+/// names with a `{shape}` segment in between (`plain`/`branch`/`nested`
+/// mirroring `weighted_loc::ComplexityShape`'s own variants); summing a
+/// given bucket's three shapes back together for one content-type
+/// reproduces `RawScoringGrid`'s matching field exactly (see
+/// `ByShapeRawSplit`'s own doc).
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct RawScoringGridByShape {
+    pub formatting_plain_production: f64,
+    pub formatting_plain_test: f64,
+    pub formatting_plain_comment: f64,
+    pub formatting_plain_doc: f64,
+    pub formatting_branch_production: f64,
+    pub formatting_branch_test: f64,
+    pub formatting_branch_comment: f64,
+    pub formatting_branch_doc: f64,
+    pub formatting_nested_production: f64,
+    pub formatting_nested_test: f64,
+    pub formatting_nested_comment: f64,
+    pub formatting_nested_doc: f64,
+    pub low_plain_production: f64,
+    pub low_plain_test: f64,
+    pub low_plain_comment: f64,
+    pub low_plain_doc: f64,
+    pub low_branch_production: f64,
+    pub low_branch_test: f64,
+    pub low_branch_comment: f64,
+    pub low_branch_doc: f64,
+    pub low_nested_production: f64,
+    pub low_nested_test: f64,
+    pub low_nested_comment: f64,
+    pub low_nested_doc: f64,
+    pub medium_low_plain_production: f64,
+    pub medium_low_plain_test: f64,
+    pub medium_low_plain_comment: f64,
+    pub medium_low_plain_doc: f64,
+    pub medium_low_branch_production: f64,
+    pub medium_low_branch_test: f64,
+    pub medium_low_branch_comment: f64,
+    pub medium_low_branch_doc: f64,
+    pub medium_low_nested_production: f64,
+    pub medium_low_nested_test: f64,
+    pub medium_low_nested_comment: f64,
+    pub medium_low_nested_doc: f64,
+    pub medium_high_plain_production: f64,
+    pub medium_high_plain_test: f64,
+    pub medium_high_plain_comment: f64,
+    pub medium_high_plain_doc: f64,
+    pub medium_high_branch_production: f64,
+    pub medium_high_branch_test: f64,
+    pub medium_high_branch_comment: f64,
+    pub medium_high_branch_doc: f64,
+    pub medium_high_nested_production: f64,
+    pub medium_high_nested_test: f64,
+    pub medium_high_nested_comment: f64,
+    pub medium_high_nested_doc: f64,
+    pub high_plain_production: f64,
+    pub high_plain_test: f64,
+    pub high_plain_comment: f64,
+    pub high_plain_doc: f64,
+    pub high_branch_production: f64,
+    pub high_branch_test: f64,
+    pub high_branch_comment: f64,
+    pub high_branch_doc: f64,
+    pub high_nested_production: f64,
+    pub high_nested_test: f64,
+    pub high_nested_comment: f64,
+    pub high_nested_doc: f64,
+    pub move_plain_production: f64,
+    pub move_plain_test: f64,
+    pub move_plain_comment: f64,
+    pub move_plain_doc: f64,
+    pub move_branch_production: f64,
+    pub move_branch_test: f64,
+    pub move_branch_comment: f64,
+    pub move_branch_doc: f64,
+    pub move_nested_production: f64,
+    pub move_nested_test: f64,
+    pub move_nested_comment: f64,
+    pub move_nested_doc: f64,
+    pub copy_plain_production: f64,
+    pub copy_plain_test: f64,
+    pub copy_plain_comment: f64,
+    pub copy_plain_doc: f64,
+    pub copy_branch_production: f64,
+    pub copy_branch_test: f64,
+    pub copy_branch_comment: f64,
+    pub copy_branch_doc: f64,
+    pub copy_nested_production: f64,
+    pub copy_nested_test: f64,
+    pub copy_nested_comment: f64,
+    pub copy_nested_doc: f64,
+    pub new_plain_production: f64,
+    pub new_plain_test: f64,
+    pub new_plain_comment: f64,
+    pub new_plain_doc: f64,
+    pub new_branch_production: f64,
+    pub new_branch_test: f64,
+    pub new_branch_comment: f64,
+    pub new_branch_doc: f64,
+    pub new_nested_production: f64,
+    pub new_nested_test: f64,
+    pub new_nested_comment: f64,
+    pub new_nested_doc: f64,
+}
+
+/// Pre-`factor_comment`/`factor_doc` content-type split, pooled per
+/// bucket -- a flattened, publicly-serializable mirror of
+/// `weighted_loc::ScoringResult::neutral_content_grid`'s
+/// `HashMap<Bucket, NeutralContentSplit>` (crate-private; `Row` itself is
+/// serialized straight to JSON/CSV/XLSX). One field per (bucket,
+/// content-type) cell, in size-units (not points), same "zero-filled,
+/// never missing" convention `RawScoringGrid` already uses. Unlike
+/// `RawScoringGrid`, there is no `production`/`test` split here -- see
+/// `NeutralContentSplit`'s own doc for why. Field names carry an extra
+/// `_neutral_` segment (`{bucket}_neutral_comment/doc/code`, not
+/// `{bucket}_comment/doc`) solely to avoid colliding, once flattened
+/// into the same `WeightedLocBreakdown`, with `RawScoringGrid`'s own
+/// identically-named `{bucket}_comment`/`{bucket}_doc` fields -- two
+/// `#[serde(flatten)]` fields emitting the same JSON key would silently
+/// duplicate it (caught at Elm-codegen time, not by `cargo check`, since
+/// plain Rust field names on two separate structs don't collide).
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct NeutralContentGrid {
+    pub formatting_neutral_comment: f64,
+    pub formatting_neutral_doc: f64,
+    pub formatting_neutral_code: f64,
+    pub low_neutral_comment: f64,
+    pub low_neutral_doc: f64,
+    pub low_neutral_code: f64,
+    pub medium_low_neutral_comment: f64,
+    pub medium_low_neutral_doc: f64,
+    pub medium_low_neutral_code: f64,
+    pub medium_high_neutral_comment: f64,
+    pub medium_high_neutral_doc: f64,
+    pub medium_high_neutral_code: f64,
+    pub high_neutral_comment: f64,
+    pub high_neutral_doc: f64,
+    pub high_neutral_code: f64,
+    pub move_neutral_comment: f64,
+    pub move_neutral_doc: f64,
+    pub move_neutral_code: f64,
+    pub copy_neutral_comment: f64,
+    pub copy_neutral_doc: f64,
+    pub copy_neutral_code: f64,
+    pub new_neutral_comment: f64,
+    pub new_neutral_doc: f64,
+    pub new_neutral_code: f64,
 }
 
 impl WeightedLocBreakdown {

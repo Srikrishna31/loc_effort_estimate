@@ -132,7 +132,14 @@ impl ComplexityStyleTable {
 /// Discrete lexical control-flow shape level -- declaration order is
 /// significant: `derive(Ord)` ranks `Plain < Branch < Nested`, which
 /// `score_complexity`'s old/new "maximum of the two" rule relies on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// `Hash` lets a block's resolved shape key straight into
+/// `ScoreTotals::block_bucket_raw_units` (`summary/stages/mod.rs`)
+/// alongside its bucket, so Step C (`content.rs`) can split raw units
+/// by shape as well as bucket -- the dynamic-weights panel's Complexity
+/// sliders (`Score.elm`) need this to live-recompute, the same way
+/// Tier-1's bucket-weight sliders already do from the bucket axis
+/// alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum ComplexityShape {
     Plain,
     Branch,

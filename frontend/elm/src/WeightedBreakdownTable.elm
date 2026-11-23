@@ -129,15 +129,17 @@ breakdownOf row =
 
 
 {-| Rescales every row's breakdown under `liveBuckets` (`WeightsPanel`'s
-effective weights) before anything in this module reads it -- both
-tables, their GRAND TOTAL rows, and the chart gallery (`WeightedBreakdown.elm`)
-all read `.weightedLoc.breakdown` fields directly, so transforming the
-`Row` list once here is the only change any of them need (see
-`Score.applyLiveWeights`'s own doc comment). Rows without a scored
-breakdown pass through unchanged.
+effective weights), `liveComplexity`/`liveContentFactors` (`WeightsPanel`'s
+raw `Maybe`, *not* resolved to report defaults -- see `Score.applyLiveWeights`'s
+own doc comment for why that distinction matters), before anything in
+this module reads it -- both tables, their GRAND TOTAL rows, and the
+chart gallery (`WeightedBreakdown.elm`) all read `.weightedLoc.breakdown`
+fields directly, so transforming the `Row` list once here is the only
+change any of them need. Rows without a scored breakdown pass through
+unchanged.
 -}
-applyLiveWeightsToRows : Model.BucketWeights -> Float -> List Row -> List Row
-applyLiveWeightsToRows liveBuckets liveTraceabilityWeight rows =
+applyLiveWeightsToRows : Model.BucketWeights -> Maybe Model.ComplexityWeights -> Maybe Model.ContentFactors -> Float -> List Row -> List Row
+applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceabilityWeight rows =
     List.map
         (\row ->
             case row.weightedLoc of
@@ -150,7 +152,21 @@ applyLiveWeightsToRows liveBuckets liveTraceabilityWeight rows =
                             row
 
                         Just b ->
-                            { row | weightedLoc = Just { info | breakdown = Just (Score.applyLiveWeights liveBuckets liveTraceabilityWeight b) } }
+                            { row
+                                | weightedLoc =
+                                    Just
+                                        { info
+                                            | breakdown =
+                                                Just
+                                                    (Score.applyLiveWeights
+                                                        liveBuckets
+                                                        liveComplexity
+                                                        liveContentFactors
+                                                        liveTraceabilityWeight
+                                                        b
+                                                    )
+                                        }
+                            }
         )
         rows
 
@@ -385,6 +401,8 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                 Ok w ->
                     applyLiveWeightsToRows
                         (WeightsPanel.effectiveBuckets w.buckets state.panel)
+                        (WeightsPanel.liveComplexity state.panel)
+                        (WeightsPanel.liveContentFactors state.panel)
                         (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
                         rows
 
@@ -422,7 +440,15 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                         showCopySlider =
                             List.any (\r -> breakdownOf r |> Maybe.map (\b -> b.copiedLines > 0) |> Maybe.withDefault False) (merged ++ closed)
                     in
-                    Html.map PanelMsg (WeightsPanel.view w.buckets w.traceability.traceabilityWeight showCopySlider state.panel)
+                    Html.map PanelMsg
+                        (WeightsPanel.view
+                            w.buckets
+                            w.complexity
+                            w.content
+                            w.traceability.traceabilityWeight
+                            showCopySlider
+                            state.panel
+                        )
 
                 Err _ ->
                     Html.text ""
@@ -433,6 +459,8 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                 Ok w ->
                     Coefficients.view
                         (WeightsPanel.effectiveBuckets w.buckets state.panel)
+                        (WeightsPanel.effectiveComplexity w.complexity state.panel)
+                        (WeightsPanel.effectiveContentFactors w.content state.panel)
                         (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
                         w
 

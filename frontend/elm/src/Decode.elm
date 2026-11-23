@@ -1,4 +1,4 @@
-module Decode exposing (decodeLegends, decodeRows, decodeWeights, modelFromRowsJson)
+module Decode exposing (decodeLegends, decodeNotices, decodeRows, decodeWeights, modelFromRowsJson)
 
 {-| Application-level decode entry point, built entirely on
 `Generated.Types`'s machine-generated `rowDecoder` (Phase 1 exit
@@ -13,6 +13,7 @@ import Generated.Types as GT
 import Json.Decode
 import Legend
 import Model exposing (EffortWeights, Model(..), Row)
+import Notices
 
 
 decodeRows : String -> Result Json.Decode.Error (List Row)
@@ -37,6 +38,16 @@ own doc comment on the wire shape.
 decodeLegends : String -> Result Json.Decode.Error Legend.Legends
 decodeLegends json =
     Json.Decode.decodeString Legend.decoder json
+
+
+{-| Decodes `#page-data`'s `notices` field (one key per free-text notice
+block, see `Notices.elm`'s own doc comment on the wire shape) -- same
+"decode once in `init`, read via `model.notices`" convention as
+`decodeLegends`.
+-}
+decodeNotices : String -> Result Json.Decode.Error Notices.Notices
+decodeNotices json =
+    Json.Decode.decodeString Notices.decoder json
 
 
 {-| Decodes a `--format json` payload straight into a `Model`, turning a

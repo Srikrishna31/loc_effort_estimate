@@ -1,4 +1,4 @@
-module ModuleSummaryTable exposing (Msg, State, init, update, view)
+module ModuleSummaryTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The optional "Module Summary" table (only rendered when `modules:` was
 configured, i.e. at least one `RowType.Module` row exists) -- the
@@ -36,15 +36,25 @@ Two things make this table's shape different from `DeliveredSummaryTable.elm`:
 
 The `<details>`/heading/legend wrapper around this table, and the
 presence gate deciding whether the whole section renders at all, are
-unchanged server-rendered HTML (see `render_html`'s own
-`if !module_rows.is_empty()` check) -- only the table itself moves here,
-same "wrapper stays, table body goes client-side" split every other
-`Table.elm` caller's own module doc describes.
+now this module's own responsibility too (the `<details>`/legend/TOC
+phase's second migration target after `DeliveredSummaryTable.elm`):
+`render_html` no longer emits any static `<details><summary><h2>Module
+Summary</h2></summary>`/`html_legend_section` markup around
+`#module-summary-table-root` at all -- it just drops the bare mount
+`<div>` unconditionally (see `render_elm_module_summary_mount`), and
+`view` below renders the entire disclosure (or nothing at all, when
+there are no `Module` rows -- same "mount given only other sections'
+rows" early return every `Table.elm` caller already has, just now
+gating the wrapper too instead of only the table). `flags.legends`
+(`Main.elm`'s own `Flags`) carries the legend's column data the same
+way `DeliveredSummaryTable.elm`'s own `legendColumns` argument does.
 
 -}
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import Model exposing (Row)
 import Table
 
@@ -233,16 +243,40 @@ config =
     }
 
 
-{-| Mirrors `render_html`'s own `if !module_rows.is_empty()` gate: a mount
-given no `Module` rows at all renders nothing, not an empty table shell
-with headers and a blank body -- same redundant client-side safety
-`DeliveredSummaryTable.elm`/`Churn.elm` already have.
+{-| Mirrors `render_html`'s former `if !module_rows.is_empty()` gate, now
+guarding the whole `<details>` disclosure (not just the table): a mount
+given no `Module` rows at all renders nothing at all, not an empty
+`<details>` shell with a heading and legend but no table.
 -}
-view : State -> List Row -> Html Msg
-view state rows =
+view : State -> List Legend.Column -> List Row -> Html Msg
+view state legendColumns rows =
     case moduleRows rows of
         [] ->
             Html.text ""
 
         nonEmpty ->
-            Html.map TableMsg (Table.view config state nonEmpty)
+            Html.details []
+                [ Html.summary []
+                    [ Html.h2 [ HA.style "display" "inline" ]
+                        [ Html.text "Module Summary" ]
+                    ]
+                , Html.a [ HA.id "module-summary" ] []
+                , Html.map TableMsg (Table.view config state nonEmpty)
+                , Legend.view legendColumns
+                ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+`Nothing` when there are no `Module` rows at all, mirroring `view`'s own
+gate exactly, so a report with no `modules:` configured gets no
+"Contents" entry for this section either.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel rows =
+    case moduleRows rows of
+        [] ->
+            Nothing
+
+        _ ->
+            Just "Module Summary"

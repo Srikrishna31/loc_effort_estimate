@@ -2,21 +2,22 @@ module Legend exposing (Column, Legends, decoder, view)
 
 {-| Decodes and renders a table's own "Column | Meaning" legend --
 client-side port of `src/emit/legend.rs`/`html.rs`'s `html_legend_section`,
-the entire-HTML-rewrite's next post-theme-toggle migration target
-(`<details>`/legend/TOC phase, `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`):
-starting with `DeliveredSummaryTable.elm`'s own wrapper (see that module's
-doc comment), every migrated section's legend moves here instead of
-staying a server-rendered `<h3>Legend</h3><table class="legend">`.
+the entire-HTML-rewrite's `<details>`/legend/TOC phase: every migrated
+section's legend lives here instead of staying a server-rendered
+`<h3>Legend</h3><table class="legend">`.
 
 The wire shape is one JSON object nested under `#page-data`'s own
-`legends` field, keyed by section name -- `delivered` first, with more
-keys added as later sections (Module Summary, Report, LOC Velocity,
-Weighted Change Breakdown) fold their own `<details>`/legend chrome
-client-side the same way; each key's value is a flat
-`[[label, description], ...]` array, a direct JSON encoding of
-`legend.rs`'s own `Vec<(&'static str, &'static str)>` (serde's default
-tuple encoding), not a `{label, description}` object -- cheaper to encode
-and exactly the shape this module's `columnDecoder` expects.
+`legends` field, keyed by section name -- `delivered` (the pilot
+section, `DeliveredSummaryTable.elm`), `module` (`ModuleSummaryTable.elm`),
+`loc_velocity` (`LocVelocityTable.elm`), `churn` (`Churn.elm`),
+`weighted_breakdown` (`WeightedBreakdownTable.elm`), and
+`report_and_open_prs` (`ReportTable.elm` -- the one legend shared by both
+the Detailed LOC Report and Open/WIP PRs tables, see that module's own
+doc comment). Each key's value is a flat `[[label, description], ...]`
+array, a direct JSON encoding of `legend.rs`'s own
+`Vec<(&'static str, &'static str)>` (serde's default tuple encoding), not
+a `{label, description}` object -- cheaper to encode and exactly the
+shape this module's `columnDecoder` expects.
 
 -}
 
@@ -33,13 +34,17 @@ type alias Column =
     ( String, String )
 
 
-{-| One field per migrated section's own legend -- only `delivered` so
-far (`DeliveredSummaryTable.elm`'s pilot); a later section's migration
-adds its own field here plus its own key in `render_elm_page_data_script`'s
-`legends` object, not a separate decoder/mount of its own.
+{-| One field per migrated section's own legend -- see this module's doc
+comment for which Elm component reads each field.
 -}
 type alias Legends =
-    { delivered : List Column }
+    { delivered : List Column
+    , module_ : List Column
+    , locVelocity : List Column
+    , churn : List Column
+    , weightedBreakdown : List Column
+    , reportAndOpenPrs : List Column
+    }
 
 
 columnDecoder : Decoder Column
@@ -51,8 +56,13 @@ columnDecoder =
 
 decoder : Decoder Legends
 decoder =
-    Json.Decode.map Legends
+    Json.Decode.map6 Legends
         (Json.Decode.field "delivered" (Json.Decode.list columnDecoder))
+        (Json.Decode.field "module" (Json.Decode.list columnDecoder))
+        (Json.Decode.field "loc_velocity" (Json.Decode.list columnDecoder))
+        (Json.Decode.field "churn" (Json.Decode.list columnDecoder))
+        (Json.Decode.field "weighted_breakdown" (Json.Decode.list columnDecoder))
+        (Json.Decode.field "report_and_open_prs" (Json.Decode.list columnDecoder))
 
 
 {-| Direct port of `html_legend_section`'s markup: an `<h3>Legend</h3>`

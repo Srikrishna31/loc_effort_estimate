@@ -199,8 +199,9 @@
   .chart-legend { display: flex; flex-wrap: wrap; gap: 0.3em 1em; margin-top: 0.4em; font-size: 0.85em; color: var(--chart-text); }
   .chart-legend-item { display: inline-flex; align-items: center; gap: 0.35em; }
   .chart-legend-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
-  /* Jump-to-section nav, built from the document's own `<h2>` headings --
-     see `inject_heading_anchors`/`render_toc_html`. Boxed and inline-block
+  /* Jump-to-section nav, rendered client-side from each section's own
+     presence/heading -- see `Toc.elm`, mounted at `#toc-root`
+     (`src/emit/html.rs`'s `render_elm_toc_mount`). Boxed and inline-block
      so it reads as a small reference card under the title rather than a
      full-width banner. */
   nav.toc { display: inline-block; border: 1px solid var(--border); border-radius: 4px; padding: 0.6em 1.2em; margin-bottom: 1.5em; background-color: var(--card-bg); }

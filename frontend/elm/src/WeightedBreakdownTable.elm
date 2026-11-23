@@ -1,4 +1,4 @@
-module WeightedBreakdownTable exposing (Msg, State, init, update, view)
+module WeightedBreakdownTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The "Weighted Change Breakdown" section's two tables ("Merged PRs"/
 "Closed PRs") -- Phase 5's second `Table.elm` caller
@@ -24,17 +24,36 @@ trailing (not following User, matching the original's own "Repo at the
 end" convention). No "PR State" column -- the two tables' own "Merged
 PRs"/"Closed PRs" headings already say each row's state.
 
-The `<details>`/heading/"How to read this table"/legend/coefficients
-wrapper around these two tables is unchanged server-rendered HTML (see
-`render_weighted_loc_breakdown_html`) -- only the per-state `<h3>` heading
-and the table itself move here, same "wrapper stays, table body goes
-client-side" split `Churn.elm`'s own module doc describes.
+The `<details>`/heading/"How to read this table"/legend/coefficients/
+charts wrapper around these two tables is now this module's own
+responsibility too (the `<details>`/legend/TOC phase): `render_html` no
+longer emits any static `<details><summary><h2>Weighted Change Breakdown
+(N PRs)</h2></summary>`/`html_bullet_section`/`html_legend_section`/
+charts-gallery markup around `#weighted-breakdown-table-root` at all --
+it just drops the bare mount `<div>` unconditionally (see
+`render_elm_weighted_breakdown_table_mount`), and `view` below renders
+the entire disclosure (or nothing at all, when neither state has a
+scored row, same gate `render_weighted_loc_breakdown_html` used to check
+server-side). `flags.legends`/`flags.notices`/`flags.charts` (`Main.elm`'s
+own `Flags`) carry what the server-rendered wrapper used to know
+statically -- the legend's column data, the "How to read this table"
+orientation bullets (already `[1..]`-sliced server-side, see
+`Notices.elm`), and whether `--charts` was passed. The Coefficients
+reference (`#coefficients-root`) and the charts gallery
+(`#weighted-breakdown-chart-root`) are both still separate, independent
+`Elm.Main.init()` mounts -- this module only decides whether (and where)
+their mount `<div>`s are worth placing in the DOM, same "don't boot Elm
+for nothing"/"nested mount" convention `LocVelocityTable.elm`'s own
+`chartsMount` uses.
 
 -}
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import Model exposing (Row, WeightedLocBreakdown)
+import Notices
 import Table
 
 
@@ -290,11 +309,12 @@ configFor tableId =
 
 
 {-| Mirrors `render_weighted_loc_breakdown_html`'s overall early return
-(neither state has a scored row at all): renders nothing, not two empty
-table shells.
+(neither state has a scored row at all), now guarding the whole
+`<details>` disclosure: renders nothing at all, not an empty `<details>`
+shell with a heading/orientation/legend but no tables.
 -}
-view : State -> List Row -> Html Msg
-view state rows =
+view : State -> List Legend.Column -> List String -> Bool -> List Row -> Html Msg
+view state legendColumns orientationLines chartsEnabled rows =
     let
         merged : List Row
         merged =
@@ -308,9 +328,46 @@ view state rows =
         Html.text ""
 
     else
-        Html.div []
-            [ viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
+        Html.details []
+            [ Html.summary []
+                [ Html.h2 [ HA.style "display" "inline" ]
+                    [ Html.text
+                        ("Weighted Change Breakdown ("
+                            ++ String.fromInt (List.length merged + List.length closed)
+                            ++ " PRs)"
+                        )
+                    ]
+                ]
+            , Html.a [ HA.id "weighted-breakdown" ] []
+            , Notices.bulletSection "How to read this table" orientationLines
+            , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
             , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
+            , Legend.view legendColumns
+            , Html.div [ HA.id "coefficients-root" ] []
+            , chartsMount chartsEnabled merged
+            ]
+
+
+{-| Direct port of `render_weighted_loc_breakdown_html`'s own
+`if charts && !merged_rows.is_empty()` gate -- merged PRs only, same
+"delivered effort" convention as every other chart in this report (see
+`render_weighted_loc_breakdown_charts_html`'s own doc comment). The
+mount itself is a separate, independent `Elm.Main.init()` instance
+(`WeightedBreakdown.elm`, `elm_mount.js`'s own second mounting pass --
+this nested `<div>` doesn't exist in the DOM until this module's own
+`view` runs, same reason `LocVelocityTable.elm`'s own `chartsMount` does
+it this way), not rendered by this module.
+-}
+chartsMount : Bool -> List Row -> Html msg
+chartsMount chartsEnabled merged =
+    if not chartsEnabled || List.isEmpty merged then
+        Html.text ""
+
+    else
+        Html.div []
+            [ Html.h3 [] [ Html.text "Charts" ]
+            , Html.div [ HA.class "charts" ]
+                [ Html.div [ HA.id "weighted-breakdown-chart-root" ] [] ]
             ]
 
 
@@ -330,3 +387,32 @@ viewStateTable label toMsg config tableState rows =
                 [ Html.h3 [] [ Html.text (label ++ " (" ++ String.fromInt (List.length nonEmpty) ++ ")") ]
                 , Html.map toMsg (Table.view config tableState nonEmpty)
                 ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+`Nothing` when neither state has a scored row at all, mirroring `view`'s
+own gate exactly; the count in the label text mirrors `view`'s own
+heading text exactly too, same "stable anchor id, dynamic label" split
+`Churn.tocLabel` uses.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel rows =
+    let
+        merged : List Row
+        merged =
+            rowsForState "merged" rows
+
+        closed : List Row
+        closed =
+            rowsForState "closed" rows
+    in
+    if List.isEmpty merged && List.isEmpty closed then
+        Nothing
+
+    else
+        Just
+            ("Weighted Change Breakdown ("
+                ++ String.fromInt (List.length merged + List.length closed)
+                ++ " PRs)"
+            )

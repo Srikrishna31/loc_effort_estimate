@@ -1,4 +1,4 @@
-module LocVelocityTable exposing (Msg, State, init, update, view)
+module LocVelocityTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The optional "LOC Velocity by User" table (only rendered when `--bucket`
 was used, i.e. at least one `RowType.LocVelocity` row exists) -- the
@@ -33,16 +33,28 @@ table this replaces.
 
 The `<details>`/heading/legend wrapper around this table, the chart
 gallery that follows it when `--charts` is set, and the presence gate
-deciding whether the whole section renders at all, are unchanged
-server-rendered HTML (see `render_loc_velocity_html`'s own
-`if buckets.is_empty() || users.is_empty()` check) -- only the table
-itself moves here, same "wrapper stays, table body goes client-side"
-split every other `Table.elm` caller's own module doc describes.
+deciding whether the whole section renders at all, are now this
+module's own responsibility too (the `<details>`/legend/TOC phase):
+`render_html` no longer emits any static `<details><summary><h2>LOC
+Velocity by User</h2></summary>`/`html_legend_section`/charts-gallery
+markup around `#loc-velocity-table-root` at all -- it just drops the
+bare mount `<div>` unconditionally (see
+`render_elm_loc_velocity_table_mount`), and `view` below renders the
+entire disclosure (or nothing at all, when `buckets`/`users` are empty,
+same gate `render_loc_velocity_html` used to check server-side). The
+chart gallery itself (`#loc-velocity-chart-root`) is still a separate,
+independent `Elm.Main.init()` mount (`LocVelocity.elm`'s own `view`
+already gates on its own "needs at least two buckets" rule) -- this
+module only decides whether that mount `<div>` is worth placing in the
+DOM at all, same "don't boot Elm for nothing" convention
+`render_velocity_charts_html` used to apply server-side.
 
 -}
 
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import LocVelocity exposing (BucketPoint)
 import Model exposing (Row)
 import Table
@@ -148,16 +160,17 @@ buildConfig buckets =
     }
 
 
-{-| Mirrors `render_loc_velocity_html`'s own
-`if buckets.is_empty() || users.is_empty()` gate -- note this is a lower
-bar than the chart gallery's own "needs at least two buckets" gate
-(`LocVelocity.view`'s own `List.length buckets < 2` check): a report with
-exactly one bucket gets a one-bucket-wide table here but no chart
-gallery at all, same split `render_loc_velocity_html`/
-`render_velocity_charts_html`'s own two separate gates produce.
+{-| Mirrors `render_loc_velocity_html`'s former
+`if buckets.is_empty() || users.is_empty()` gate, now guarding the whole
+`<details>` disclosure -- note this is a lower bar than the chart
+gallery's own "needs at least two buckets" gate (`LocVelocity.view`'s
+own `List.length buckets < 2` check, mirrored by `chartsMount` below): a
+report with exactly one bucket gets a one-bucket-wide table here but no
+chart gallery mount at all, same split `render_loc_velocity_html`/
+`render_velocity_charts_html`'s own two separate gates used to produce.
 -}
-view : State -> List Row -> Html Msg
-view state rows =
+view : State -> List Legend.Column -> Bool -> List Row -> Html Msg
+view state legendColumns chartsEnabled rows =
     let
         buckets : List String
         buckets =
@@ -171,4 +184,66 @@ view state rows =
         Html.text ""
 
     else
-        Html.map TableMsg (Table.view (buildConfig buckets) state rowsForTable)
+        Html.details []
+            [ Html.summary []
+                [ Html.h2 [ HA.style "display" "inline" ]
+                    [ Html.text "LOC Velocity by User" ]
+                ]
+            , Html.a [ HA.id "loc-velocity" ] []
+            , Html.map TableMsg (Table.view (buildConfig buckets) state rowsForTable)
+            , Legend.view legendColumns
+            , chartsMount chartsEnabled rows
+            ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+Mirrors `view`'s own gate exactly (`buckets`/`rowsForTable` both
+non-empty), so a report with no `--bucket` data gets no "Contents" entry
+for this section either.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel rows =
+    if List.isEmpty (LocVelocity.velocityBuckets rows) || List.isEmpty (userRows rows) then
+        Nothing
+
+    else
+        Just "LOC Velocity by User"
+
+
+{-| Direct port of `render_velocity_charts_html`'s own gate: nothing at
+all unless `--charts` was passed and there are at least two buckets and
+at least one user -- same `terezka/elm-charts`-is-worth-booting rule
+that Rust function applied before dropping its own
+`#loc-velocity-chart-root` mount `<div>`. The mount itself is a separate,
+independent `Elm.Main.init()` instance (`LocVelocity.elm`, `elm_mount.js`'s
+own second mounting pass -- this nested `<div>` doesn't exist in the DOM
+until this module's own `view` runs, same reason
+`DeliveredSummaryTable.elm`'s own `chartsSection` mounts
+`#monthly-trends-chart-root`/`#delivered-charts-chart-root` the same way),
+not rendered by this module.
+-}
+chartsMount : Bool -> List Row -> Html msg
+chartsMount chartsEnabled rows =
+    if not chartsEnabled then
+        Html.text ""
+
+    else
+        let
+            buckets : List String
+            buckets =
+                LocVelocity.velocityBuckets rows
+
+            users : List String
+            users =
+                LocVelocity.velocityUsers rows
+        in
+        if List.length buckets < 2 || List.isEmpty users then
+            Html.text ""
+
+        else
+            Html.div []
+                [ Html.h3 [] [ Html.text "Charts" ]
+                , Html.div [ HA.class "charts" ]
+                    [ Html.div [ HA.id "loc-velocity-chart-root" ] [] ]
+                ]

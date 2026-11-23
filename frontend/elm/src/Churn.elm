@@ -1,4 +1,4 @@
-module Churn exposing (Msg, State, init, update, view)
+module Churn exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The "High-Churn Files" section (`--file-churn`) -- Phase 5's first
 `Table.elm` caller (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): replaces
@@ -11,10 +11,22 @@ of the shared `Row` payload and describing their ten columns, column-for-
 column matching `render_churn_html`'s own `<thead>` order: File, Churn %,
 Pre-PR Lines, Lines Added, Lines Removed, Total Change, PR #, PR State,
 User, Repo.
+
+The `<details>`/heading/legend wrapper around this table is now this
+module's own responsibility too (the `<details>`/legend/TOC phase):
+`render_html` no longer emits any static `<details><summary><h2>
+High-Churn Files (N files)</h2></summary>`/`html_legend_section` markup
+around `#churn-table-root` at all -- it just drops the bare mount `<div>`
+unconditionally (see `render_elm_churn_mount`), and `view` below renders
+the entire disclosure, same "wrapper moves client-side alongside the
+table it wraps" pattern `DeliveredSummaryTable.elm`'s own pilot
+established.
 -}
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import Model exposing (Row)
 import Table
 
@@ -142,16 +154,42 @@ config =
 
 
 {-| Mirrors `render_churn_html`'s own early return (`if churn_rows.is_empty()
-{ return String::new(); }`): a mount given only other sections' rows (e.g.
-this `Elm.Main` instance happened to receive monthly-trend data, never
-`ChurnFile` rows) renders nothing at all, not an empty table shell with
-headers and a blank body.
+{ return String::new(); }`), now guarding the whole `<details>` disclosure:
+a mount given only other sections' rows (e.g. this `Elm.Main` instance
+happened to receive monthly-trend data, never `ChurnFile` rows) renders
+nothing at all, not an empty `<details>` shell with a heading and legend
+but no table.
 -}
-view : State -> List Row -> Html Msg
-view state rows =
+view : State -> List Legend.Column -> List Row -> Html Msg
+view state legendColumns rows =
     case churnRows rows of
         [] ->
             Html.text ""
 
         nonEmpty ->
-            Html.map TableMsg (Table.view config state nonEmpty)
+            Html.details []
+                [ Html.summary []
+                    [ Html.h2 [ HA.style "display" "inline" ]
+                        [ Html.text ("High-Churn Files (" ++ String.fromInt (List.length nonEmpty) ++ " files)") ]
+                    ]
+                , Html.a [ HA.id "churn" ] []
+                , Html.map TableMsg (Table.view config state nonEmpty)
+                , Legend.view legendColumns
+                ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+`Nothing` when there are no `ChurnFile` rows at all, mirroring `view`'s
+own gate exactly; the count in the label text mirrors `view`'s own
+heading text exactly too, kept in sync with it rather than with a
+separately stored anchor id (`"churn"`, stable regardless of count).
+-}
+tocLabel : List Row -> Maybe String
+tocLabel rows =
+    case churnRows rows of
+        [] ->
+            Nothing
+
+        nonEmpty ->
+            Just ("High-Churn Files (" ++ String.fromInt (List.length nonEmpty) ++ " files)")

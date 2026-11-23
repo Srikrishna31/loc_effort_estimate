@@ -1,4 +1,4 @@
-module OpenPrsTable exposing (Msg, State, init, update, view)
+module OpenPrsTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The separate "Open/WIP PRs" section -- Phase 5's fourth and final
 `Table.elm` caller (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`), replacing
@@ -15,16 +15,20 @@ still renders that one shared legend itself, directly after
 `ReportTable.elm`'s mount, unchanged server-rendered HTML -- this
 module's own job stays just the table.
 
-Mirrors `render_html`'s own `if rows.iter().any(is_open_row)` gate: that
-check still lives server-side (deciding whether this section's `<details>`
-heading/mount/`</details>` are emitted at all, so a report with no open
-PRs never pays for this mount's JSON payload) -- this module's own
-`view` additionally renders nothing when given a filtered-empty row set,
-same redundant client-side safety `Churn.elm` already has.
+Mirrors `render_html`'s former `if rows.iter().any(is_open_row)` gate,
+now checked client-side too (`view` below): `render_html` no longer
+emits any static `<details><summary><h2>Open/WIP PRs</h2></summary>`
+markup around `#open-prs-table-root` at all -- it just drops the bare
+mount `<div>` unconditionally (see `render_elm_open_prs_mount`), and
+`view` renders the entire disclosure, or nothing at all when given no
+open-row-typed rows (`isOpenRowType`-filtered, the same five row types
+`is_open_row` checked), same "wrapper moves client-side alongside the
+table it wraps" pattern `ReportTable.elm`'s own migration used.
 -}
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
 import Model exposing (Row)
 import ReportRow exposing (Entry)
 import Table
@@ -103,4 +107,26 @@ view state rows =
             Html.text ""
 
         entries ->
-            Html.map TableMsg (Table.view (config (hasOpenFileRows rows)) state entries)
+            Html.details []
+                [ Html.summary []
+                    [ Html.h2 [ HA.style "display" "inline" ]
+                        [ Html.text "Open/WIP PRs" ]
+                    ]
+                , Html.a [ HA.id "open-prs" ] []
+                , Html.map TableMsg (Table.view (config (hasOpenFileRows rows)) state entries)
+                ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+`Nothing` when there are no open/WIP-row-typed rows at all, mirroring
+`view`'s own gate exactly.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel rows =
+    case ReportRow.entriesFor isOpenRowType rows of
+        [] ->
+            Nothing
+
+        _ ->
+            Just "Open/WIP PRs"

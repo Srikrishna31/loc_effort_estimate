@@ -1,4 +1,4 @@
-module DeliveredSummaryTable exposing (Msg, State, init, update, view)
+module DeliveredSummaryTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The "Delivered (Merged) Summary" table -- the entire-HTML-rewrite's
 next post-stage-1 migration target after Phase A's `Coefficients.elm`
@@ -252,10 +252,28 @@ view state legendColumns chartsEnabled rows =
             [ Html.h2 [ HA.style "display" "inline" ]
                 [ Html.text "Delivered (Merged) Summary" ]
             ]
+        , Html.a [ HA.id "delivered-summary" ] []
         , tableSection state rows
         , Legend.view legendColumns
         , chartsSection chartsEnabled rows
         ]
+
+
+{-| This section's own "Contents" entry -- `Toc.elm` reads this (and every
+other migrated section's own `tocLabel`) to rebuild the "Contents" nav
+client-side, now that every heading only exists inside a mount's own
+client-rendered output (see `src/emit/html.rs`'s module doc comment for
+why the old server-side `<h2>` scan can't do this anymore). Always
+`Just` -- this section's own disclosure is unconditional (see `view`'s
+own doc comment), so it's always worth a "Contents" entry too. The
+anchor `view` places right after `<summary>` (`id="delivered-summary"`)
+is this entry's jump target -- same stable id, not derived from this
+label text, so a future count/wording change here never breaks the
+anchor.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel =
+    always (Just "Delivered (Merged) Summary")
 
 
 {-| Mirrors `render_html`'s implicit early return: a mount given only

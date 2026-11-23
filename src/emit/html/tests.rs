@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::super::test_fixtures::sample_rows;
 use super::*;
-use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowLineCounts};
+use crate::rows::{LineTotal, ModuleEffortTotals, ModuleInfo, RowLineCounts, RowType};
 use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 
 /// Pulls the shared `#page-data` tag's `rows` array back out of a
@@ -24,55 +24,49 @@ fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
         .clone()
 }
 
+/// The server-rendered markup only, with every `<script>` tag (the
+/// shared `#page-data` payload, and -- now that the compiled Elm bundle
+/// is the real, up-to-date `templates/shared/app.js` rather than a stale
+/// placeholder -- `ElmAppScript`'s own inlined JS) excluded. A migrated
+/// section's heading/legend/notice text is still a *string literal*
+/// inside that compiled bundle's view code regardless of whether the
+/// corresponding Elm model actually has data to render it for, so a bare
+/// `text.contains("some heading")` check over the *whole* document would
+/// false-positive-fail a "this section renders nothing when its data is
+/// absent" assertion even though the mount itself renders nothing at
+/// runtime. Use this instead of `text` directly for any such absence
+/// check; a presence/order check keyed on a mount `<div>`'s own `id=`
+/// attribute is unaffected and doesn't need this scoping.
+fn markup_before_scripts(text: &str) -> &str {
+    &text[..text.find("<script").unwrap_or(text.len())]
+}
+
 #[test]
 fn html_renders_delivered_summary_and_report_sections_in_order() {
-    // Renamed from `html_has_three_tables_with_expected_content`: neither
-    // section renders a literal `<table>` anymore -- both the Delivered
-    // (Merged) Summary (this phase) and the Detailed LOC Report (Phase 5)
-    // are now Elm mounts, see `html_delivered_summary_table_section_has_elm_table_mount`/
-    // `html_report_table_section_has_elm_table_mount` for the row
-    // content/GRAND-TOTAL checks that moved client-side.
-    //
-    // The `<details>`/legend/TOC phase's Delivered Summary pilot folded
-    // that section's *entire* `<details>`/heading/legend wrapper into
-    // `DeliveredSummaryTable.elm` too -- `render_html` now emits nothing
-    // for it beyond the bare mount `<div>`, so there is no server-side
-    // `<h2>`, `<details>`, or `<h3>Legend</h3>` to find for it here
-    // anymore (see `Legend.elm`/`DeliveredSummaryTable.elm`'s own tests,
-    // folded into `MainTest.elm`, for that coverage now).
+    // Renamed from `html_has_three_tables_with_expected_content`: no
+    // section renders a literal `<table>`, `<h2>`, `<details>`, or
+    // `<h3>Legend</h3>` server-side anymore -- every section this phase's
+    // migration covers (Delivered Summary, Module Summary, LOC Velocity,
+    // Churn, Weighted Breakdown, Report, Open/WIP PRs) is now an Elm
+    // mount that renders its own heading/legend/wrapper client-side (see
+    // each section's own `html_*_section_has_elm_table_mount` test for
+    // the mount-presence/JSON-payload checks that replace this), so this
+    // only pins down the server-rendered document's own mount order.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(text.contains(">Detailed LOC Report</h2>"));
-    assert!(!text.contains(">Delivered (Merged) Summary</h2>"));
-    assert!(text.contains("id=\"delivered-summary-table-root\""));
-    // No combined ">Legend</h2>" section -- the Report section gets one
-    // combined "<h3>Legend</h3>" that also documents the Open/WIP PRs
-    // table (see `html_renders_open_prs_section_after_report_when_present`).
-    assert!(!text.contains(">Legend</h2>"));
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
-    // Delivered Summary's bare mount still leads the document, ahead of
-    // Report.
+    // Scoped to the `<body>` (not the whole document): `head.html`'s own
+    // static CSS carries a `<h2>` *reference* in one of its comments
+    // (documenting the jump-nav this file's doc comment says is now dead
+    // capability) -- a literal substring match against the whole `text`
+    // would false-positive on that comment, not on any actually-rendered
+    // heading.
+    let body = &text[text.find("<body>").unwrap()..];
+    assert!(!body.contains("<h2"));
+    assert!(!body.contains("<details"));
+    assert!(!body.contains("<h3>Legend</h3>"));
+
     let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
     assert!(summary_idx < report_idx);
-    // The Report section itself is now just its Elm mount (Phase 5, see
-    // `html_report_table_section_has_elm_table_mount`/
-    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount` for the
-    // row content/PR-link/GRAND-TOTAL/CSS-shading checks that moved
-    // client-side) plus the combined legend trailing it.
-    // Bounded by the Report `<details>`'s own closing tag, not sliced to
-    // the end of the document: the compiled Elm bundle is now always
-    // inlined after it (`has_elm_table_mount` -- see `html.rs:1172`), and
-    // that bundle's own `DeliveredCharts.elm` chart title literally
-    // contains "Avg Delivered Lines/PR" too, which would otherwise leak
-    // into an unbounded slice regardless of what the Report section
-    // itself renders.
-    let report_details_end = report_idx + text[report_idx..].find("</details>").unwrap();
-    let report_section = &text[report_idx..report_details_end];
-    assert!(report_section.contains("id=\"report-table-root\""));
-    assert!(report_section.contains("<h3>Legend</h3>"));
-    assert!(report_section.contains("Row types"));
-    assert!(report_section.contains("Comment/Source/Blank Lines Added/Removed"));
-    assert!(!report_section.contains("Avg Delivered Lines/PR"));
 }
 
 #[test]
@@ -184,19 +178,18 @@ fn html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont() {
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
     let text = render_html(&rows, false, &EffortWeights::default());
-    // No server-rendered `table.data-table` left in this fixture at all
-    // -- Delivered (Merged) Summary, Module Summary, Detailed LOC
-    // Report, and now LOC Velocity all moved to Elm mounts (see
-    // `html_delivered_summary_table_section_has_elm_table_mount`/
-    // `html_module_summary_table_section_has_elm_table_mount`/
-    // `html_report_table_section_has_elm_table_mount`/
-    // `html_loc_velocity_table_section_has_elm_table_mount`), and
-    // there's no churn/weighted-loc/open rows here.
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 0);
-    // The legend table (sample fixture has no coefficients section)
-    // never gets the class.
-    assert!(text.contains("<table class=\"legend\">"));
-    assert!(!text.contains("<table class=\"legend data-table\">"));
+    // No server-rendered `<table>` of any kind left in this fixture at
+    // all anymore -- every section (Delivered (Merged) Summary, Module
+    // Summary, LOC Velocity, Churn, Weighted Breakdown, Detailed LOC
+    // Report, Open/WIP PRs) is now an Elm mount reading the one shared
+    // `#page-data` JSON payload, rendering its own `data-table`/`legend`
+    // tables client-side instead (`Table.elm`/`Legend.elm`). Scoped to
+    // the `<body>`: `head.html`'s own static CSS has an unrelated
+    // `<table>` mention in a comment (see
+    // `html_renders_delivered_summary_and_report_sections_in_order`'s
+    // own `<h2>` doc comment for the same head-vs-body scoping note).
+    let body = &text[text.find("<body>").unwrap()..];
+    assert_eq!(body.matches("<table").count(), 0);
     // The controls script is still present exactly once, before the
     // closing </body> -- unconditionally emitted regardless of whether
     // any server-rendered `table.data-table` remains, since it's a
@@ -227,45 +220,52 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
     rows.extend(sample_open_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Delivered (Merged) Summary no longer gets a server-rendered `<h2>`
-    // at all (see `html_renders_delivered_summary_and_report_sections_in_order`'s
-    // doc comment) -- just its bare mount `<div>`.
-    assert!(text.contains("id=\"delivered-summary-table-root\""));
-    for expected in [
-        ">Module Summary</h2>",
-        ">LOC Velocity by User</h2>",
-        ">High-Churn Files",
-        ">Weighted Change Breakdown",
-        ">Detailed LOC Report</h2>",
-        ">Open/WIP PRs</h2>",
-    ] {
-        assert!(text.contains(expected), "missing section: {expected}");
-    }
-    // No server-rendered `data-table` for any section at all anymore --
-    // Delivered (Merged) Summary, Module Summary, High-Churn Files,
-    // Weighted Change Breakdown, Detailed LOC Report, Open/WIP PRs, and
-    // now LOC Velocity all moved into Elm mounts (see
+    // Every section's own heading/legend/wrapper now lives entirely
+    // inside its Elm mount's client-rendered output -- `render_html`
+    // itself just drops each section's bare mount `<div>`, unconditionally,
+    // regardless of this fixture's data (see
     // `html_delivered_summary_table_section_has_elm_table_mount`/
     // `html_module_summary_table_section_has_elm_table_mount`/
     // `html_churn_section_has_elm_table_mount`/
     // `html_weighted_breakdown_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount`/
     // `html_open_prs_table_section_has_elm_table_mount`/
-    // `html_loc_velocity_table_section_has_elm_table_mount`).
-    assert_eq!(text.matches("<table class=\"data-table\">").count(), 0);
+    // `html_loc_velocity_table_section_has_elm_table_mount` for the
+    // mount-presence/JSON-payload checks that replace server-rendered
+    // heading/legend/table assertions here).
+    for id in [
+        "delivered-summary-table-root",
+        "module-summary-table-root",
+        "loc-velocity-table-root",
+        "churn-table-root",
+        "weighted-breakdown-table-root",
+        "report-table-root",
+        "open-prs-table-root",
+    ] {
+        assert!(
+            text.contains(&format!("id=\"{id}\"")),
+            "missing mount: {id}"
+        );
+    }
+    // Scoped to `<body>`: `head.html`'s own static CSS has an unrelated
+    // `<table>` mention in a comment (see
+    // `html_data_tables_get_sort_and_filter_controls_but_legend_tables_dont`'s
+    // own note on the same scoping).
+    let body = &text[text.find("<body>").unwrap()..];
+    assert_eq!(body.matches("<table").count(), 0);
 }
 
 #[test]
 fn html_renders_module_summary_and_legend_sections_in_order() {
     // Renamed from `html_renders_module_summary_section_when_present`:
-    // neither the table's cell content nor its GRAND TOTAL row render
-    // server-side anymore -- see
+    // neither the table's cell content, GRAND TOTAL row, heading, nor
+    // legend render server-side anymore -- see
     // `html_module_summary_table_section_has_elm_table_mount`/
     // `html_embeds_module_rows_as_json_flags_for_elm_table_mount` for
     // the checks that moved client-side (`ModuleSummaryTable.elm`'s
     // responsibility now). This only pins down the server-rendered
-    // wrapper: the section exists, sits between Delivered Summary and
-    // Report, and its own legend trails it.
+    // mount order: Module Summary's bare `<div>` sits between Delivered
+    // Summary's and Report's.
     use super::super::test_fixtures::base_row;
     let mut rows = sample_rows();
     let m = Row {
@@ -294,24 +294,11 @@ fn html_renders_module_summary_and_legend_sections_in_order() {
     rows.push(m);
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains(">Module Summary</h2>"));
-    // Module Summary sits right after Delivered Summary, ahead of
-    // Report -- not after it.
     let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
-    let module_idx = text.find(">Module Summary</h2>").unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    let module_idx = text.find("id=\"module-summary-table-root\"").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
     assert!(summary_idx < module_idx);
     assert!(module_idx < report_idx);
-    // The Module Summary section is now just its Elm mount plus its own
-    // legend trailing it (column order/no-activity styling/GRAND-TOTAL
-    // math are `ModuleSummaryTable.elm`'s responsibility, not asserted
-    // here).
-    let module_details_end = module_idx + text[module_idx..].find("</details>").unwrap();
-    let module_section = &text[module_idx..module_details_end];
-    assert!(module_section.contains("id=\"module-summary-table-root\""));
-    assert!(module_section.contains("<h3>Legend</h3>"));
-    assert!(module_section.contains("N/A row (no activity)"));
-    assert!(!module_section.contains("Row types"));
 }
 
 #[test]
@@ -319,12 +306,13 @@ fn html_module_summary_table_section_has_elm_table_mount() {
     // Mirrors `html_delivered_summary_table_section_has_elm_table_mount`:
     // the server only emits one empty mount point plus its JSON flags,
     // not the table rows themselves (sort/filter/content, including the
-    // reactive GRAND TOTAL row and no-activity "N/A"/red-row styling,
-    // are `ModuleSummaryTable.elm`'s responsibility, not asserted
-    // against here). Unlike Delivered Summary, this section is gated
-    // behind `!module_rows.is_empty()` (see `render_html`), so it needs
-    // at least one `Module` row present -- `module_row_no_activity` is
-    // enough.
+    // reactive GRAND TOTAL row, no-activity "N/A"/red-row styling, the
+    // heading, and the "no `Module` rows at all" presence gate, are all
+    // `ModuleSummaryTable.elm`'s responsibility, not asserted against
+    // here) -- unconditional now, same as every other migrated section,
+    // but a `Module` row is still included here to match
+    // `html_embeds_module_rows_as_json_flags_for_elm_table_mount`'s own
+    // fixture.
     use crate::row_builders::module_row_no_activity;
     let mut rows = sample_rows();
     rows.push(module_row_no_activity("Util"));
@@ -412,23 +400,16 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
     rows.extend(sample_monthly_trend_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(!text.contains("Monthly Trends"));
-    // Not `!text.contains("Opened vs Merged PRs by Month")`: that chart
-    // title string now lives inside `DeliveredSummaryTable.elm`'s own
-    // source, so it's baked into the compiled Elm bundle's JS the moment
-    // *any* table mount pulls that bundle in (unconditionally, since
-    // `delivered-summary-table-root` is always present) -- regardless of
-    // whether this report's rows actually have monthly-trend data. What
-    // must be absent is the chart's own mount point, below.
-    // Not a bare `!text.contains("2026-08")`: the shared `#page-data`
-    // payload legitimately embeds the *whole* `rows` slice, including
-    // these monthly-trend rows' month labels, same convention as every
-    // other mount (see
-    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`). What
-    // must be absent is the monthly-trends chart's own mount div -- its
-    // own per-mount data tag no longer exists at all post-consolidation
-    // (`render_elm_page_data_script`), so there's nothing left to assert
-    // the absence of there.
+    // Not a bare `!text.contains("Monthly Trends")`: the shared
+    // `#page-data` payload's `legends.loc_velocity` field unconditionally
+    // embeds `loc_velocity_legend_columns()`'s own column descriptions
+    // now (every section's legend is always embedded, regardless of
+    // data -- see `render_elm_page_data_script`), one of which
+    // legitimately cross-references "Monthly Trends" by name (see
+    // `legend.rs`'s own "PRs Opened" column description). What must be
+    // absent is the chart's own heading/mount point, not that bare
+    // substring anywhere in the document.
+    assert!(!text.contains(">Monthly Trends</h2>"));
     assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
 }
 
@@ -457,10 +438,11 @@ fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
     // own job to decide what to draw from it and the monthly-trend rows
     // (see html_embeds_monthly_trend_rows_as_json_flags_for_elm).
     assert_eq!(page_data(&text)["charts"], true);
-    // No Column/Meaning legend table left server-side for Monthly Trends
-    // or Delivered Summary (both now client-side, `Legend.elm`) -- only
-    // the Report table's own combined legend.
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
+    // No Column/Meaning legend table left server-side at all anymore --
+    // every section's own (including the Report table's combined one) is
+    // `Legend.elm`'s responsibility now, reading the shared `#page-data`
+    // payload's `legends` field client-side.
+    assert_eq!(text.matches("<h3>Legend</h3>").count(), 0);
 }
 
 #[test]
@@ -491,39 +473,24 @@ fn html_embeds_monthly_trend_rows_as_json_flags_for_elm() {
 
 #[test]
 fn html_omits_monthly_trends_chart_when_absent() {
-    // Not `!text.contains("Opened vs Merged PRs by Month")`: see
+    // Not a bare `!text.contains("Monthly Trends")`: see
     // `html_omits_monthly_trends_chart_when_charts_disabled`'s doc
-    // comment -- that title string is unconditionally present in the
-    // compiled Elm bundle now, regardless of row data.
+    // comment -- the shared `#page-data` payload's `legends` field
+    // unconditionally embeds a column description that legitimately
+    // cross-references "Monthly Trends" by name, regardless of row data.
+    // What must be absent is the chart's own heading/mount point.
     let text = render_html(&sample_rows(), true, &EffortWeights::default());
-    assert!(!text.contains("Monthly Trends"));
+    assert!(!text.contains(">Monthly Trends</h2>"));
     assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
 }
 
 #[test]
 fn html_omits_module_summary_section_when_absent() {
+    // Scoped to `markup_before_scripts`: "Module Summary" is still a
+    // string literal inside the compiled Elm bundle's view code
+    // regardless of whether there's a `Module` row to render it for.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("Module Summary"));
-}
-
-#[test]
-fn html_escapes_special_characters() {
-    // With the LOC Velocity table's migration this phase, no sample row
-    // content renders as Rust-built HTML body text anywhere left in the
-    // document -- every section (Delivered (Merged) Summary, Module
-    // Summary, LOC Velocity, Detailed LOC Report, Open/WIP PRs, Churn,
-    // Weighted Change Breakdown) is now an Elm mount reading the one
-    // shared `#page-data` JSON payload (see
-    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`'s doc
-    // comment). `html_escape` itself still exists and is still called
-    // (legend "Column | Meaning" text, the TOC's heading labels, the KPI
-    // strip's card labels -- all static/server-authored strings, never
-    // row-derived user content), so this is now a direct unit test of
-    // the function rather than an end-to-end render assertion.
-    assert_eq!(
-        html_escape("Fix <script>alert('x')</script> & \"quote\""),
-        "Fix &lt;script&gt;alert('x')&lt;/script&gt; &amp; &quot;quote&quot;"
-    );
+    assert!(!markup_before_scripts(&text).contains("Module Summary"));
 }
 
 #[test]
@@ -598,39 +565,20 @@ fn html_omits_open_prs_section_when_absent() {
 
 #[test]
 fn html_renders_open_prs_section_after_report_when_present() {
+    // The heading/legend/row-content checks this test used to make are
+    // now `OpenPrsTable.elm`'s/`ReportTable.elm`'s own responsibility
+    // client-side (see `html_open_prs_table_section_has_elm_table_mount`/
+    // `html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount`) --
+    // this only pins down the server-rendered mount order: Open/WIP
+    // PRs's bare `<div>` sits after Report's.
     use super::super::test_fixtures::sample_open_rows;
     let mut rows = sample_rows();
     rows.extend(sample_open_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains(">Open/WIP PRs</h2>"));
-    assert!(text.contains("refactor telemetry pipeline"));
-    assert!(text.contains("src/telemetry.py"));
-    // One COMBINED legend covering both the Report and Open/WIP PRs
-    // tables (item 8) -- Delivered Summary's own legend is no longer
-    // server-rendered at all (see
-    // `html_renders_delivered_summary_and_report_sections_in_order`'s
-    // doc comment), so this is the only one left.
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
-
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
-    let open_idx = text.find(">Open/WIP PRs</h2>").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
+    let open_idx = text.find("id=\"open-prs-table-root\"").unwrap();
     assert!(open_idx > report_idx);
-
-    // Not a bare `!report_section.contains("refactor telemetry pipeline")`:
-    // the Report mount's own JSON flags payload legitimately embeds the
-    // *whole* `rows` slice, including these Open/WIP PRs rows, same
-    // convention as every other mount (see
-    // `html_embeds_report_rows_as_json_flags_for_elm_table_mount`). What
-    // must be absent is the Open/WIP PRs table's own mount div, not the
-    // bare row-content string anywhere in the document.
-    let report_section = &text[report_idx..open_idx];
-    assert!(!report_section.contains("<div id=\"open-prs-table-root\">"));
-    // The combined legend lives in the Report section (ahead of
-    // Open/WIP), and explicitly documents the Open/WIP PRs table too.
-    assert!(report_section.contains("<h3>Legend</h3>"));
-    assert!(report_section.contains("Open/WIP PRs table"));
-    assert_eq!(text[open_idx..].matches("<h3>Legend</h3>").count(), 0);
 }
 
 #[test]
@@ -653,9 +601,17 @@ fn html_open_prs_table_section_has_elm_table_mount() {
 }
 
 #[test]
-fn html_omits_open_prs_table_mount_when_no_open_rows() {
+fn html_renders_open_prs_table_mount_even_when_no_open_rows() {
+    // Renamed from `html_omits_open_prs_table_mount_when_no_open_rows`:
+    // every mount is now unconditional from `render_html`'s own point of
+    // view (see this module's own doc comment) -- the "no open/WIP PRs
+    // at all" presence gate is `OpenPrsTable.elm`'s own job client-side
+    // now, not something this server-rendered mount `<div>` itself can
+    // still gate on.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("<div id=\"open-prs-table-root\">"));
+    assert!(text.contains("<div id=\"open-prs-table-root\">"));
+    let payload = page_data_rows(&text);
+    assert!(!payload.iter().any(|row| row["identity"]["row_type"] == "open_pr"));
 }
 
 #[test]
@@ -688,38 +644,31 @@ fn html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount() {
 
 #[test]
 fn html_omits_loc_velocity_section_when_absent() {
+    // Scoped to `markup_before_scripts`: see that function's own doc
+    // comment -- "LOC Velocity by User" is still a string literal inside
+    // the compiled Elm bundle's view code regardless of data.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("LOC Velocity by User"));
+    assert!(!markup_before_scripts(&text).contains("LOC Velocity by User"));
 }
 
 #[test]
 fn html_renders_loc_velocity_section_with_headers_and_spacing_before_report() {
     // Column headers/cell content (bucket-indexed Opened/Merged/Added/
-    // Removed groups, per-user rows) are `LocVelocityTable.elm`'s
-    // responsibility now -- see
+    // Removed groups, per-user rows), the heading, and the legend are
+    // all `LocVelocityTable.elm`'s responsibility now -- see
     // `html_loc_velocity_table_section_has_elm_table_mount`/
     // `html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount`
     // for the checks that moved client-side. This only pins down the
-    // server-rendered wrapper: the section exists, sits ahead of
-    // Report, and its own legend trails it.
+    // server-rendered mount order: LOC Velocity's bare `<div>` sits
+    // ahead of Report's.
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains(">LOC Velocity by User</h2>"));
-
-    // Own section ahead of Report, with its own legend in between --
-    // never leaking its mount/legend into the Report table.
-    let velocity_idx = text.find(">LOC Velocity by User</h2>").unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    let velocity_idx = text.find("id=\"loc-velocity-table-root\"").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
     assert!(velocity_idx < report_idx);
-    let velocity_details_end = velocity_idx + text[velocity_idx..].find("</details>").unwrap();
-    let velocity_section = &text[velocity_idx..velocity_details_end];
-    assert!(velocity_section.contains("id=\"loc-velocity-table-root\""));
-    assert!(velocity_section.contains("<h3>Legend</h3>"));
-    let report_section = &text[report_idx..];
-    assert!(!report_section.contains("id=\"loc-velocity-table-root\""));
 }
 
 #[test]
@@ -727,13 +676,13 @@ fn html_loc_velocity_table_section_has_elm_table_mount() {
     // Mirrors `html_module_summary_table_section_has_elm_table_mount`:
     // the server only emits one empty mount point plus its JSON flags,
     // not the table rows themselves (the bucket/user pivot, per-cell
-    // Opened/Merged/Added/Removed lookup, are `LocVelocityTable.elm`'s
-    // responsibility, not asserted against here). Gated on the same
-    // "at least one LocVelocity row present" check as the section it
-    // replaces (`--bucket` was used).
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("id=\"loc-velocity-table-root\""));
-
+    // Opened/Merged/Added/Removed lookup, and the "no `LocVelocity` rows
+    // at all" presence gate are `LocVelocityTable.elm`'s responsibility,
+    // not asserted against here) -- unconditional now, same as every
+    // other migrated section, but a `LocVelocity` row is still included
+    // here to match
+    // `html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount`'s
+    // own fixture.
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
@@ -796,27 +745,38 @@ fn html_renders_loc_velocity_charts_per_user_when_enabled() {
 
     // Phase 4 moved this gallery's small-multiple per-user tiles
     // client-side into `LocVelocity.elm`, mirroring
-    // `html_has_all_charts_when_enabled`: the server only emits one
-    // empty mount point plus its JSON flags, not the chart titles/pixels
-    // themselves (those are asserted against in `LocVelocityTest.elm`,
-    // not here).
+    // `html_has_all_charts_when_enabled`: the server only emits the
+    // LOC Velocity table's one empty mount point plus its JSON flags,
+    // not the chart titles/pixels themselves (those are asserted against
+    // in `LocVelocityTest.elm`, not here) -- the chart gallery's own
+    // mount `<div>` (`#loc-velocity-chart-root`) is rendered by
+    // `LocVelocityTable.elm` itself, nested inside
+    // `#loc-velocity-table-root`'s client-rendered output, so it's never
+    // actually server-rendered (see `has_elm_chart_mount`'s own doc
+    // comment) -- not asserted against here.
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(text.contains("id=\"loc-velocity-chart-root\""));
+    assert!(text.contains("id=\"loc-velocity-table-root\""));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     // The JSON flags payload carries every user's rows regardless of
-    // bucket, so both real users' names still appear somewhere in this
-    // section (user-level filtering is now `LocVelocity.elm`'s own
-    // `velocityUsers` responsibility, client-side).
-    let charts_idx = text.find("<h3>Charts</h3>").unwrap();
-    let charts_section = &text[charts_idx..];
-    assert!(charts_section.contains("Krishna Addepalli"));
-    assert!(charts_section.contains("Bhargav Nammi"));
+    // bucket, so both real users' names are embedded somewhere in it
+    // (user-level filtering is `LocVelocity.elm`'s own `velocityUsers`
+    // responsibility, client-side).
+    let payload = page_data_rows(&text);
+    let users: Vec<&str> = payload
+        .iter()
+        .filter_map(|row| row["identity"]["user"].as_str())
+        .collect();
+    assert!(users.contains(&"Krishna Addepalli"));
+    assert!(users.contains(&"Bhargav Nammi"));
 }
 
 #[test]
 fn html_omits_churn_section_when_absent() {
+    // Scoped to `markup_before_scripts`: see that function's own doc
+    // comment -- "High-Churn Files" is still a string literal inside the
+    // compiled Elm bundle's view code regardless of data.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("High-Churn Files"));
+    assert!(!markup_before_scripts(&text).contains("High-Churn Files"));
 }
 
 #[test]
@@ -836,32 +796,17 @@ fn html_churn_section_has_elm_table_mount() {
     rows.extend(sample_churn_file_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Collapsed by default, same as every other section now -- no
-    // `open` attribute on any `<details>` in the document.
-    assert!(text.contains("<details>\n<summary>"));
-    assert!(!text.contains("<details open>"));
-    assert!(text.contains("High-Churn Files (3 files)"));
+    // Collapsed-by-default, the heading, file count, and legend are all
+    // `Churn.elm`'s own responsibility client-side now -- this only pins
+    // down the mount's presence/order and bundle.
     assert!(text.contains("id=\"churn-table-root\""));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 
-    // Must come before the Report section, must not leak into it. Find
-    // the actual heading's `<details><summary><h2...` markup, not the
-    // "Contents" nav's link to it (same heading text, earlier in the
-    // document). Anchored on the heading text itself since every
-    // section's `<details>` now shares the same collapsed opening tag.
-    let churn_idx = text
-        .find("<details>\n<summary><h2 style=\"display:inline\">High-Churn Files")
-        .unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    // Must come before the Report section, must not leak into it.
+    let churn_idx = text.find("id=\"churn-table-root\"").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
     assert!(churn_idx < report_idx);
-    let report_section = &text[report_idx..];
-    // Checks for the actual mount `<div>`, not the bare id string -- the
-    // latter also appears, legitimately, inside `ElmMountScript`'s own
-    // `mounts` array literal (`templates/shared/elm_mount.js`), which is
-    // boilerplate shared by every section and always renders after the
-    // last one.
-    assert!(!report_section.contains("<div id=\"churn-table-root\">"));
 }
 
 #[test]
@@ -908,8 +853,11 @@ fn html_embeds_churn_rows_as_json_flags_for_elm() {
 
 #[test]
 fn html_omits_weighted_loc_breakdown_section_when_absent() {
+    // Scoped to `markup_before_scripts`: see that function's own doc
+    // comment -- "Weighted Change Breakdown" is still a string literal
+    // inside the compiled Elm bundle's view code regardless of data.
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("Weighted Change Breakdown"));
+    assert!(!markup_before_scripts(&text).contains("Weighted Change Breakdown"));
 }
 
 #[test]
@@ -928,39 +876,18 @@ fn html_weighted_breakdown_section_has_elm_table_mount() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Collapsed by default -- no `open` attribute on `<details>`.
-    // One scored merged PR (201) plus one scored closed PR (203).
-    assert!(text.contains("Weighted Change Breakdown (2 PRs)"));
+    // Collapsed-by-default, the heading, scored-PR count, orientation
+    // blurb, and legend are all `WeightedBreakdownTable.elm`'s own
+    // responsibility client-side now -- this only pins down the mount's
+    // presence/order and bundle.
     assert!(text.contains("id=\"weighted-breakdown-table-root\""));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
 
-    // Must come before the Report section, must not leak into it. Find
-    // the actual heading's `<details><summary><h2...` markup, not the
-    // "Contents" nav's link to it (same heading text, earlier in the
-    // document). Anchored on the heading text itself since every
-    // section's `<details>` now shares the same collapsed opening tag.
-    let breakdown_idx = text
-        .find("<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown")
-        .unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
+    // Must come before the Report section, must not leak into it.
+    let breakdown_idx = text.find("id=\"weighted-breakdown-table-root\"").unwrap();
+    let report_idx = text.find("id=\"report-table-root\"").unwrap();
     assert!(breakdown_idx < report_idx);
-
-    let breakdown_section = &text[breakdown_idx..report_idx];
-    // Orientation blurb is its own bulleted sub-section, before the mount.
-    let orientation_idx = breakdown_section
-        .find("<h4>How to read this table</h4>")
-        .unwrap();
-    let mount_idx = breakdown_section
-        .find("id=\"weighted-breakdown-table-root\"")
-        .unwrap();
-    assert!(orientation_idx < mount_idx);
-
-    let report_section = &text[report_idx..];
-    // Checks for the actual mount `<div>`, not the bare id string -- the
-    // latter also appears, legitimately, inside `ElmMountScript`'s own
-    // `mounts` array literal (`templates/shared/elm_mount.js`).
-    assert!(!report_section.contains("<div id=\"weighted-breakdown-table-root\">"));
 }
 
 #[test]
@@ -1003,20 +930,16 @@ fn html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled() {
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
+    // The chart gallery's own mount `<div>` (`#weighted-breakdown-chart-root`)
+    // is rendered by `WeightedBreakdownTable.elm` itself, nested inside
+    // `#weighted-breakdown-table-root`'s client-rendered output once it
+    // mounts, so it's never actually server-rendered regardless of
+    // `charts` (see `has_elm_chart_mount`'s own doc comment) -- this only
+    // guards the table mount/bundle that gates `WeightedBreakdownTable.elm`
+    // running at all.
     let text = render_html(&rows, true, &EffortWeights::default());
-    let breakdown_idx = text
-        .find("<details>\n<summary><h2 style=\"display:inline\">Weighted Change Breakdown")
-        .unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
-    let breakdown_section = &text[breakdown_idx..report_idx];
-
-    assert!(breakdown_section.contains("<h3>Charts</h3>"));
-    assert!(breakdown_section.contains("id=\"weighted-breakdown-chart-root\""));
-    // The payload itself lives in the one shared `#page-data` tag
-    // (`render_elm_page_data_script`), emitted once at the very end of the
-    // document alongside the Elm bundle -- not scoped to this section's
-    // own `<details>` block the way each mount's own data tag used to be,
-    // so this checks the whole document, not `breakdown_section`.
+    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
+    assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
 }
 
@@ -1065,7 +988,7 @@ fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("Weighted Change Breakdown"));
+    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
 }
 
@@ -1081,7 +1004,7 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     rows.extend(sample_weighted_loc_breakdown_rows().into_iter().skip(1));
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(text.contains("Weighted Change Breakdown"));
+    assert!(text.contains("id=\"weighted-breakdown-table-root\""));
     // "Closed PRs (1)" is rendered client-side by
     // `WeightedBreakdownTable.elm` now, not asserted against here --
     // see `html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount`
@@ -1097,101 +1020,15 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
 }
 
 #[test]
-fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anchors() {
-    use super::super::test_fixtures::{
-        sample_churn_file_rows, sample_loc_velocity_rows, sample_weighted_loc_breakdown_rows,
-    };
-    let mut rows = sample_rows();
-    rows.extend(sample_loc_velocity_rows());
-    rows.extend(sample_churn_file_rows());
-    rows.extend(sample_weighted_loc_breakdown_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    let nav_start = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
-    let nav_end = text.find("</nav>").unwrap() + "</nav>".len();
-    let nav = &text[nav_start..nav_end];
-
-    // One link per section, each pointing at a real `id="..."` that
-    // exists exactly once later in the document -- on an empty `<a>`
-    // right after that section's `</summary>` (not on the `<h2>` itself;
-    // see `inject_heading_anchors`'s doc comment for why), in the same
-    // order the sections themselves appear. Delivered (Merged) Summary
-    // is deliberately absent: its `<h2>` moved entirely into
-    // `DeliveredSummaryTable.elm` (the `<details>`/legend/TOC phase's
-    // pilot), so `inject_heading_anchors`'s static `<h2>` scan no longer
-    // sees it at all -- it drops out of this Contents nav until the TOC
-    // itself is redesigned to read section titles from Elm too.
-    let expected_titles = [
-        "LOC Velocity by User",
-        "High-Churn Files (3 files)",
-        "Weighted Change Breakdown (2 PRs)",
-        "Detailed LOC Report",
-    ];
-    let mut last_nav_pos = 0;
-    let mut last_heading_pos = nav_end;
-    for title in expected_titles {
-        let link_text = format!(">{title}</a>");
-        let nav_pos = nav
-            .find(&link_text)
-            .unwrap_or_else(|| panic!("nav missing link text {link_text:?} in {nav:?}"));
-        assert!(
-            nav_pos >= last_nav_pos,
-            "nav link {title:?} out of document order"
-        );
-        last_nav_pos = nav_pos;
-
-        let href_marker = {
-            let before_link = &nav[..nav_pos];
-            let href_start = before_link.rfind("href=\"#").unwrap() + "href=\"#".len();
-            let href_end = before_link[href_start..].find('"').unwrap() + href_start;
-            before_link[href_start..href_end].to_string()
-        };
-        let id_marker = format!("{title}</h2></summary><a id=\"{href_marker}\"></a>");
-        let heading_pos = text.find(&id_marker).unwrap_or_else(|| {
-            panic!("no section has {id_marker:?} matching nav link for {title:?}")
-        });
-        assert!(
-            heading_pos > last_heading_pos,
-            "heading {title:?} not in document order after previous section"
-        );
-        last_heading_pos = heading_pos;
-    }
-}
-
-#[test]
-fn html_toc_anchor_for_a_collapsed_section_sits_in_details_content_not_in_summary() {
-    // Regression test for "clicking a Contents link on a collapsed
-    // section (e.g. High-Churn Files) scrolled to the heading but left
-    // the table hidden": the browser's native fragment-navigation
-    // auto-open behavior for `<details>` only fires when the target is
-    // in the content *after* `</summary>`, never for a target inside
-    // `<summary>` itself (which is always visible regardless of `open`).
-    // So the anchor must land after `</summary>`, not on the `<h2>`.
-    use super::super::test_fixtures::sample_churn_file_rows;
-    let mut rows = sample_rows();
-    rows.extend(sample_churn_file_rows());
-
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(
-        text.contains(
-            "High-Churn Files (3 files)</h2></summary><a id=\"high-churn-files-3-files\"></a>"
-        ),
-        "collapsed section's anchor must sit right after </summary>, not inside it: {text}"
-    );
-    // The `<h2>` itself carries no id now -- the <a> right after
-    // </summary> is the sole, authoritative anchor target.
-    assert!(!text.contains("<h2 style=\"display:inline\" id="));
-}
-
-#[test]
-fn html_every_section_is_collapsed_by_default() {
-    // User's explicit ask: "render all the sections as folded, so that
-    // the user can only goto the necessary section" -- every top-level
-    // section (not just High-Churn Files/Weighted Change Breakdown,
-    // which were already collapsed) must render as a closed `<details>`
-    // with no `open` attribute, leaving a Contents nav click (which
-    // auto-expands the target, see the anchor-placement test above) as
-    // the only way to reveal any one section's content.
+fn html_every_section_mount_is_bare_with_no_server_rendered_details_wrapper() {
+    // Every section's own `<details>`/`<summary>`/`<h2>` disclosure
+    // wrapper is now each section's own Elm module's responsibility
+    // (`Html.details []`, collapsed by construction, no `open` attribute
+    // ever added -- see each `render_elm_*_mount` function's own doc
+    // comment, and that module's own tests folded into `MainTest.elm`).
+    // This only guards that `render_html` itself drops a bare mount
+    // `<div>` per section, with no leftover server-rendered `<details>`
+    // anywhere in the document.
     use super::super::test_fixtures::{
         sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
         sample_weighted_loc_breakdown_rows,
@@ -1222,91 +1059,61 @@ fn html_every_section_is_collapsed_by_default() {
     rows.extend(sample_open_rows());
 
     let text = render_html(&rows, true, &EffortWeights::default());
-    assert!(
-        !text.contains("<details open>"),
-        "every section must be collapsed by default: {text}"
-    );
-    // Sanity: every section this fixture is set up to produce is
-    // actually present, as a closed `<details>`, so the assertion above
-    // isn't vacuously true over a document missing most sections.
-    // Delivered (Merged) Summary is deliberately absent from this list:
-    // it no longer gets a server-rendered `<details>` at all -- its own
-    // disclosure widget is `DeliveredSummaryTable.elm`'s `Html.details []`
-    // now (collapsed by construction, no `open` attribute ever added;
-    // see that module's own tests, folded into `MainTest.elm`).
-    for heading in [
-        "Module Summary",
-        "LOC Velocity by User",
-        "Detailed LOC Report",
-        "Open/WIP PRs",
-        "High-Churn Files",
-        "Weighted Change Breakdown",
+    let body = &text[text.find("<body>").unwrap()..];
+    assert!(!body.contains("<details>"));
+    assert!(!body.contains("<details open>"));
+
+    for id in [
+        "delivered-summary-table-root",
+        "module-summary-table-root",
+        "loc-velocity-table-root",
+        "churn-table-root",
+        "weighted-breakdown-table-root",
+        "report-table-root",
+        "open-prs-table-root",
     ] {
         assert!(
-            text.contains(&format!(
-                "<details>\n<summary><h2 style=\"display:inline\">{heading}"
-            )),
-            "expected a collapsed <details> section for {heading:?}"
+            text.contains(&format!("<div id=\"{id}\"></div>")),
+            "expected a bare mount div for {id:?}"
         );
     }
 }
 
 #[test]
-fn html_omits_contents_nav_when_fewer_than_two_sections() {
-    // Delivered (Merged) Summary's `<h2>` moved entirely into
-    // `DeliveredSummaryTable.elm` (the `<details>`/legend/TOC phase's
-    // pilot), so it's no longer one of `inject_heading_anchors`'s own
-    // `<h2>` scan hits -- with no charts/module/velocity/churn/
-    // breakdown/open-PR rows, "Detailed LOC Report" is now the *only*
-    // section left for the base fixture, so `render_toc_html`'s own
-    // `toc.len() < 2` guard (exercised directly below) means no nav at
-    // all renders for it anymore. Adding one Module row back brings the
-    // count to two and exercises the >=2 branch.
-    assert_eq!(render_toc_html(&[]), "");
-    assert_eq!(
-        render_toc_html(&[("only".to_string(), "Only Section".to_string())]),
-        ""
-    );
-
+fn html_renders_a_toc_mount_now_that_the_contents_nav_is_toc_elms_job() {
+    // The "Contents" nav itself (which sections it lists, the ">=2
+    // sections" gate, the "Back to Contents" control) is now entirely
+    // `Toc.elm`'s own responsibility -- derived client-side from each
+    // migrated section's own `tocLabel` off the shared `#page-data`
+    // `rows` -- so this only guards that `render_html` still drops the
+    // bare `#toc-root` mount for it to render into, same convention as
+    // every other migrated section's own "has an Elm mount" test (see
+    // `html_every_section_mount_is_bare_with_no_server_rendered_details_wrapper`).
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
-    assert!(!text.contains("<nav class=\"toc\" id=\"contents\">"));
-    assert!(!text.contains("a class=\"back-to-contents\""));
-
-    use crate::row_builders::module_row_no_activity;
-    let mut rows = sample_rows();
-    rows.push(module_row_no_activity("Util"));
-    let text = render_html(&rows, false, &EffortWeights::default());
-    assert!(text.contains("<nav class=\"toc\" id=\"contents\">"));
-    assert_eq!(text.matches("<li>").count(), 2);
-    // Back to Contents control appears too, gated on the same >=2 guard.
-    assert!(text.contains("a class=\"back-to-contents\""));
+    assert!(text.contains("<div id=\"toc-root\"></div>"));
 }
 
 #[test]
-fn html_renders_kpi_strip_mount_before_the_contents_nav() {
-    // Renamed from `html_renders_kpi_stat_card_strip_before_the_contents_nav`:
-    // the card strip itself (six cards, GRAND-TOTAL-equivalent figures) is
-    // now `KpiStrip.elm`'s responsibility, not asserted here -- see
+fn html_renders_kpi_strip_mount_before_the_delivered_summary_mount() {
+    // Renamed from `html_renders_kpi_strip_mount_before_the_contents_nav`:
+    // the Contents nav is now `Toc.elm`'s own client-rendered output
+    // inside the (always-present, position-fixed) `#toc-root` mount (see
+    // `html_renders_a_toc_mount_now_that_the_contents_nav_is_toc_elms_job`),
+    // so it's no longer a usable position anchor -- the KPI strip's
+    // own neighbor, the Delivered Summary mount right after it, still is.
+    //
+    // The card strip itself (six cards, GRAND-TOTAL-equivalent figures)
+    // is `KpiStrip.elm`'s responsibility, not asserted here -- see
     // `html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount`
     // for the `Total`-row JSON content `KpiStrip.elm` reads the same
     // `summary.delivered`/`summary.closed` fields from. This only guards
     // the mount's presence/placement/bundle.
-    //
-    // The base fixture alone no longer clears `render_toc_html`'s own
-    // `toc.len() < 2` guard (see
-    // `html_omits_contents_nav_when_fewer_than_two_sections`'s doc
-    // comment on why, post Delivered-Summary-pilot), so a Module row is
-    // added here purely to make the Contents nav itself exist to compare
-    // positions against.
-    use crate::row_builders::module_row_no_activity;
-    let mut rows = sample_rows();
-    rows.push(module_row_no_activity("Util"));
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_html(&sample_rows(), false, &EffortWeights::default());
     let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
-    let nav_idx = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
+    let delivered_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
     assert!(
-        kpi_idx < nav_idx,
-        "KPI strip mount must render before the Contents nav"
+        kpi_idx < delivered_idx,
+        "KPI strip mount must render before the Delivered Summary mount"
     );
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     assert!(text.contains("Elm.Main.init"));
@@ -1355,30 +1162,25 @@ fn html_no_longer_renders_the_static_theme_toggle_button_or_its_script() {
 }
 
 #[test]
-fn html_renders_coefficients_mount_inside_weighted_breakdown_details() {
+fn html_renders_coefficients_mount_inside_the_weighted_breakdown_mount() {
     // The "Coefficients (Weighted Change Score)" reference moved client-side
     // (`Coefficients.elm`, Phase A of the entire-HTML-rewrite's post-stage-1
-    // work) -- `render_html` now only has to place its empty mount point,
-    // right where `render_coefficients_html`'s actual tables used to sit,
-    // between the legend and (when present) the chart gallery.
+    // work), nested inside `WeightedBreakdownTable.elm`'s own client-
+    // rendered output now, not emitted by this module at all (see
+    // `render_elm_weighted_breakdown_table_mount`'s own doc comment) --
+    // `render_html` itself places no server-side `#coefficients-root` mount
+    // of its own; `has_elm_table_mount`'s check for it is kept only as a
+    // harmless backward-compatible fallback. This just confirms this
+    // module's own output carries no leftover Rust-rendered coefficients
+    // tables anywhere.
     use super::super::test_fixtures::sample_weighted_loc_breakdown_rows;
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
-    // Not a bare `.find(">Weighted Change Breakdown (")`: the "Contents"
-    // nav links to this section with that same text, and comes first in
-    // the document -- anchor on the `<summary><h2>` heading itself instead.
-    let section_idx = text
-        .find("<summary><h2 style=\"display:inline\">Weighted Change Breakdown (")
-        .expect("Weighted Change Breakdown section should be present");
-    let section_end = section_idx + text[section_idx..].find("</details>").unwrap();
-    let section = &text[section_idx..section_end];
-
-    assert!(section.contains("<div id=\"coefficients-root\"></div>"));
-    // The Rust-rendered tables themselves are gone -- this is Elm's job now.
-    assert!(!section.contains(">Coefficients (Weighted Change Score)</h3>"));
-    assert!(!section.contains("<table class=\"coefficients\">"));
+    assert!(!text.contains("id=\"coefficients-root\""));
+    assert!(!text.contains(">Coefficients (Weighted Change Score)</h3>"));
+    assert!(!text.contains("<table class=\"coefficients\">"));
 }
 
 #[test]
@@ -1412,4 +1214,3 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
-

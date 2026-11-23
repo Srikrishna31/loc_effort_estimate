@@ -83,9 +83,11 @@ import LocVelocityTable
 import Model exposing (EffortWeights, Model(..))
 import ModuleSummaryTable
 import MonthlyTrends
+import Notices
 import OpenPrsTable
 import ReportTable
 import ThemeToggle
+import Toc
 import WeightedBreakdown
 import WeightedBreakdownTable
 
@@ -125,6 +127,7 @@ type Section
     | LocVelocityTableSection
     | KpiStripSection
     | ThemeToggleSection
+    | TocSection
 
 
 {-| Unrecognized/missing `section` strings fall back to
@@ -175,6 +178,9 @@ sectionFromString raw =
         "theme_toggle" ->
             ThemeToggleSection
 
+        "toc" ->
+            TocSection
+
         _ ->
             MonthlyTrendsSection
 
@@ -185,6 +191,7 @@ type alias Flags =
     , weights : String
     , theme : String
     , legends : String
+    , notices : String
     , charts : Bool
     }
 
@@ -194,6 +201,7 @@ type alias AppModel =
     , report : Model
     , weights : Result Json.Decode.Error EffortWeights
     , legends : Result Json.Decode.Error Legend.Legends
+    , notices : Result Json.Decode.Error Notices.Notices
     , charts : Bool
     , trend : MonthlyTrends.State
     , weightedBreakdown : WeightedBreakdown.State
@@ -216,6 +224,7 @@ init flags =
       , report = Decode.modelFromRowsJson flags.rows
       , weights = Decode.decodeWeights flags.weights
       , legends = Decode.decodeLegends flags.legends
+      , notices = Decode.decodeNotices flags.notices
       , charts = flags.charts
       , trend = MonthlyTrends.init
       , weightedBreakdown = WeightedBreakdown.init
@@ -355,13 +364,37 @@ viewSection model rows =
             Html.map LocVelocityMsg (LocVelocity.view model.locVelocity rows)
 
         ChurnSection ->
-            Html.map ChurnMsg (Churn.view model.churn rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .churn |> Result.withDefault []
+            in
+            Html.map ChurnMsg (Churn.view model.churn legendColumns rows)
 
         WeightedBreakdownTableSection ->
-            Html.map WeightedBreakdownTableMsg (WeightedBreakdownTable.view model.weightedBreakdownTable rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .weightedBreakdown |> Result.withDefault []
+
+                orientationLines : List String
+                orientationLines =
+                    model.notices |> Result.map .weightedBreakdownOrientation |> Result.withDefault []
+            in
+            Html.map WeightedBreakdownTableMsg
+                (WeightedBreakdownTable.view model.weightedBreakdownTable legendColumns orientationLines model.charts rows)
 
         ReportTableSection ->
-            Html.map ReportTableMsg (ReportTable.view model.reportTable rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .reportAndOpenPrs |> Result.withDefault []
+
+                weightedLocNotices : List String
+                weightedLocNotices =
+                    model.notices |> Result.map .weightedLoc |> Result.withDefault []
+            in
+            Html.map ReportTableMsg (ReportTable.view model.reportTable legendColumns weightedLocNotices rows)
 
         OpenPrsTableSection ->
             Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)
@@ -384,13 +417,26 @@ viewSection model rows =
                 (DeliveredSummaryTable.view model.deliveredSummaryTable legendColumns model.charts rows)
 
         ModuleSummaryTableSection ->
-            Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .module_ |> Result.withDefault []
+            in
+            Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable legendColumns rows)
 
         LocVelocityTableSection ->
-            Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .locVelocity |> Result.withDefault []
+            in
+            Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable legendColumns model.charts rows)
 
         KpiStripSection ->
             KpiStrip.view rows
 
         ThemeToggleSection ->
             Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
+
+        TocSection ->
+            Toc.view rows

@@ -1,4 +1,4 @@
-module ReportTable exposing (Msg, State, init, update, view)
+module ReportTable exposing (Msg, State, init, tocLabel, update, view)
 
 {-| The "Detailed LOC Report" section -- Phase 5's third `Table.elm`
 caller (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`), replacing `render_html`'s
@@ -11,9 +11,22 @@ why.
 
 Unlike `Churn.elm`'s "renders nothing when empty" early return, this
 table always renders (even a 0-row report still shows the header row) --
-mirrors `render_html`'s own unconditional Detailed LOC Report `<details>`
-(the heading/legend wrapper around this table is unchanged server-
-rendered HTML, same "wrapper stays, table body goes client-side" split).
+mirrors `render_html`'s own unconditional Detailed LOC Report `<details>`.
+The `<details>`/heading/legend/weighted-loc-notice wrapper around this
+table is now this module's own responsibility too (the `<details>`/
+legend/TOC phase): `render_html` no longer emits any static
+`<details><summary><h2>Detailed LOC Report</h2></summary>`/
+`html_legend_section`/`html_plain_lines` markup around
+`#report-table-root` at all -- it just drops the bare mount `<div>`
+unconditionally (see `render_elm_report_table_mount`), and `view` below
+renders the entire disclosure (always -- same "never gated" rule as the
+table itself). `flags.legends`'s shared `report_and_open_prs` key
+(`Main.elm`'s own `Flags`) covers both this table and `OpenPrsTable.elm`'s
+own (see that module's own doc comment for why there's no second,
+near-identical legend there); `flags.notices`'s `weighted_loc` key is
+this table's own "N/A"/assessment-caveat disclaimer, shown only when
+`hasWeightedLocRows` says so (same gate `include_weighted_loc` used
+server-side).
 
 `includeFileStatus`/`includeWeightedLoc` are derived from the *whole*
 `rows` payload (every row type, not just this table's own `Pr`/`File`/
@@ -23,7 +36,10 @@ subtotal/total/grand_total rows), matching `has_file_rows`/
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import Model exposing (Row)
+import Notices
 import ReportRow exposing (Entry)
 import Table
 
@@ -114,12 +130,39 @@ config includeFileStatus includeWeightedLoc =
     }
 
 
-view : State -> List Row -> Html Msg
-view state rows =
+view : State -> List Legend.Column -> List String -> List Row -> Html Msg
+view state legendColumns weightedLocNotices rows =
     let
         entries : List Entry
         entries =
             ReportRow.entriesFor isReportRowType rows
+
+        includeWeightedLoc : Bool
+        includeWeightedLoc =
+            hasWeightedLocRows rows
     in
-    Html.map TableMsg
-        (Table.view (config (hasFileRows rows) (hasWeightedLocRows rows)) state entries)
+    Html.details []
+        [ Html.summary []
+            [ Html.h2 [ HA.style "display" "inline" ]
+                [ Html.text "Detailed LOC Report" ]
+            ]
+        , Html.a [ HA.id "report-table" ] []
+        , Html.map TableMsg
+            (Table.view (config (hasFileRows rows) includeWeightedLoc) state entries)
+        , Legend.view legendColumns
+        , if includeWeightedLoc then
+            Notices.paragraphs weightedLocNotices
+
+          else
+            Html.text ""
+        ]
+
+
+{-| This section's own "Contents" entry -- see
+`DeliveredSummaryTable.tocLabel`'s doc comment for the shared rationale.
+Always `Just` -- this section's own disclosure is unconditional (see
+`view`'s own doc comment), so it's always worth a "Contents" entry too.
+-}
+tocLabel : List Row -> Maybe String
+tocLabel =
+    always (Just "Detailed LOC Report")

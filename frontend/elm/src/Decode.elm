@@ -1,4 +1,4 @@
-module Decode exposing (decodeRows, decodeWeights, modelFromRowsJson)
+module Decode exposing (decodeLegends, decodeRows, decodeWeights, modelFromRowsJson)
 
 {-| Application-level decode entry point, built entirely on
 `Generated.Types`'s machine-generated `rowDecoder` (Phase 1 exit
@@ -11,6 +11,7 @@ The wire format decoded here is the same flat JSON array of `Row` that
 
 import Generated.Types as GT
 import Json.Decode
+import Legend
 import Model exposing (EffortWeights, Model(..), Row)
 
 
@@ -27,6 +28,15 @@ instead.
 decodeWeights : String -> Result Json.Decode.Error EffortWeights
 decodeWeights json =
     Json.Decode.decodeString GT.effortWeightsDecoder json
+
+
+{-| Decodes `#page-data`'s `legends` field (`render_elm_page_data_script`'s
+new object, one key per migrated section's own legend) -- see `Legend.elm`'s
+own doc comment on the wire shape.
+-}
+decodeLegends : String -> Result Json.Decode.Error Legend.Legends
+decodeLegends json =
+    Json.Decode.decodeString Legend.decoder json
 
 
 {-| Decodes a `--format json` payload straight into a `Model`, turning a

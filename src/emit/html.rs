@@ -15,14 +15,20 @@
 //! chart gallery is now one of these elm-rendered mounts (Phase 4,
 //! `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`, finished with LOC Velocity's own
 //! migration) -- this module itself renders no SVG anymore, only each
-//! mount's empty `<div>` plus its JSON flags `<script>` tag.
+//! mount's empty `<div>` plus its JSON flags `<script>` tag. The
+//! `<details>`/legend/TOC phase's pilot section, Delivered Summary, has
+//! gone a step further: its `<details>`/heading/legend/chart-gallery
+//! wrapper is no longer static markup at all, just a single empty mount
+//! (`DeliveredSummaryTable.elm` renders the whole thing, including its
+//! own Monthly Trends tile) -- the other sections described above are
+//! this phase's next migration targets, not yet converted.
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns,
     weighted_loc_breakdown_legend_columns, weighted_loc_breakdown_orientation, weighted_loc_legend,
 };
 use super::shared::{
-    delivered_summary_rows, has_weighted_loc_rows, module_summary_rows, monthly_trend_rows,
+    delivered_summary_rows, has_weighted_loc_rows, module_summary_rows,
     weighted_loc_breakdown_rows_for_state,
 };
 use crate::rows::{Row, RowType};
@@ -270,121 +276,6 @@ fn render_elm_theme_toggle_mount() -> String {
 /// Empty mount point for `KpiStrip.elm` -- see `render_kpi_stats_html`.
 fn render_elm_kpi_strip_mount() -> String {
     "<div id=\"kpi-strip-root\"></div>\n".to_string()
-}
-
-/// The same seven charts as the XLSX Delivered sheet (see
-/// `write_delivered_charts`): added-vs-removed volume, merged-vs-closed PR
-/// split, each user's share of total delivered effort (as a Pareto chart:
-/// bars sorted descending by share + a cumulative-% line closing at
-/// 100%), a new-vs-modified breakdown, and each user's share of total
-/// effort (merged + closed combined, also a Pareto chart). All exclude
-/// the GRAND TOTAL row, same as XLSX, so per-user bars aren't dwarfed by
-/// the sum of everyone. Phase 4's second `terezka/elm-charts` migration
-/// target (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): these seven are now
-/// rendered client-side by `DeliveredCharts.elm` (see
-/// `render_elm_delivered_charts_mount`), not `charts_svg.rs` inline SVG.
-/// Also folds in the "Opened vs Merged PRs by Month" chart (see
-/// `monthly_trend_rows`) as an eighth tile in the same
-/// `<div class="charts">`, rather than a separate "Monthly Trends"
-/// section with its own "Charts" heading -- one chart gallery, not two;
-/// that eighth tile is `MonthlyTrends.elm`'s own, separate mount (Phase
-/// 3's original elm-rendered chart), not folded into
-/// `DeliveredCharts.elm`'s mount -- see `render_elm_delivered_charts_mount`'s
-/// doc comment for why these seven live at a second, independent mount
-/// point instead. Rendered right after the Delivered (Merged) Summary
-/// table/legend, in its own collapsible section (see `render_html`); the
-/// LOC Velocity charts are a separate gallery following the LOC Velocity
-/// table instead (see `render_velocity_charts_html`), not folded in here.
-/// Each half (delivered users vs. monthly trend) renders independently of
-/// the other being present, and the whole function returns empty only
-/// when neither has anything to draw.
-fn render_delivered_charts_html(rows: &[Row]) -> String {
-    let summary = delivered_summary_rows(rows);
-    // Only the GRAND TOTAL row exists (no users) -- nothing to chart.
-    let user_rows: &[_] = if summary.len() > 1 {
-        &summary[..summary.len() - 1]
-    } else {
-        &[]
-    };
-    let trend_rows = monthly_trend_rows(rows);
-    let month_rows: Vec<&(String, u64, u64)> =
-        trend_rows.iter().filter(|(m, _, _)| m != "TOTAL").collect();
-
-    if user_rows.is_empty() && month_rows.is_empty() {
-        return String::new();
-    }
-
-    let mut out = String::new();
-    out.push_str("<h3>Charts</h3>\n<div class=\"charts\">\n");
-
-    if !user_rows.is_empty() {
-        out.push_str(&render_elm_delivered_charts_mount());
-    }
-
-    if !month_rows.is_empty() {
-        out.push_str(&render_elm_monthly_trends_mount());
-    }
-
-    out.push_str("</div>\n");
-    out
-}
-
-/// Empty mount point for `Main.elm` (`frontend/elm/src/MonthlyTrends.elm`):
-/// once `webtemplates::ElmAppScript`/`ElmMountScript` (pushed once near the
-/// end of the document, see `render_html`) boot `Elm.Main` into
-/// `#monthly-trends-chart-root`, it renders the chart client-side via
-/// `terezka/elm-charts` -- this was the Phase 3 vertical slice's one
-/// elm-rendered chart; the other seven tiles in this gallery are now
-/// `DeliveredCharts.elm`'s own, separate mount (see
-/// `render_elm_delivered_charts_mount`), Phase 4's second migration target,
-/// so `charts_svg.rs` no longer renders anything in this gallery at all.
-///
-/// No JSON flags payload of its own: every elm-rendered mount in this
-/// document now shares one `<script type="application/json" id="page-data">`
-/// tag (`render_page_data_script`, pushed once near the end of `render_html`)
-/// instead of each mount embedding its own copy of the same `rows` array --
-/// `elm_mount.js` reads that one shared tag and hands each `Elm.Main.init()`
-/// call the flags that section's `Main.elm` dispatch expects.
-fn render_elm_monthly_trends_mount() -> String {
-    // A plain server-rendered title, same text as the SVG chart it replaces
-    // (`svg_bar_chart`'s own `<text>` title) -- elm-charts has no built-in
-    // chart-title element, and duplicating that concern into `MonthlyTrends.elm`
-    // isn't worth it when one `<h4>` here does the same job.
-    "<h4 class=\"chart-title\">Opened vs Merged PRs by Month</h4>\n<div id=\"monthly-trends-chart-root\"></div>\n".to_string()
-}
-
-/// Replaces the seven `svg_bar_chart`/`svg_pareto_chart` calls
-/// `render_delivered_charts_html`'s own doc comment enumerates with an
-/// empty mount point plus its JSON flags payload: `Main.elm`
-/// (`frontend/elm/src/DeliveredCharts.elm`) renders all seven client-side
-/// via `terezka/elm-charts`, same "mount + JSON flags" pattern as
-/// `render_elm_monthly_trends_mount`/`render_weighted_loc_breakdown_charts_html`,
-/// just at a third, independent mount point
-/// (`#delivered-charts-chart-root`/`#delivered-charts-chart-data`).
-///
-/// A separate mount from `render_elm_monthly_trends_mount`'s, rather than
-/// one `Main.elm` section carrying all eight tiles, for the same reason
-/// `WeightedBreakdown.elm` got its own mount in Phase 4's first
-/// migration: each mount's `State`/`Msg`/`view` stays scoped to the
-/// handful of charts it actually owns, and `Main.sectionFromString`'s
-/// one-`Section`-per-mount dispatch means a bug in one gallery's hover
-/// state can't reach into another's.
-///
-/// No `<h4>` title here, unlike `render_elm_monthly_trends_mount` --
-/// `DeliveredCharts.elm`'s own `viewBarChart`/`viewParetoChart` render
-/// each of the seven tiles' title/subtitle/legend itself (same
-/// "chart owns its own chrome" convention `WeightedBreakdown.elm`
-/// established), so there's nothing left for the server-rendered side to
-/// supply.
-///
-/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
-/// doc comment: every elm-rendered mount in this document now reads the one
-/// shared `#page-data` tag instead. `DeliveredCharts.elm` does its own
-/// `RowType::Total` filtering client-side (`userEntries`) rather than
-/// trusting a pre-filtered slice shaped specifically for the Rust-side SVG
-/// renderer this replaces.
-fn render_elm_delivered_charts_mount() -> String {
-    "<div id=\"delivered-charts-chart-root\"></div>\n".to_string()
 }
 
 /// The LOC Velocity section's own chart gallery (see `render_loc_velocity_html`,
@@ -684,17 +575,25 @@ fn render_elm_coefficients_mount() -> String {
 }
 
 /// Empty mount point for `DeliveredSummaryTable.elm`, which renders the
-/// Delivered (Merged) Summary table (ten columns, ending in its own
-/// reactive GRAND TOTAL row -- `Table.Config.grandTotal`) client-side --
-/// the entire-HTML-rewrite's next post-stage-1 migration target after
-/// Phase A's `Coefficients.elm`, a tenth, independent mount point
-/// (`#delivered-summary-table-root`).
+/// entire "Delivered (Merged) Summary" disclosure client-side now -- not
+/// just the table (ten columns, ending in its own reactive GRAND TOTAL
+/// row -- `Table.Config.grandTotal`), but also its own
+/// `<details>`/`<summary>`/`<h2>` wrapper, "Legend" sub-table
+/// (`Legend.elm`, fed by `render_elm_page_data_script`'s new `legends`
+/// field), and -- when `flags.charts` says so -- its own "Charts"
+/// sub-heading plus the `DeliveredCharts.elm`/`MonthlyTrends.elm` mount
+/// `<div>`s that used to be `render_delivered_charts_html`'s job. This is
+/// the `<details>`/legend/TOC phase's pilot section
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): the entire-HTML-rewrite's
+/// next post-stage-1 migration target after Phase A's `Coefficients.elm`,
+/// a tenth, independent mount point (`#delivered-summary-table-root`).
 ///
-/// No JSON flags payload of its own -- see `render_elm_monthly_trends_mount`'s
-/// doc comment: every elm-rendered mount in this document now reads the one
-/// shared `#page-data` tag instead, so `DeliveredSummaryTable.elm` does its
-/// own `Total`-row filtering and GRAND TOTAL accumulation client-side
-/// rather than trusting a pre-filtered/pre-summed slice.
+/// No JSON flags payload of its own beyond the shared `#page-data` tag
+/// (see `render_elm_monthly_trends_mount`'s -- now deleted -- doc
+/// comment, same convention): `DeliveredSummaryTable.elm` does its own
+/// `Total`-row filtering, GRAND TOTAL accumulation, and (now) chart-data
+/// presence gating client-side, rather than trusting a pre-filtered/
+/// pre-summed slice.
 ///
 /// Not gated behind `--charts` (see `render_html`'s own
 /// `has_elm_table_mount` check) -- same "sort/filter was always-on"
@@ -702,7 +601,12 @@ fn render_elm_coefficients_mount() -> String {
 /// mounts, this one is always called unconditionally from `render_html`
 /// (same as `render_elm_report_table_mount`) -- the Delivered Summary
 /// section (unlike Churn/Open PRs) was never gated behind a presence
-/// check of its own.
+/// check of its own. This unconditional call is also why this section's
+/// own `<h2>` is no longer visible to `inject_heading_anchors`'s
+/// string-scan (it's rendered by Elm at runtime, not present in this
+/// function's own static output) -- that section drops out of the
+/// "Contents" nav until the later TOC redesign makes that nav client-side
+/// too; every other, not-yet-migrated section's heading is unaffected.
 fn render_elm_delivered_summary_mount() -> String {
     "<div id=\"delivered-summary-table-root\"></div>\n".to_string()
 }
@@ -806,13 +710,14 @@ fn render_weighted_loc_breakdown_charts_html() -> String {
 /// optional Module Summary, Report -- Delivered Summary leads and Module
 /// Summary (when present) follows it directly, ahead of Report, matching
 /// the XLSX sheet order) as a standalone HTML document, with the same
-/// shading/link colors as the XLSX output. With `charts: true`, also adds
-/// one combined chart gallery (right after the Delivered Summary table,
-/// still ahead of Module Summary/Report), as inline SVG so the HTML stays
-/// a single self-contained file: the same seven charts as the XLSX
-/// Delivered sheet plus, when monthly trend data is present, "Opened vs
-/// Merged PRs by Month" (see `render_charts_html`) -- Monthly Trends has
-/// no table/heading of its own in HTML, chart-only and folded in here.
+/// shading/link colors as the XLSX output. Delivered Summary's own
+/// `<details>`/heading/legend, and (with `--charts`) its chart gallery --
+/// the same seven charts as the XLSX Delivered sheet plus "Opened vs
+/// Merged PRs by Month" when monthly trend data is present -- are now
+/// entirely `DeliveredSummaryTable.elm`'s responsibility (see
+/// `render_elm_delivered_summary_mount`), not rendered by this function at
+/// all beyond its one empty mount `<div>`; Monthly Trends still has no
+/// table/heading of its own, chart-only and folded into that same mount.
 pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -> String {
     // Built without the `webtemplates::HeadTemplate`/`<h1>` wrapper so `inject_heading_anchors`
     // only has to scan the section content itself; the wrapper (plus the
@@ -820,16 +725,7 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // `out` once all sections are in it, below.
     let mut out = String::new();
 
-    out.push_str(
-        "<details>\n<summary><h2 style=\"display:inline\">Delivered (Merged) Summary</h2></summary>\n",
-    );
     out.push_str(&render_elm_delivered_summary_mount());
-    out.push_str(&html_legend_section(&delivered_legend_columns()));
-
-    if charts {
-        out.push_str(&render_delivered_charts_html(rows));
-    }
-    out.push_str("</details>\n");
 
     // `module_summary_rows` is used only for its `is_empty` gate here --
     // the entries themselves (cell formatting, GRAND TOTAL accumulation,
@@ -851,12 +747,13 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     out.push_str(&render_weighted_loc_breakdown_html(rows, charts));
 
     // Monthly Trends has no section of its own anymore: chart-only, and
-    // its chart is folded into the Delivered Summary's own gallery (see
-    // `render_delivered_charts_html`) rather than getting a second
-    // "<h2>"/"Charts" heading pair, and it carries no separate legend --
-    // the chart's own inline per-series legend (drawn by `MonthlyTrends.elm`
-    // itself) is already everything a reader needs, since there's no data
-    // table left for a Column/Meaning legend to describe.
+    // its chart is folded into the Delivered Summary mount's own gallery
+    // (see `render_elm_delivered_summary_mount`, `DeliveredSummaryTable.elm`)
+    // rather than getting a second "<h2>"/"Charts" heading pair, and it
+    // carries no separate legend -- the chart's own inline per-series
+    // legend (drawn by `MonthlyTrends.elm` itself) is already everything a
+    // reader needs, since there's no data table left for a Column/Meaning
+    // legend to describe.
     // (See `render_velocity_charts_html`'s own doc comment for why its
     // small-multiple gallery is one pair of charts per user instead.)
     let include_weighted_loc = has_weighted_loc_rows(rows);
@@ -901,18 +798,24 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
     // silently go un-booted the way `has_monthly_trend_rows` alone did
     // for the other two.
     //
-    // The four chart mounts (`#monthly-trends-chart-root`,
-    // `#delivered-charts-chart-root`, `#weighted-breakdown-chart-root`,
+    // The remaining two standalone chart mounts (`#weighted-breakdown-chart-root`,
     // `#loc-velocity-chart-root`) still gate on `charts` -- a reader who
     // didn't pass `--charts` shouldn't pay for the Elm bundle just to get
-    // charts they didn't ask for. `#churn-table-root` (Phase 5's first
-    // `Table.elm` mount) doesn't: sort/filter was always-on functionality
-    // for that table via `table_controls_script.js` before this
-    // migration, so it must still boot the bundle with `charts: false`,
-    // or a reader who never asked for `--charts` would silently lose
-    // sort/filter they always had.
+    // charts they didn't ask for. `#monthly-trends-chart-root`/
+    // `#delivered-charts-chart-root` no longer appear in `body_with_ids`
+    // at all (they're `DeliveredSummaryTable.elm`'s own, client-side-gated
+    // `<div>`s now, see that mount's doc comment), so `has_elm_chart_mount`
+    // checking for them here is dead weight kept only so a future section
+    // that un-migrates (or a test fixture) doesn't silently stop working;
+    // `#delivered-summary-table-root` already guarantees the bundle loads
+    // via `has_elm_table_mount` below regardless. `#churn-table-root`
+    // (Phase 5's first `Table.elm` mount) doesn't gate on `charts` either:
+    // sort/filter was always-on functionality for that table via
+    // `table_controls_script.js` before this migration, so it must still
+    // boot the bundle with `charts: false`, or a reader who never asked
+    // for `--charts` would silently lose sort/filter they always had.
     if (charts && has_elm_chart_mount(&body_with_ids)) || has_elm_table_mount(&body_with_ids) {
-        doc.push_str(&render_elm_page_data_script(rows, weights));
+        doc.push_str(&render_elm_page_data_script(rows, weights, charts));
         doc.push_str(&crate::webtemplates::ElmAppScript::render_static());
         doc.push_str(&crate::webtemplates::ElmMountScript::render_static());
     }
@@ -939,20 +842,43 @@ pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -
 /// flags regardless of whether it reads them" convention `rows` already
 /// established.
 ///
+/// The `<details>`/legend/TOC phase added two more fields, same "every
+/// mount gets the same flags" convention: `legends`, one key per migrated
+/// section's own "Column | Meaning" pairs (`delivered` so far, see
+/// `Legend.elm`) -- `legend.rs`'s own functions already return
+/// `Vec<(&'static str, &'static str)>`, which serde encodes as a flat
+/// `[[label, description], ...]` array, exactly the shape `Legend.elm`'s
+/// `columnDecoder` expects, so no extra wire type is needed here -- and
+/// `charts` (this run's `--charts` flag), now that `DeliveredSummaryTable.elm`
+/// decides client-side whether to show its own chart-gallery mount
+/// `<div>`s (`render_delivered_charts_html`'s former job).
+///
 /// Only ever emitted once, right before `ElmAppScript`/`ElmMountScript`,
 /// inside the same `has_elm_chart_mount`/`has_elm_table_mount` gate that
 /// decides whether the Elm bundle itself is worth paying for -- a report
 /// with no elm-rendered mount at all gets neither.
-fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights) -> String {
-    let payload = serde_json::json!({ "rows": rows, "weights": weights });
+fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights, charts: bool) -> String {
+    let payload = serde_json::json!({
+        "rows": rows,
+        "weights": weights,
+        "charts": charts,
+        "legends": { "delivered": delivered_legend_columns() },
+    });
     let json = serde_json::to_string(&payload).unwrap_or_default();
     let json = json.replace("</", "<\\/");
     format!("<script type=\"application/json\" id=\"page-data\">{json}</script>\n")
 }
 
-/// Whether the already-rendered body contains any of the four
+/// Whether the already-rendered body contains any of the `--charts`-gated
 /// elm-rendered mount points -- see `render_html`'s own call site for why
 /// this replaced a per-mount (and previously incomplete) boolean check.
+/// `#monthly-trends-chart-root`/`#delivered-charts-chart-root` are checked
+/// here for backward compatibility only: `DeliveredSummaryTable.elm` now
+/// renders both of those as its own client-side-gated `<div>`s (see
+/// `render_elm_delivered_summary_mount`), so neither ever actually
+/// appears in `body` anymore -- `#delivered-summary-table-root`
+/// (`has_elm_table_mount`) already guarantees that section's bundle loads
+/// unconditionally.
 fn has_elm_chart_mount(body: &str) -> bool {
     body.contains("id=\"monthly-trends-chart-root\"")
         || body.contains("id=\"delivered-charts-chart-root\"")

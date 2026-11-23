@@ -21,17 +21,29 @@ row's `Avg Delivered Lines/PR` is the *ratio of sums*
 already-computed average, same convention as
 `WeightedBreakdownTable.grandTotalCells`'s "% PR Moved" column.
 
-The `<details>`/heading/legend/charts wrapper around this table is
-unchanged server-rendered HTML (see `render_html`'s own Delivered Summary
-section) -- only the table itself moves here, same "wrapper stays, table
-body goes client-side" split every other `Table.elm` caller's own module
-doc describes.
+The `<details>`/heading/legend/charts wrapper **is** this module's own
+responsibility now (the `<details>`/legend/TOC phase,
+`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`'s pilot section): `render_html` no
+longer emits any static `<details><summary><h2>Delivered (Merged)
+Summary</h2></summary>`/`html_legend_section`/charts-gallery markup
+around `#delivered-summary-table-root` at all -- it just drops the bare
+mount `<div>` (see `render_elm_delivered_summary_mount`), and `view`
+below renders the entire disclosure, same "wrapper moves client-side
+alongside the table it wraps" pattern every later section's own
+migration will repeat. `flags.legends`/`flags.charts` (`Main.elm`'s own
+`Flags`) carry what the server-rendered wrapper used to know statically
+-- the legend's column data (`Legend.elm`) and whether `--charts` was
+passed -- since this module no longer has a Rust-side caller to supply
+them as literal markup.
 
 -}
 
 import Generated.Types as GT
 import Html exposing (Html)
+import Html.Attributes as HA
+import Legend
 import Model exposing (Row)
+import MonthlyTrends
 import Table
 
 
@@ -222,16 +234,98 @@ config =
     }
 
 
+{-| The whole "Delivered (Merged) Summary" disclosure -- `<details>`
+(collapsed by default, no `open` attribute, matching every other
+section's own `<details>` here), its `<summary>`/`<h2>` heading, the
+table itself, its legend (`Legend.elm`, from `legendColumns`), then
+-- only when `chartsEnabled` and there's something to draw -- the
+"Charts" sub-heading plus this gallery's two mount `<div>`s. Unlike
+`tableSection` below, this wrapper itself is unconditional: a mount given
+only other sections' rows still shows the (now contentless) disclosure
+and its legend, same as `render_html`'s own former static markup always
+did regardless of whether the table itself had any `Total` rows to show.
+-}
+view : State -> List Legend.Column -> Bool -> List Row -> Html Msg
+view state legendColumns chartsEnabled rows =
+    Html.details []
+        [ Html.summary []
+            [ Html.h2 [ HA.style "display" "inline" ]
+                [ Html.text "Delivered (Merged) Summary" ]
+            ]
+        , tableSection state rows
+        , Legend.view legendColumns
+        , chartsSection chartsEnabled rows
+        ]
+
+
 {-| Mirrors `render_html`'s implicit early return: a mount given only
 other sections' rows (no `Total` rows at all) renders nothing, not an
 empty table shell with headers and a blank body -- same redundant
 client-side safety `Churn.elm`/`WeightedBreakdownTable.elm` already have.
 -}
-view : State -> List Row -> Html Msg
-view state rows =
+tableSection : State -> List Row -> Html Msg
+tableSection state rows =
     case totalRows rows of
         [] ->
             Html.text ""
 
         nonEmpty ->
             Html.map TableMsg (Table.view config state nonEmpty)
+
+
+{-| Direct port of `render_delivered_charts_html`'s own gate: nothing at
+all when `--charts` wasn't passed, or when neither half (per-user totals
+for `DeliveredCharts.elm`, monthly trend points for `MonthlyTrends.elm`)
+has anything to draw -- same "each half renders independently of the
+other being present" rule that Rust function's own doc comment states,
+just re-derived here from the same raw `rows` flags every mount already
+reads (`totalRows`/`MonthlyTrends.points`) rather than a pre-filtered
+slice shaped for a Rust-side renderer that no longer exists. The two
+mount `<div>`s below are `DeliveredCharts.elm`/`MonthlyTrends.elm`'s own,
+separate `Elm.Main.init()` instances (`elm_mount.js`'s own `mounts`
+array, ordered after this one) -- not rendered by this module -- so each
+one being a static, never-changing leaf vnode (this `State`'s own table
+sort/filter `Msg`s never alter whether these divs appear at all, only
+`tableSection` above reacts to those) is what keeps this view's own
+re-renders from ever clobbering whatever that nested instance has
+mounted into them.
+-}
+chartsSection : Bool -> List Row -> Html msg
+chartsSection chartsEnabled rows =
+    if not chartsEnabled then
+        Html.text ""
+
+    else
+        let
+            hasUserCharts : Bool
+            hasUserCharts =
+                not (List.isEmpty (totalRows rows))
+
+            hasMonthChart : Bool
+            hasMonthChart =
+                not (List.isEmpty (MonthlyTrends.points rows))
+        in
+        if not hasUserCharts && not hasMonthChart then
+            Html.text ""
+
+        else
+            Html.div []
+                [ Html.h3 [] [ Html.text "Charts" ]
+                , Html.div [ HA.class "charts" ]
+                    ((if hasUserCharts then
+                        [ Html.div [ HA.id "delivered-charts-chart-root" ] [] ]
+
+                      else
+                        []
+                     )
+                        ++ (if hasMonthChart then
+                                [ Html.h4 [ HA.class "chart-title" ]
+                                    [ Html.text "Opened vs Merged PRs by Month" ]
+                                , Html.div [ HA.id "monthly-trends-chart-root" ] []
+                                ]
+
+                            else
+                                []
+                           )
+                    )
+                ]

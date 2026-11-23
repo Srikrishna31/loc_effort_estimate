@@ -42,6 +42,17 @@ interaction state (`MonthlyTrends.State`/`WeightedBreakdown.State`/
 must flow through -- a plain sandbox has no `Cmd`/subscriptions, but it
 still has `update`, which is all a chart hover needs.
 
+The `<details>`/legend/TOC phase's pilot section, `DeliveredSummaryTableSection`,
+added two more shared flags every mount now carries regardless of whether
+its own section reads them (same convention as `weights`/`theme`):
+`flags.legends` (one JSON object per migrated section's own "Column |
+Meaning" legend, see `Legend.elm`, decoded once in `init` the same way
+`weights` already was) and `flags.charts` (the `--charts` CLI flag, a
+plain `Bool` rather than a JSON string since there's nothing to decode --
+`DeliveredSummaryTable.elm` needs it to know whether to render its own
+chart-gallery mount `<div>`s at all, now that `render_html` no longer
+decides that server-side for this section).
+
 The CLI-only theme toggle (`ThemeToggleSection`, `#theme-toggle-root`,
 `ThemeToggle.elm`) is this app's first and so far only use of a port:
 flipping `data-theme` on `<html>` and persisting the choice to
@@ -66,6 +77,7 @@ import DeliveredSummaryTable
 import Html exposing (Html, text)
 import Json.Decode
 import KpiStrip
+import Legend
 import LocVelocity
 import LocVelocityTable
 import Model exposing (EffortWeights, Model(..))
@@ -172,6 +184,8 @@ type alias Flags =
     , rows : String
     , weights : String
     , theme : String
+    , legends : String
+    , charts : Bool
     }
 
 
@@ -179,6 +193,8 @@ type alias AppModel =
     { section : Section
     , report : Model
     , weights : Result Json.Decode.Error EffortWeights
+    , legends : Result Json.Decode.Error Legend.Legends
+    , charts : Bool
     , trend : MonthlyTrends.State
     , weightedBreakdown : WeightedBreakdown.State
     , deliveredCharts : DeliveredCharts.State
@@ -199,6 +215,8 @@ init flags =
     ( { section = sectionFromString flags.section
       , report = Decode.modelFromRowsJson flags.rows
       , weights = Decode.decodeWeights flags.weights
+      , legends = Decode.decodeLegends flags.legends
+      , charts = flags.charts
       , trend = MonthlyTrends.init
       , weightedBreakdown = WeightedBreakdown.init
       , deliveredCharts = DeliveredCharts.init
@@ -357,7 +375,13 @@ viewSection model rows =
                     text ("Failed to load coefficients: " ++ Json.Decode.errorToString err)
 
         DeliveredSummaryTableSection ->
-            Html.map DeliveredSummaryTableMsg (DeliveredSummaryTable.view model.deliveredSummaryTable rows)
+            let
+                legendColumns : List Legend.Column
+                legendColumns =
+                    model.legends |> Result.map .delivered |> Result.withDefault []
+            in
+            Html.map DeliveredSummaryTableMsg
+                (DeliveredSummaryTable.view model.deliveredSummaryTable legendColumns model.charts rows)
 
         ModuleSummaryTableSection ->
             Html.map ModuleSummaryTableMsg (ModuleSummaryTable.view model.moduleSummaryTable rows)

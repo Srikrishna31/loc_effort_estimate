@@ -10,13 +10,15 @@ use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 /// now, not a bare JSON array of its own, so every test that used to parse
 /// a per-mount payload straight into `Vec<serde_json::Value>` goes through
 /// here instead.
-fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
+fn page_data(text: &str) -> serde_json::Value {
     let open_tag = "<script type=\"application/json\" id=\"page-data\">";
     let start = text.find(open_tag).expect("flags script present") + open_tag.len();
     let end = text[start..].find("</script>").expect("flags script closed") + start;
-    let payload: serde_json::Value =
-        serde_json::from_str(&text[start..end]).expect("page-data payload is valid JSON");
-    payload["rows"]
+    serde_json::from_str(&text[start..end]).expect("page-data payload is valid JSON")
+}
+
+fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
+    page_data(text)["rows"]
         .as_array()
         .expect("page-data payload has a rows array")
         .clone()
@@ -30,29 +32,28 @@ fn html_renders_delivered_summary_and_report_sections_in_order() {
     // are now Elm mounts, see `html_delivered_summary_table_section_has_elm_table_mount`/
     // `html_report_table_section_has_elm_table_mount` for the row
     // content/GRAND-TOTAL checks that moved client-side.
+    //
+    // The `<details>`/legend/TOC phase's Delivered Summary pilot folded
+    // that section's *entire* `<details>`/heading/legend wrapper into
+    // `DeliveredSummaryTable.elm` too -- `render_html` now emits nothing
+    // for it beyond the bare mount `<div>`, so there is no server-side
+    // `<h2>`, `<details>`, or `<h3>Legend</h3>` to find for it here
+    // anymore (see `Legend.elm`/`DeliveredSummaryTable.elm`'s own tests,
+    // folded into `MainTest.elm`, for that coverage now).
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains(">Detailed LOC Report</h2>"));
-    assert!(text.contains(">Delivered (Merged) Summary</h2>"));
-    // No combined ">Legend</h2>" section -- Delivered Summary gets its
-    // own "<h3>Legend</h3>" sub-section, and the Report section gets one
+    assert!(!text.contains(">Delivered (Merged) Summary</h2>"));
+    assert!(text.contains("id=\"delivered-summary-table-root\""));
+    // No combined ">Legend</h2>" section -- the Report section gets one
     // combined "<h3>Legend</h3>" that also documents the Open/WIP PRs
-    // table (see `html_renders_open_prs_section_after_report_when_present`)
-    // -- not a separate one per table.
+    // table (see `html_renders_open_prs_section_after_report_when_present`).
     assert!(!text.contains(">Legend</h2>"));
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
-    // Delivered Summary leads the document, ahead of Report.
-    let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
+    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
+    // Delivered Summary's bare mount still leads the document, ahead of
+    // Report.
+    let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(summary_idx < report_idx);
-    // The Delivered Summary section is now just its Elm mount plus its
-    // own legend trailing it (column order/GRAND-TOTAL math are
-    // `DeliveredSummaryTable.elm`'s responsibility, not asserted here).
-    let summary_details_end = summary_idx + text[summary_idx..].find("</details>").unwrap();
-    let summary_section = &text[summary_idx..summary_details_end];
-    assert!(summary_section.contains("id=\"delivered-summary-table-root\""));
-    assert!(summary_section.contains("<h3>Legend</h3>"));
-    assert!(summary_section.contains("Avg Delivered Lines/PR"));
-    assert!(!summary_section.contains("Row types"));
     // The Report section itself is now just its Elm mount (Phase 5, see
     // `html_report_table_section_has_elm_table_mount`/
     // `html_embeds_report_rows_as_json_flags_for_elm_table_mount` for the
@@ -226,8 +227,11 @@ fn html_every_declared_data_table_opening_tag_is_well_formed() {
     rows.extend(sample_open_rows());
 
     let text = render_html(&rows, false, &EffortWeights::default());
+    // Delivered (Merged) Summary no longer gets a server-rendered `<h2>`
+    // at all (see `html_renders_delivered_summary_and_report_sections_in_order`'s
+    // doc comment) -- just its bare mount `<div>`.
+    assert!(text.contains("id=\"delivered-summary-table-root\""));
     for expected in [
-        ">Delivered (Merged) Summary</h2>",
         ">Module Summary</h2>",
         ">LOC Velocity by User</h2>",
         ">High-Churn Files",
@@ -293,7 +297,7 @@ fn html_renders_module_summary_and_legend_sections_in_order() {
     assert!(text.contains(">Module Summary</h2>"));
     // Module Summary sits right after Delivered Summary, ahead of
     // Report -- not after it.
-    let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
+    let summary_idx = text.find("id=\"delivered-summary-table-root\"").unwrap();
     let module_idx = text.find(">Module Summary</h2>").unwrap();
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     assert!(summary_idx < module_idx);
@@ -409,7 +413,13 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
 
     let text = render_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("Monthly Trends"));
-    assert!(!text.contains("Opened vs Merged PRs by Month"));
+    // Not `!text.contains("Opened vs Merged PRs by Month")`: that chart
+    // title string now lives inside `DeliveredSummaryTable.elm`'s own
+    // source, so it's baked into the compiled Elm bundle's JS the moment
+    // *any* table mount pulls that bundle in (unconditionally, since
+    // `delivered-summary-table-root` is always present) -- regardless of
+    // whether this report's rows actually have monthly-trend data. What
+    // must be absent is the chart's own mount point, below.
     // Not a bare `!text.contains("2026-08")`: the shared `#page-data`
     // payload legitimately embeds the *whole* `rows` slice, including
     // these monthly-trend rows' month labels, same convention as every
@@ -424,33 +434,33 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
 
 #[test]
 fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
-    // No separate "Monthly Trends" heading/section and no separate
-    // legend -- the chart is just another tile in the same "Charts"
-    // gallery as the Delivered charts, and its own per-series legend
-    // (drawn client-side by elm-charts, see `render_elm_monthly_trends_mount`)
-    // is all a reader needs.
+    // No separate "Monthly Trends" heading/section -- the chart is just
+    // another tile in the same "Charts" gallery as the Delivered charts.
+    // Since the `<details>`/legend/TOC phase's pilot, that whole gallery
+    // (heading, mount divs, and this chart's own title) is rendered
+    // entirely client-side by `DeliveredSummaryTable.elm`'s `chartsSection`
+    // now, reading `flags.charts` and the monthly-trend rows out of the
+    // one shared `#page-data` payload -- there is nothing left in
+    // server-rendered output to scan for gallery content/ordering
+    // (that's `MainTest.elm`'s job now); this only guards that none of
+    // the old server-side markup leaked back in.
     use super::super::test_fixtures::sample_monthly_trend_rows;
     let mut rows = sample_rows();
     rows.extend(sample_monthly_trend_rows());
 
     let text = render_html(&rows, true, &EffortWeights::default());
     assert!(!text.contains(">Monthly Trends</h2>"));
-    assert!(text.contains("Opened vs Merged PRs by Month"));
-    // Exactly one "Charts" gallery in the whole document.
-    assert_eq!(text.matches("<h3>Charts</h3>").count(), 1);
-    let charts_idx = text.find("<h3>Charts</h3>").unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
-    let charts_section = &text[charts_idx..report_idx];
-    assert!(charts_section.contains("Opened vs Merged PRs by Month"));
-    // Delivered charts are now `DeliveredCharts.elm`'s mount (see
-    // `html_has_all_charts_when_enabled`); its title text is no longer
-    // server-rendered, only the mount point is.
-    assert!(charts_section.contains("id=\"delivered-charts-chart-root\""));
-    // No Column/Meaning legend table for Monthly Trends anymore --
-    // only the Delivered Summary and Report tables' legends exist
-    // (Module Summary is absent here, same baseline as
-    // `html_has_three_tables_with_expected_content`'s count of 2).
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
+    assert_eq!(text.matches("<h3>Charts</h3>").count(), 0);
+    assert!(!text.contains("<div id=\"delivered-charts-chart-root\">"));
+    assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
+    // page-data carries flags.charts = true -- DeliveredSummaryTable.elm's
+    // own job to decide what to draw from it and the monthly-trend rows
+    // (see html_embeds_monthly_trend_rows_as_json_flags_for_elm).
+    assert_eq!(page_data(&text)["charts"], true);
+    // No Column/Meaning legend table left server-side for Monthly Trends
+    // or Delivered Summary (both now client-side, `Legend.elm`) -- only
+    // the Report table's own combined legend.
+    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
 }
 
 #[test]
@@ -481,9 +491,13 @@ fn html_embeds_monthly_trend_rows_as_json_flags_for_elm() {
 
 #[test]
 fn html_omits_monthly_trends_chart_when_absent() {
+    // Not `!text.contains("Opened vs Merged PRs by Month")`: see
+    // `html_omits_monthly_trends_chart_when_charts_disabled`'s doc
+    // comment -- that title string is unconditionally present in the
+    // compiled Elm bundle now, regardless of row data.
     let text = render_html(&sample_rows(), true, &EffortWeights::default());
     assert!(!text.contains("Monthly Trends"));
-    assert!(!text.contains("Opened vs Merged PRs by Month"));
+    assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
 }
 
 #[test]
@@ -553,31 +567,25 @@ fn html_has_all_charts_when_enabled() {
     // Phase 4 moved this gallery's seven charts (added-vs-removed,
     // merged-vs-closed, delivered-effort Pareto, new-vs-modified,
     // avg-per-PR, test-vs-production, total-effort Pareto) client-side
-    // into `DeliveredCharts.elm`, mirroring
-    // `html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled`: the
-    // server only emits one empty mount point plus its JSON flags, not
-    // the chart titles/pixels themselves (those are asserted against in
-    // `DeliveredChartsTest.elm`, not here).
+    // into `DeliveredCharts.elm`. The `<details>`/legend/TOC phase's
+    // pilot went a step further and moved the gallery's own wrapper
+    // (the "Charts" heading, the mount `<div>`s themselves) into
+    // `DeliveredSummaryTable.elm` too -- none of it is server-rendered
+    // markup anymore, just `flags.charts` in the shared `#page-data`
+    // payload (see `DeliveredSummaryTable.elm`'s `chartsSection`, pinned
+    // down in `MainTest.elm`, not here).
     let text = render_html(&sample_rows(), true, &EffortWeights::default());
-    assert!(text.contains("<h3>Charts</h3>"));
-    assert!(text.contains("id=\"delivered-charts-chart-root\""));
+    assert!(!text.contains("<h3>Charts</h3>"));
+    assert!(!text.contains("<div id=\"delivered-charts-chart-root\">"));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
-    // Charts come right after the Delivered Summary and before Report/
-    // Legend, same ordering as the XLSX Delivered sheet.
-    let summary_idx = text.find(">Delivered (Merged) Summary</h2>").unwrap();
-    let charts_idx = text.find("<h3>Charts</h3>").unwrap();
-    let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
-    assert!(summary_idx < charts_idx);
-    assert!(charts_idx < report_idx);
-    // The Delivered Summary's own legend sits between the table and the
-    // charts, since it immediately follows the table it belongs to. The
-    // shared `#page-data` payload (emitted once, at the very end of the
-    // document, not scoped to this section -- see
-    // `html_weighted_loc_breakdown_has_elm_chart_mount_when_enabled`'s own
-    // doc comment) carries every row's user name regardless of GRAND
-    // TOTAL filtering (that's now `DeliveredCharts.elm`'s own
-    // `userEntries` responsibility, client-side), so both real users'
-    // names still appear somewhere in the document.
+    let payload = page_data(&text);
+    assert_eq!(payload["charts"], true);
+    // The shared `#page-data` payload (emitted once, at the very end of
+    // the document, not scoped to this section) carries every row's
+    // user name regardless of GRAND TOTAL filtering (that's now
+    // `DeliveredCharts.elm`'s own `userEntries` responsibility,
+    // client-side), so both real users' names still appear somewhere in
+    // the document.
     assert!(text.contains("Krishna Addepalli"));
     assert!(text.contains("Bhargav Nammi"));
 }
@@ -598,10 +606,12 @@ fn html_renders_open_prs_section_after_report_when_present() {
     assert!(text.contains(">Open/WIP PRs</h2>"));
     assert!(text.contains("refactor telemetry pipeline"));
     assert!(text.contains("src/telemetry.py"));
-    // One legend for Delivered Summary, plus one COMBINED legend
-    // covering both the Report and Open/WIP PRs tables (item 8) --
-    // not three separate ones.
-    assert_eq!(text.matches("<h3>Legend</h3>").count(), 2);
+    // One COMBINED legend covering both the Report and Open/WIP PRs
+    // tables (item 8) -- Delivered Summary's own legend is no longer
+    // server-rendered at all (see
+    // `html_renders_delivered_summary_and_report_sections_in_order`'s
+    // doc comment), so this is the only one left.
+    assert_eq!(text.matches("<h3>Legend</h3>").count(), 1);
 
     let report_idx = text.find(">Detailed LOC Report</h2>").unwrap();
     let open_idx = text.find(">Open/WIP PRs</h2>").unwrap();
@@ -1105,9 +1115,13 @@ fn html_renders_contents_nav_linking_every_h2_section_in_order_with_working_anch
     // exists exactly once later in the document -- on an empty `<a>`
     // right after that section's `</summary>` (not on the `<h2>` itself;
     // see `inject_heading_anchors`'s doc comment for why), in the same
-    // order the sections themselves appear.
+    // order the sections themselves appear. Delivered (Merged) Summary
+    // is deliberately absent: its `<h2>` moved entirely into
+    // `DeliveredSummaryTable.elm` (the `<details>`/legend/TOC phase's
+    // pilot), so `inject_heading_anchors`'s static `<h2>` scan no longer
+    // sees it at all -- it drops out of this Contents nav until the TOC
+    // itself is redesigned to read section titles from Elm too.
     let expected_titles = [
-        "Delivered (Merged) Summary",
         "LOC Velocity by User",
         "High-Churn Files (3 files)",
         "Weighted Change Breakdown (2 PRs)",
@@ -1215,8 +1229,12 @@ fn html_every_section_is_collapsed_by_default() {
     // Sanity: every section this fixture is set up to produce is
     // actually present, as a closed `<details>`, so the assertion above
     // isn't vacuously true over a document missing most sections.
+    // Delivered (Merged) Summary is deliberately absent from this list:
+    // it no longer gets a server-rendered `<details>` at all -- its own
+    // disclosure widget is `DeliveredSummaryTable.elm`'s `Html.details []`
+    // now (collapsed by construction, no `open` attribute ever added;
+    // see that module's own tests, folded into `MainTest.elm`).
     for heading in [
-        "Delivered (Merged) Summary",
         "Module Summary",
         "LOC Velocity by User",
         "Detailed LOC Report",
@@ -1235,14 +1253,15 @@ fn html_every_section_is_collapsed_by_default() {
 
 #[test]
 fn html_omits_contents_nav_when_fewer_than_two_sections() {
-    // Only "Delivered (Merged) Summary" and "Detailed LOC Report" exist,
-    // but with no charts/module/velocity/churn/breakdown/open-PR rows
-    // there's only the one real jump target worth noting here: a lone
-    // remaining section shouldn't get a one-entry nav of its own. With
-    // the base fixture both sections are always present, so assert the
-    // nav still appears but with exactly those two entries, covering
-    // the >=2 branch; `render_toc_html`'s own `toc.len() < 2` guard is
-    // exercised directly below.
+    // Delivered (Merged) Summary's `<h2>` moved entirely into
+    // `DeliveredSummaryTable.elm` (the `<details>`/legend/TOC phase's
+    // pilot), so it's no longer one of `inject_heading_anchors`'s own
+    // `<h2>` scan hits -- with no charts/module/velocity/churn/
+    // breakdown/open-PR rows, "Detailed LOC Report" is now the *only*
+    // section left for the base fixture, so `render_toc_html`'s own
+    // `toc.len() < 2` guard (exercised directly below) means no nav at
+    // all renders for it anymore. Adding one Module row back brings the
+    // count to two and exercises the >=2 branch.
     assert_eq!(render_toc_html(&[]), "");
     assert_eq!(
         render_toc_html(&[("only".to_string(), "Only Section".to_string())]),
@@ -1250,6 +1269,13 @@ fn html_omits_contents_nav_when_fewer_than_two_sections() {
     );
 
     let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    assert!(!text.contains("<nav class=\"toc\" id=\"contents\">"));
+    assert!(!text.contains("a class=\"back-to-contents\""));
+
+    use crate::row_builders::module_row_no_activity;
+    let mut rows = sample_rows();
+    rows.push(module_row_no_activity("Util"));
+    let text = render_html(&rows, false, &EffortWeights::default());
     assert!(text.contains("<nav class=\"toc\" id=\"contents\">"));
     assert_eq!(text.matches("<li>").count(), 2);
     // Back to Contents control appears too, gated on the same >=2 guard.
@@ -1265,7 +1291,17 @@ fn html_renders_kpi_strip_mount_before_the_contents_nav() {
     // for the `Total`-row JSON content `KpiStrip.elm` reads the same
     // `summary.delivered`/`summary.closed` fields from. This only guards
     // the mount's presence/placement/bundle.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    //
+    // The base fixture alone no longer clears `render_toc_html`'s own
+    // `toc.len() < 2` guard (see
+    // `html_omits_contents_nav_when_fewer_than_two_sections`'s doc
+    // comment on why, post Delivered-Summary-pilot), so a Module row is
+    // added here purely to make the Contents nav itself exist to compare
+    // positions against.
+    use crate::row_builders::module_row_no_activity;
+    let mut rows = sample_rows();
+    rows.push(module_row_no_activity("Util"));
+    let text = render_html(&rows, false, &EffortWeights::default());
     let kpi_idx = text.find("id=\"kpi-strip-root\"").unwrap();
     let nav_idx = text.find("<nav class=\"toc\" id=\"contents\">").unwrap();
     assert!(
@@ -1376,3 +1412,4 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_eq!(payload["weights"]["buckets"]["bucket_low"], 0.42);
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
+

@@ -1,25 +1,43 @@
-port module DashboardMain exposing (Flags, Model, Msg, Page, Rows, ScanState, main)
+port module DashboardMain exposing
+    ( Flags
+    , LocTrendRow
+    , LocTrendRows
+    , Model
+    , MonthlyTrendRows
+    , Msg
+    , Page
+    , Rows
+    , ScanState
+    , main
+    )
 
-{-| Phase 6's Elm frontend for the dashboard's board (`GET /`, Slice 6a)
-and history (`GET /history`, Slice 6b) pages: both routes now drop the
-same empty mount plus `workspace`/`version`/`theme`/`page`/`stateFilter`
-flags (`dashboard_mount.js`) instead of `dashboard::server`'s former
+{-| Phase 6's Elm frontend for the dashboard's board (`GET /`, Slice 6a),
+history (`GET /history`, Slice 6b), and trends (`GET /trends`, Slice 6c)
+pages: all three routes now drop the same empty mount plus
+`workspace`/`version`/`theme`/`page`/`stateFilter`/`bucket` flags
+(`dashboard_mount.js`) instead of `dashboard::server`'s former
 server-rendered `table.data-table` + `EDIT_SCRIPT`/`REFRESH_SCRIPT`
-(board) or `render_history_html` (history). `page` (`"board"`/`"history"`,
-see `Page`) and `stateFilter` (`?state=merged`/`?state=closed` off the
-original request, `/history` only) are the one flag-level difference --
-everything else (fetch-from-`/api/prs`, editable cells, `Table.elm`) is
-shared, which is why this is one compiled program with a page-mode
-branch rather than two: the two pages' rows are the same
-`GT.DashboardPrRow` shape, just scoped to a different `pr_state`, so
-there's nothing about the actual rendering that needs a second `Model`/
-`Msg`. This is still a **separate** compiled Elm program from the CLI
+(board), `render_history_html` (history), or `render_trends_html`
+(trends). `page` (`"board"`/`"history"`/`"trends"`, see `Page`),
+`stateFilter` (`?state=merged`/`?state=closed` off the original request,
+`/history` only), and `bucket` (`?bucket=week`/`?bucket=month`, `/trends`
+only) are the flag-level differences -- board/history share everything
+else (fetch-from-`/api/prs`, editable cells, `Table.elm`): their rows are
+the same `GT.DashboardPrRow` shape, just scoped to a different
+`pr_state`. Trends is a different shape entirely (no editable rows at
+all -- a `MonthlyTrends.elm` chart over `GET /api/trends/monthly` plus a
+plain LOC-velocity pivot table over `GET /api/trends/loc`), but is still
+folded into this same program rather than a second compiled one, per the
+same "one page-mode branch, not two Elm apps" precedent Slice 6b set for
+history. This is still a **separate** compiled Elm program from the CLI
 report's `Main.elm` (its own `frontend/elm/src/DashboardMain.elm` ->
 `templates/shared/dashboard_app.js` bundle, `build.rs`) -- the two apps
 share no `Model`/`Msg` (a dashboard row is live, editable, server-fetched;
 a CLI report row is a static, already-computed `Model.Row`), but do
-share `Table.elm`/`ThemeToggle.elm`, the only two modules with nothing
-report-specific in them.
+share `Table.elm`/`ThemeToggle.elm` (nothing report-specific in either)
+and now also `MonthlyTrends.elm`'s chart-rendering half (`viewPoints`,
+deliberately split from its CLI-report-specific `view`/`points`, which
+stay `Model.Row`-shaped) -- see that module's own doc comment.
 
 Unlike `Main.elm` (which gets its one `Row` array inlined into
 `#page-data` since the CLI has no server to ask), this app fetches its
@@ -60,6 +78,7 @@ stale -- shown as a banner rather than silently misbehaving.
 -}
 
 import Browser
+import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
@@ -67,6 +86,7 @@ import Html.Events as HE
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
+import MonthlyTrends
 import Table
 import ThemeToggle
 import Time
@@ -92,25 +112,42 @@ type alias Flags =
     , theme : String
     , page : String
     , stateFilter : Maybe String
+    , bucket : String
     }
 
 
-{-| `server.rs`'s `render_dashboard_shell` only ever passes `"board"` or
-`"history"` (its own `data-page` attribute) -- anything else falls back
-to `Board` rather than crashing on a flags mismatch.
+{-| `server.rs`'s `render_dashboard_shell` only ever passes `"board"`,
+`"history"`, or `"trends"` (its own `data-page` attribute) -- anything
+else falls back to `Board` rather than crashing on a flags mismatch.
 -}
 type Page
     = Board
     | History
+    | Trends
 
 
 pageFromFlag : String -> Page
 pageFromFlag s =
-    if s == "history" then
-        History
+    case s of
+        "history" ->
+            History
 
-    else
-        Board
+        "trends" ->
+            Trends
+
+        _ ->
+            Board
+
+
+{-| A page's own remote-fetched data: three states shared by `Rows`
+(board/history), `MonthlyTrendRows`, and `LocTrendRows` (trends) alike --
+genericized because Elm can't define three same-named `Loading`/`Loaded`/
+`LoadFailed` constructor trios in one module.
+-}
+type Remote a
+    = Loading
+    | Loaded a
+    | LoadFailed Http.Error
 
 
 {-| Loaded rows are always exactly what this page's `fetchRowsFor`
@@ -119,10 +156,49 @@ whatever `?state=` `model.stateFilter` carries, or (unfiltered)
 everything except `open` (`rowsForPage` applies that one client-side,
 since `/api/prs` has no single `?state=` value meaning "not open").
 -}
-type Rows
-    = Loading
-    | Loaded (List GT.DashboardPrRow)
-    | LoadFailed Http.Error
+type alias Rows =
+    Remote (List GT.DashboardPrRow)
+
+
+type alias MonthlyTrendRows =
+    Remote (List GT.MonthlyTrendInfo)
+
+
+type alias LocTrendRows =
+    Remote (List LocTrendRow)
+
+
+{-| `store::LocTrendRow`'s wire shape, hand-mirrored rather than routed
+through `elm_codegen.rs` (see `locTrendRowDecoder`'s own doc comment for
+why) -- `GET /api/trends/loc`'s one row per `(bucket, user)` pair, the
+data `viewLocTrendTable`'s pivot (buckets as columns, one row per user)
+is built from.
+-}
+type alias LocTrendRow =
+    { bucket : String
+    , userName : String
+    , linesAdded : Int
+    , linesRemoved : Int
+    }
+
+
+{-| Hand-written rather than routed through `elm_codegen.rs`: unlike
+`GT.DashboardPrRow` (Slice 6a's codegen mirror) or `GT.MonthlyTrendInfo`
+(already wire-compatible with `store::MonthlyTrendRow`, reused as-is --
+see this module's doc comment), `store::LocTrendRow` has no existing Elm
+counterpart -- `GT.LocVelocityInfo` is a different, CLI-report-specific
+shape (no `user_name` field; that report already splits LOC velocity into
+one `Model.Row` per user instead, see `LocVelocity.elm`). A plain 4-field
+flattened record is not worth a codegen round trip for, same precedent as
+`scanStatusDecoder`.
+-}
+locTrendRowDecoder : Decode.Decoder LocTrendRow
+locTrendRowDecoder =
+    Decode.map4 LocTrendRow
+        (Decode.field "bucket" Decode.string)
+        (Decode.field "user_name" Decode.string)
+        (Decode.field "lines_added" Decode.int)
+        (Decode.field "lines_removed" Decode.int)
 
 
 {-| Mirrors `REFRESH_SCRIPT`'s own three-way `polling`/`disabled`/
@@ -140,7 +216,11 @@ type alias Model =
     , startupVersion : String
     , page : Page
     , stateFilter : Maybe String
+    , bucket : String
     , rows : Rows
+    , monthlyTrend : MonthlyTrendRows
+    , monthlyTrendState : MonthlyTrends.State
+    , locTrend : LocTrendRows
     , table : Table.State
     , themeToggle : ThemeToggle.State
     , scan : ScanState
@@ -155,19 +235,32 @@ init flags =
         page : Page
         page =
             pageFromFlag flags.page
+
+        initialCmd : Cmd Msg
+        initialCmd =
+            case page of
+                Trends ->
+                    Cmd.batch [ fetchMonthlyTrend, fetchLocTrend flags.bucket ]
+
+                _ ->
+                    fetchRowsFor page flags.stateFilter
     in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
       , page = page
       , stateFilter = flags.stateFilter
+      , bucket = flags.bucket
       , rows = Loading
+      , monthlyTrend = Loading
+      , monthlyTrendState = MonthlyTrends.init
+      , locTrend = Loading
       , table = Table.init
       , themeToggle = ThemeToggle.init flags.theme
       , scan = ScanIdle
       , patchError = Nothing
       , staleServer = False
       }
-    , fetchRowsFor page flags.stateFilter
+    , initialCmd
     )
 
 
@@ -183,6 +276,9 @@ type Msg
     | GotScanStatus (Result Http.Error ScanStatusResponse)
     | CheckVersion
     | GotVersion (Result Http.Error String)
+    | GotMonthlyTrend (Result Http.Error (List GT.MonthlyTrendInfo))
+    | GotLocTrend (Result Http.Error (List LocTrendRow))
+    | MonthlyTrendsMsg MonthlyTrends.Msg
 
 
 {-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
@@ -211,10 +307,41 @@ fetchRowsFor page stateFilter =
 
                 ( History, Nothing ) ->
                     ""
+
+                -- Unreachable: `Trends` never calls this (`init`/
+                -- `GotScanStatus` route it to `fetchMonthlyTrend`/
+                -- `fetchLocTrend` instead), but `Page` is a 3-constructor
+                -- type now, so this match still has to be exhaustive.
+                ( Trends, _ ) ->
+                    ""
     in
     Http.get
         { url = "/api/prs" ++ query
         , expect = Http.expectJson GotRows (Decode.list GT.dashboardPrRowDecoder)
+        }
+
+
+{-| `GET /api/trends/monthly` (§1.2.1): always every month on record, no
+query params -- the monthly opened/merged chart is deliberately
+month-only (see `monthly_trends`'s own doc comment), unlike the LOC
+velocity pivot below it.
+-}
+fetchMonthlyTrend : Cmd Msg
+fetchMonthlyTrend =
+    Http.get
+        { url = "/api/trends/monthly"
+        , expect = Http.expectJson GotMonthlyTrend (Decode.list GT.monthlyTrendInfoDecoder)
+        }
+
+
+{-| `GET /api/trends/loc?bucket=week|month` (§1.2): the LOC-velocity
+pivot's one row per `(bucket, user)` pair.
+-}
+fetchLocTrend : String -> Cmd Msg
+fetchLocTrend bucket =
+    Http.get
+        { url = "/api/trends/loc?bucket=" ++ bucket
+        , expect = Http.expectJson GotLocTrend (Decode.list locTrendRowDecoder)
         }
 
 
@@ -444,6 +571,21 @@ update msg model =
             -- worth surfacing -- the next tick tries again.
             ( model, Cmd.none )
 
+        GotMonthlyTrend (Ok rows) ->
+            ( { model | monthlyTrend = Loaded rows }, Cmd.none )
+
+        GotMonthlyTrend (Err e) ->
+            ( { model | monthlyTrend = LoadFailed e }, Cmd.none )
+
+        GotLocTrend (Ok rows) ->
+            ( { model | locTrend = Loaded rows }, Cmd.none )
+
+        GotLocTrend (Err e) ->
+            ( { model | locTrend = LoadFailed e }, Cmd.none )
+
+        MonthlyTrendsMsg trendMsg ->
+            ( { model | monthlyTrendState = MonthlyTrends.update trendMsg model.monthlyTrendState }, Cmd.none )
+
 
 httpErrorToString : Http.Error -> String
 httpErrorToString err =
@@ -542,6 +684,13 @@ tableConfig page =
 
             History ->
                 "dashboard-history-table"
+
+            -- Unreachable: `viewRows` (this config's only caller) is
+            -- never rendered on `Trends` (see `view`'s own page-mode
+            -- branch), but `Page` is a 3-constructor type now, so this
+            -- match still has to be exhaustive.
+            Trends ->
+                "dashboard-trends-table"
     , columns =
         [ Table.textColumn { label = "Repo", sticky = True, toText = \r -> r.identity.repo }
         , Table.linkColumn
@@ -642,10 +791,9 @@ viewRows model =
             Table.view TableMsg (tableConfig model.page) model.table rows
 
 
-{-| Board links forward to history/trends; history links back to the
-board instead (plus still forward to trends) -- the same two nav links
-`render_history_html` used to render as a fixed "&larr; Back to board"
-`<p>`, now the other half of this one function's page-mode branch.
+{-| Each page links forward to the other two -- the same reciprocal nav
+`render_history_html`/`render_trends_html` used to render as a fixed
+"&larr; Back to board" `<p>`, now one function's page-mode branch.
 -}
 viewNav : Model -> Html Msg
 viewNav model =
@@ -662,6 +810,13 @@ viewNav model =
                 [ Html.a [ HA.href "/" ] [ Html.text "\u{2190} Back to board" ]
                 , Html.text " | "
                 , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
+                ]
+
+        Trends ->
+            Html.p []
+                [ Html.a [ HA.href "/" ] [ Html.text "\u{2190} Back to board" ]
+                , Html.text " | "
+                , Html.a [ HA.href "/history" ] [ Html.text "View merged/closed history \u{2192}" ]
                 ]
 
 
@@ -693,6 +848,207 @@ viewHistoryFilter model =
         ]
 
 
+{-| Trends-only: the same "month"/"week" granularity tabs
+`render_loc_trends_section` used to render as plain `<a>`/`<strong>`
+links to `/trends`/`/trends?bucket=week` -- a full page navigation
+either way, same rationale as `viewHistoryFilter`'s own tabs (this
+program re-reads `data-bucket` fresh off its mount node on the next
+load, no in-page `Msg` for it). The XLSX download link rides along here
+since it's the same bucket-scoped control.
+-}
+viewBucketFilter : Model -> Html Msg
+viewBucketFilter model =
+    let
+        tab : String -> String -> String -> Html Msg
+        tab label href bucket =
+            if model.bucket == bucket then
+                Html.strong [] [ Html.text label ]
+
+            else
+                Html.a [ HA.href href ] [ Html.text label ]
+    in
+    Html.p []
+        [ Html.text "Granularity: "
+        , tab "month" "/trends?bucket=month" "month"
+        , Html.text " "
+        , tab "week" "/trends?bucket=week" "week"
+        , Html.text " | "
+        , Html.a [ HA.href ("/api/trends/loc.xlsx?bucket=" ++ model.bucket) ] [ Html.text "Download as XLSX" ]
+        ]
+
+
+{-| "Opened vs. merged PRs by month": `MonthlyTrends.elm`'s own chart
+(`viewPoints`), fed `Point`s built straight from `GT.MonthlyTrendInfo`
+(already wire-compatible with `GET /api/trends/monthly`, see this
+module's doc comment) -- empty/loading/error states mirror `viewRows`'s
+own three-way match on its `Remote`.
+-}
+viewMonthlyTrendChart : Model -> Html Msg
+viewMonthlyTrendChart model =
+    case model.monthlyTrend of
+        Loading ->
+            Html.p [] [ Html.text "Loading..." ]
+
+        LoadFailed e ->
+            Html.p [] [ Html.text ("Failed to load monthly trends: " ++ httpErrorToString e) ]
+
+        Loaded [] ->
+            Html.p [] [ Html.text "No dated PR data yet -- run a scan, then reload this page." ]
+
+        Loaded infos ->
+            Html.map MonthlyTrendsMsg
+                (MonthlyTrends.viewPoints model.monthlyTrendState (List.map MonthlyTrends.toPoint infos))
+
+
+{-| Consecutive-dedup, in row order -- same helper `LocVelocity.elm`'s
+own `dedupConsecutive` is (ported here rather than imported/shared,
+since that module's version is tied to its own `Row`-shaped type, see
+this module's doc comment on why `LocTrendRow` isn't that shape).
+-}
+dedupConsecutive : List String -> List String
+dedupConsecutive values =
+    values
+        |> List.foldl
+            (\v acc ->
+                case acc of
+                    last :: _ ->
+                        if last == v then
+                            acc
+
+                        else
+                            v :: acc
+
+                    [] ->
+                        [ v ]
+            )
+            []
+        |> List.reverse
+
+
+takeWhile : (a -> Bool) -> List a -> List a
+takeWhile pred list =
+    case list of
+        [] ->
+            []
+
+        x :: rest ->
+            if pred x then
+                x :: takeWhile pred rest
+
+            else
+                []
+
+
+{-| `loc` is bucket-major (every bucket's full run of users, in the same
+user order, before the next bucket starts -- see `store::loc_trends`'s
+construction loop), so a consecutive dedup of `.bucket` recovers the
+chronological bucket axis without re-sorting anything -- a direct port
+of `render_loc_trends_section`'s own `buckets` recovery.
+-}
+locTrendBuckets : List LocTrendRow -> List String
+locTrendBuckets rows =
+    dedupConsecutive (List.map .bucket rows)
+
+
+{-| The first bucket's own prefix of rows, in order -- the user axis,
+recovered the same way `render_loc_trends_section`'s own `users`
+`take_while` does.
+-}
+locTrendUsers : List LocTrendRow -> List String
+locTrendUsers rows =
+    case rows of
+        [] ->
+            []
+
+        first :: _ ->
+            rows
+                |> takeWhile (\r -> r.bucket == first.bucket)
+                |> List.map .userName
+
+
+{-| A `(bucket, user)`-keyed lookup of every row's added/removed lines --
+mirrors `render_loc_trends_section`'s own `cells` `HashMap`, consumed the
+same "default a missing cell to `(0, 0)`" way as its own `.unwrap_or((0, 0))`.
+-}
+locTrendCells : List LocTrendRow -> Dict ( String, String ) ( Int, Int )
+locTrendCells rows =
+    rows
+        |> List.map (\r -> ( ( r.bucket, r.userName ), ( r.linesAdded, r.linesRemoved ) ))
+        |> Dict.fromList
+
+
+{-| The pivot table itself (buckets as columns, one row per user,
+"+added / -removed" cells) -- a direct port of
+`render_loc_trends_section`'s own `<table class="data-table">`.
+-}
+viewLocTrendTable : List LocTrendRow -> Html Msg
+viewLocTrendTable rows =
+    if List.isEmpty rows then
+        Html.p [] [ Html.text "No merged, dated PR data yet -- run a scan, then reload this page." ]
+
+    else
+        let
+            buckets : List String
+            buckets =
+                locTrendBuckets rows
+
+            users : List String
+            users =
+                locTrendUsers rows
+
+            cells : Dict ( String, String ) ( Int, Int )
+            cells =
+                locTrendCells rows
+
+            cellText : String -> String -> String
+            cellText bucket user =
+                let
+                    ( added, removed ) =
+                        Dict.get ( bucket, user ) cells |> Maybe.withDefault ( 0, 0 )
+                in
+                "+" ++ String.fromInt added ++ " / -" ++ String.fromInt removed
+        in
+        Html.table [ HA.class "data-table" ]
+            [ Html.thead []
+                [ Html.tr [] (Html.th [] [ Html.text "User" ] :: List.map (\b -> Html.th [] [ Html.text b ]) buckets)
+                ]
+            , Html.tbody []
+                (List.map
+                    (\user ->
+                        Html.tr []
+                            (Html.td [] [ Html.text user ]
+                                :: List.map (\b -> Html.td [] [ Html.text (cellText b user) ]) buckets
+                            )
+                    )
+                    users
+                )
+            ]
+
+
+viewLocTrendSection : Model -> Html Msg
+viewLocTrendSection model =
+    case model.locTrend of
+        Loading ->
+            Html.p [] [ Html.text "Loading..." ]
+
+        LoadFailed e ->
+            Html.p [] [ Html.text ("Failed to load LOC trends: " ++ httpErrorToString e) ]
+
+        Loaded rows ->
+            viewLocTrendTable rows
+
+
+viewTrends : Model -> Html Msg
+viewTrends model =
+    Html.div []
+        [ Html.h2 [] [ Html.text "Opened vs. merged PRs by month" ]
+        , viewMonthlyTrendChart model
+        , Html.h2 [] [ Html.text "LOC velocity by user" ]
+        , viewBucketFilter model
+        , viewLocTrendSection model
+        ]
+
+
 view : Model -> Html Msg
 view model =
     let
@@ -704,6 +1060,21 @@ view model =
 
                 History ->
                     "PR History"
+
+                Trends ->
+                    "Monthly Trends"
+
+        body : List (Html Msg)
+        body =
+            case model.page of
+                Board ->
+                    [ viewRefreshControls model, viewPatchError model, viewRows model ]
+
+                History ->
+                    [ viewHistoryFilter model, viewPatchError model, viewRows model ]
+
+                Trends ->
+                    [ viewTrends model ]
     in
     Html.div [] <|
         [ Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
@@ -711,13 +1082,4 @@ view model =
         , viewVersionBanner model
         , viewNav model
         ]
-            ++ (case model.page of
-                    Board ->
-                        [ viewRefreshControls model ]
-
-                    History ->
-                        [ viewHistoryFilter model ]
-               )
-            ++ [ viewPatchError model
-               , viewRows model
-               ]
+            ++ body

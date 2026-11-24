@@ -1,14 +1,16 @@
 //! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 7: an `axum` server over
-//! the store phases 1/2 already populate. `GET /` is the open/WIP board
-//! and `GET /history` is the merged/closed history, `?state=merged`/
-//! `?state=closed`-filterable (Phase 6 Slice 6a then 6b: both are now
-//! the same `render_dashboard_shell` empty mount plus `DashboardMain.elm`'s
-//! own compiled bundle, differing only in the `data-page`/`data-state-filter`
-//! flags that mount passes into Elm -- the table itself is always
-//! client-rendered, fetched from `GET /api/prs`, no longer a server-rendered
-//! HTML table on either route). `/trends` (phase 9) is still the original
-//! server-rendered page -- migrating it is deferred (Slice 6c). `GET /api/prs`
-//! returns the same joined rows as JSON (any/all states, unlike the two
+//! the store phases 1/2 already populate. `GET /` is the open/WIP board,
+//! `GET /history` is the merged/closed history (`?state=merged`/
+//! `?state=closed`-filterable), and `GET /trends` is the monthly PR chart
+//! plus per-user LOC velocity pivot (`?bucket=week`/`?bucket=month`) --
+//! Phase 6 Slices 6a/6b/6c moved all three onto the same
+//! `render_dashboard_shell` empty mount plus `DashboardMain.elm`'s own
+//! compiled bundle, differing only in the `data-page`/`data-state-filter`/
+//! `data-bucket` flags that mount passes into Elm -- none of the three
+//! routes render their content server-side anymore; `DashboardMain.elm`
+//! fetches its own data from `GET /api/prs`/`GET /api/trends/monthly`/
+//! `GET /api/trends/loc` once mounted. `GET /api/prs`
+//! returns the same joined rows as JSON (any/all states, unlike the
 //! Elm-rendered pages' own default filtering),
 //! paginated (`?limit=&offset=`, via an `X-Total-Count` response header)
 //! and optionally token-gated (`DASHBOARD_API_TOKEN`) now that it also
@@ -17,7 +19,7 @@
 //! `CARGO_PKG_VERSION` so the Elm dashboard can detect a server restart
 //! onto a newer build and prompt a refresh; `PATCH
 //! /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
-//! `status_text`/`status_color`/`remarks` override (from either HTML
+//! `status_text`/`status_color`/`remarks` override (from either editable
 //! page), trusting an `X-Forwarded-User` header for `updated_by` when a
 //! reverse proxy sets one (§8), falling back to `"unknown"` otherwise --
 //! no app-side auth code. `POST /api/scan` (phase 5, §5/§6) re-runs the
@@ -37,7 +39,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::refresh::{self, ScanHandle};
-use super::store::{self, Bucket, LocTrendRow, MonthlyTrendRow, OverridePatch};
+use super::store::{self, Bucket, OverridePatch};
 use super::xlsx_export::write_loc_trends_xlsx;
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
@@ -242,7 +244,7 @@ async fn dashboard_json(
 /// all on this route, since `DashboardMain.elm` fetches its own rows from
 /// `GET /api/prs?state=open` once mounted (its own module doc comment).
 async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
-    Html(render_dashboard_shell(&state.db.workspace, "board", None)).into_response()
+    Html(render_dashboard_shell(&state.db.workspace, "board", None, None)).into_response()
 }
 
 /// `GET /history` (§10 phase 7): merged + closed PRs, each still
@@ -267,6 +269,7 @@ async fn history_html(
         &state.db.workspace,
         "history",
         state_filter(&params),
+        None,
     ))
     .into_response()
 }
@@ -486,31 +489,26 @@ async fn get_loc_trends_xlsx(
     (headers, bytes).into_response()
 }
 
-/// `GET /trends?bucket=week|month` (phase 9 + §1.2): a board panel over
-/// the same data `get_monthly_trends`/`get_loc_trends` serve as JSON,
-/// rendered the same hand-rolled-HTML way as the board/history pages
-/// (see `render_trends_html`). The monthly opened/merged PR chart is
-/// always monthly (§1.2.1 is deliberately month-only, see
-/// `monthly_trends`'s doc comment); `?bucket=` only affects the LOC
-/// velocity pivot table below it.
+/// `GET /trends?bucket=week|month` (phase 9 + §1.2, Phase 6 Slice 6c): the
+/// same empty `render_dashboard_shell` mount as the board/history pages,
+/// carrying the requested bucket through as `data-bucket` -- the monthly
+/// opened/merged chart and the LOC-velocity pivot are both now
+/// client-rendered by `DashboardMain.elm`, fetched straight from the
+/// already-existing `GET /api/trends/monthly`/`GET /api/trends/loc` JSON
+/// routes, so (like `dashboard_html`/`history_html`) this route no longer
+/// needs a DB query of its own. The monthly chart is always monthly
+/// (§1.2.1 is deliberately month-only, see `monthly_trends`'s doc
+/// comment); `?bucket=` only affects the LOC velocity pivot.
 async fn trends_html(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let bucket = parse_bucket(&params);
-    let monthly = match store::monthly_trends(&state.db.pool, &state.db.workspace).await {
-        Ok(rows) => rows,
-        Err(e) => return internal_error("error computing monthly trends", e),
-    };
-    let loc = match store::loc_trends(&state.db.pool, &state.db.workspace, bucket).await {
-        Ok(rows) => rows,
-        Err(e) => return internal_error("error computing loc trends", e),
-    };
-    Html(render_trends_html(
+    Html(render_dashboard_shell(
         &state.db.workspace,
-        &monthly,
-        &loc,
-        bucket,
+        "trends",
+        None,
+        Some(bucket.as_str()),
     ))
     .into_response()
 }
@@ -522,15 +520,17 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// `GET /` (board) and `GET /history` (merged/closed) both render this:
-/// an empty `#dashboard-app-root` mount carrying `data-workspace`/
-/// `data-version`/`data-page` (`"board"`/`"history"`) attributes, plus
-/// `DashboardMain.elm`'s own compiled bundle/mount script --
-/// `page`/`state_filter` are the only two things that differ between the
-/// callers (`dashboard_html` always passes `("board", None)`;
-/// `history_html` passes `("history", state_filter(&params))`), carried
-/// through as `data-page`/`data-state-filter` for `dashboard_mount.js` to
-/// read into `DashboardMain.elm`'s own `Flags` (its module doc comment
+/// `GET /` (board), `GET /history` (merged/closed), and `GET /trends`
+/// (monthly charts) all render this: an empty `#dashboard-app-root` mount
+/// carrying `data-workspace`/`data-version`/`data-page`
+/// (`"board"`/`"history"`/`"trends"`) attributes, plus `DashboardMain.elm`'s
+/// own compiled bundle/mount script -- `page`/`state_filter`/`bucket` are
+/// the only things that differ between the callers (`dashboard_html`
+/// always passes `("board", None, None)`; `history_html` passes
+/// `("history", state_filter(&params), None)`; `trends_html` passes
+/// `("trends", None, Some(bucket.as_str()))`), carried through as
+/// `data-page`/`data-state-filter`/`data-bucket` for `dashboard_mount.js`
+/// to read into `DashboardMain.elm`'s own `Flags` (its module doc comment
 /// has the rest: fetch-rows-from-`/api/prs`, editable-cell, and
 /// refresh/scan-poll logic -- the latter only actually rendered on the
 /// board, see `DashboardMain.elm`'s `viewRefreshControls`/`view`).
@@ -538,11 +538,16 @@ fn html_escape(s: &str) -> String {
 /// serves -- `DashboardMain.elm` compares its own periodic poll of that
 /// route against this page-load-time baseline to detect a server restart
 /// onto a newer build (see `DashboardMain.elm`'s module doc comment).
-fn render_dashboard_shell(workspace: &str, page: &str, state_filter: Option<&str>) -> String {
-    let title = if page == "history" {
-        "PR History"
-    } else {
-        "Dashboard"
+fn render_dashboard_shell(
+    workspace: &str,
+    page: &str,
+    state_filter: Option<&str>,
+    bucket: Option<&str>,
+) -> String {
+    let title = match page {
+        "history" => "PR History",
+        "trends" => "Monthly Trends",
+        _ => "Dashboard",
     };
     let mut out = crate::webtemplates::HeadTemplate::render_static(title);
     out.push_str("<body>\n");
@@ -555,187 +560,13 @@ fn render_dashboard_shell(workspace: &str, page: &str, state_filter: Option<&str
     if let Some(filter) = state_filter {
         out.push_str(&format!(" data-state-filter=\"{}\"", html_escape(filter)));
     }
+    if let Some(bucket) = bucket {
+        out.push_str(&format!(" data-bucket=\"{}\"", html_escape(bucket)));
+    }
     out.push_str("></div>\n");
     out.push_str(&crate::webtemplates::DashboardAppScript::render_static());
     out.push_str(&crate::webtemplates::DashboardMountScript::render_static());
     out.push_str("</body>\n</html>\n");
-    out
-}
-
-/// `GET /trends` (phase 9, `DASHBOARD_DESIGN.md` §10, + §1.2): a CSS bar
-/// chart of `GET /api/trends/monthly`'s opened/merged-by-month series,
-/// plus a pivot table (buckets as columns, per the user's answer for
-/// this feature -- see `ROADMAP.md` §1.2) of `GET /api/trends/loc`'s
-/// per-user LOC velocity, hand-rolled like every other dashboard page --
-/// no chart library or client-side JS dependency, unlike the CLI's own
-/// `terezka/elm-charts` charts (the dashboard has never reused CLI
-/// rendering code -- see `store.rs`'s module doc comment on why `prs`'s
-/// row shape mirrors `stats::PrDetail`/`Row` without actually depending
-/// on either crate module). A trailing data table under the PR chart
-/// repeats the same numbers the bars encode, so the page stays readable/
-/// copyable with CSS disabled.
-fn render_trends_html(
-    workspace: &str,
-    monthly: &[MonthlyTrendRow],
-    loc: &[LocTrendRow],
-    bucket: Bucket,
-) -> String {
-    let mut out = crate::webtemplates::HeadTemplate::render_static("Monthly Trends");
-    out.push_str("<body>\n");
-    out.push_str(&format!(
-        "<h1>Monthly Trends -- {}</h1>\n",
-        html_escape(workspace)
-    ));
-    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
-    out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
-
-    out.push_str(
-        "<style>\n\
-         \x20 .trend-chart { display: flex; align-items: flex-end; gap: 12px; \
-         height: 220px; border-bottom: 1px solid var(--border); padding: 8px; overflow-x: auto; }\n\
-         \x20 .trend-month { display: flex; flex-direction: column; align-items: center; }\n\
-         \x20 .trend-bars { display: flex; align-items: flex-end; gap: 2px; height: 180px; }\n\
-         \x20 .trend-bars .bar { width: 14px; min-height: 1px; }\n\
-         \x20 .trend-bars .opened { background: #4e79a7; }\n\
-         \x20 .trend-bars .merged { background: #59a14f; }\n\
-         \x20 .trend-label { margin-top: 4px; font-size: 11px; white-space: nowrap; }\n\
-         \x20 .trend-legend span { display: inline-block; width: 12px; height: 12px; \
-         margin-right: 4px; vertical-align: middle; }\n\
-         </style>\n",
-    );
-
-    out.push_str("<h2>Opened vs. merged PRs by month</h2>\n");
-    if monthly.is_empty() {
-        out.push_str("<p>No dated PR data yet -- run a scan, then reload this page.</p>\n");
-    } else {
-        out.push_str(
-            "<p class=\"trend-legend\"><span style=\"background:#4e79a7\"></span>Opened PRs \
-             &nbsp;&nbsp; <span style=\"background:#59a14f\"></span>Merged PRs</p>\n",
-        );
-
-        // Bar heights are relative to the largest single count across both
-        // series so opened/merged bars stay comparable to each other;
-        // `max(1)` guards the all-zero case (every bucket zero-filled,
-        // nothing scanned yet for the months in range) from dividing by
-        // zero.
-        let max = monthly
-            .iter()
-            .map(|r| r.opened_prs.max(r.merged_prs))
-            .max()
-            .unwrap_or(0)
-            .max(1) as f64;
-
-        out.push_str("<div class=\"trend-chart\">\n");
-        for r in monthly {
-            let opened_h = ((r.opened_prs as f64 / max) * 180.0).round() as i64;
-            let merged_h = ((r.merged_prs as f64 / max) * 180.0).round() as i64;
-            out.push_str(&format!(
-                "<div class=\"trend-month\"><div class=\"trend-bars\">\
-                 <div class=\"bar opened\" style=\"height: {opened_h}px\" \
-                 title=\"Opened: {o}\"></div>\
-                 <div class=\"bar merged\" style=\"height: {merged_h}px\" \
-                 title=\"Merged: {m}\"></div>\
-                 </div><div class=\"trend-label\">{month}</div></div>\n",
-                o = r.opened_prs,
-                m = r.merged_prs,
-                month = html_escape(&r.month),
-            ));
-        }
-        out.push_str("</div>\n");
-
-        out.push_str(
-            "<table class=\"data-table\">\n<thead><tr><th>Month</th><th>Opened PRs</th>\
-             <th>Merged PRs</th></tr></thead>\n<tbody>\n",
-        );
-        for r in monthly {
-            out.push_str(&format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
-                html_escape(&r.month),
-                r.opened_prs,
-                r.merged_prs
-            ));
-        }
-        out.push_str("</tbody>\n</table>\n");
-    }
-
-    out.push_str(&render_loc_trends_section(loc, bucket));
-
-    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
-    out.push_str("</body>\n</html>\n");
-    out
-}
-
-/// §1.2's panel on `/trends`: a pivot table (buckets as columns, one row
-/// per user -- `loc_trends` already returns rows pre-sorted bucket-major
-/// then user-major, so this only needs to dedup that ordering into axis
-/// labels, not re-sort anything) plus a `?bucket=week`/`?bucket=month`
-/// toggle. Only merged PRs count (see `loc_trends`'s doc comment), so
-/// this reads as "LOC delivered per user per bucket", not raw activity.
-fn render_loc_trends_section(loc: &[LocTrendRow], bucket: Bucket) -> String {
-    let mut out = String::new();
-    out.push_str("<h2>LOC velocity by user</h2>\n");
-    out.push_str("<p>Granularity: ");
-    for candidate in [Bucket::Month, Bucket::Week] {
-        if candidate == bucket {
-            out.push_str(&format!("<strong>{}</strong> ", candidate.as_str()));
-        } else {
-            out.push_str(&format!(
-                "<a href=\"/trends?bucket={0}\">{0}</a> ",
-                candidate.as_str()
-            ));
-        }
-    }
-    out.push_str("</p>\n");
-    out.push_str(&format!(
-        "<p><a href=\"/api/trends/loc.xlsx?bucket={}\">Download as XLSX</a></p>\n",
-        bucket.as_str()
-    ));
-
-    if loc.is_empty() {
-        out.push_str("<p>No merged, dated PR data yet -- run a scan, then reload this page.</p>\n");
-        return out;
-    }
-
-    // `loc` is bucket-major (every bucket's full run of users, in the
-    // same user order, before the next bucket starts) -- see
-    // `store::loc_trends`'s construction loop -- so a consecutive-dedup
-    // recovers the chronological bucket axis, and the first bucket's
-    // slice recovers the user axis, without re-sorting either.
-    let mut buckets: Vec<&str> = Vec::new();
-    for r in loc {
-        if buckets.last() != Some(&r.bucket.as_str()) {
-            buckets.push(&r.bucket);
-        }
-    }
-    let users: Vec<&str> = loc
-        .iter()
-        .take_while(|r| r.bucket == loc[0].bucket)
-        .map(|r| r.user_name.as_str())
-        .collect();
-
-    let cells: std::collections::HashMap<(&str, &str), &LocTrendRow> = loc
-        .iter()
-        .map(|r| ((r.bucket.as_str(), r.user_name.as_str()), r))
-        .collect();
-
-    out.push_str("<table class=\"data-table\">\n<thead><tr><th>User</th>");
-    for b in &buckets {
-        out.push_str(&format!("<th>{}</th>", html_escape(b)));
-    }
-    out.push_str("</tr></thead>\n<tbody>\n");
-    for user in &users {
-        out.push_str(&format!("<tr><td>{}</td>", html_escape(user)));
-        for b in &buckets {
-            let (added, removed) = cells
-                .get(&(*b, *user))
-                .map(|r| (r.lines_added, r.lines_removed))
-                .unwrap_or((0, 0));
-            out.push_str(&format!("<td>+{added} / -{removed}</td>"));
-        }
-        out.push_str("</tr>\n");
-    }
-    out.push_str("</tbody>\n</table>\n");
     out
 }
 

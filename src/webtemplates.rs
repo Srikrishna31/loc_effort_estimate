@@ -147,6 +147,7 @@ impl HeadTemplate<'_> {
 impl ThemeToggleButton {
     // Guaranteed Ok: no template variables/filters at all, pure static markup.
     #[allow(clippy::expect_used)]
+    #[allow(dead_code)] // superseded by DashboardMain.elm's own theme toggle (Phase 6 Slices 6a/6b/6c moved every dashboard route off hand-rolled HTML); retained as the simplest template this module's own tests exercise directly
     pub(crate) fn render_static() -> String {
         ThemeToggleButton.render().expect("static template")
     }
@@ -155,6 +156,7 @@ impl ThemeToggleButton {
 impl ThemeToggleScript {
     // Guaranteed Ok: no template variables/filters at all, pure static JS.
     #[allow(clippy::expect_used)]
+    #[allow(dead_code)] // superseded by DashboardMain.elm's own theme toggle (Phase 6 Slices 6a/6b/6c moved every dashboard route off hand-rolled HTML); retained as the simplest template this module's own tests exercise directly
     pub(crate) fn render_static() -> String {
         format!(
             "<script>\n{}</script>\n",
@@ -166,6 +168,7 @@ impl ThemeToggleScript {
 impl TableControlsScript {
     // Guaranteed Ok: no template variables/filters at all, pure static JS.
     #[allow(clippy::expect_used)]
+    #[allow(dead_code)] // superseded by DashboardMain.elm's own client-side filtering (Phase 6 Slices 6a/6b/6c moved every dashboard route off hand-rolled HTML); retained as the simplest template this module's own tests exercise directly
     pub(crate) fn render_static() -> String {
         format!(
             "<script>\n{}</script>\n",

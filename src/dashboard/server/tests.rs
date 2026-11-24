@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::dashboard::store::{
-    DashboardPrRow, PrIdentity, PrLifecycle, PrRecord, PrScanStats, connect, migrate, replace_prs,
+    DashboardPrRow, LocTrendRow, MonthlyTrendRow, PrIdentity, PrLifecycle, PrRecord, PrScanStats,
+    connect, migrate, replace_prs,
 };
 use axum::body::to_bytes;
 use axum::http::Request;
@@ -322,7 +323,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 repo: "eve".to_string(),
                 pr_id: 1,
                 user_name: "Alice".to_string(),
-                title: "Open PR".to_string(),
+                title: "SentinelOpenPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
             },
             lifecycle: PrLifecycle {
@@ -341,7 +342,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 repo: "eve".to_string(),
                 pr_id: 2,
                 user_name: "Bob".to_string(),
-                title: "Merged PR".to_string(),
+                title: "SentinelMergedPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
             },
             lifecycle: PrLifecycle {
@@ -360,7 +361,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 repo: "eve".to_string(),
                 pr_id: 3,
                 user_name: "Carol".to_string(),
-                title: "Closed PR".to_string(),
+                title: "SentinelClosedPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
             },
             lifecycle: PrLifecycle {
@@ -410,9 +411,9 @@ async fn board_html_is_a_content_free_shell_regardless_of_store_contents() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/").await;
-    assert!(!html.contains("Open PR"));
-    assert!(!html.contains("Merged PR"));
-    assert!(!html.contains("Closed PR"));
+    assert!(!html.contains("SentinelOpenPrRow"));
+    assert!(!html.contains("SentinelMergedPrRow"));
+    assert!(!html.contains("SentinelClosedPrRow"));
     assert!(html.contains("id=\"dashboard-app-root\""));
 }
 
@@ -435,9 +436,9 @@ async fn history_html_is_a_content_free_shell_regardless_of_store_contents() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/history").await;
-    assert!(!html.contains("Open PR"));
-    assert!(!html.contains("Merged PR"));
-    assert!(!html.contains("Closed PR"));
+    assert!(!html.contains("SentinelOpenPrRow"));
+    assert!(!html.contains("SentinelMergedPrRow"));
+    assert!(!html.contains("SentinelClosedPrRow"));
     assert!(html.contains("id=\"dashboard-app-root\""));
     assert!(html.contains("data-page=\"history\""));
     // Not `!html.contains("data-state-filter")` -- `dashboard_mount.js`'s
@@ -464,9 +465,9 @@ async fn history_state_param_is_carried_through_as_a_data_attribute() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/history?state=merged").await;
-    assert!(!html.contains("Open PR"));
-    assert!(!html.contains("Merged PR"));
-    assert!(!html.contains("Closed PR"));
+    assert!(!html.contains("SentinelOpenPrRow"));
+    assert!(!html.contains("SentinelMergedPrRow"));
+    assert!(!html.contains("SentinelClosedPrRow"));
     assert!(html.contains("data-page=\"history\""));
     assert!(html.contains("data-state-filter=\"merged\""));
 }
@@ -763,22 +764,41 @@ async fn api_trends_monthly_returns_zero_filled_json() {
     assert_eq!(parsed[0].opened_prs, 2);
 }
 
+/// Phase 6 Slice 6c moved `/trends`'s content (the monthly chart plus
+/// the LOC-velocity pivot, previously rendered server-side by
+/// `render_trends_html`/`render_loc_trends_section`) onto
+/// `DashboardMain.elm`, fetching `GET /api/trends/monthly`/
+/// `GET /api/trends/loc` itself (covered by
+/// `api_trends_monthly_returns_zero_filled_json` and the `api_trends_loc_*`
+/// tests below for the wire data) -- what's left to check here is that
+/// `/trends` itself stays a content-free shell, same as
+/// `board_html_is_a_content_free_shell_regardless_of_store_contents`/
+/// `history_html_is_a_content_free_shell_regardless_of_store_contents`,
+/// carrying `data-page="trends"` and (defaulting to month) `data-bucket="month"`.
 #[tokio::test]
-async fn trends_html_renders_the_chart_and_escapes_the_workspace() {
+async fn trends_html_is_a_content_free_shell_regardless_of_store_contents() {
     let app = seeded_app().await;
     let html = get_html(app, "/trends").await;
+    assert!(!html.contains("2026-01"));
     assert!(html.contains("Monthly Trends"));
-    assert!(html.contains("2026-01"));
-    assert!(html.contains("href=\"/\""));
+    assert!(html.contains("id=\"dashboard-app-root\""));
+    assert!(html.contains("data-page=\"trends\""));
+    assert!(html.contains("data-bucket=\"month\""));
 }
 
+/// `/trends?bucket=week` carries the requested bucket through to the
+/// mount as `data-bucket="week"` -- `DashboardMain.elm`'s own
+/// `fetchLocTrend` is what actually turns that into `?bucket=week` on
+/// `GET /api/trends/loc` (covered by `api_trends_loc_honors_week_bucket_param`
+/// for the exact-match semantics itself); this only checks the shell
+/// passes the flag through unchanged, same content-free assertion as
+/// `history_state_param_is_carried_through_as_a_data_attribute`.
 #[tokio::test]
-async fn trends_html_handles_an_empty_store() {
-    let pool = connect("sqlite::memory:").await.unwrap();
-    migrate(&pool).await.unwrap();
-    let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
-    let html = get_html(build_router(state), "/trends").await;
-    assert!(html.contains("No dated PR data yet"));
+async fn trends_bucket_param_is_carried_through_as_a_data_attribute() {
+    let app = seeded_app().await;
+    let html = get_html(app, "/trends?bucket=week").await;
+    assert!(html.contains("data-page=\"trends\""));
+    assert!(html.contains("data-bucket=\"week\""));
 }
 
 /// §1.2: `/api/trends/loc` defaults to monthly buckets with no
@@ -820,21 +840,16 @@ async fn api_trends_loc_honors_week_bucket_param() {
     assert!(parsed.iter().all(|r| r.bucket.contains("-W")));
 }
 
-#[tokio::test]
-async fn trends_html_renders_the_loc_pivot_table_and_bucket_toggle() {
-    let app = seeded_app().await;
-    let html = get_html(app, "/trends?bucket=week").await;
-    assert!(html.contains("LOC velocity by user"));
-    assert!(html.contains("href=\"/trends?bucket=month\""));
-    assert!(html.contains("<strong>week</strong>"));
-}
-
-#[tokio::test]
-async fn trends_html_links_to_the_xlsx_export_for_the_active_bucket() {
-    let app = seeded_app().await;
-    let html = get_html(app, "/trends?bucket=week").await;
-    assert!(html.contains("href=\"/api/trends/loc.xlsx?bucket=week\""));
-}
+// `trends_html_renders_the_loc_pivot_table_and_bucket_toggle`/
+// `trends_html_links_to_the_xlsx_export_for_the_active_bucket` (the
+// server-rendered LOC pivot table, bucket toggle links, and XLSX
+// export link) were retired by Phase 6 Slice 6c: `/trends` is now a
+// content-free shell (see `trends_html_is_a_content_free_shell_regardless_of_store_contents`/
+// `trends_bucket_param_is_carried_through_as_a_data_attribute`) and
+// `DashboardMain.elm`'s own `viewBucketFilter`/`viewLocTrendSection`
+// render the pivot table, bucket toggle, and XLSX link client-side
+// from `GET /api/trends/loc` -- Elm-side coverage for those lives in
+// `DashboardMainTest.elm`, not here.
 
 #[tokio::test]
 async fn api_trends_loc_xlsx_returns_a_downloadable_workbook() {

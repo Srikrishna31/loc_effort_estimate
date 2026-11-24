@@ -20107,9 +20107,8 @@ var $terezka$elm_charts$Chart$Attributes$moveRight = function (v) {
 			{m: config.m + v});
 	};
 };
-var $author$project$MonthlyTrends$view = F2(
-	function (state, rows) {
-		var data = $author$project$MonthlyTrends$points(rows);
+var $author$project$MonthlyTrends$viewPoints = F2(
+	function (state, data) {
 		return $elm$core$List$isEmpty(data) ? $elm$html$Html$text('') : A2(
 			$elm$html$Html$div,
 			_List_fromArray(
@@ -20219,6 +20218,13 @@ var $author$project$MonthlyTrends$view = F2(
 								}))
 						]))
 				]));
+	});
+var $author$project$MonthlyTrends$view = F2(
+	function (state, rows) {
+		return A2(
+			$author$project$MonthlyTrends$viewPoints,
+			state,
+			$author$project$MonthlyTrends$points(rows));
 	});
 var $author$project$DeliveredSummaryTable$chartsSection = F3(
 	function (state, chartsEnabled, rows) {

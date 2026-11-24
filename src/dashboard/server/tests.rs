@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::dashboard::store::{
-    PrIdentity, PrLifecycle, PrRecord, PrScanStats, connect, migrate, replace_prs,
+    DashboardPrRow, PrIdentity, PrLifecycle, PrRecord, PrScanStats, connect, migrate, replace_prs,
 };
 use axum::body::to_bytes;
 use axum::http::Request;
@@ -416,11 +416,17 @@ async fn board_html_is_a_content_free_shell_regardless_of_store_contents() {
     assert!(html.contains("id=\"dashboard-app-root\""));
 }
 
-/// Unfiltered `/history` means "merged or closed" -- open PRs (which
-/// live on the board) are excluded even though the store's unfiltered
-/// `list_prs` would otherwise include them.
+/// §10 phase 7 originally asserted unfiltered `/history` shows merged
+/// and closed rows but not open ones, server-side. Phase 6 Slice 6b
+/// moved that scoping to `DashboardMain.elm`'s own `rowsForPage`
+/// (unfiltered history asks `GET /api/prs` for everything, then filters
+/// out `open` client-side -- covered by `api_prs_filters_by_state` for
+/// the wire data, and by Elm's own test suite for `rowsForPage`) --
+/// what's left to check here is that `/history` itself stays a
+/// content-free shell no matter what rows exist, carrying `data-page`
+/// (`"history"`) but no `data-state-filter` when unfiltered.
 #[tokio::test]
-async fn history_shows_merged_and_closed_but_not_open_by_default() {
+async fn history_html_is_a_content_free_shell_regardless_of_store_contents() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
     replace_prs(&pool, "aevainc", &three_state_pr_records())
@@ -429,16 +435,27 @@ async fn history_shows_merged_and_closed_but_not_open_by_default() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/history").await;
-    assert!(html.contains("Merged PR"));
-    assert!(html.contains("Closed PR"));
     assert!(!html.contains("Open PR"));
-    assert!(html.contains("href=\"/\""));
+    assert!(!html.contains("Merged PR"));
+    assert!(!html.contains("Closed PR"));
+    assert!(html.contains("id=\"dashboard-app-root\""));
+    assert!(html.contains("data-page=\"history\""));
+    // Not `!html.contains("data-state-filter")` -- `dashboard_mount.js`'s
+    // own `node.getAttribute('data-state-filter')` call means that
+    // substring is always present (it's JS source, embedded on every
+    // page); what actually varies is whether the mount `<div>` itself
+    // carries the attribute, i.e. the `="` form.
+    assert!(!html.contains("data-state-filter=\""));
 }
 
-/// `/history?state=merged` narrows to exactly one state, same
-/// exact-match semantics as `/api/prs?state=`.
+/// `/history?state=merged` carries the requested filter through to the
+/// mount as `data-state-filter="merged"` -- `DashboardMain.elm`'s
+/// `fetchRowsFor` is what actually turns that into `?state=merged` on
+/// `GET /api/prs` (covered by `api_prs_filters_by_state` for the exact-
+/// match semantics itself); this only checks the shell passes the flag
+/// through unchanged, same content-free assertion as the unfiltered case.
 #[tokio::test]
-async fn history_state_param_narrows_to_one_state() {
+async fn history_state_param_is_carried_through_as_a_data_attribute() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
     replace_prs(&pool, "aevainc", &three_state_pr_records())
@@ -447,9 +464,11 @@ async fn history_state_param_narrows_to_one_state() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/history?state=merged").await;
-    assert!(html.contains("Merged PR"));
-    assert!(!html.contains("Closed PR"));
     assert!(!html.contains("Open PR"));
+    assert!(!html.contains("Merged PR"));
+    assert!(!html.contains("Closed PR"));
+    assert!(html.contains("data-page=\"history\""));
+    assert!(html.contains("data-state-filter=\"merged\""));
 }
 
 fn patch_request(uri: &str, header: Option<(&str, &str)>, body: &str) -> Request<axum::body::Body> {

@@ -226,6 +226,7 @@ pub async fn upsert_override(
 /// The joined read (§4/§6): every `prs` row for `workspace`, left-joined
 /// with its override if one exists, optionally restricted to one
 /// `pr_state` (`"open"`/`"merged"`/`"closed"`). Newest-updated first.
+#[allow(dead_code)] // superseded in production by list_prs_page (Phase 6 Slices 6a/6b moved GET /, GET /history onto the paginated JSON API); retained as the simpler read store/sync tests exercise directly
 pub async fn list_prs(
     pool: &SqlitePool,
     workspace: &str,
@@ -256,8 +257,12 @@ pub async fn list_prs(
 /// *unsliced* result) so a paging BI client -- Grafana's JSON API/Infinity
 /// datasource plugin, or anything else consuming this feed -- can tell how
 /// many pages remain without a second, separate request. `list_prs` itself
-/// is untouched (still used by `GET /` and by every existing caller/test)
-/// since the HTML view has no pagination UI and doesn't need one yet.
+/// is untouched -- still exercised by store/sync tests directly -- even
+/// though, after Phase 6 Slices 6a/6b, no production caller reaches it
+/// anymore: `GET /`/`GET /history` are both bare `DashboardMain.elm`
+/// mounts now, and the client-side table they render fetches its own
+/// rows from `GET /api/prs`, which calls this function (`list_prs_page`),
+/// not `list_prs`.
 pub async fn list_prs_page(
     pool: &SqlitePool,
     workspace: &str,

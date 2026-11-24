@@ -1,14 +1,15 @@
 //! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 7: an `axum` server over
 //! the store phases 1/2 already populate. `GET /` is the open/WIP board
-//! (Phase 6 Slice 6a: an empty mount plus `DashboardMain.elm`'s own
-//! compiled bundle, `render_dashboard_shell` -- the table itself is
-//! client-rendered, fetched from `GET /api/prs?state=open`, no longer a
-//! server-rendered HTML table); `GET /history` (phase 7) is still the
-//! original server-rendered table, scoped to merged/closed PRs instead,
-//! `?state=merged`/`?state=closed`-filterable, so historical rows don't
-//! clutter the live-edit board -- out of Slice 6a's scope, migrating it
-//! is deferred. `GET /api/prs` returns the
-//! same joined rows as JSON (any/all states, unlike the two HTML pages),
+//! and `GET /history` is the merged/closed history, `?state=merged`/
+//! `?state=closed`-filterable (Phase 6 Slice 6a then 6b: both are now
+//! the same `render_dashboard_shell` empty mount plus `DashboardMain.elm`'s
+//! own compiled bundle, differing only in the `data-page`/`data-state-filter`
+//! flags that mount passes into Elm -- the table itself is always
+//! client-rendered, fetched from `GET /api/prs`, no longer a server-rendered
+//! HTML table on either route). `/trends` (phase 9) is still the original
+//! server-rendered page -- migrating it is deferred (Slice 6c). `GET /api/prs`
+//! returns the same joined rows as JSON (any/all states, unlike the two
+//! Elm-rendered pages' own default filtering),
 //! paginated (`?limit=&offset=`, via an `X-Total-Count` response header)
 //! and optionally token-gated (`DASHBOARD_API_TOKEN`) now that it also
 //! serves as Grafana's JSON API/Infinity datasource feed per §9 (phase
@@ -36,7 +37,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::refresh::{self, ScanHandle};
-use super::store::{self, Bucket, DashboardPrRow, LocTrendRow, MonthlyTrendRow, OverridePatch};
+use super::store::{self, Bucket, LocTrendRow, MonthlyTrendRow, OverridePatch};
 use super::xlsx_export::write_loc_trends_xlsx;
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
@@ -198,13 +199,6 @@ fn internal_error(context: &str, e: anyhow::Error) -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{context}: {e}")).into_response()
 }
 
-async fn fetch_rows(
-    state: &AppState,
-    params: &HashMap<String, String>,
-) -> Result<Vec<DashboardPrRow>> {
-    store::list_prs(&state.db.pool, &state.db.workspace, state_filter(params)).await
-}
-
 /// `GET /api/prs` (§9, phase 6): token-gated (see `check_api_token`),
 /// paginated via `?limit=&offset=` (see `parse_pagination`) with the
 /// unsliced total row count surfaced as an `X-Total-Count` response
@@ -241,45 +235,40 @@ async fn dashboard_json(
     }
 }
 
-/// `GET /` (the open/WIP board, §0's original ask): Phase 6 (Slice 6a,
-/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) moved this from server-rendered
+/// `GET /` (the open/WIP board, §0's original ask): Phase 6 Slice 6a
+/// (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) moved this from server-rendered
 /// HTML (`render_html`) to `DashboardMain.elm`'s own shell
 /// (`render_dashboard_shell`) -- the board no longer needs a DB query at
 /// all on this route, since `DashboardMain.elm` fetches its own rows from
 /// `GET /api/prs?state=open` once mounted (its own module doc comment).
-/// `/history`/`/trends` are deliberately out of this slice's scope and
-/// keep their original server-rendered rendering unchanged.
 async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
-    Html(render_dashboard_shell(&state.db.workspace)).into_response()
+    Html(render_dashboard_shell(&state.db.workspace, "board", None)).into_response()
 }
 
 /// `GET /history` (§10 phase 7): merged + closed PRs, each still
-/// editable via the same `PATCH` flow as the board. `?state=merged` or
-/// `?state=closed` narrows to one state (reusing `/api/prs`'s exact-match
-/// `?state=` semantics via `fetch_rows`); unfiltered (the default) means
-/// "merged or closed", i.e. everything except `open` -- open PRs live on
-/// the board (`/`), not here. Filtering the already-small unfiltered
-/// result set in Rust rather than adding a second SQL shape to store.rs
-/// is deliberate: this is a small internal dashboard, not a place to
-/// optimize a query that already returns at most a few thousand rows.
+/// editable via the same `PATCH` flow as the board. Phase 6 Slice 6b
+/// moved this from server-rendered HTML (`render_history_html`) to the
+/// same `render_dashboard_shell` as the board, passing the requested
+/// `?state=` filter through as `data-state-filter` instead -- like the
+/// board, this route no longer needs a DB query at all, since
+/// `DashboardMain.elm` fetches its own rows. `?state=merged`/
+/// `?state=closed` narrows to one state (`/api/prs`'s exact-match
+/// `?state=` semantics, read straight off the request here, no local
+/// fetch to apply it to); unfiltered (the default, `data-state-filter`
+/// omitted) means "merged or closed", i.e. everything except `open` --
+/// `DashboardMain.elm` applies that exclusion client-side after an
+/// unfiltered `GET /api/prs` fetch, since there's no single `?state=`
+/// value meaning "not open" for it to ask the API for instead.
 async fn history_html(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    match fetch_rows(&state, &params).await {
-        Ok(rows) => {
-            let requested = state_filter(&params);
-            let rows: Vec<DashboardPrRow> = if requested.is_none() {
-                rows.into_iter()
-                    .filter(|r| r.lifecycle.pr_state != "open")
-                    .collect()
-            } else {
-                rows
-            };
-            Html(render_history_html(&state.db.workspace, requested, &rows)).into_response()
-        }
-        Err(e) => internal_error("error listing PRs", e),
-    }
+    Html(render_dashboard_shell(
+        &state.db.workspace,
+        "history",
+        state_filter(&params),
+    ))
+    .into_response()
 }
 
 /// `GET /api/version` (phase 6, `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
@@ -533,151 +522,42 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Server-rendered table -- same column set as `GET /api/prs`, styled
-/// close to `emit/html.rs`'s existing report tables for visual
-/// consistency even though this is a different renderer (no shared code:
-/// that one renders a static `Vec<Row>` to a string once per CLI run,
-/// this one renders a live DB query once per HTTP request). Status/color/
-/// remarks are plain `<input>`s that `PATCH` on `change` (§7) via
-/// `EDIT_SCRIPT`'s delegated listener. Phase 6 Slice 6a moved the board
-/// (`/`) off this renderer onto `DashboardMain.elm`'s own client-rendered
-/// (and client-editable) table -- `/history`'s still-server-rendered page
-/// is this function's only caller now.
-fn render_table(workspace: &str, rows: &[DashboardPrRow]) -> String {
-    let mut out = String::new();
-    out.push_str(
-        "<table class=\"data-table\">\n<thead><tr><th>Repo</th><th>PR</th><th>Title</th><th>User</th>\
-         <th>State</th><th>Updated</th><th>+Lines</th><th>-Lines</th>\
-         <th>Status</th><th>Remarks</th></tr></thead>\n<tbody>\n",
-    );
-    for r in rows {
-        let status = r.overlay.status_text.as_deref().unwrap_or("");
-        let color = r.overlay.status_color.as_deref().unwrap_or("#ffffff");
-        let remarks = r.overlay.remarks.as_deref().unwrap_or("");
-        out.push_str(&format!(
-            "<tr data-workspace=\"{}\" data-repo=\"{}\" data-pr-id=\"{}\">\
-             <td>{}</td><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td>\
-             <td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
-             <td><input type=\"text\" data-field=\"status_text\" value=\"{}\">\
-             <input type=\"color\" data-field=\"status_color\" value=\"{}\"></td>\
-             <td><input type=\"text\" data-field=\"remarks\" value=\"{}\"></td></tr>\n",
-            html_escape(workspace),
-            html_escape(&r.identity.repo),
-            r.identity.pr_id,
-            html_escape(&r.identity.repo),
-            html_escape(&r.identity.pr_url),
-            r.identity.pr_id,
-            html_escape(&r.identity.title),
-            html_escape(&r.identity.user_name),
-            html_escape(&r.lifecycle.pr_state),
-            html_escape(&r.lifecycle.updated_on),
-            r.scan.lines_added,
-            r.scan.lines_removed,
-            html_escape(status),
-            html_escape(color),
-            html_escape(remarks),
-        ));
-    }
-    out.push_str("</tbody>\n</table>\n");
-    out
-}
-
-/// Delegated `change` listener driving `PATCH /api/prs/{...}` (§7) --
-/// identical on the board and history pages (both tables share the same
-/// `data-*` attributes), so it's one constant instead of being
-/// duplicated per-renderer. Reads `data-*` attributes rather than
-/// interpolating workspace/repo into an inline JS string, so nothing here
-/// needs JS-string escaping on top of `html_escape`'s HTML-attribute
-/// escaping.
-const EDIT_SCRIPT: &str = "<script>\n\
-     document.querySelector('tbody').addEventListener('change', async (ev) => {\n\
-     \x20 const el = ev.target;\n\
-     \x20 if (!el.dataset.field) return;\n\
-     \x20 const tr = el.closest('tr');\n\
-     \x20 const url = `/api/prs/${encodeURIComponent(tr.dataset.workspace)}\
-/${encodeURIComponent(tr.dataset.repo)}/${encodeURIComponent(tr.dataset.prId)}`;\n\
-     \x20 const body = {};\n\
-     \x20 body[el.dataset.field] = el.value;\n\
-     \x20 try {\n\
-     \x20   const res = await fetch(url, {\n\
-     \x20     method: 'PATCH',\n\
-     \x20     headers: {'Content-Type': 'application/json'},\n\
-     \x20     body: JSON.stringify(body),\n\
-     \x20   });\n\
-     \x20   if (!res.ok) alert('Update failed: ' + await res.text());\n\
-     \x20 } catch (e) {\n\
-     \x20   alert('Update failed: ' + e);\n\
-     \x20 }\n\
-     });\n\
-     </script>\n";
-
-/// `GET /` (the open/WIP board, §0's original ask, Phase 6 Slice 6a):
+/// `GET /` (board) and `GET /history` (merged/closed) both render this:
 /// an empty `#dashboard-app-root` mount carrying `data-workspace`/
-/// `data-version` attributes, plus `DashboardMain.elm`'s own compiled
-/// bundle/mount script -- replaces this function's former
-/// server-rendered `render_table`/`EDIT_SCRIPT`/`REFRESH_SCRIPT` trio
-/// (still used by `/history`, see those const/fn doc comments) with
-/// `DashboardMain.elm`'s own fetch-rows-from-`/api/prs`, editable-cell,
-/// and refresh/scan-poll logic. `env!("CARGO_PKG_VERSION")` is the same
-/// value `GET /api/version` serves -- `DashboardMain.elm` compares its
-/// own periodic poll of that route against this page-load-time baseline
-/// to detect a server restart onto a newer build (see
-/// `DashboardMain.elm`'s module doc comment).
-fn render_dashboard_shell(workspace: &str) -> String {
-    let mut out = crate::webtemplates::HeadTemplate::render_static("Dashboard");
+/// `data-version`/`data-page` (`"board"`/`"history"`) attributes, plus
+/// `DashboardMain.elm`'s own compiled bundle/mount script --
+/// `page`/`state_filter` are the only two things that differ between the
+/// callers (`dashboard_html` always passes `("board", None)`;
+/// `history_html` passes `("history", state_filter(&params))`), carried
+/// through as `data-page`/`data-state-filter` for `dashboard_mount.js` to
+/// read into `DashboardMain.elm`'s own `Flags` (its module doc comment
+/// has the rest: fetch-rows-from-`/api/prs`, editable-cell, and
+/// refresh/scan-poll logic -- the latter only actually rendered on the
+/// board, see `DashboardMain.elm`'s `viewRefreshControls`/`view`).
+/// `env!("CARGO_PKG_VERSION")` is the same value `GET /api/version`
+/// serves -- `DashboardMain.elm` compares its own periodic poll of that
+/// route against this page-load-time baseline to detect a server restart
+/// onto a newer build (see `DashboardMain.elm`'s module doc comment).
+fn render_dashboard_shell(workspace: &str, page: &str, state_filter: Option<&str>) -> String {
+    let title = if page == "history" {
+        "PR History"
+    } else {
+        "Dashboard"
+    };
+    let mut out = crate::webtemplates::HeadTemplate::render_static(title);
     out.push_str("<body>\n");
     out.push_str(&format!(
-        "<div id=\"dashboard-app-root\" data-workspace=\"{}\" data-version=\"{}\"></div>\n",
+        "<div id=\"dashboard-app-root\" data-workspace=\"{}\" data-version=\"{}\" data-page=\"{}\"",
         html_escape(workspace),
         html_escape(env!("CARGO_PKG_VERSION")),
+        html_escape(page),
     ));
+    if let Some(filter) = state_filter {
+        out.push_str(&format!(" data-state-filter=\"{}\"", html_escape(filter)));
+    }
+    out.push_str("></div>\n");
     out.push_str(&crate::webtemplates::DashboardAppScript::render_static());
     out.push_str(&crate::webtemplates::DashboardMountScript::render_static());
-    out.push_str("</body>\n</html>\n");
-    out
-}
-
-/// `GET /history` (§10 phase 7): merged + closed PRs, `?state=merged`/
-/// `?state=closed`-filterable (unfiltered means "both" -- see
-/// `history_html`). Links back to the board (`/`); no Refresh button --
-/// that was always board-only (the board's own former server-rendered
-/// scan-refresh driver is now `DashboardMain.elm`'s job, see
-/// `render_dashboard_shell`'s doc comment).
-fn render_history_html(
-    workspace: &str,
-    state_filter: Option<&str>,
-    rows: &[DashboardPrRow],
-) -> String {
-    let mut out = crate::webtemplates::HeadTemplate::render_static("PR History");
-    out.push_str("<body>\n");
-    out.push_str(&format!(
-        "<h1>PR History -- {}</h1>\n",
-        html_escape(workspace)
-    ));
-    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
-    out.push_str("<p><a href=\"/\">&larr; Back to board</a></p>\n");
-    out.push_str("<p>Filter: ");
-    for (label, href) in [
-        ("all", "/history".to_string()),
-        ("merged", "/history?state=merged".to_string()),
-        ("closed", "/history?state=closed".to_string()),
-    ] {
-        let current = match (state_filter, label) {
-            (None, "all") => true,
-            (Some(s), l) if s == l => true,
-            _ => false,
-        };
-        if current {
-            out.push_str(&format!("<strong>{label}</strong> "));
-        } else {
-            out.push_str(&format!("<a href=\"{href}\">{label}</a> "));
-        }
-    }
-    out.push_str("</p>\n");
-    out.push_str(&render_table(workspace, rows));
-    out.push_str(EDIT_SCRIPT);
-    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
     out.push_str("</body>\n</html>\n");
     out
 }

@@ -519,11 +519,11 @@ function _Debug_crash_UNUSED(identifier, fact1, fact2, fact3, fact4)
 
 function _Debug_regionToString(region)
 {
-	if (region.cc.a6 === region.c4.a6)
+	if (region.cf.a8 === region.c7.a8)
 	{
-		return 'on line ' + region.cc.a6;
+		return 'on line ' + region.cf.a8;
 	}
-	return 'on lines ' + region.cc.a6 + ' through ' + region.c4.a6;
+	return 'on lines ' + region.cf.a8 + ' through ' + region.c7.a8;
 }
 
 
@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.go,
-		impl.jC,
-		impl.jb,
+		impl.gr,
+		impl.jE,
+		impl.jd,
 		function() { return function() {} }
 	);
 });
@@ -2727,9 +2727,9 @@ var _VirtualDom_mapEventTuple = F2(function(func, tuple)
 var _VirtualDom_mapEventRecord = F2(function(func, record)
 {
 	return {
-		hA: func(record.hA),
-		ja: record.ja,
-		iP: record.iP
+		hD: func(record.hD),
+		jc: record.jc,
+		iR: record.iR
 	}
 });
 
@@ -2997,11 +2997,11 @@ function _VirtualDom_makeCallback(eventNode, initialHandler)
 		// 3 = Custom
 
 		var value = result.a;
-		var message = !tag ? value : tag < 3 ? value.a : value.hA;
-		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.ja;
+		var message = !tag ? value : tag < 3 ? value.a : value.hD;
+		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.jc;
 		var currentEventNode = (
 			stopPropagation && event.stopPropagation(),
-			(tag == 2 ? value.b : tag == 3 && value.iP) && event.preventDefault(),
+			(tag == 2 ? value.b : tag == 3 && value.iR) && event.preventDefault(),
 			eventNode
 		);
 		var tagger;
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.go,
-		impl.jC,
-		impl.jb,
+		impl.gr,
+		impl.jE,
+		impl.jd,
 		function(sendToApp, initialModel) {
-			var view = impl.jG;
+			var view = impl.jI;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.go,
-		impl.jC,
-		impl.jb,
+		impl.gr,
+		impl.jE,
+		impl.jd,
 		function(sendToApp, initialModel) {
-			var divertHrefToApp = impl.b5 && impl.b5(sendToApp)
-			var view = impl.jG;
+			var divertHrefToApp = impl.b8 && impl.b8(sendToApp)
+			var view = impl.jI;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4000,12 +4000,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.cq);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.ct);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.jl) && (_VirtualDom_doc.title = title = doc.jl);
+				(title !== doc.jn) && (_VirtualDom_doc.title = title = doc.jn);
 			});
 		}
 	);
@@ -4061,12 +4061,12 @@ function _Browser_makeAnimator(model, draw)
 
 function _Browser_application(impl)
 {
-	var onUrlChange = impl.iy;
-	var onUrlRequest = impl.iz;
+	var onUrlChange = impl.iB;
+	var onUrlRequest = impl.iC;
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
-		b5: function(sendToApp)
+		b8: function(sendToApp)
 		{
 			key.a = sendToApp;
 			_Browser_window.addEventListener('popstate', key);
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.dR === next.dR
-							&& curr.dl === next.dl
-							&& curr.dN.a === next.dN.a
+							&& curr.dU === next.dU
+							&& curr.$7 === next.$7
+							&& curr.dP.a === next.dP.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		go: function(flags)
+		gr: function(flags)
 		{
-			return A3(impl.go, flags, _Browser_getUrl(), key);
+			return A3(impl.gr, flags, _Browser_getUrl(), key);
 		},
-		jG: impl.jG,
-		jC: impl.jC,
-		jb: impl.jb
+		jI: impl.jI,
+		jE: impl.jE,
+		jd: impl.jd
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { fX: 'hidden', eQ: 'visibilitychange' }
+		? { f_: 'hidden', eT: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { fX: 'mozHidden', eQ: 'mozvisibilitychange' }
+		? { f_: 'mozHidden', eT: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { fX: 'msHidden', eQ: 'msvisibilitychange' }
+		? { f_: 'msHidden', eT: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { fX: 'webkitHidden', eQ: 'webkitvisibilitychange' }
-		: { fX: 'hidden', eQ: 'visibilitychange' };
+		? { f_: 'webkitHidden', eT: 'webkitvisibilitychange' }
+		: { f_: 'hidden', eT: 'visibilitychange' };
 }
 
 
@@ -4255,12 +4255,12 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		d1: _Browser_getScene(),
-		bj: {
-			ew: _Browser_window.pageXOffset,
-			bG: _Browser_window.pageYOffset,
-			jJ: _Browser_doc.documentElement.clientWidth,
-			dj: _Browser_doc.documentElement.clientHeight
+		d4: _Browser_getScene(),
+		bl: {
+			ez: _Browser_window.pageXOffset,
+			bI: _Browser_window.pageYOffset,
+			jL: _Browser_doc.documentElement.clientWidth,
+			dm: _Browser_doc.documentElement.clientHeight
 		}
 	};
 }
@@ -4270,8 +4270,8 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		jJ: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		dj: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		jL: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		dm: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
 
@@ -4294,15 +4294,15 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			d1: {
-				jJ: node.scrollWidth,
-				dj: node.scrollHeight
+			d4: {
+				jL: node.scrollWidth,
+				dm: node.scrollHeight
 			},
-			bj: {
-				ew: node.scrollLeft,
-				bG: node.scrollTop,
-				jJ: node.clientWidth,
-				dj: node.clientHeight
+			bl: {
+				ez: node.scrollLeft,
+				bI: node.scrollTop,
+				jL: node.clientWidth,
+				dm: node.clientHeight
 			}
 		};
 	});
@@ -4332,18 +4332,18 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			d1: _Browser_getScene(),
-			bj: {
-				ew: x,
-				bG: y,
-				jJ: _Browser_doc.documentElement.clientWidth,
-				dj: _Browser_doc.documentElement.clientHeight
+			d4: _Browser_getScene(),
+			bl: {
+				ez: x,
+				bI: y,
+				jL: _Browser_doc.documentElement.clientWidth,
+				dm: _Browser_doc.documentElement.clientHeight
 			},
-			bq: {
-				ew: x + rect.left,
-				bG: y + rect.top,
-				jJ: rect.width,
-				dj: rect.height
+			bs: {
+				ez: x + rect.left,
+				bI: y + rect.top,
+				jL: rect.width,
+				dm: rect.height
 			}
 		};
 	});
@@ -4388,25 +4388,25 @@ var _Http_toTask = F3(function(router, toTask, request)
 	return _Scheduler_binding(function(callback)
 	{
 		function done(response) {
-			callback(toTask(request.a5.a(response)));
+			callback(toTask(request.a7.a(response)));
 		}
 
 		var xhr = new XMLHttpRequest();
 		xhr.addEventListener('error', function() { done($elm$http$Http$NetworkError_); });
 		xhr.addEventListener('timeout', function() { done($elm$http$Http$Timeout_); });
-		xhr.addEventListener('load', function() { done(_Http_toResponse(request.a5.b, xhr)); });
-		$elm$core$Maybe$isJust(request.jz) && _Http_track(router, xhr, request.jz.a);
+		xhr.addEventListener('load', function() { done(_Http_toResponse(request.a7.b, xhr)); });
+		$elm$core$Maybe$isJust(request.jB) && _Http_track(router, xhr, request.jB.a);
 
 		try {
-			xhr.open(request.hB, request.bi, true);
+			xhr.open(request.hE, request.bk, true);
 		} catch (e) {
-			return done($elm$http$Http$BadUrl_(request.bi));
+			return done($elm$http$Http$BadUrl_(request.bk));
 		}
 
 		_Http_configureRequest(xhr, request);
 
-		request.cq.a && xhr.setRequestHeader('Content-Type', request.cq.a);
-		xhr.send(request.cq.b);
+		request.ct.a && xhr.setRequestHeader('Content-Type', request.ct.a);
+		xhr.send(request.ct.b);
 
 		return function() { xhr.c = true; xhr.abort(); };
 	});
@@ -4417,13 +4417,13 @@ var _Http_toTask = F3(function(router, toTask, request)
 
 function _Http_configureRequest(xhr, request)
 {
-	for (var headers = request.fW; headers.b; headers = headers.b) // WHILE_CONS
+	for (var headers = request.fZ; headers.b; headers = headers.b) // WHILE_CONS
 	{
 		xhr.setRequestHeader(headers.a.a, headers.a.b);
 	}
-	xhr.timeout = request.jj.a || 0;
-	xhr.responseType = request.a5.d;
-	xhr.withCredentials = request.eC;
+	xhr.timeout = request.jl.a || 0;
+	xhr.responseType = request.a7.d;
+	xhr.withCredentials = request.eF;
 }
 
 
@@ -4444,10 +4444,10 @@ function _Http_toResponse(toBody, xhr)
 function _Http_toMetadata(xhr)
 {
 	return {
-		bi: xhr.responseURL,
-		ea: xhr.status,
-		ec: xhr.statusText,
-		fW: _Http_parseHeaders(xhr.getAllResponseHeaders())
+		bk: xhr.responseURL,
+		ed: xhr.status,
+		ef: xhr.statusText,
+		fZ: _Http_parseHeaders(xhr.getAllResponseHeaders())
 	};
 }
 
@@ -4542,15 +4542,15 @@ function _Http_track(router, xhr, tracker)
 	xhr.upload.addEventListener('progress', function(event) {
 		if (xhr.c) { return; }
 		_Scheduler_rawSpawn(A2($elm$core$Platform$sendToSelf, router, _Utils_Tuple2(tracker, $elm$http$Http$Sending({
-			i4: event.loaded,
-			d6: event.total
+			i6: event.loaded,
+			d9: event.total
 		}))));
 	});
 	xhr.addEventListener('progress', function(event) {
 		if (xhr.c) { return; }
 		_Scheduler_rawSpawn(A2($elm$core$Platform$sendToSelf, router, _Utils_Tuple2(tracker, $elm$http$Http$Receiving({
-			iU: event.loaded,
-			d6: event.lengthComputable ? $elm$core$Maybe$Just(event.total) : $elm$core$Maybe$Nothing
+			iW: event.loaded,
+			d9: event.lengthComputable ? $elm$core$Maybe$Just(event.total) : $elm$core$Maybe$Nothing
 		}))));
 	});
 }
@@ -4616,7 +4616,11 @@ function _Url_percentDecode(string)
 	{
 		return $elm$core$Maybe$Nothing;
 	}
-}var $elm$core$List$cons = _List_cons;
+}var $elm$core$Maybe$Just = function (a) {
+	return {$: 0, a: a};
+};
+var $elm$core$Maybe$Nothing = {$: 1};
+var $elm$core$List$cons = _List_cons;
 var $elm$core$Elm$JsArray$foldr = _JsArray_foldr;
 var $elm$core$Array$foldr = F3(
 	function (func, baseCase, _v0) {
@@ -4719,10 +4723,6 @@ var $elm$json$Json$Decode$OneOf = function (a) {
 };
 var $elm$core$Basics$False = 1;
 var $elm$core$Basics$add = _Basics_add;
-var $elm$core$Maybe$Just = function (a) {
-	return {$: 0, a: a};
-};
-var $elm$core$Maybe$Nothing = {$: 1};
 var $elm$core$String$all = _String_all;
 var $elm$core$Basics$and = _Basics_and;
 var $elm$core$Basics$append = _Utils_append;
@@ -5121,7 +5121,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {de: fragment, dl: host, iF: path, dN: port_, dR: protocol, dS: query};
+		return {dh: fragment, $7: host, iI: path, dP: port_, dU: protocol, dV: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -5408,11 +5408,11 @@ var $author$project$DashboardMain$GotRows = function (a) {
 };
 var $author$project$Generated$Types$DashboardPrRow = F5(
 	function (workspace, identity, lifecycle, scan, overlay) {
-		return {G: identity, dx: lifecycle, aR: overlay, J: scan, aK: workspace};
+		return {G: identity, bW: lifecycle, aT: overlay, J: scan, aM: workspace};
 	});
 var $author$project$Generated$Types$DashboardPrIdentity = F5(
 	function (repo, prId, userName, title, prUrl) {
-		return {aS: prId, iM: prUrl, aT: repo, jl: title, jF: userName};
+		return {aU: prId, iO: prUrl, aV: repo, jn: title, jH: userName};
 	});
 var $elm$json$Json$Decode$int = _Json_decodeInt;
 var $elm$json$Json$Decode$string = _Json_decodeString;
@@ -5459,7 +5459,7 @@ var $author$project$Generated$Types$dashboardPrIdentityDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$DashboardPrIdentity))))));
 var $author$project$Generated$Types$DashboardPrLifecycle = F3(
 	function (createdOn, prState, updatedOn) {
-		return {cT: createdOn, iK: prState, jD: updatedOn};
+		return {cW: createdOn, dQ: prState, jF: updatedOn};
 	});
 var $author$project$Generated$Types$dashboardPrLifecycleDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5488,7 +5488,7 @@ var $author$project$Generated$Types$dashboardPrLifecycleDecoder = A2(
 			$elm$json$Json$Decode$succeed($author$project$Generated$Types$DashboardPrLifecycle))));
 var $author$project$Generated$Types$DashboardPrOverlay = F5(
 	function (statusText, statusColor, remarks, overrideUpdatedBy, overrideUpdatedAt) {
-		return {iD: overrideUpdatedAt, iE: overrideUpdatedBy, dT: remarks, eb: statusColor, ec: statusText};
+		return {iG: overrideUpdatedAt, iH: overrideUpdatedBy, dW: remarks, ee: statusColor, ef: statusText};
 	});
 var $elm$json$Json$Decode$null = _Json_decodeNull;
 var $elm$json$Json$Decode$oneOf = _Json_oneOf;
@@ -5558,7 +5558,7 @@ var $author$project$Generated$Types$dashboardPrOverlayDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$DashboardPrOverlay))))));
 var $author$project$Generated$Types$DashboardPrScanStats = F3(
 	function (linesAdded, linesRemoved, scannedAt) {
-		return {gw: linesAdded, gx: linesRemoved, i3: scannedAt};
+		return {gz: linesAdded, gA: linesRemoved, i5: scannedAt};
 	});
 var $author$project$Generated$Types$dashboardPrScanStatsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6218,7 +6218,7 @@ var $elm$http$Http$resolve = F2(
 			case 3:
 				var metadata = response.a;
 				return $elm$core$Result$Err(
-					$elm$http$Http$BadStatus(metadata.ea));
+					$elm$http$Http$BadStatus(metadata.ed));
 			default:
 				var body = response.b;
 				return A2(
@@ -6246,7 +6246,7 @@ var $elm$http$Http$Request = function (a) {
 };
 var $elm$http$Http$State = F2(
 	function (reqs, subs) {
-		return {dW: reqs, ef: subs};
+		return {dZ: reqs, ei: subs};
 	});
 var $elm$http$Http$init = $elm$core$Task$succeed(
 	A2($elm$http$Http$State, $elm$core$Dict$empty, _List_Nil));
@@ -6290,7 +6290,7 @@ var $elm$http$Http$updateReqs = F3(
 					return A2(
 						$elm$core$Task$andThen,
 						function (pid) {
-							var _v4 = req.jz;
+							var _v4 = req.jB;
 							if (_v4.$ === 1) {
 								return A3($elm$http$Http$updateReqs, router, otherCmds, reqs);
 							} else {
@@ -6320,7 +6320,7 @@ var $elm$http$Http$onEffects = F4(
 				return $elm$core$Task$succeed(
 					A2($elm$http$Http$State, reqs, subs));
 			},
-			A3($elm$http$Http$updateReqs, router, cmds, state.dW));
+			A3($elm$http$Http$updateReqs, router, cmds, state.dZ));
 	});
 var $elm$core$List$maybeCons = F3(
 	function (f, mx, xs) {
@@ -6363,7 +6363,7 @@ var $elm$http$Http$onSelfMsg = F3(
 				A2(
 					$elm$core$List$filterMap,
 					A3($elm$http$Http$maybeSend, router, tracker, progress),
-					state.ef)));
+					state.ei)));
 	});
 var $elm$http$Http$Cancel = function (a) {
 	return {$: 0, a: a};
@@ -6377,14 +6377,14 @@ var $elm$http$Http$cmdMap = F2(
 			var r = cmd.a;
 			return $elm$http$Http$Request(
 				{
-					eC: r.eC,
-					cq: r.cq,
-					a5: A2(_Http_mapExpect, func, r.a5),
-					fW: r.fW,
-					hB: r.hB,
-					jj: r.jj,
-					jz: r.jz,
-					bi: r.bi
+					eF: r.eF,
+					ct: r.ct,
+					a7: A2(_Http_mapExpect, func, r.a7),
+					fZ: r.fZ,
+					hE: r.hE,
+					jl: r.jl,
+					jB: r.jB,
+					bk: r.bk
 				});
 		}
 	});
@@ -6407,40 +6407,68 @@ var $elm$http$Http$subscription = _Platform_leaf('Http');
 var $elm$http$Http$request = function (r) {
 	return $elm$http$Http$command(
 		$elm$http$Http$Request(
-			{eC: false, cq: r.cq, a5: r.a5, fW: r.fW, hB: r.hB, jj: r.jj, jz: r.jz, bi: r.bi}));
+			{eF: false, ct: r.ct, a7: r.a7, fZ: r.fZ, hE: r.hE, jl: r.jl, jB: r.jB, bk: r.bk}));
 };
 var $elm$http$Http$get = function (r) {
 	return $elm$http$Http$request(
-		{cq: $elm$http$Http$emptyBody, a5: r.a5, fW: _List_Nil, hB: 'GET', jj: $elm$core$Maybe$Nothing, jz: $elm$core$Maybe$Nothing, bi: r.bi});
+		{ct: $elm$http$Http$emptyBody, a7: r.a7, fZ: _List_Nil, hE: 'GET', jl: $elm$core$Maybe$Nothing, jB: $elm$core$Maybe$Nothing, bk: r.bk});
 };
 var $elm$json$Json$Decode$list = _Json_decodeList;
-var $author$project$DashboardMain$fetchRows = $elm$http$Http$get(
-	{
-		a5: A2(
-			$elm$http$Http$expectJson,
-			$author$project$DashboardMain$GotRows,
-			$elm$json$Json$Decode$list($author$project$Generated$Types$dashboardPrRowDecoder)),
-		bi: '/api/prs?state=open'
+var $author$project$DashboardMain$fetchRowsFor = F2(
+	function (page, stateFilter) {
+		var query = function () {
+			var _v0 = _Utils_Tuple2(page, stateFilter);
+			if (!_v0.a) {
+				var _v1 = _v0.a;
+				return '?state=open';
+			} else {
+				if (!_v0.b.$) {
+					var _v2 = _v0.a;
+					var s = _v0.b.a;
+					return '?state=' + s;
+				} else {
+					var _v3 = _v0.a;
+					var _v4 = _v0.b;
+					return '';
+				}
+			}
+		}();
+		return $elm$http$Http$get(
+			{
+				a7: A2(
+					$elm$http$Http$expectJson,
+					$author$project$DashboardMain$GotRows,
+					$elm$json$Json$Decode$list($author$project$Generated$Types$dashboardPrRowDecoder)),
+				bk: '/api/prs' + query
+			});
 	});
-var $author$project$Table$init = {aM: true, as: $elm$core$Dict$empty, X: $elm$core$Maybe$Nothing, aW: $elm$core$Maybe$Nothing};
+var $author$project$Table$init = {aO: true, au: $elm$core$Dict$empty, X: $elm$core$Maybe$Nothing, aY: $elm$core$Maybe$Nothing};
 var $author$project$ThemeToggle$Dark = 1;
 var $author$project$ThemeToggle$Light = 0;
 var $author$project$ThemeToggle$init = function (initialTheme) {
 	return (initialTheme === 'dark') ? 1 : 0;
 };
+var $author$project$DashboardMain$Board = 0;
+var $author$project$DashboardMain$History = 1;
+var $author$project$DashboardMain$pageFromFlag = function (s) {
+	return (s === 'history') ? 1 : 0;
+};
 var $author$project$DashboardMain$init = function (flags) {
+	var page = $author$project$DashboardMain$pageFromFlag(flags.ab);
 	return _Utils_Tuple2(
 		{
-			a9: $elm$core$Maybe$Nothing,
-			aF: $author$project$DashboardMain$Loading,
+			ab: page,
+			bb: $elm$core$Maybe$Nothing,
+			aH: $author$project$DashboardMain$Loading,
 			J: $author$project$DashboardMain$ScanIdle,
-			bC: false,
-			cd: flags.ch,
-			bb: $author$project$Table$init,
-			bd: $author$project$ThemeToggle$init(flags.cg),
-			aK: flags.aK
+			bE: false,
+			cg: flags.ck,
+			ar: flags.ar,
+			bd: $author$project$Table$init,
+			bf: $author$project$ThemeToggle$init(flags.cj),
+			aM: flags.aM
 		},
-		$author$project$DashboardMain$fetchRows);
+		A2($author$project$DashboardMain$fetchRowsFor, page, flags.ar));
 };
 var $author$project$DashboardMain$CheckVersion = {$: 9};
 var $author$project$DashboardMain$PollTick = {$: 7};
@@ -6456,7 +6484,7 @@ var $elm$time$Time$Every = F2(
 	});
 var $elm$time$Time$State = F2(
 	function (taggers, processes) {
-		return {dQ: processes, eg: taggers};
+		return {dT: processes, ej: taggers};
 	});
 var $elm$time$Time$init = $elm$core$Task$succeed(
 	A2($elm$time$Time$State, $elm$core$Dict$empty, $elm$core$Dict$empty));
@@ -6603,7 +6631,7 @@ var $elm$time$Time$spawnHelp = F3(
 	});
 var $elm$time$Time$onEffects = F3(
 	function (router, subs, _v0) {
-		var processes = _v0.dQ;
+		var processes = _v0.dT;
 		var rightStep = F3(
 			function (_v6, id, _v7) {
 				var spawns = _v7.a;
@@ -6672,7 +6700,7 @@ var $elm$time$Time$millisToPosix = $elm$core$Basics$identity;
 var $elm$time$Time$now = _Time_now($elm$time$Time$millisToPosix);
 var $elm$time$Time$onSelfMsg = F3(
 	function (router, interval, state) {
-		var _v0 = A2($elm$core$Dict$get, interval, state.eg);
+		var _v0 = A2($elm$core$Dict$get, interval, state.ej);
 		if (_v0.$ === 1) {
 			return $elm$core$Task$succeed(state);
 		} else {
@@ -6751,8 +6779,8 @@ var $author$project$DashboardMain$GotVersion = function (a) {
 var $author$project$DashboardMain$versionDecoder = A2($elm$json$Json$Decode$field, 'version', $elm$json$Json$Decode$string);
 var $author$project$DashboardMain$checkVersion = $elm$http$Http$get(
 	{
-		a5: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotVersion, $author$project$DashboardMain$versionDecoder),
-		bi: '/api/version'
+		a7: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotVersion, $author$project$DashboardMain$versionDecoder),
+		bk: '/api/version'
 	});
 var $author$project$DashboardMain$httpErrorToString = function (err) {
 	switch (err.$) {
@@ -6803,7 +6831,7 @@ var $author$project$DashboardMain$patchField = F5(
 	function (workspace, repo, prId, field, value) {
 		return $elm$http$Http$request(
 			{
-				cq: $elm$http$Http$jsonBody(
+				ct: $elm$http$Http$jsonBody(
 					$elm$json$Json$Encode$object(
 						_List_fromArray(
 							[
@@ -6811,12 +6839,12 @@ var $author$project$DashboardMain$patchField = F5(
 								field,
 								$elm$json$Json$Encode$string(value))
 							]))),
-				a5: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotPatchResult, $author$project$Generated$Types$dashboardPrRowDecoder),
-				fW: _List_Nil,
-				hB: 'PATCH',
-				jj: $elm$core$Maybe$Nothing,
-				jz: $elm$core$Maybe$Nothing,
-				bi: '/api/prs/' + ($elm$url$Url$percentEncode(workspace) + ('/' + ($elm$url$Url$percentEncode(repo) + ('/' + $elm$core$String$fromInt(prId)))))
+				a7: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotPatchResult, $author$project$Generated$Types$dashboardPrRowDecoder),
+				fZ: _List_Nil,
+				hE: 'PATCH',
+				jl: $elm$core$Maybe$Nothing,
+				jB: $elm$core$Maybe$Nothing,
+				bk: '/api/prs/' + ($elm$url$Url$percentEncode(workspace) + ('/' + ($elm$url$Url$percentEncode(repo) + ('/' + $elm$core$String$fromInt(prId)))))
 			});
 	});
 var $author$project$DashboardMain$GotScanStatus = function (a) {
@@ -6824,7 +6852,7 @@ var $author$project$DashboardMain$GotScanStatus = function (a) {
 };
 var $author$project$DashboardMain$ScanStatusResponse = F3(
 	function (running, lastResult, lastError) {
-		return {du: lastError, dv: lastResult, d$: running};
+		return {dx: lastError, dy: lastResult, d2: running};
 	});
 var $elm$json$Json$Decode$bool = _Json_decodeBool;
 var $elm$json$Json$Decode$map3 = _Json_map3;
@@ -6842,8 +6870,8 @@ var $author$project$DashboardMain$scanStatusDecoder = A4(
 		$elm$json$Json$Decode$nullable($elm$json$Json$Decode$string)));
 var $author$project$DashboardMain$pollScanStatus = $elm$http$Http$get(
 	{
-		a5: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotScanStatus, $author$project$DashboardMain$scanStatusDecoder),
-		bi: '/api/scan/status'
+		a7: A2($elm$http$Http$expectJson, $author$project$DashboardMain$GotScanStatus, $author$project$DashboardMain$scanStatusDecoder),
+		bk: '/api/scan/status'
 	});
 var $author$project$DashboardMain$replaceRow = F2(
 	function (updated, rows) {
@@ -6853,12 +6881,39 @@ var $author$project$DashboardMain$replaceRow = F2(
 				A2(
 					$elm$core$List$map,
 					function (r) {
-						return (_Utils_eq(r.G.aT, updated.G.aT) && _Utils_eq(r.G.aS, updated.G.aS)) ? updated : r;
+						return (_Utils_eq(r.G.aV, updated.G.aV) && _Utils_eq(r.G.aU, updated.G.aU)) ? updated : r;
 					},
 					list));
 		} else {
 			var other = rows;
 			return other;
+		}
+	});
+var $elm$core$List$filter = F2(
+	function (isGood, list) {
+		return A3(
+			$elm$core$List$foldr,
+			F2(
+				function (x, xs) {
+					return isGood(x) ? A2($elm$core$List$cons, x, xs) : xs;
+				}),
+			_List_Nil,
+			list);
+	});
+var $author$project$DashboardMain$rowsForPage = F3(
+	function (page, stateFilter, rows) {
+		var _v0 = _Utils_Tuple2(page, stateFilter);
+		if ((_v0.a === 1) && (_v0.b.$ === 1)) {
+			var _v1 = _v0.a;
+			var _v2 = _v0.b;
+			return A2(
+				$elm$core$List$filter,
+				function (r) {
+					return r.bW.dQ !== 'open';
+				},
+				rows);
+		} else {
+			return rows;
 		}
 	});
 var $author$project$DashboardMain$setTheme = _Platform_outgoingPort('setTheme', $elm$json$Json$Encode$string);
@@ -6875,8 +6930,8 @@ var $author$project$DashboardMain$expectScanStart = A2(
 			case 3:
 				var meta = response.a;
 				var body = response.b;
-				return (meta.ea === 409) ? $elm$core$Result$Err('a scan is already in progress') : $elm$core$Result$Err(
-					'failed to start scan (' + ($elm$core$String$fromInt(meta.ea) + ('): ' + body)));
+				return (meta.ed === 409) ? $elm$core$Result$Err('a scan is already in progress') : $elm$core$Result$Err(
+					'failed to start scan (' + ($elm$core$String$fromInt(meta.ed) + ('): ' + body)));
 			case 0:
 				var u = response.a;
 				return $elm$core$Result$Err('bad URL: ' + u);
@@ -6888,10 +6943,10 @@ var $author$project$DashboardMain$expectScanStart = A2(
 	});
 var $elm$http$Http$post = function (r) {
 	return $elm$http$Http$request(
-		{cq: r.cq, a5: r.a5, fW: _List_Nil, hB: 'POST', jj: $elm$core$Maybe$Nothing, jz: $elm$core$Maybe$Nothing, bi: r.bi});
+		{ct: r.ct, a7: r.a7, fZ: _List_Nil, hE: 'POST', jl: $elm$core$Maybe$Nothing, jB: $elm$core$Maybe$Nothing, bk: r.bk});
 };
 var $author$project$DashboardMain$startScan = $elm$http$Http$post(
-	{cq: $elm$http$Http$emptyBody, a5: $author$project$DashboardMain$expectScanStart, bi: '/api/scan'});
+	{ct: $elm$http$Http$emptyBody, a7: $author$project$DashboardMain$expectScanStart, bk: '/api/scan'});
 var $author$project$ThemeToggle$themeString = function (state) {
 	if (!state) {
 		return 'light';
@@ -6935,17 +6990,6 @@ var $elm$core$Set$remove = F2(
 		var dict = _v0;
 		return A2($elm$core$Dict$remove, key, dict);
 	});
-var $elm$core$List$filter = F2(
-	function (isGood, list) {
-		return A3(
-			$elm$core$List$foldr,
-			F2(
-				function (x, xs) {
-					return isGood(x) ? A2($elm$core$List$cons, x, xs) : xs;
-				}),
-			_List_Nil,
-			list);
-	});
 var $elm$core$String$toLower = _String_toLower;
 var $author$project$Table$visibleValues = function (f) {
 	return A2(
@@ -6953,10 +6997,10 @@ var $author$project$Table$visibleValues = function (f) {
 		function (v) {
 			return A2(
 				$elm$core$String$contains,
-				$elm$core$String$toLower(f.ba),
+				$elm$core$String$toLower(f.bc),
 				$elm$core$String$toLower(v));
 		},
-		f.bn);
+		f.bp);
 };
 var $author$project$Table$clearAllVisible = function (f) {
 	return _Utils_update(
@@ -7074,14 +7118,14 @@ var $author$project$Table$update = F2(
 			case 0:
 				var col = msg.a;
 				var ascending = _Utils_eq(
-					state.aW,
-					$elm$core$Maybe$Just(col)) ? (!state.aM) : true;
+					state.aY,
+					$elm$core$Maybe$Just(col)) ? (!state.aO) : true;
 				return _Utils_Tuple2(
 					_Utils_update(
 						state,
 						{
-							aM: ascending,
-							aW: $elm$core$Maybe$Just(col)
+							aO: ascending,
+							aY: $elm$core$Maybe$Just(col)
 						}),
 					$elm$core$Platform$Cmd$none);
 			case 1:
@@ -7091,7 +7135,7 @@ var $author$project$Table$update = F2(
 				var _v1 = state.X;
 				if (!_v1.$) {
 					var f = _v1.a;
-					return _Utils_eq(f.aN, col) ? _Utils_Tuple2(
+					return _Utils_eq(f.aP, col) ? _Utils_Tuple2(
 						_Utils_update(
 							state,
 							{X: $elm$core$Maybe$Nothing}),
@@ -7114,28 +7158,28 @@ var $author$project$Table$update = F2(
 					var col = msg.a;
 					var values = msg.b;
 					var el = msg.c.a;
-					var top = ((el.bq.bG - el.bj.bG) + el.bq.dj) + 4;
-					var left = el.bq.ew - el.bj.ew;
+					var top = ((el.bs.bI - el.bl.bI) + el.bs.dm) + 4;
+					var left = el.bs.ez - el.bl.ez;
 					var current = A2(
 						$elm$core$Maybe$withDefault,
 						$elm$core$Set$fromList(values),
-						A2($elm$core$Dict$get, col, state.as));
-					var clampedTop = (_Utils_cmp(top + 320, el.bj.dj) > 0) ? A2($elm$core$Basics$max, 8, ((el.bq.bG - el.bj.bG) - 320) - 4) : top;
+						A2($elm$core$Dict$get, col, state.au));
+					var clampedTop = (_Utils_cmp(top + 320, el.bl.dm) > 0) ? A2($elm$core$Basics$max, 8, ((el.bs.bI - el.bl.bI) - 320) - 4) : top;
 					var clampedLeft = A2(
 						$elm$core$Basics$max,
 						8,
-						A2($elm$core$Basics$min, left, el.bj.jJ - 288));
+						A2($elm$core$Basics$min, left, el.bl.jL - 288));
 					return _Utils_Tuple2(
 						_Utils_update(
 							state,
 							{
 								X: $elm$core$Maybe$Just(
 									{
-										bn: values,
-										aN: col,
-										b1: $elm$core$Maybe$Just(
-											{dw: clampedLeft, en: clampedTop}),
-										ba: '',
+										bp: values,
+										aP: col,
+										b4: $elm$core$Maybe$Just(
+											{dz: clampedLeft, eq: clampedTop}),
+										bc: '',
 										Q: current
 									})
 							}),
@@ -7151,7 +7195,7 @@ var $author$project$Table$update = F2(
 						function (f) {
 							return _Utils_update(
 								f,
-								{ba: s});
+								{bc: s});
 						},
 						state),
 					$elm$core$Platform$Cmd$none);
@@ -7177,11 +7221,11 @@ var $author$project$Table$update = F2(
 					var f = _v2.a;
 					var filters = _Utils_eq(
 						$elm$core$Set$size(f.Q),
-						$elm$core$List$length(f.bn)) ? A2($elm$core$Dict$remove, f.aN, state.as) : A3($elm$core$Dict$insert, f.aN, f.Q, state.as);
+						$elm$core$List$length(f.bp)) ? A2($elm$core$Dict$remove, f.aP, state.au) : A3($elm$core$Dict$insert, f.aP, f.Q, state.au);
 					return _Utils_Tuple2(
 						_Utils_update(
 							state,
-							{as: filters, X: $elm$core$Maybe$Nothing}),
+							{au: filters, X: $elm$core$Maybe$Nothing}),
 						$elm$core$Platform$Cmd$none);
 				} else {
 					return _Utils_Tuple2(state, $elm$core$Platform$Cmd$none);
@@ -7204,7 +7248,8 @@ var $author$project$DashboardMain$update = F2(
 						_Utils_update(
 							model,
 							{
-								aF: $author$project$DashboardMain$Loaded(rows)
+								aH: $author$project$DashboardMain$Loaded(
+									A3($author$project$DashboardMain$rowsForPage, model.ab, model.ar, rows))
 							}),
 						$elm$core$Platform$Cmd$none);
 				} else {
@@ -7213,27 +7258,27 @@ var $author$project$DashboardMain$update = F2(
 						_Utils_update(
 							model,
 							{
-								aF: $author$project$DashboardMain$LoadFailed(e)
+								aH: $author$project$DashboardMain$LoadFailed(e)
 							}),
 						$elm$core$Platform$Cmd$none);
 				}
 			case 1:
 				var tableMsg = msg.a;
-				var _v1 = A2($author$project$Table$update, tableMsg, model.bb);
+				var _v1 = A2($author$project$Table$update, tableMsg, model.bd);
 				var next = _v1.a;
 				var cmd = _v1.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bb: next}),
+						{bd: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$DashboardMain$TableMsg, cmd));
 			case 2:
 				var toggleMsg = msg.a;
-				var next = A2($author$project$ThemeToggle$toggle, toggleMsg, model.bd);
+				var next = A2($author$project$ThemeToggle$toggle, toggleMsg, model.bf);
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bd: next}),
+						{bf: next}),
 					$author$project$DashboardMain$setTheme(
 						$author$project$ThemeToggle$themeString(next)));
 			case 3:
@@ -7243,7 +7288,7 @@ var $author$project$DashboardMain$update = F2(
 				var value = msg.d;
 				return _Utils_Tuple2(
 					model,
-					A5($author$project$DashboardMain$patchField, model.aK, repo, prId, field, value));
+					A5($author$project$DashboardMain$patchField, model.aM, repo, prId, field, value));
 			case 4:
 				if (!msg.a.$) {
 					var row = msg.a.a;
@@ -7251,8 +7296,8 @@ var $author$project$DashboardMain$update = F2(
 						_Utils_update(
 							model,
 							{
-								a9: $elm$core$Maybe$Nothing,
-								aF: A2($author$project$DashboardMain$replaceRow, row, model.aF)
+								bb: $elm$core$Maybe$Nothing,
+								aH: A2($author$project$DashboardMain$replaceRow, row, model.aH)
 							}),
 						$elm$core$Platform$Cmd$none);
 				} else {
@@ -7261,7 +7306,7 @@ var $author$project$DashboardMain$update = F2(
 						_Utils_update(
 							model,
 							{
-								a9: $elm$core$Maybe$Just(
+								bb: $elm$core$Maybe$Just(
 									$author$project$DashboardMain$httpErrorToString(e))
 							}),
 						$elm$core$Platform$Cmd$none);
@@ -7294,17 +7339,17 @@ var $author$project$DashboardMain$update = F2(
 			case 8:
 				if (!msg.a.$) {
 					var status = msg.a.a;
-					if (status.d$) {
+					if (status.d2) {
 						return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 					} else {
-						var _v2 = status.dv;
+						var _v2 = status.dy;
 						if ((!_v2.$) && (_v2.a === 'error')) {
 							return _Utils_Tuple2(
 								_Utils_update(
 									model,
 									{
 										J: $author$project$DashboardMain$ScanErrored(
-											A2($elm$core$Maybe$withDefault, 'unknown error', status.du))
+											A2($elm$core$Maybe$withDefault, 'unknown error', status.dx))
 									}),
 								$elm$core$Platform$Cmd$none);
 						} else {
@@ -7312,7 +7357,7 @@ var $author$project$DashboardMain$update = F2(
 								_Utils_update(
 									model,
 									{J: $author$project$DashboardMain$ScanIdle}),
-								$author$project$DashboardMain$fetchRows);
+								A2($author$project$DashboardMain$fetchRowsFor, model.ab, model.ar));
 						}
 					}
 				} else {
@@ -7335,7 +7380,7 @@ var $author$project$DashboardMain$update = F2(
 						_Utils_update(
 							model,
 							{
-								bC: !_Utils_eq(v, model.cd)
+								bE: !_Utils_eq(v, model.cg)
 							}),
 						$elm$core$Platform$Cmd$none);
 				} else {
@@ -7346,25 +7391,10 @@ var $author$project$DashboardMain$update = F2(
 var $author$project$DashboardMain$ThemeToggleMsg = function (a) {
 	return {$: 2, a: a};
 };
-var $elm$html$Html$a = _VirtualDom_node('a');
 var $elm$html$Html$div = _VirtualDom_node('div');
 var $elm$html$Html$h1 = _VirtualDom_node('h1');
-var $elm$html$Html$Attributes$stringProperty = F2(
-	function (key, string) {
-		return A2(
-			_VirtualDom_property,
-			key,
-			$elm$json$Json$Encode$string(string));
-	});
-var $elm$html$Html$Attributes$href = function (url) {
-	return A2(
-		$elm$html$Html$Attributes$stringProperty,
-		'href',
-		_VirtualDom_noJavaScriptUri(url));
-};
 var $elm$virtual_dom$VirtualDom$map = _VirtualDom_map;
 var $elm$html$Html$map = $elm$virtual_dom$VirtualDom$map;
-var $elm$html$Html$p = _VirtualDom_node('p');
 var $elm$virtual_dom$VirtualDom$text = _VirtualDom_text;
 var $elm$html$Html$text = $elm$virtual_dom$VirtualDom$text;
 var $author$project$ThemeToggle$Clicked = 0;
@@ -7377,6 +7407,13 @@ var $elm$virtual_dom$VirtualDom$attribute = F2(
 	});
 var $elm$html$Html$Attributes$attribute = $elm$virtual_dom$VirtualDom$attribute;
 var $elm$html$Html$button = _VirtualDom_node('button');
+var $elm$html$Html$Attributes$stringProperty = F2(
+	function (key, string) {
+		return A2(
+			_VirtualDom_property,
+			key,
+			$elm$json$Json$Encode$string(string));
+	});
 var $elm$html$Html$Attributes$class = $elm$html$Html$Attributes$stringProperty('className');
 var $elm$html$Html$Attributes$id = $elm$html$Html$Attributes$stringProperty('id');
 var $author$project$ThemeToggle$label = function (state) {
@@ -7424,8 +7461,118 @@ var $author$project$ThemeToggle$view = function (state) {
 				$author$project$ThemeToggle$label(state))
 			]));
 };
+var $elm$html$Html$a = _VirtualDom_node('a');
+var $elm$html$Html$Attributes$href = function (url) {
+	return A2(
+		$elm$html$Html$Attributes$stringProperty,
+		'href',
+		_VirtualDom_noJavaScriptUri(url));
+};
+var $elm$html$Html$p = _VirtualDom_node('p');
+var $elm$html$Html$strong = _VirtualDom_node('strong');
+var $author$project$DashboardMain$viewHistoryFilter = function (model) {
+	var tab = F3(
+		function (label, href, filter) {
+			return _Utils_eq(model.ar, filter) ? A2(
+				$elm$html$Html$strong,
+				_List_Nil,
+				_List_fromArray(
+					[
+						$elm$html$Html$text(label)
+					])) : A2(
+				$elm$html$Html$a,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$href(href)
+					]),
+				_List_fromArray(
+					[
+						$elm$html$Html$text(label)
+					]));
+		});
+	return A2(
+		$elm$html$Html$p,
+		_List_Nil,
+		_List_fromArray(
+			[
+				$elm$html$Html$text('Filter: '),
+				A3(tab, 'all', '/history', $elm$core$Maybe$Nothing),
+				$elm$html$Html$text(' '),
+				A3(
+				tab,
+				'merged',
+				'/history?state=merged',
+				$elm$core$Maybe$Just('merged')),
+				$elm$html$Html$text(' '),
+				A3(
+				tab,
+				'closed',
+				'/history?state=closed',
+				$elm$core$Maybe$Just('closed'))
+			]));
+};
+var $author$project$DashboardMain$viewNav = function (model) {
+	var _v0 = model.ab;
+	if (!_v0) {
+		return A2(
+			$elm$html$Html$p,
+			_List_Nil,
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$a,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$href('/history')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('View merged/closed history \u2192')
+						])),
+					$elm$html$Html$text(' | '),
+					A2(
+					$elm$html$Html$a,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$href('/trends')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('View monthly trends \u2192')
+						]))
+				]));
+	} else {
+		return A2(
+			$elm$html$Html$p,
+			_List_Nil,
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$a,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$href('/')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('\u2190 Back to board')
+						])),
+					$elm$html$Html$text(' | '),
+					A2(
+					$elm$html$Html$a,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$href('/trends')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('View monthly trends \u2192')
+						]))
+				]));
+	}
+};
 var $author$project$DashboardMain$viewPatchError = function (model) {
-	var _v0 = model.a9;
+	var _v0 = model.bb;
 	if (_v0.$ === 1) {
 		return $elm$html$Html$text('');
 	} else {
@@ -7489,19 +7636,19 @@ var $author$project$DashboardMain$viewRefreshControls = function (model) {
 var $author$project$Table$editableColumn = function (opts) {
 	return {
 		_: opts._,
-		aQ: false,
-		b2: $elm$core$Maybe$Just(opts.b2),
-		ac: opts.ac,
-		ad: opts.ad
+		aS: false,
+		b5: $elm$core$Maybe$Just(opts.b5),
+		ad: opts.ad,
+		ae: opts.ae
 	};
 };
 var $author$project$Table$linkColumn = function (opts) {
 	return {
 		_: opts._,
-		aQ: false,
-		b2: $elm$core$Maybe$Just(
+		aS: false,
+		b5: $elm$core$Maybe$Just(
 			function (row) {
-				var _v0 = opts.gj(row);
+				var _v0 = opts.gm(row);
 				if (!_v0.$) {
 					var url = _v0.a;
 					return A2(
@@ -7514,22 +7661,22 @@ var $author$project$Table$linkColumn = function (opts) {
 						_List_fromArray(
 							[
 								$elm$html$Html$text(
-								opts.ad(row))
+								opts.ae(row))
 							]));
 				} else {
 					return $elm$html$Html$text(
-						opts.ad(row));
+						opts.ae(row));
 				}
 			}),
-		ac: opts.ac,
-		ad: opts.ad
+		ad: opts.ad,
+		ae: opts.ae
 	};
 };
 var $author$project$Table$numericColumn = function (opts) {
-	return {_: opts._, aQ: true, b2: $elm$core$Maybe$Nothing, ac: opts.ac, ad: opts.ad};
+	return {_: opts._, aS: true, b5: $elm$core$Maybe$Nothing, ad: opts.ad, ae: opts.ae};
 };
 var $author$project$Table$textColumn = function (opts) {
-	return {_: opts._, aQ: false, b2: $elm$core$Maybe$Nothing, ac: opts.ac, ad: opts.ad};
+	return {_: opts._, aS: false, b5: $elm$core$Maybe$Nothing, ad: opts.ad, ae: opts.ae};
 };
 var $author$project$DashboardMain$EditField = F4(
 	function (a, b, c, d) {
@@ -7559,9 +7706,9 @@ var $author$project$DashboardMain$viewColorCell = function (row) {
 			[
 				$elm$html$Html$Attributes$type_('color'),
 				$elm$html$Html$Attributes$value(
-				A2($elm$core$Maybe$withDefault, '#ffffff', row.aR.eb)),
+				A2($elm$core$Maybe$withDefault, '#ffffff', row.aT.ee)),
 				$author$project$DashboardMain$onChangeString(
-				A3($author$project$DashboardMain$EditField, row.G.aT, row.G.aS, 'status_color'))
+				A3($author$project$DashboardMain$EditField, row.G.aV, row.G.aU, 'status_color'))
 			]),
 		_List_Nil);
 };
@@ -7572,9 +7719,9 @@ var $author$project$DashboardMain$viewRemarksCell = function (row) {
 			[
 				$elm$html$Html$Attributes$type_('text'),
 				$elm$html$Html$Attributes$value(
-				A2($elm$core$Maybe$withDefault, '', row.aR.dT)),
+				A2($elm$core$Maybe$withDefault, '', row.aT.dW)),
 				$author$project$DashboardMain$onChangeString(
-				A3($author$project$DashboardMain$EditField, row.G.aT, row.G.aS, 'remarks'))
+				A3($author$project$DashboardMain$EditField, row.G.aV, row.G.aU, 'remarks'))
 			]),
 		_List_Nil);
 };
@@ -7585,113 +7732,121 @@ var $author$project$DashboardMain$viewStatusCell = function (row) {
 			[
 				$elm$html$Html$Attributes$type_('text'),
 				$elm$html$Html$Attributes$value(
-				A2($elm$core$Maybe$withDefault, '', row.aR.ec)),
+				A2($elm$core$Maybe$withDefault, '', row.aT.ef)),
 				$author$project$DashboardMain$onChangeString(
-				A3($author$project$DashboardMain$EditField, row.G.aT, row.G.aS, 'status_text'))
+				A3($author$project$DashboardMain$EditField, row.G.aV, row.G.aU, 'status_text'))
 			]),
 		_List_Nil);
 };
-var $author$project$DashboardMain$tableConfig = {
-	eU: _List_fromArray(
-		[
-			$author$project$Table$textColumn(
-			{
-				_: 'Repo',
-				ac: true,
-				ad: function (r) {
-					return r.G.aT;
-				}
-			}),
-			$author$project$Table$linkColumn(
-			{
-				gj: function (r) {
-					return $elm$core$Maybe$Just(r.G.iM);
-				},
-				_: 'PR',
-				ac: false,
-				ad: function (r) {
-					return $elm$core$String$fromInt(r.G.aS);
-				}
-			}),
-			$author$project$Table$textColumn(
-			{
-				_: 'Title',
-				ac: false,
-				ad: function (r) {
-					return r.G.jl;
-				}
-			}),
-			$author$project$Table$textColumn(
-			{
-				_: 'User',
-				ac: false,
-				ad: function (r) {
-					return r.G.jF;
-				}
-			}),
-			$author$project$Table$textColumn(
-			{
-				_: 'State',
-				ac: false,
-				ad: function (r) {
-					return r.dx.iK;
-				}
-			}),
-			$author$project$Table$textColumn(
-			{
-				_: 'Updated',
-				ac: false,
-				ad: function (r) {
-					return r.dx.jD;
-				}
-			}),
-			$author$project$Table$numericColumn(
-			{
-				_: '+Lines',
-				ac: false,
-				ad: function (r) {
-					return $elm$core$String$fromInt(r.J.gw);
-				}
-			}),
-			$author$project$Table$numericColumn(
-			{
-				_: '-Lines',
-				ac: false,
-				ad: function (r) {
-					return $elm$core$String$fromInt(r.J.gx);
-				}
-			}),
-			$author$project$Table$editableColumn(
-			{
-				_: 'Status',
-				b2: $author$project$DashboardMain$viewStatusCell,
-				ac: false,
-				ad: function (r) {
-					return A2($elm$core$Maybe$withDefault, '', r.aR.ec);
-				}
-			}),
-			$author$project$Table$editableColumn(
-			{
-				_: 'Color',
-				b2: $author$project$DashboardMain$viewColorCell,
-				ac: false,
-				ad: function (r) {
-					return A2($elm$core$Maybe$withDefault, '#ffffff', r.aR.eb);
-				}
-			}),
-			$author$project$Table$editableColumn(
-			{
-				_: 'Remarks',
-				b2: $author$project$DashboardMain$viewRemarksCell,
-				ac: false,
-				ad: function (r) {
-					return A2($elm$core$Maybe$withDefault, '', r.aR.dT);
-				}
-			})
-		]),
-	fU: $elm$core$Maybe$Nothing,
-	gk: 'dashboard-board-table',
-	i1: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+var $author$project$DashboardMain$tableConfig = function (page) {
+	return {
+		eX: _List_fromArray(
+			[
+				$author$project$Table$textColumn(
+				{
+					_: 'Repo',
+					ad: true,
+					ae: function (r) {
+						return r.G.aV;
+					}
+				}),
+				$author$project$Table$linkColumn(
+				{
+					gm: function (r) {
+						return $elm$core$Maybe$Just(r.G.iO);
+					},
+					_: 'PR',
+					ad: false,
+					ae: function (r) {
+						return $elm$core$String$fromInt(r.G.aU);
+					}
+				}),
+				$author$project$Table$textColumn(
+				{
+					_: 'Title',
+					ad: false,
+					ae: function (r) {
+						return r.G.jn;
+					}
+				}),
+				$author$project$Table$textColumn(
+				{
+					_: 'User',
+					ad: false,
+					ae: function (r) {
+						return r.G.jH;
+					}
+				}),
+				$author$project$Table$textColumn(
+				{
+					_: 'State',
+					ad: false,
+					ae: function (r) {
+						return r.bW.dQ;
+					}
+				}),
+				$author$project$Table$textColumn(
+				{
+					_: 'Updated',
+					ad: false,
+					ae: function (r) {
+						return r.bW.jF;
+					}
+				}),
+				$author$project$Table$numericColumn(
+				{
+					_: '+Lines',
+					ad: false,
+					ae: function (r) {
+						return $elm$core$String$fromInt(r.J.gz);
+					}
+				}),
+				$author$project$Table$numericColumn(
+				{
+					_: '-Lines',
+					ad: false,
+					ae: function (r) {
+						return $elm$core$String$fromInt(r.J.gA);
+					}
+				}),
+				$author$project$Table$editableColumn(
+				{
+					_: 'Status',
+					b5: $author$project$DashboardMain$viewStatusCell,
+					ad: false,
+					ae: function (r) {
+						return A2($elm$core$Maybe$withDefault, '', r.aT.ef);
+					}
+				}),
+				$author$project$Table$editableColumn(
+				{
+					_: 'Color',
+					b5: $author$project$DashboardMain$viewColorCell,
+					ad: false,
+					ae: function (r) {
+						return A2($elm$core$Maybe$withDefault, '#ffffff', r.aT.ee);
+					}
+				}),
+				$author$project$Table$editableColumn(
+				{
+					_: 'Remarks',
+					b5: $author$project$DashboardMain$viewRemarksCell,
+					ad: false,
+					ae: function (r) {
+						return A2($elm$core$Maybe$withDefault, '', r.aT.dW);
+					}
+				})
+			]),
+		fX: $elm$core$Maybe$Nothing,
+		gn: function () {
+			if (!page) {
+				return 'dashboard-board-table';
+			} else {
+				return 'dashboard-history-table';
+			}
+		}(),
+		i3: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+	};
 };
 var $elm$core$List$any = F2(
 	function (isOkay, list) {
@@ -7732,18 +7887,18 @@ var $author$project$Table$passesFilters = F3(
 			function (_v0) {
 				var i = _v0.a;
 				var col = _v0.b;
-				var _v1 = A2($elm$core$Dict$get, i, state.as);
+				var _v1 = A2($elm$core$Dict$get, i, state.au);
 				if (_v1.$ === 1) {
 					return true;
 				} else {
 					var allowed = _v1.a;
 					return A2(
 						$elm$core$Set$member,
-						col.ad(row),
+						col.ae(row),
 						allowed);
 				}
 			},
-			A2($elm$core$List$indexedMap, $elm$core$Tuple$pair, config.eU));
+			A2($elm$core$List$indexedMap, $elm$core$Tuple$pair, config.eX));
 	});
 var $elm$core$Maybe$andThen = F2(
 	function (callback, maybeValue) {
@@ -7845,23 +8000,23 @@ var $author$project$Table$sortRows = F3(
 		var _v0 = A2(
 			$elm$core$Maybe$andThen,
 			function (c) {
-				return A2($author$project$Table$nth, c, config.eU);
+				return A2($author$project$Table$nth, c, config.eX);
 			},
-			state.aW);
+			state.aY);
 		if (_v0.$ === 1) {
 			return rows;
 		} else {
 			var col = _v0.a;
 			var cmp = F2(
 				function (ra, rb) {
-					var order = col.aQ ? A2(
+					var order = col.aS ? A2(
 						$author$project$Table$compareNumeric,
-						col.ad(ra),
-						col.ad(rb)) : A2(
+						col.ae(ra),
+						col.ae(rb)) : A2(
 						$author$project$Table$compareText,
-						col.ad(ra),
-						col.ad(rb));
-					return state.aM ? order : $author$project$Table$flipOrder(order);
+						col.ae(ra),
+						col.ae(rb));
+					return state.aO ? order : $author$project$Table$flipOrder(order);
 				});
 			return A2($elm$core$List$sortWith, cmp, rows);
 		}
@@ -7889,7 +8044,7 @@ var $author$project$Table$filterButtonId = F2(
 		return tableId + ('-filter-btn-' + $elm$core$String$fromInt(col));
 	});
 var $author$project$Table$stickyAttrs = function (col) {
-	return col.ac ? _List_fromArray(
+	return col.ad ? _List_fromArray(
 		[
 			$elm$html$Html$Attributes$class('sticky-col')
 		]) : _List_Nil;
@@ -7909,7 +8064,7 @@ var $author$project$Table$stopPropagationClick = function (msg) {
 		$elm$html$Html$Events$custom,
 		'click',
 		$elm$json$Json$Decode$succeed(
-			{hA: msg, iP: false, ja: true}));
+			{hD: msg, iR: false, jc: true}));
 };
 var $elm$html$Html$th = _VirtualDom_node('th');
 var $elm$html$Html$tr = _VirtualDom_node('tr');
@@ -7939,7 +8094,7 @@ var $author$project$Table$uniqueColumnValues = F2(
 			$elm$core$List$sortWith,
 			$author$project$Table$compareText,
 			$author$project$Table$uniqueOrdered(
-				A2($elm$core$List$map, col.ad, rows)));
+				A2($elm$core$List$map, col.ae, rows)));
 	});
 var $author$project$Table$viewFilterRow = F3(
 	function (config, state, allRows) {
@@ -7959,11 +8114,11 @@ var $author$project$Table$viewFilterRow = F3(
 							A2(
 								$elm$core$Maybe$map,
 								function ($) {
-									return $.aN;
+									return $.aP;
 								},
 								state.X));
-						var domId = A2($author$project$Table$filterButtonId, config.gk, i);
-						var active = A2($elm$core$Dict$member, i, state.as);
+						var domId = A2($author$project$Table$filterButtonId, config.gn, i);
+						var active = A2($elm$core$Dict$member, i, state.au);
 						var btnClass = active ? 'filter-btn filter-active' : 'filter-btn';
 						return A2(
 							$elm$html$Html$th,
@@ -7990,7 +8145,7 @@ var $author$project$Table$viewFilterRow = F3(
 										]))
 								]));
 					}),
-				config.eU));
+				config.eX));
 	});
 var $elm$html$Html$td = _VirtualDom_node('td');
 var $author$project$Table$viewGrandTotalRow = F2(
@@ -8013,7 +8168,7 @@ var $author$project$Table$viewGrandTotalRow = F2(
 									$elm$html$Html$text(text)
 								]));
 					}),
-				config.eU,
+				config.eX,
 				cells));
 	});
 var $author$project$Table$SortBy = function (a) {
@@ -8030,8 +8185,8 @@ var $author$project$Table$viewHeaderRow = F2(
 				F2(
 					function (i, col) {
 						var arrow = _Utils_eq(
-							state.aW,
-							$elm$core$Maybe$Just(i)) ? (state.aM ? ' \u25B2' : ' \u25BC') : '';
+							state.aY,
+							$elm$core$Maybe$Just(i)) ? (state.aO ? ' \u25B2' : ' \u25BC') : '';
 						return A2(
 							$elm$html$Html$th,
 							$author$project$Table$stickyAttrs(col),
@@ -8061,7 +8216,7 @@ var $author$project$Table$viewHeaderRow = F2(
 										]))
 								]));
 					}),
-				config.eU));
+				config.eX));
 	});
 var $author$project$Table$ApplyFilter = {$: 7};
 var $author$project$Table$CancelFilter = {$: 8};
@@ -8129,7 +8284,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 		return $elm$html$Html$text('');
 	} else {
 		var f = _v0.a;
-		var _v1 = f.b1;
+		var _v1 = f.b4;
 		if (_v1.$ === 1) {
 			return $elm$html$Html$text('');
 		} else {
@@ -8142,11 +8297,11 @@ var $author$project$Table$viewOpenPanel = function (state) {
 						A2(
 						$elm$html$Html$Attributes$style,
 						'left',
-						$elm$core$String$fromFloat(rect.dw) + 'px'),
+						$elm$core$String$fromFloat(rect.dz) + 'px'),
 						A2(
 						$elm$html$Html$Attributes$style,
 						'top',
-						$elm$core$String$fromFloat(rect.en) + 'px')
+						$elm$core$String$fromFloat(rect.eq) + 'px')
 					]),
 				_List_fromArray(
 					[
@@ -8156,7 +8311,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 							[
 								$elm$html$Html$Attributes$type_('text'),
 								$elm$html$Html$Attributes$placeholder('Search values...'),
-								$elm$html$Html$Attributes$value(f.ba),
+								$elm$html$Html$Attributes$value(f.bc),
 								$elm$html$Html$Events$onInput($author$project$Table$SetSearch)
 							]),
 						_List_Nil),
@@ -8236,7 +8391,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 };
 var $author$project$Table$rowClassAttrs = F2(
 	function (config, row) {
-		var _v0 = config.i1(row);
+		var _v0 = config.i3(row);
 		if (!_v0.$) {
 			var c = _v0.a;
 			return _List_fromArray(
@@ -8261,24 +8416,24 @@ var $author$project$Table$viewRow = F2(
 						_List_fromArray(
 							[
 								function () {
-								var _v0 = col.b2;
+								var _v0 = col.b5;
 								if (!_v0.$) {
 									var render = _v0.a;
 									return render(row);
 								} else {
 									return $elm$html$Html$text(
-										col.ad(row));
+										col.ae(row));
 								}
 							}()
 							]));
 				},
-				config.eU));
+				config.eX));
 	});
 var $author$project$Table$view = F4(
 	function (toMsg, config, state, allRows) {
 		var visible = A3($author$project$Table$filteredAndSorted, config, state, allRows);
 		var grandTotalRow = function () {
-			var _v0 = config.fU;
+			var _v0 = config.fX;
 			if (_v0.$ === 1) {
 				return _List_Nil;
 			} else {
@@ -8336,7 +8491,7 @@ var $author$project$Table$view = F4(
 				]));
 	});
 var $author$project$DashboardMain$viewRows = function (model) {
-	var _v0 = model.aF;
+	var _v0 = model.aH;
 	switch (_v0.$) {
 		case 0:
 			return A2(
@@ -8358,11 +8513,16 @@ var $author$project$DashboardMain$viewRows = function (model) {
 					]));
 		default:
 			var rows = _v0.a;
-			return A4($author$project$Table$view, $author$project$DashboardMain$TableMsg, $author$project$DashboardMain$tableConfig, model.bb, rows);
+			return A4(
+				$author$project$Table$view,
+				$author$project$DashboardMain$TableMsg,
+				$author$project$DashboardMain$tableConfig(model.ab),
+				model.bd,
+				rows);
 	}
 };
 var $author$project$DashboardMain$viewVersionBanner = function (model) {
-	return model.bC ? A2(
+	return model.bE ? A2(
 		$elm$html$Html$p,
 		_List_fromArray(
 			[
@@ -8385,57 +8545,57 @@ var $author$project$DashboardMain$viewVersionBanner = function (model) {
 			])) : $elm$html$Html$text('');
 };
 var $author$project$DashboardMain$view = function (model) {
+	var title = function () {
+		var _v1 = model.ab;
+		if (!_v1) {
+			return 'Dashboard';
+		} else {
+			return 'PR History';
+		}
+	}();
 	return A2(
 		$elm$html$Html$div,
 		_List_Nil,
-		_List_fromArray(
-			[
-				A2(
-				$elm$html$Html$map,
-				$author$project$DashboardMain$ThemeToggleMsg,
-				$author$project$ThemeToggle$view(model.bd)),
-				A2(
-				$elm$html$Html$h1,
-				_List_Nil,
+		_Utils_ap(
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$map,
+					$author$project$DashboardMain$ThemeToggleMsg,
+					$author$project$ThemeToggle$view(model.bf)),
+					A2(
+					$elm$html$Html$h1,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(title + (' -- ' + model.aM))
+						])),
+					$author$project$DashboardMain$viewVersionBanner(model),
+					$author$project$DashboardMain$viewNav(model)
+				]),
+			_Utils_ap(
+				function () {
+					var _v0 = model.ab;
+					if (!_v0) {
+						return _List_fromArray(
+							[
+								$author$project$DashboardMain$viewRefreshControls(model)
+							]);
+					} else {
+						return _List_fromArray(
+							[
+								$author$project$DashboardMain$viewHistoryFilter(model)
+							]);
+					}
+				}(),
 				_List_fromArray(
 					[
-						$elm$html$Html$text('Dashboard -- ' + model.aK)
-					])),
-				$author$project$DashboardMain$viewVersionBanner(model),
-				A2(
-				$elm$html$Html$p,
-				_List_Nil,
-				_List_fromArray(
-					[
-						A2(
-						$elm$html$Html$a,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$href('/history')
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('View merged/closed history \u2192')
-							])),
-						$elm$html$Html$text(' | '),
-						A2(
-						$elm$html$Html$a,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$href('/trends')
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('View monthly trends \u2192')
-							]))
-					])),
-				$author$project$DashboardMain$viewRefreshControls(model),
-				$author$project$DashboardMain$viewPatchError(model),
-				$author$project$DashboardMain$viewRows(model)
-			]));
+						$author$project$DashboardMain$viewPatchError(model),
+						$author$project$DashboardMain$viewRows(model)
+					]))));
 };
 var $author$project$DashboardMain$main = $elm$browser$Browser$element(
-	{go: $author$project$DashboardMain$init, jb: $author$project$DashboardMain$subscriptions, jC: $author$project$DashboardMain$update, jG: $author$project$DashboardMain$view});
+	{gr: $author$project$DashboardMain$init, jd: $author$project$DashboardMain$subscriptions, jE: $author$project$DashboardMain$update, jI: $author$project$DashboardMain$view});
 _Platform_export({'DashboardMain':{'init':$author$project$DashboardMain$main(
 	A2(
 		$elm$json$Json$Decode$andThen,
@@ -8446,8 +8606,26 @@ _Platform_export({'DashboardMain':{'init':$author$project$DashboardMain$main(
 					return A2(
 						$elm$json$Json$Decode$andThen,
 						function (theme) {
-							return $elm$json$Json$Decode$succeed(
-								{cg: theme, ch: version, aK: workspace});
+							return A2(
+								$elm$json$Json$Decode$andThen,
+								function (stateFilter) {
+									return A2(
+										$elm$json$Json$Decode$andThen,
+										function (page) {
+											return $elm$json$Json$Decode$succeed(
+												{ab: page, ar: stateFilter, cj: theme, ck: version, aM: workspace});
+										},
+										A2($elm$json$Json$Decode$field, 'page', $elm$json$Json$Decode$string));
+								},
+								A2(
+									$elm$json$Json$Decode$field,
+									'stateFilter',
+									$elm$json$Json$Decode$oneOf(
+										_List_fromArray(
+											[
+												$elm$json$Json$Decode$null($elm$core$Maybe$Nothing),
+												A2($elm$json$Json$Decode$map, $elm$core$Maybe$Just, $elm$json$Json$Decode$string)
+											]))));
 						},
 						A2($elm$json$Json$Decode$field, 'theme', $elm$json$Json$Decode$string));
 				},

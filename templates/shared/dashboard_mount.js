@@ -6,17 +6,23 @@
   if (!node) {
     return;
   }
-  // Just two static strings (the workspace name, this build's own
-  // version) -- plain `data-*` attributes on the mount node itself
-  // rather than a `#page-data` JSON tag (`elm_mount.js`'s own pattern),
-  // since there's no `rows`/`weights`-shaped payload to decode here at
-  // all: `DashboardMain.elm` fetches its own rows from `GET /api/prs`
-  // (see its module doc comment).
+  // Plain `data-*` attributes on the mount node itself rather than a
+  // `#page-data` JSON tag (`elm_mount.js`'s own pattern), since there's
+  // no `rows`/`weights`-shaped payload to decode here at all:
+  // `DashboardMain.elm` fetches its own rows from `GET /api/prs` (see
+  // its module doc comment). `page`/`stateFilter` are Slice 6b's
+  // addition: `server.rs`'s `render_dashboard_shell` renders the same
+  // mount for both `GET /` (`page="board"`, no filter) and `GET /history`
+  // (`page="history"`, `stateFilter` set when `?state=merged`/`closed`
+  // was on the request) -- `DashboardMain.elm` branches its fetch
+  // endpoint/view on these instead of having a second compiled program.
   var theme = document.documentElement.getAttribute('data-theme') || 'light';
   var flags = {
     workspace: node.getAttribute('data-workspace') || '',
     version: node.getAttribute('data-version') || '',
-    theme: theme
+    theme: theme,
+    page: node.getAttribute('data-page') || 'board',
+    stateFilter: node.getAttribute('data-state-filter') || null
   };
 
   var app = window.Elm.DashboardMain.init({ node: node, flags: flags });

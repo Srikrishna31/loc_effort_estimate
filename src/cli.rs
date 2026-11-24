@@ -333,16 +333,18 @@ pub struct VerbosityArgs {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Serve the dashboard store over HTTP: `GET /` is the open/WIP
-    /// board (HTML table, editable); `GET /history` is the same table
-    /// scoped to merged/closed PRs instead, `?state=merged|closed`-
-    /// narrowable, so historical rows don't clutter the live-edit board
+    /// board; `GET /history` is the same editable table scoped to
+    /// merged/closed PRs instead, `?state=merged|closed`-narrowable, so
+    /// historical rows don't clutter the live-edit board
     /// (DASHBOARD_DESIGN.md §10 phase 7) -- each page links to the
-    /// other. `GET /api/prs` (JSON, paginated via `?limit=&offset=` with
-    /// an `X-Total-Count` response header -- Grafana's JSON API/Infinity
-    /// datasource feed, §9) still returns any/all states via
-    /// `?state=open|merged|closed`, unlike the two HTML pages. `PATCH
+    /// other. Both are a bare `DashboardMain.elm` mount (Phase 6 Slices
+    /// 6a/6b) rather than server-rendered HTML -- the client fetches its
+    /// own rows from `GET /api/prs` (JSON, paginated via `?limit=&offset=`
+    /// with an `X-Total-Count` response header -- also Grafana's JSON
+    /// API/Infinity datasource feed, §9), which returns any/all states
+    /// via `?state=open|merged|closed`. `PATCH
     /// /api/prs/{workspace}/{repo}/{pr_id}` edits one PR's status/
-    /// remarks override from either HTML page; `POST /api/scan`
+    /// remarks override from either page; `POST /api/scan`
     /// re-runs the scan pipeline in the background (`GET
     /// /api/scan/status` polls it, board-only -- a scan refreshes every
     /// state at once) -- requires `BB_API_TOKEN` in the environment,

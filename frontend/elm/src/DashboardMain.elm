@@ -1,27 +1,40 @@
-port module DashboardMain exposing (Flags, Model, Msg, Rows, ScanState, main)
+port module DashboardMain exposing (Flags, Model, Msg, Page, Rows, ScanState, main)
 
-{-| Phase 6's Elm frontend for the dashboard board page (Slice 6a,
-`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): `GET /` now drops an empty mount
-plus `workspace`/`version`/`theme` flags (`dashboard_mount.js`) instead of
-`dashboard::server::render_html`'s former server-rendered
-`table.data-table` + `EDIT_SCRIPT`/`REFRESH_SCRIPT`. This is a **separate**
-compiled Elm program from the CLI report's `Main.elm` (its own
-`frontend/elm/src/DashboardMain.elm` -> `templates/shared/dashboard_app.js`
-bundle, `build.rs`) -- the two apps share no `Model`/`Msg` (a dashboard
-board row is a live, editable, server-fetched `GT.DashboardPrRow`; a CLI
-report row is a static, already-computed `Model.Row`), but do share
-`Table.elm`/`ThemeToggle.elm`, the only two modules with nothing
+{-| Phase 6's Elm frontend for the dashboard's board (`GET /`, Slice 6a)
+and history (`GET /history`, Slice 6b) pages: both routes now drop the
+same empty mount plus `workspace`/`version`/`theme`/`page`/`stateFilter`
+flags (`dashboard_mount.js`) instead of `dashboard::server`'s former
+server-rendered `table.data-table` + `EDIT_SCRIPT`/`REFRESH_SCRIPT`
+(board) or `render_history_html` (history). `page` (`"board"`/`"history"`,
+see `Page`) and `stateFilter` (`?state=merged`/`?state=closed` off the
+original request, `/history` only) are the one flag-level difference --
+everything else (fetch-from-`/api/prs`, editable cells, `Table.elm`) is
+shared, which is why this is one compiled program with a page-mode
+branch rather than two: the two pages' rows are the same
+`GT.DashboardPrRow` shape, just scoped to a different `pr_state`, so
+there's nothing about the actual rendering that needs a second `Model`/
+`Msg`. This is still a **separate** compiled Elm program from the CLI
+report's `Main.elm` (its own `frontend/elm/src/DashboardMain.elm` ->
+`templates/shared/dashboard_app.js` bundle, `build.rs`) -- the two apps
+share no `Model`/`Msg` (a dashboard row is live, editable, server-fetched;
+a CLI report row is a static, already-computed `Model.Row`), but do
+share `Table.elm`/`ThemeToggle.elm`, the only two modules with nothing
 report-specific in them.
 
 Unlike `Main.elm` (which gets its one `Row` array inlined into
 `#page-data` since the CLI has no server to ask), this app fetches its
 own rows from the JSON API that already exists (`GET /api/prs`) rather
 than having the server inline them -- Phase 6's whole point is "JSON API
-+ Elm frontend" rather than "server-rendered HTML", so the board's own
++ Elm frontend" rather than "server-rendered HTML", so either page's own
 initial load is just its first API call, exactly like any refresh
-after it. Only `workspace` (page title) and `version` (this page's own
-"stale build" baseline, see `checkVersionInterval`) are passed as flags,
-both static per-process values not worth a round trip.
+after it. The board always asks for `?state=open`; history asks for
+whatever `?state=` the page itself was loaded with (`stateFilter`), or,
+unfiltered, asks for everything and filters out `open` rows client-side
+(see `rowsForPage`) -- there's no single `?state=` value meaning "not
+open" to ask the API for instead. `workspace` (page title), `version`
+(this page's own "stale build" baseline, see `checkVersionInterval`),
+`page`, and `stateFilter` are passed as flags, all static per-process
+(or per-request, for the latter two) values not worth a round trip.
 
 Editable cells (`DASHBOARD_DESIGN.md` §7 -- status text/color/remarks)
 are `Table.editableColumn`s whose cell is a plain `<input>` that `PATCH`es
@@ -77,11 +90,34 @@ type alias Flags =
     { workspace : String
     , version : String
     , theme : String
+    , page : String
+    , stateFilter : Maybe String
     }
 
 
-{-| Mirrors `dashboard_html`'s own "always `pr_state = 'open'`" scoping --
-this page is the board, not `/history`.
+{-| `server.rs`'s `render_dashboard_shell` only ever passes `"board"` or
+`"history"` (its own `data-page` attribute) -- anything else falls back
+to `Board` rather than crashing on a flags mismatch.
+-}
+type Page
+    = Board
+    | History
+
+
+pageFromFlag : String -> Page
+pageFromFlag s =
+    if s == "history" then
+        History
+
+    else
+        Board
+
+
+{-| Loaded rows are always exactly what this page's `fetchRowsFor`
+asked for -- `Board` is always `pr_state = 'open'`; `History` is
+whatever `?state=` `model.stateFilter` carries, or (unfiltered)
+everything except `open` (`rowsForPage` applies that one client-side,
+since `/api/prs` has no single `?state=` value meaning "not open").
 -}
 type Rows
     = Loading
@@ -102,6 +138,8 @@ type ScanState
 type alias Model =
     { workspace : String
     , startupVersion : String
+    , page : Page
+    , stateFilter : Maybe String
     , rows : Rows
     , table : Table.State
     , themeToggle : ThemeToggle.State
@@ -113,8 +151,15 @@ type alias Model =
 
 init : Flags -> ( Model, Cmd Msg )
 init flags =
+    let
+        page : Page
+        page =
+            pageFromFlag flags.page
+    in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
+      , page = page
+      , stateFilter = flags.stateFilter
       , rows = Loading
       , table = Table.init
       , themeToggle = ThemeToggle.init flags.theme
@@ -122,7 +167,7 @@ init flags =
       , patchError = Nothing
       , staleServer = False
       }
-    , fetchRows
+    , fetchRowsFor page flags.stateFilter
     )
 
 
@@ -140,19 +185,53 @@ type Msg
     | GotVersion (Result Http.Error String)
 
 
-{-| `GET /api/prs?state=open` -- same joined `prs LEFT JOIN pr_overrides`
-rows `dashboard_html` used to query directly via `store::list_prs`, now
+{-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
+history asks whatever `stateFilter` says (`?state=merged`/`?state=closed`),
+or, unfiltered, asks for every row with no `?state=` param at all --
+`rowsForPage` applies the "except open" narrowing to that last case once
+the rows come back, since `/api/prs` has no single `?state=` value
+meaning "not open" to ask for instead. Same joined `prs LEFT JOIN
+pr_overrides` rows `dashboard_html`/`history_html` used to query
+directly via `store::list_prs`/`list_prs_page` before Slices 6a/6b, now
 over the JSON API every other consumer of this data already uses
 (`store.rs`'s own `DashboardPrRow` -- see this module's doc comment for
-why that's the deliberate Phase 6 shape change). `?state=open` reuses
-`fetch_rows`'s existing exact-match `?state=` query param, unchanged.
+why that's the deliberate Phase 6 shape change).
 -}
-fetchRows : Cmd Msg
-fetchRows =
+fetchRowsFor : Page -> Maybe String -> Cmd Msg
+fetchRowsFor page stateFilter =
+    let
+        query : String
+        query =
+            case ( page, stateFilter ) of
+                ( Board, _ ) ->
+                    "?state=open"
+
+                ( History, Just s ) ->
+                    "?state=" ++ s
+
+                ( History, Nothing ) ->
+                    ""
+    in
     Http.get
-        { url = "/api/prs?state=open"
+        { url = "/api/prs" ++ query
         , expect = Http.expectJson GotRows (Decode.list GT.dashboardPrRowDecoder)
         }
+
+
+{-| The one client-side narrowing `fetchRowsFor` can't ask the API for
+directly: an unfiltered history page means "merged or closed", i.e.
+everything except `open` -- open PRs live on the board, not here. A
+no-op on the board (always already `?state=open`-scoped) and on a
+filtered history fetch (already exactly one state).
+-}
+rowsForPage : Page -> Maybe String -> List GT.DashboardPrRow -> List GT.DashboardPrRow
+rowsForPage page stateFilter rows =
+    case ( page, stateFilter ) of
+        ( History, Nothing ) ->
+            List.filter (\r -> r.lifecycle.prState /= "open") rows
+
+        _ ->
+            rows
 
 
 {-| `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7): a single-field
@@ -292,7 +371,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         GotRows (Ok rows) ->
-            ( { model | rows = Loaded rows }, Cmd.none )
+            ( { model | rows = Loaded (rowsForPage model.page model.stateFilter rows) }, Cmd.none )
 
         GotRows (Err e) ->
             ( { model | rows = LoadFailed e }, Cmd.none )
@@ -349,7 +428,7 @@ update msg model =
                         )
 
                     _ ->
-                        ( { model | scan = ScanIdle }, fetchRows )
+                        ( { model | scan = ScanIdle }, fetchRowsFor model.page model.stateFilter )
 
         GotScanStatus (Err e) ->
             ( { model | scan = ScanErrored (httpErrorToString e) }, Cmd.none )
@@ -442,15 +521,27 @@ viewRemarksCell row =
         []
 
 
-{-| Same ten columns as `render_table`'s own `<thead>`, Status/Remarks
-now `editableColumn`s (Color split into its own column here, rather than
+{-| Same ten columns on both pages (board and history rows are the same
+`GT.DashboardPrRow` shape) -- what used to be `render_table`'s/
+`render_history_html`'s shared `<thead>`, Status/Remarks now
+`editableColumn`s (Color split into its own column here, rather than
 `render_table`'s one `<td>` holding both the text and color `<input>`s --
 a cleaner fit for `Table.elm`'s one-cell-per-column model, and each
-still `PATCH`es its own single field independently either way).
+still `PATCH`es its own single field independently either way). `id`
+is the one thing that varies by page, keeping each page's sort/filter
+DOM ids distinct in case both are ever mounted in the same document
+(e.g. a future embedded preview) even though today each is its own
+full-page load.
 -}
-tableConfig : Table.Config GT.DashboardPrRow Msg
-tableConfig =
-    { id = "dashboard-board-table"
+tableConfig : Page -> Table.Config GT.DashboardPrRow Msg
+tableConfig page =
+    { id =
+        case page of
+            Board ->
+                "dashboard-board-table"
+
+            History ->
+                "dashboard-history-table"
     , columns =
         [ Table.textColumn { label = "Repo", sticky = True, toText = \r -> r.identity.repo }
         , Table.linkColumn
@@ -548,21 +639,85 @@ viewRows model =
             Html.p [] [ Html.text ("Failed to load PRs: " ++ httpErrorToString e) ]
 
         Loaded rows ->
-            Table.view TableMsg tableConfig model.table rows
+            Table.view TableMsg (tableConfig model.page) model.table rows
+
+
+{-| Board links forward to history/trends; history links back to the
+board instead (plus still forward to trends) -- the same two nav links
+`render_history_html` used to render as a fixed "&larr; Back to board"
+`<p>`, now the other half of this one function's page-mode branch.
+-}
+viewNav : Model -> Html Msg
+viewNav model =
+    case model.page of
+        Board ->
+            Html.p []
+                [ Html.a [ HA.href "/history" ] [ Html.text "View merged/closed history \u{2192}" ]
+                , Html.text " | "
+                , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
+                ]
+
+        History ->
+            Html.p []
+                [ Html.a [ HA.href "/" ] [ Html.text "\u{2190} Back to board" ]
+                , Html.text " | "
+                , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
+                ]
+
+
+{-| History-only: the same "all"/"merged"/"closed" tabs
+`render_history_html` used to render as plain `<a>`/`<strong>` links to
+`/history`/`/history?state=merged`/`/history?state=closed` -- a full
+page navigation either way (not an in-page `Msg`), since each lands on
+a fresh `?state=` flag this program re-reads from its own mount node on
+the next load.
+-}
+viewHistoryFilter : Model -> Html Msg
+viewHistoryFilter model =
+    let
+        tab : String -> String -> Maybe String -> Html Msg
+        tab label href filter =
+            if model.stateFilter == filter then
+                Html.strong [] [ Html.text label ]
+
+            else
+                Html.a [ HA.href href ] [ Html.text label ]
+    in
+    Html.p []
+        [ Html.text "Filter: "
+        , tab "all" "/history" Nothing
+        , Html.text " "
+        , tab "merged" "/history?state=merged" (Just "merged")
+        , Html.text " "
+        , tab "closed" "/history?state=closed" (Just "closed")
+        ]
 
 
 view : Model -> Html Msg
 view model =
-    Html.div []
+    let
+        title : String
+        title =
+            case model.page of
+                Board ->
+                    "Dashboard"
+
+                History ->
+                    "PR History"
+    in
+    Html.div [] <|
         [ Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
-        , Html.h1 [] [ Html.text ("Dashboard -- " ++ model.workspace) ]
+        , Html.h1 [] [ Html.text (title ++ " -- " ++ model.workspace) ]
         , viewVersionBanner model
-        , Html.p []
-            [ Html.a [ HA.href "/history" ] [ Html.text "View merged/closed history \u{2192}" ]
-            , Html.text " | "
-            , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
-            ]
-        , viewRefreshControls model
-        , viewPatchError model
-        , viewRows model
+        , viewNav model
         ]
+            ++ (case model.page of
+                    Board ->
+                        [ viewRefreshControls model ]
+
+                    History ->
+                        [ viewHistoryFilter model ]
+               )
+            ++ [ viewPatchError model
+               , viewRows model
+               ]

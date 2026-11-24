@@ -314,12 +314,21 @@ struct DashboardPrLifecycle {
 }
 
 /// Mirror of `dashboard::store::PrScanStats` -- see `DashboardPrIdentity`'s
-/// doc comment for why this is prefixed/hand-mirrored.
+/// doc comment for why this is prefixed/hand-mirrored. `weighted_loc`
+/// reuses `WeightedLocInfo` above (already registered as a decoder for
+/// `Row`'s own `weighted_loc` field) rather than introducing a second
+/// mirror -- the real `PrScanStats::weighted_loc_json`'s raw-JSON-
+/// passthrough (de)serializers mean its JSON wire shape under the
+/// `"weighted_loc"` key is a real nested object matching
+/// `rows::WeightedLocInfo` exactly (`None` -> JSON `null`), not the
+/// double-encoded string the Rust field's own `_json` name suggests --
+/// see that field's doc comment in `dashboard::store`.
 #[derive(Elm, ElmDecode, Serialize)]
 struct DashboardPrScanStats {
     lines_added: i64,
     lines_removed: i64,
     scanned_at: String,
+    weighted_loc: Option<WeightedLocInfo>,
 }
 
 /// Mirror of `dashboard::store::PrOverlay` -- see `DashboardPrIdentity`'s

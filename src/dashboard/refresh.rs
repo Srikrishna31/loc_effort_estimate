@@ -25,12 +25,26 @@ use crate::resolve_users::resolve_users;
 use crate::rows::Row;
 use crate::scan::{scan_all_open_repos, scan_all_repos};
 use crate::stats::{PrDetail, RepoStats};
-use crate::weighted_loc::WeightedLocConfig;
+use crate::weighted_loc::{EffortWeights, WeightedLocConfig};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use threadpool::ThreadPool;
+
+/// `config.output.effort_weights` (the same config-file override
+/// `main.rs` applies for a CLI run) merged onto `EffortWeights::default()`
+/// -- the one weight-resolution step both a dashboard refresh
+/// (`run_scan_with_client`, below) and `GET /api/weights`
+/// (`server::get_weights`, Phase 7 Tier 1) need, factored out so the
+/// weights panel's own sliders start from the exact same baseline a
+/// refresh actually scored this workspace's PRs with.
+pub(crate) fn resolve_effort_weights(config: &Config) -> EffortWeights {
+    match config.output.effort_weights.clone() {
+        Some(over) => over.apply_to(EffortWeights::default()),
+        None => EffortWeights::default(),
+    }
+}
 
 /// Runs one full merged+closed scan pass plus one open-PR scan pass
 /// against `config`'s workspace/repos/users using `client`, producing the
@@ -78,10 +92,19 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
     // design this pool size matches.
     let pool = ThreadPool::new(crate::fetch::MAX_WORKERS);
 
-    // Weighted-loc (`--weighted-loc`) is a CLI-report-only feature for
-    // now, same as High-Churn Files above -- the dashboard refresh path
-    // never scores/persists it.
-    let weighted_loc = WeightedLocConfig::disabled();
+    // Phase 7 Tier 1 (`DASHBOARD_DESIGN.md`): unlike High-Churn Files
+    // above, weighted-loc scoring is now always-on for a dashboard
+    // refresh (not gated behind a CLI-equivalent flag) -- the board's
+    // Tier-1 weights panel needs every PR's `weighted_loc` scored and
+    // persisted (`sync::rows_to_pr_records` -> `PrScanStats::weighted_loc_json`)
+    // so it has something to re-weight client-side. `config.output.effort_weights`
+    // (the same config-file override `main.rs` applies for a CLI run) is
+    // reused verbatim, so a workspace's weighting stays consistent between
+    // its static reports and its dashboard. Still never runs on the
+    // Open/WIP PRs pass below (`scan_all_open_repos` hardcodes
+    // `WeightedLocConfig::disabled()` regardless of what's passed here).
+    let weighted_loc = WeightedLocConfig::new(true, resolve_effort_weights(config))
+        .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
 
     scan_all_repos(
         client,
@@ -332,6 +355,20 @@ mod tests {
                     {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
                 ]}"#,
             )
+            .create();
+        // Phase 7: `run_scan_with_client` now always scores weighted-loc
+        // for the merged/closed pass, so `fetch_weighted_loc`'s diff-text
+        // fetch (`fetch_pr_diff`) needs a real mock here too -- a missing
+        // one would 404/501, and that fetch's network error (unlike a
+        // downstream scoring error) propagates via `?` and aborts the
+        // whole scan. `a.py`'s diffstat entry above is `"added"`, so no
+        // pre-PR snapshot fetch follows; the diff body's own content is
+        // irrelevant to this test (a parse/score failure is logged and
+        // skipped, not a test failure) -- it just needs to be *some* 200.
+        let _merged_diff = server
+            .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
+            .with_status(200)
+            .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
             .create();
         let _open_list = server
             .mock("GET", "/repositories/ws/eve/pullrequests")

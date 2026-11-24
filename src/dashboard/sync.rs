@@ -45,6 +45,10 @@ fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
                     lines_added: r.counts.total.added,
                     lines_removed: r.counts.total.removed,
                     scanned_at: scanned_at.to_string(),
+                    weighted_loc_json: r
+                        .weighted_loc
+                        .as_ref()
+                        .and_then(|w| serde_json::to_string(w).ok()),
                 },
             })
         })

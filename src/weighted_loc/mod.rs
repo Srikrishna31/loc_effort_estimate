@@ -118,7 +118,11 @@ pub use types::{BucketWeights, ComplexityWeights, ContentFactors, TraceabilityCo
 pub(crate) struct WeightedLocConfig {
     /// `--weighted-loc` itself; always `false` on scan paths that must
     /// never run `fetch_weighted_loc` regardless of the CLI flag (Open/
-    /// WIP PRs, `dashboard::refresh`) -- see `Self::disabled`.
+    /// WIP PRs only -- see `Self::disabled`). `dashboard::refresh` is
+    /// Phase 7's one exception: it always passes `true` here, since the
+    /// board's Tier-1 weights panel needs every merged/closed PR scored
+    /// regardless of whether a CLI-equivalent `--weighted-loc` flag was
+    /// ever set for that workspace.
     pub(crate) enabled: bool,
     pub(crate) weights: EffortWeights,
     pub(crate) complexity_styles: ComplexityStyleTable,
@@ -151,9 +155,9 @@ impl WeightedLocConfig {
     }
 
     /// A harmless always-off instance for scan paths that must never
-    /// score weighted-loc regardless of CLI flags (Open/WIP PRs,
-    /// `dashboard::refresh` -- see each call site's own doc comment for
-    /// why). `EffortWeights::default()`'s empty `traceability_tag_patterns`
+    /// score weighted-loc regardless of CLI flags (Open/WIP PRs -- see
+    /// `scan_all_open_repos`'s own doc comment for why).
+    /// `EffortWeights::default()`'s empty `traceability_tag_patterns`
     /// means this never needs `CompiledTagPatterns::new`'s fallible path.
     pub(crate) fn disabled() -> Self {
         let weights = EffortWeights::default();

@@ -25,6 +25,7 @@ fn record(repo: &str, pr_id: i64, user: &str, state: &str, added: i64) -> PrReco
             lines_added: added,
             lines_removed: 0,
             scanned_at: "2026-01-02T00:00:00Z".to_string(),
+            weighted_loc_json: None,
         },
     }
 }
@@ -335,6 +336,52 @@ async fn get_pr_returns_the_joined_row_including_its_override() {
     let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
     assert_eq!(row.identity.user_name, "Alice");
     assert_eq!(row.overlay.status_text.as_deref(), Some("Blocked"));
+}
+
+/// Phase 7 Tier 1: `weighted_loc_json` round-trips through the
+/// `replace_prs` -> `get_pr` DB layer as a real embedded JSON object
+/// (`WeightsPanel`/`GT.weightedLocInfoDecoder`'s expected wire shape),
+/// never as a double-encoded JSON string -- see
+/// `PrScanStats::weighted_loc_json`'s own doc comment for why the
+/// raw-JSON-passthrough (de)serializers exist.
+#[tokio::test]
+async fn weighted_loc_json_round_trips_as_a_nested_object_not_a_string() {
+    let pool = test_pool().await;
+    let mut pr = record("eve", 1, "Alice", "merged", 20);
+    pr.scan.weighted_loc_json = Some(
+        r#"{"status":"complete","points_added":12.5,"points_removed":1.0}"#.to_string(),
+    );
+    replace_prs(&pool, "aevainc", &[pr]).await.unwrap();
+
+    let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+    assert_eq!(
+        row.scan.weighted_loc_json.as_deref(),
+        Some(r#"{"status":"complete","points_added":12.5,"points_removed":1.0}"#)
+    );
+
+    let json = serde_json::to_value(&row).unwrap();
+    let weighted_loc = &json["scan"]["weighted_loc"];
+    assert!(
+        weighted_loc.is_object(),
+        "expected a nested object, got {weighted_loc:?}"
+    );
+    assert_eq!(weighted_loc["status"], "complete");
+    assert_eq!(weighted_loc["points_added"], 12.5);
+}
+
+/// A PR scanned without `--weighted-loc`-equivalent scoring (the common
+/// case for most rows) must serialize `scan.weighted_loc` as JSON `null`,
+/// not an absent field or an empty string.
+#[tokio::test]
+async fn weighted_loc_json_absent_serializes_as_null() {
+    let pool = test_pool().await;
+    replace_prs(&pool, "aevainc", &[record("eve", 1, "Alice", "open", 20)])
+        .await
+        .unwrap();
+
+    let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+    let json = serde_json::to_value(&row).unwrap();
+    assert!(json["scan"]["weighted_loc"].is_null());
 }
 
 #[test]

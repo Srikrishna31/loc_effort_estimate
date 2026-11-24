@@ -142,6 +142,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(dashboard_html))
         .route("/history", get(history_html))
         .route("/api/version", get(get_version))
+        .route("/api/weights", get(get_weights))
         .route("/api/prs", get(dashboard_json))
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
@@ -286,6 +287,19 @@ async fn history_html(
 /// shape it no longer matches.
 async fn get_version() -> Response {
     Json(serde_json::json!({ "version": env!("CARGO_PKG_VERSION") })).into_response()
+}
+
+/// `GET /api/weights` (Phase 7 Tier 1, `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`):
+/// the exact `EffortWeights` `refresh::run_scan_with_client` just scored
+/// (or will next score) this workspace's PRs with (`refresh::resolve_effort_weights`,
+/// config-file override merged onto `EffortWeights::default()`) -- the
+/// weights panel's report-default baseline for its sliders, the same
+/// role `Main.elm`'s inlined `#page-data` flags play for the CLI report's
+/// own `WeightsPanel`. Not token-gated -- same posture as every route
+/// except `/api/prs` (see `AppState::api_token`'s doc comment); this is
+/// read-only config, not PR data.
+async fn get_weights(State(state): State<Arc<AppState>>) -> Response {
+    Json(refresh::resolve_effort_weights(&state.scan_ctx.config)).into_response()
 }
 
 /// `PATCH /api/prs/{workspace}/{repo}/{pr_id}` body (§6): any subset of

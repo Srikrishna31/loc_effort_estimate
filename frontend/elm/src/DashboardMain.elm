@@ -8,6 +8,7 @@ port module DashboardMain exposing
     , Page
     , Rows
     , ScanState
+    , Weights
     , main
     )
 
@@ -87,10 +88,13 @@ import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
 import MonthlyTrends
+import Round
+import Score
 import Table
 import ThemeToggle
 import Time
 import Url
+import WeightsPanel
 
 
 port setTheme : String -> Cmd msg
@@ -211,6 +215,17 @@ type ScanState
     | ScanErrored String
 
 
+{-| The report-default `EffortWeights` `GET /api/weights` serves
+(`server::get_weights`, Phase 7 Tier 1) -- a `Remote` like `Rows`, since
+it is its own independent fetch, not bundled into `/api/prs`'s own
+response. `Board`/`History` both fetch it (see `init`); `Trends` never
+does (no `WeightsPanel`/editable rows on that page), so it stays
+`Loading` there forever, same as `rows`/`table` do today.
+-}
+type alias Weights =
+    Remote GT.EffortWeights
+
+
 type alias Model =
     { workspace : String
     , startupVersion : String
@@ -218,6 +233,8 @@ type alias Model =
     , stateFilter : Maybe String
     , bucket : String
     , rows : Rows
+    , weights : Weights
+    , weightsPanel : WeightsPanel.State
     , monthlyTrend : MonthlyTrendRows
     , monthlyTrendState : MonthlyTrends.State
     , locTrend : LocTrendRows
@@ -243,7 +260,7 @@ init flags =
                     Cmd.batch [ fetchMonthlyTrend, fetchLocTrend flags.bucket ]
 
                 _ ->
-                    fetchRowsFor page flags.stateFilter
+                    Cmd.batch [ fetchRowsFor page flags.stateFilter, fetchWeights ]
     in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
@@ -251,6 +268,8 @@ init flags =
       , stateFilter = flags.stateFilter
       , bucket = flags.bucket
       , rows = Loading
+      , weights = Loading
+      , weightsPanel = WeightsPanel.init
       , monthlyTrend = Loading
       , monthlyTrendState = MonthlyTrends.init
       , locTrend = Loading
@@ -279,6 +298,8 @@ type Msg
     | GotMonthlyTrend (Result Http.Error (List GT.MonthlyTrendInfo))
     | GotLocTrend (Result Http.Error (List LocTrendRow))
     | MonthlyTrendsMsg MonthlyTrends.Msg
+    | GotWeights (Result Http.Error GT.EffortWeights)
+    | WeightsPanelMsg WeightsPanel.Msg
 
 
 {-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
@@ -318,6 +339,18 @@ fetchRowsFor page stateFilter =
     Http.get
         { url = "/api/prs" ++ query
         , expect = Http.expectJson GotRows (Decode.list GT.dashboardPrRowDecoder)
+        }
+
+
+{-| `GET /api/weights` (Phase 7 Tier 1): the report-default `EffortWeights`
+`WeightsPanel`'s sliders start from -- see `Weights`'s own doc comment
+for why this is a separate fetch from `fetchRowsFor`.
+-}
+fetchWeights : Cmd Msg
+fetchWeights =
+    Http.get
+        { url = "/api/weights"
+        , expect = Http.expectJson GotWeights GT.effortWeightsDecoder
         }
 
 
@@ -586,6 +619,15 @@ update msg model =
         MonthlyTrendsMsg trendMsg ->
             ( { model | monthlyTrendState = MonthlyTrends.update trendMsg model.monthlyTrendState }, Cmd.none )
 
+        GotWeights (Ok w) ->
+            ( { model | weights = Loaded w }, Cmd.none )
+
+        GotWeights (Err e) ->
+            ( { model | weights = LoadFailed e }, Cmd.none )
+
+        WeightsPanelMsg panelMsg ->
+            ( { model | weightsPanel = WeightsPanel.update panelMsg model.weightsPanel }, Cmd.none )
+
 
 httpErrorToString : Http.Error -> String
 httpErrorToString err =
@@ -663,6 +705,137 @@ viewRemarksCell row =
         []
 
 
+{-| A row's scored `WeightedLocBreakdown`, if its last scan had one --
+`Nothing` for a PR whose weighted-loc score came back "unavailable"
+(mirrors `WeightedBreakdownTable.breakdownOf`'s own two-layer `Maybe`:
+no `weightedLoc` at all, or a `weightedLoc` with no `breakdown`).
+-}
+breakdownOf : GT.DashboardPrRow -> Maybe GT.WeightedLocBreakdown
+breakdownOf row =
+    row.scan.weightedLoc |> Maybe.andThen .breakdown
+
+
+{-| `WeightedBreakdownTable.applyLiveWeightsToRows`'s analog for
+`GT.DashboardPrRow` -- re-scores every row's own `scan.weightedLoc.breakdown`
+under the panel's live weights via `Score.applyLiveWeights`, leaving a row
+with no breakdown at all untouched. `tableConfig`'s Added/Removed Pts
+columns read straight off whatever row list this produced, same
+"recompute once, render many times" split that module's `view` uses.
+-}
+applyLiveWeightsToRows :
+    GT.BucketWeights
+    -> Maybe GT.ComplexityWeights
+    -> Maybe GT.ContentFactors
+    -> Float
+    -> List GT.DashboardPrRow
+    -> List GT.DashboardPrRow
+applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceabilityWeight rows =
+    List.map
+        (\row ->
+            case row.scan.weightedLoc of
+                Nothing ->
+                    row
+
+                Just info ->
+                    case info.breakdown of
+                        Nothing ->
+                            row
+
+                        Just b ->
+                            let
+                                scan : GT.DashboardPrScanStats
+                                scan =
+                                    row.scan
+                            in
+                            { row
+                                | scan =
+                                    { scan
+                                        | weightedLoc =
+                                            Just
+                                                { info
+                                                    | breakdown =
+                                                        Just
+                                                            (Score.applyLiveWeights
+                                                                liveBuckets
+                                                                liveComplexity
+                                                                liveContentFactors
+                                                                liveTraceabilityWeight
+                                                                b
+                                                            )
+                                                }
+                                    }
+                            }
+        )
+        rows
+
+
+{-| `rows` rescored under `weights`/`panel`'s current live weights, or
+unchanged while `weights` hasn't loaded yet (or failed) -- `viewRows`'s
+one recompute point, mirroring `WeightedBreakdownTable.view`'s own
+`scoredRows` let-binding.
+-}
+scoredRowsFor : Weights -> WeightsPanel.State -> List GT.DashboardPrRow -> List GT.DashboardPrRow
+scoredRowsFor weights panel rows =
+    case weights of
+        Loaded w ->
+            applyLiveWeightsToRows
+                (WeightsPanel.effectiveBuckets w.buckets panel)
+                (WeightsPanel.liveComplexity panel)
+                (WeightsPanel.liveContentFactors panel)
+                (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight panel)
+                rows
+
+        _ ->
+            rows
+
+
+{-| A points field, `{:.2}`-formatted exactly like
+`WeightedBreakdownTable.pointsText` -- "N/A" for a row with no scored
+breakdown at all.
+-}
+weightedPointsText : (GT.WeightedLocBreakdown -> Float) -> GT.DashboardPrRow -> String
+weightedPointsText accessor row =
+    case breakdownOf row of
+        Just b ->
+            Round.round 2 (accessor b)
+
+        Nothing ->
+            "N/A"
+
+
+{-| The "Weighted Change Breakdown" section's dynamic-weights panel
+(`WeightsPanel.elm`), reused unchanged on the board/history pages --
+`showCopy` mirrors `WeightedBreakdownTable.view`'s own gating (only worth
+a Copy slider when this page's own rows actually have copy-detect data
+to react to it). Renders nothing until `model.weights` has loaded -- a
+`Nothing`-shaped panel would have no report defaults to fall back to.
+-}
+viewWeightsPanel : Model -> List GT.DashboardPrRow -> Html Msg
+viewWeightsPanel model rows =
+    case model.weights of
+        Loaded w ->
+            let
+                showCopy : Bool
+                showCopy =
+                    List.any (\r -> breakdownOf r |> Maybe.map (\b -> b.copiedLines > 0) |> Maybe.withDefault False) rows
+            in
+            Html.details []
+                [ Html.summary [] [ Html.text "Adjust Weighted LOC Weights" ]
+                , Html.map WeightsPanelMsg
+                    (WeightsPanel.view
+                        w.buckets
+                        w.complexity
+                        w.content
+                        w.traceability.traceabilityWeight
+                        showCopy
+                        model.weightsPanel
+                    )
+                ]
+
+        _ ->
+            Html.text ""
+
+
 {-| Same ten columns on both pages (board and history rows are the same
 `GT.DashboardPrRow` shape) -- what used to be `render_table`'s/
 `render_history_html`'s shared `<thead>`, Status/Remarks now
@@ -705,6 +878,8 @@ tableConfig page =
         , Table.textColumn { label = "Updated", sticky = False, toText = \r -> r.lifecycle.updatedOn }
         , Table.numericColumn { label = "+Lines", sticky = False, toText = \r -> String.fromInt r.scan.linesAdded }
         , Table.numericColumn { label = "-Lines", sticky = False, toText = \r -> String.fromInt r.scan.linesRemoved }
+        , Table.numericColumn { label = "Added Pts", sticky = False, toText = weightedPointsText .addedPoints }
+        , Table.numericColumn { label = "Removed Pts", sticky = False, toText = weightedPointsText .removedPoints }
         , Table.editableColumn
             { label = "Status"
             , sticky = False
@@ -788,7 +963,10 @@ viewRows model =
             Html.p [] [ Html.text ("Failed to load PRs: " ++ httpErrorToString e) ]
 
         Loaded rows ->
-            Table.view TableMsg (tableConfig model.page) model.table rows
+            Html.div []
+                [ viewWeightsPanel model rows
+                , Table.view TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows)
+                ]
 
 
 {-| Each page links forward to the other two -- the same reciprocal nav

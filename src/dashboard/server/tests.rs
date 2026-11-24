@@ -95,6 +95,7 @@ async fn seeded_app() -> Router {
                     lines_added: 20,
                     lines_removed: 5,
                     scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                    weighted_loc_json: None,
                 },
             },
             PrRecord {
@@ -114,6 +115,7 @@ async fn seeded_app() -> Router {
                     lines_added: 3,
                     lines_removed: 1,
                     scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                    weighted_loc_json: None,
                 },
             },
         ],
@@ -284,6 +286,31 @@ async fn api_version_returns_the_crate_version() {
     assert_eq!(parsed["version"], env!("CARGO_PKG_VERSION"));
 }
 
+/// Phase 7 Tier 1: `/api/weights` serves `EffortWeights::default()`
+/// (`test_config`'s `effort_weights: None`) as plain JSON -- just enough
+/// of a spot-check (one field per nested group) to confirm the route is
+/// wired to `refresh::resolve_effort_weights` and not, say, an empty
+/// object or a 404.
+#[tokio::test]
+async fn api_weights_returns_effective_effort_weights() {
+    let app = seeded_app().await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/weights")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["buckets"]["bucket_low"], 0.15);
+    assert_eq!(parsed["traceability"]["traceability_weight"], 1.0);
+    assert_eq!(parsed["content"]["factor_comment"], 1.0);
+}
+
 /// Phase 6 Slice 6a: `/` is now `render_dashboard_shell`'s empty
 /// `#dashboard-app-root` mount, not a server-rendered table -- the only
 /// thing this route still interpolates into HTML itself is the
@@ -335,6 +362,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 lines_added: 1,
                 lines_removed: 0,
                 scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                weighted_loc_json: None,
             },
         },
         PrRecord {
@@ -354,6 +382,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 lines_added: 2,
                 lines_removed: 0,
                 scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                weighted_loc_json: None,
             },
         },
         PrRecord {
@@ -373,6 +402,7 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 lines_added: 3,
                 lines_removed: 0,
                 scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                weighted_loc_json: None,
             },
         },
     ]
@@ -694,6 +724,15 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
                 {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
             ]}"#,
         )
+        .create();
+    // Phase 7: `POST /api/scan` -> `run_scan_with_client` now always
+    // scores weighted-loc for the merged/closed pass (see refresh.rs's
+    // equivalent test comment) -- this mock keeps `fetch_pr_diff`'s
+    // network fetch from erroring out and aborting the scan.
+    let _merged_diff = server
+        .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
+        .with_status(200)
+        .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
         .create();
     let _open_list = server
         .mock("GET", "/repositories/ws/eve/pullrequests")

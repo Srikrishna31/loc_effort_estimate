@@ -52,6 +52,55 @@ pub struct PrScanStats {
     pub lines_added: i64,
     pub lines_removed: i64,
     pub scanned_at: String,
+    /// The PR's scored `rows::WeightedLocInfo`, pre-serialized to a JSON
+    /// string (sqlx's native `TEXT` binding; see `weighted_loc_json`'s
+    /// column doc in `0003_add_weighted_loc.sql`) -- `None` when this PR
+    /// predates that column, or its last scan didn't run `--weighted-loc`-
+    /// equivalent scoring (`dashboard::refresh` always does now, but a
+    /// plain CLI `--dashboard-db` sync still only scores when
+    /// `--weighted-loc` was also passed, see `sync::rows_to_pr_records`).
+    /// `#[serde(rename = "weighted_loc")]` plus the raw-JSON-passthrough
+    /// (de)serializers below mean the wire shape is a real nested object
+    /// (`GT.weightedLocInfoDecoder`'s expected shape), not a
+    /// double-encoded string -- only this Rust-side field/column name
+    /// keeps the `_json` suffix, to stay honest about it being pre-
+    /// serialized text in the DB.
+    #[serde(
+        rename = "weighted_loc",
+        serialize_with = "serialize_raw_json_opt",
+        deserialize_with = "deserialize_raw_json_opt",
+        default
+    )]
+    pub weighted_loc_json: Option<String>,
+}
+
+/// Emits `v`'s already-serialized JSON text as a real embedded object/
+/// `null`, not a JSON string -- see `PrScanStats::weighted_loc_json`'s
+/// own doc comment for why this exists.
+fn serialize_raw_json_opt<S: serde::Serializer>(
+    v: &Option<String>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::Serialize;
+    match v {
+        Some(raw) => serde_json::value::RawValue::from_string(raw.clone())
+            .map_err(serde::ser::Error::custom)?
+            .serialize(s),
+        None => s.serialize_none(),
+    }
+}
+
+/// The inverse of `serialize_raw_json_opt`: captures whatever JSON value
+/// is at this position, unparsed, back into an owned `String` -- used
+/// only by round-tripping tests (`PrScanStats`'s `Deserialize` is never
+/// invoked on real request bodies; nothing lets a client PATCH weighted-
+/// loc data directly).
+fn deserialize_raw_json_opt<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<String>, D::Error> {
+    let opt: Option<Box<serde_json::value::RawValue>> =
+        serde::Deserialize::deserialize(d)?;
+    Ok(opt.map(|rv| rv.get().to_string()))
 }
 
 /// One scanned PR, ready to be (re)written into the `prs` table. Field
@@ -156,8 +205,8 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
     for r in records {
         sqlx::query(
             "INSERT INTO prs (workspace, repo, pr_id, user_name, title, created_on, pr_state, \
-             updated_on, pr_url, lines_added, lines_removed, scanned_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             updated_on, pr_url, lines_added, lines_removed, scanned_at, weighted_loc_json) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(workspace)
         .bind(&r.identity.repo)
@@ -171,6 +220,7 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
         .bind(r.scan.lines_added)
         .bind(r.scan.lines_removed)
         .bind(&r.scan.scanned_at)
+        .bind(&r.scan.weighted_loc_json)
         .execute(&mut *tx)
         .await
         .with_context(|| {
@@ -235,6 +285,7 @@ pub async fn list_prs(
     let rows = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
+                p.weighted_loc_json, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \
@@ -273,6 +324,7 @@ pub async fn list_prs_page(
     let rows = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
+                p.weighted_loc_json, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \
@@ -319,6 +371,7 @@ pub async fn get_pr(
     let row = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
+                p.weighted_loc_json, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \

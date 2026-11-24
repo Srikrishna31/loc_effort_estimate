@@ -1108,6 +1108,7 @@ type alias DashboardPrScanStats =
     { linesAdded : Int
     , linesRemoved : Int
     , scannedAt : String
+    , weightedLoc : Maybe (WeightedLocInfo)
     }
 
 
@@ -1117,6 +1118,7 @@ dashboardPrScanStatsDecoder =
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "lines_added" (Json.Decode.int)))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "lines_removed" (Json.Decode.int)))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "scanned_at" (Json.Decode.string)))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "weighted_loc" (Json.Decode.nullable (weightedLocInfoDecoder))))
 
 
 type alias DashboardPrOverlay =

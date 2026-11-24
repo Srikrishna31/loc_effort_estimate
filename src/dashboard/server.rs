@@ -1,14 +1,21 @@
 //! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 7: an `axum` server over
 //! the store phases 1/2 already populate. `GET /` is the open/WIP board
-//! (server-rendered HTML table, scoped to `pr_state = 'open'`); `GET
-//! /history` (phase 7) is the same table scoped to merged/closed PRs
-//! instead, `?state=merged`/`?state=closed`-filterable, so historical
-//! rows don't clutter the live-edit board. `GET /api/prs` returns the
+//! (Phase 6 Slice 6a: an empty mount plus `DashboardMain.elm`'s own
+//! compiled bundle, `render_dashboard_shell` -- the table itself is
+//! client-rendered, fetched from `GET /api/prs?state=open`, no longer a
+//! server-rendered HTML table); `GET /history` (phase 7) is still the
+//! original server-rendered table, scoped to merged/closed PRs instead,
+//! `?state=merged`/`?state=closed`-filterable, so historical rows don't
+//! clutter the live-edit board -- out of Slice 6a's scope, migrating it
+//! is deferred. `GET /api/prs` returns the
 //! same joined rows as JSON (any/all states, unlike the two HTML pages),
 //! paginated (`?limit=&offset=`, via an `X-Total-Count` response header)
 //! and optionally token-gated (`DASHBOARD_API_TOKEN`) now that it also
 //! serves as Grafana's JSON API/Infinity datasource feed per §9 (phase
-//! 6); `PATCH /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
+//! 6); `GET /api/version` (phase 6) returns the running binary's own
+//! `CARGO_PKG_VERSION` so the Elm dashboard can detect a server restart
+//! onto a newer build and prompt a refresh; `PATCH
+//! /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
 //! `status_text`/`status_color`/`remarks` override (from either HTML
 //! page), trusting an `X-Forwarded-User` header for `updated_by` when a
 //! reverse proxy sets one (§8), falling back to `"unknown"` otherwise --
@@ -131,6 +138,7 @@ fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(dashboard_html))
         .route("/history", get(history_html))
+        .route("/api/version", get(get_version))
         .route("/api/prs", get(dashboard_json))
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
@@ -233,16 +241,16 @@ async fn dashboard_json(
     }
 }
 
-/// `GET /` (the open/WIP board, §0's original ask): always scoped to
-/// `pr_state = 'open'` regardless of any `?state=` query param -- merged/
-/// closed history moved to its own page (`/history`, §10 phase 7) so the
-/// live-edit board stays focused on PRs still in flight rather than
-/// growing without bound as history accumulates.
+/// `GET /` (the open/WIP board, §0's original ask): Phase 6 (Slice 6a,
+/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) moved this from server-rendered
+/// HTML (`render_html`) to `DashboardMain.elm`'s own shell
+/// (`render_dashboard_shell`) -- the board no longer needs a DB query at
+/// all on this route, since `DashboardMain.elm` fetches its own rows from
+/// `GET /api/prs?state=open` once mounted (its own module doc comment).
+/// `/history`/`/trends` are deliberately out of this slice's scope and
+/// keep their original server-rendered rendering unchanged.
 async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
-    match store::list_prs(&state.db.pool, &state.db.workspace, Some("open")).await {
-        Ok(rows) => Html(render_html(&state.db.workspace, &rows)).into_response(),
-        Err(e) => internal_error("error listing PRs", e),
-    }
+    Html(render_dashboard_shell(&state.db.workspace)).into_response()
 }
 
 /// `GET /history` (§10 phase 7): merged + closed PRs, each still
@@ -272,6 +280,20 @@ async fn history_html(
         }
         Err(e) => internal_error("error listing PRs", e),
     }
+}
+
+/// `GET /api/version` (phase 6, `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
+/// Phase 6 task 3): the running binary's own `CARGO_PKG_VERSION`,
+/// baked in at compile time. Not token-gated -- same posture as every
+/// route except `/api/prs` (see `AppState::api_token`'s doc comment).
+/// The Elm dashboard polls this on an interval and compares it against
+/// the value it loaded at page-load time; a mismatch (the server was
+/// restarted with a new build since the page loaded) means the client's
+/// own bundle may be stale, so it shows a "new version available --
+/// refresh" banner rather than risk silently misbehaving against an API
+/// shape it no longer matches.
+async fn get_version() -> Response {
+    Json(serde_json::json!({ "version": env!("CARGO_PKG_VERSION") })).into_response()
 }
 
 /// `PATCH /api/prs/{workspace}/{repo}/{pr_id}` body (§6): any subset of
@@ -517,9 +539,10 @@ fn html_escape(s: &str) -> String {
 /// that one renders a static `Vec<Row>` to a string once per CLI run,
 /// this one renders a live DB query once per HTTP request). Status/color/
 /// remarks are plain `<input>`s that `PATCH` on `change` (§7) via
-/// `EDIT_SCRIPT`'s delegated listener -- shared by both the board (`/`)
-/// and history (`/history`) pages, which differ only in which rows they
-/// pass in and the chrome (title/nav/filters) around this table.
+/// `EDIT_SCRIPT`'s delegated listener. Phase 6 Slice 6a moved the board
+/// (`/`) off this renderer onto `DashboardMain.elm`'s own client-rendered
+/// (and client-editable) table -- `/history`'s still-server-rendered page
+/// is this function's only caller now.
 fn render_table(workspace: &str, rows: &[DashboardPrRow]) -> String {
     let mut out = String::new();
     out.push_str(
@@ -588,85 +611,38 @@ const EDIT_SCRIPT: &str = "<script>\n\
      });\n\
      </script>\n";
 
-/// Refresh button + `POST /api/scan`/poll-`GET /api/scan/status` driver
-/// (§5/§6). Board-only: a scan refreshes every state (open/merged/
-/// closed) at once, so there's nothing extra for the history page to
-/// trigger, and the board is one click away via its nav link.
-const REFRESH_SCRIPT: &str = "<script>\n\
-     (() => {\n\
-     \x20 const btn = document.getElementById('refresh-btn');\n\
-     \x20 const statusEl = document.getElementById('refresh-status');\n\
-     \x20 let polling = false;\n\
-     \x20 async function poll() {\n\
-     \x20   const res = await fetch('/api/scan/status');\n\
-     \x20   const s = await res.json();\n\
-     \x20   if (s.running) {\n\
-     \x20     statusEl.textContent = 'Scanning...';\n\
-     \x20     setTimeout(poll, 1000);\n\
-     \x20   } else {\n\
-     \x20     polling = false;\n\
-     \x20     btn.disabled = false;\n\
-     \x20     if (s.last_result === 'error') {\n\
-     \x20       statusEl.textContent = 'Last scan failed: ' + s.last_error;\n\
-     \x20     } else {\n\
-     \x20       statusEl.textContent = 'Done -- reloading...';\n\
-     \x20       location.reload();\n\
-     \x20     }\n\
-     \x20   }\n\
-     \x20 }\n\
-     \x20 btn.addEventListener('click', async () => {\n\
-     \x20   if (polling) return;\n\
-     \x20   btn.disabled = true;\n\
-     \x20   statusEl.textContent = 'Starting...';\n\
-     \x20   const res = await fetch('/api/scan', { method: 'POST' });\n\
-     \x20   if (res.status === 409) {\n\
-     \x20     statusEl.textContent = 'A scan is already in progress.';\n\
-     \x20     btn.disabled = false;\n\
-     \x20     return;\n\
-     \x20   }\n\
-     \x20   if (!res.ok) {\n\
-     \x20     statusEl.textContent = 'Failed to start scan: ' + await res.text();\n\
-     \x20     btn.disabled = false;\n\
-     \x20     return;\n\
-     \x20   }\n\
-     \x20   polling = true;\n\
-     \x20   poll();\n\
-     \x20 });\n\
-     })();\n\
-     </script>\n";
-
-/// `GET /` (the open/WIP board, §0's original ask): always `pr_state =
-/// 'open'` rows (see `dashboard_html`). Includes the Refresh button;
-/// links to `/history` for merged/closed.
-fn render_html(workspace: &str, rows: &[DashboardPrRow]) -> String {
+/// `GET /` (the open/WIP board, §0's original ask, Phase 6 Slice 6a):
+/// an empty `#dashboard-app-root` mount carrying `data-workspace`/
+/// `data-version` attributes, plus `DashboardMain.elm`'s own compiled
+/// bundle/mount script -- replaces this function's former
+/// server-rendered `render_table`/`EDIT_SCRIPT`/`REFRESH_SCRIPT` trio
+/// (still used by `/history`, see those const/fn doc comments) with
+/// `DashboardMain.elm`'s own fetch-rows-from-`/api/prs`, editable-cell,
+/// and refresh/scan-poll logic. `env!("CARGO_PKG_VERSION")` is the same
+/// value `GET /api/version` serves -- `DashboardMain.elm` compares its
+/// own periodic poll of that route against this page-load-time baseline
+/// to detect a server restart onto a newer build (see
+/// `DashboardMain.elm`'s module doc comment).
+fn render_dashboard_shell(workspace: &str) -> String {
     let mut out = crate::webtemplates::HeadTemplate::render_static("Dashboard");
     out.push_str("<body>\n");
     out.push_str(&format!(
-        "<h1>Dashboard -- {}</h1>\n",
-        html_escape(workspace)
+        "<div id=\"dashboard-app-root\" data-workspace=\"{}\" data-version=\"{}\"></div>\n",
+        html_escape(workspace),
+        html_escape(env!("CARGO_PKG_VERSION")),
     ));
-    out.push_str(&crate::webtemplates::ThemeToggleButton::render_static());
-    out.push_str(
-        "<p><a href=\"/history\">View merged/closed history &rarr;</a> | \
-         <a href=\"/trends\">View monthly trends &rarr;</a></p>\n",
-    );
-    out.push_str(
-        "<p><button id=\"refresh-btn\" type=\"button\">Refresh</button> \
-         <span id=\"refresh-status\"></span></p>\n",
-    );
-    out.push_str(&render_table(workspace, rows));
-    out.push_str(EDIT_SCRIPT);
-    out.push_str(REFRESH_SCRIPT);
-    out.push_str(&crate::webtemplates::ThemeToggleScript::render_static());
-    out.push_str(&crate::webtemplates::TableControlsScript::render_static());
+    out.push_str(&crate::webtemplates::DashboardAppScript::render_static());
+    out.push_str(&crate::webtemplates::DashboardMountScript::render_static());
     out.push_str("</body>\n</html>\n");
     out
 }
 
 /// `GET /history` (§10 phase 7): merged + closed PRs, `?state=merged`/
 /// `?state=closed`-filterable (unfiltered means "both" -- see
-/// `history_html`). Links back to the board (`/`); no Refresh button
-/// (see `REFRESH_SCRIPT`'s doc comment).
+/// `history_html`). Links back to the board (`/`); no Refresh button --
+/// that was always board-only (the board's own former server-rendered
+/// scan-refresh driver is now `DashboardMain.elm`'s job, see
+/// `render_dashboard_shell`'s doc comment).
 fn render_history_html(
     workspace: &str,
     state_filter: Option<&str>,

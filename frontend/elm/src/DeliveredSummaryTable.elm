@@ -241,7 +241,7 @@ grandTotalCells visibleRows =
     ]
 
 
-config : Table.Config Row
+config : Table.Config Row Msg
 config =
     { id = "delivered-summary-table"
     , columns =
@@ -315,7 +315,7 @@ tableSection state rows =
             Html.text ""
 
         nonEmpty ->
-            Html.map TableMsg (Table.view config state.table nonEmpty)
+            Table.view TableMsg config state.table nonEmpty
 
 
 {-| Direct port of `render_delivered_charts_html`'s own gate: nothing at

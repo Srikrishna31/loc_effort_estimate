@@ -5,6 +5,7 @@ module Table exposing
     , Msg
     , OpenFilter
     , State
+    , editableColumn
     , init
     , linkColumn
     , numericColumn
@@ -65,6 +66,19 @@ typed `a` rows themselves -- `WeightedBreakdownTable.elm` sums
 `WeightedLocBreakdown` fields directly rather than re-parsing its own
 already-`{:.2}`-formatted cell text back into a number.
 
+`Column`/`Config` are parameterized over a `msg` type (the dashboard
+board page's first caller needing one, see `DashboardMain.elm`) so that
+`editableColumn`'s cell can carry a real interactive `<input>`/swatch
+producing the host app's own `Msg`, unlike `textColumn`/`numericColumn`/
+`linkColumn`'s inert cells (no `msg` of their own, so they stay
+polymorphic in it). This module's *own* sort/filter protocol (`Msg`/
+`State`/`update`) is untouched -- still exactly `Table.Msg`, independent
+of whatever `msg` a particular `Config a msg` carries -- `view` takes an
+explicit `toMsg : Msg -> msg` lift so both can appear side by side in one
+`Html msg` tree (the header/filter controls lifted through `toMsg`, each
+`editableColumn` cell already in the right `msg` to begin with), the
+same explicit-lift shape `WeightedBreakdownTable.viewStateTable` already
+threads through for its own two `Table.view` instances.
 -}
 
 import Browser.Dom as Dom
@@ -78,19 +92,21 @@ import Task
 
 
 {-| One column's display/sort behavior. Build with `textColumn`/
-`numericColumn`/`linkColumn` rather than this record directly -- `numeric`
-isn't meant to vary independently of which constructor built the column.
-`render` is `Html Never` (never `Html Msg`) because a cell's own markup
-never needs to send a `Table.Msg` of its own -- `linkColumn`'s anchor is
-plain navigation, same as `render_churn_html`'s own `<a class="pr-link">`
-it replaces; `viewRow` lifts it into `Html Msg` with `Html.map never`.
+`numericColumn`/`linkColumn`/`editableColumn` rather than this record
+directly -- `numeric` isn't meant to vary independently of which
+constructor built the column. `render`'s `msg` matches this column's own
+`Config a msg` -- `textColumn`/`numericColumn`/`linkColumn` never
+construct one with an event handler, so their own type stays polymorphic
+in it (no `Html.map` needed, unlike before this module's `msg`
+parameterization, see the module doc comment); `editableColumn` is the
+one constructor whose `render` actually depends on the caller's `msg`.
 -}
-type alias Column a =
+type alias Column a msg =
     { label : String
     , sticky : Bool
     , toText : a -> String
     , numeric : Bool
-    , render : Maybe (a -> Html Never)
+    , render : Maybe (a -> Html msg)
     }
 
 
@@ -101,7 +117,7 @@ type alias ColumnOptions a =
 {-| A plain, `String.toLower`-compared column (file paths, users, PR state,
 ...).
 -}
-textColumn : ColumnOptions a -> Column a
+textColumn : ColumnOptions a -> Column a msg
 textColumn opts =
     { label = opts.label, sticky = opts.sticky, toText = opts.toText, numeric = False, render = Nothing }
 
@@ -109,7 +125,7 @@ textColumn opts =
 {-| A column sorted as a number (`,`/`%` stripped first, same as
 `parseNumeric`) -- churn %, line counts, PR #, ...
 -}
-numericColumn : ColumnOptions a -> Column a
+numericColumn : ColumnOptions a -> Column a msg
 numericColumn opts =
     { label = opts.label, sticky = opts.sticky, toText = opts.toText, numeric = True, render = Nothing }
 
@@ -121,7 +137,7 @@ else plain escaped text" cell. Sorts/filters on `toText` exactly like
 `textColumn`, same as the original (`cellText` reads an anchor's
 `textContent`, never its `href`).
 -}
-linkColumn : { label : String, sticky : Bool, toText : a -> String, href : a -> Maybe String } -> Column a
+linkColumn : { label : String, sticky : Bool, toText : a -> String, href : a -> Maybe String } -> Column a msg
 linkColumn opts =
     { label = opts.label
     , sticky = opts.sticky
@@ -140,6 +156,20 @@ linkColumn opts =
     }
 
 
+{-| A column whose cell is caller-rendered interactive markup -- an
+`<input>`/color-swatch/button/etc. producing the host app's own `msg`
+(the dashboard board page's status-text/status-color/remarks cells,
+`DashboardMain.elm`, this constructor's first caller). Still sorts/
+filters on `toText` like every other column -- `Table.elm` never parses
+`render`'s own markup, only places it in a `<td>` (`viewRow`), so
+`toText` is the one source of truth for this column's sort/filter value
+regardless of what `render` actually draws.
+-}
+editableColumn : { label : String, sticky : Bool, toText : a -> String, render : a -> Html msg } -> Column a msg
+editableColumn opts =
+    { label = opts.label, sticky = opts.sticky, toText = opts.toText, numeric = False, render = Just opts.render }
+
+
 {-| One table instance's full column set, plus its DOM id prefix -- every
 filter-button id this module generates is namespaced under it, so two
 `Table.view` calls on the same page never collide. `grandTotal` is `Nothing`
@@ -152,9 +182,9 @@ first real caller (every earlier table either had no such row-type mix,
 directly, `WeightedBreakdownTable.elm`'s `grandTotal`); `always Nothing`
 for a table with no row-level shading of its own.
 -}
-type alias Config a =
+type alias Config a msg =
     { id : String
-    , columns : List (Column a)
+    , columns : List (Column a msg)
     , grandTotal : Maybe (List a -> List String)
     , rowClass : a -> Maybe String
     }
@@ -383,7 +413,7 @@ compareNumeric a b =
     compare na nb
 
 
-sortRows : Config a -> State -> List a -> List a
+sortRows : Config a msg -> State -> List a -> List a
 sortRows config state rows =
     case state.sortCol |> Maybe.andThen (\c -> nth c config.columns) of
         Nothing ->
@@ -429,7 +459,7 @@ nth n xs =
     xs |> List.drop n |> List.head
 
 
-passesFilters : Config a -> State -> a -> Bool
+passesFilters : Config a msg -> State -> a -> Bool
 passesFilters config state row =
     config.columns
         |> List.indexedMap Tuple.pair
@@ -444,14 +474,14 @@ passesFilters config state row =
             )
 
 
-filteredAndSorted : Config a -> State -> List a -> List a
+filteredAndSorted : Config a msg -> State -> List a -> List a
 filteredAndSorted config state rows =
     rows
         |> List.filter (passesFilters config state)
         |> sortRows config state
 
 
-uniqueColumnValues : Column a -> List a -> List String
+uniqueColumnValues : Column a msg -> List a -> List String
 uniqueColumnValues col rows =
     rows
         |> List.map col.toText
@@ -474,14 +504,23 @@ uniqueOrdered values =
         |> List.reverse
 
 
-view : Config a -> State -> List a -> Html Msg
-view config state allRows =
+{-| `toMsg` lifts this module's own sort/filter protocol (`Table.Msg`,
+the header/filter row and the filter panel below) into the caller's
+`msg` -- exactly the `WeightedBreakdownTable.viewStateTable`-style
+explicit lift the module doc comment describes, now built into `view`
+itself rather than left to every caller's own `Html.map`. Each row's own
+cells (`viewRow`) are already in `msg` directly (an `editableColumn`'s
+`render` produces it, everything else is inert and polymorphic), so they
+need no lift at all.
+-}
+view : (Msg -> msg) -> Config a msg -> State -> List a -> Html msg
+view toMsg config state allRows =
     let
         visible : List a
         visible =
             filteredAndSorted config state allRows
 
-        grandTotalRow : List (Html Msg)
+        grandTotalRow : List (Html msg)
         grandTotalRow =
             case config.grandTotal of
                 Nothing ->
@@ -493,12 +532,12 @@ view config state allRows =
     Html.div []
         [ Html.table [ HA.class "data-table" ]
             [ Html.thead []
-                [ viewHeaderRow config state
-                , viewFilterRow config state allRows
+                [ Html.map toMsg (viewHeaderRow config state)
+                , Html.map toMsg (viewFilterRow config state allRows)
                 ]
             , Html.tbody [] (List.map (viewRow config) visible ++ grandTotalRow)
             ]
-        , viewOpenPanel state
+        , Html.map toMsg (viewOpenPanel state)
         ]
 
 
@@ -507,9 +546,11 @@ column from `grandTotal`'s own function" rendering as `recomputeGrandTotals`
 writes into -- `cells` is assumed to line up 1:1 with `config.columns` (a
 `grandTotal` function with a differently-sized result is a caller bug, not
 guarded against here, same as the original leaving an extra/missing
-`data-agg` `<th>` unhandled).
+`data-agg` `<th>` unhandled). Plain text only, no event handlers, so this
+stays polymorphic in `msg` directly (no `Table.Msg` lift needed) just
+like `stickyAttrs`.
 -}
-viewGrandTotalRow : Config a -> List String -> Html Msg
+viewGrandTotalRow : Config a msg -> List String -> Html msg
 viewGrandTotalRow config cells =
     Html.tr [ HA.class "grand-total" ]
         (List.map2
@@ -521,7 +562,7 @@ viewGrandTotalRow config cells =
         )
 
 
-viewHeaderRow : Config a -> State -> Html Msg
+viewHeaderRow : Config a msg -> State -> Html Msg
 viewHeaderRow config state =
     Html.tr []
         (config.columns
@@ -551,7 +592,7 @@ viewHeaderRow config state =
         )
 
 
-viewFilterRow : Config a -> State -> List a -> Html Msg
+viewFilterRow : Config a msg -> State -> List a -> Html Msg
 viewFilterRow config state allRows =
     Html.tr [ HA.class "filter-row" ]
         (config.columns
@@ -603,7 +644,7 @@ viewFilterRow config state allRows =
         )
 
 
-stickyAttrs : Column a -> List (Html.Attribute msg)
+stickyAttrs : Column a colMsg -> List (Html.Attribute msg)
 stickyAttrs col =
     if col.sticky then
         [ HA.class "sticky-col" ]
@@ -615,7 +656,7 @@ stickyAttrs col =
 {-| `config.rowClass row`'s CSS class, if any, as a `<tr>` attribute list
 -- mirrors `row_style_class`'s own `.map(|c| format!(" class=\"{c}\""))`.
 -}
-rowClassAttrs : Config a -> a -> List (Html.Attribute msg)
+rowClassAttrs : Config a colMsg -> a -> List (Html.Attribute msg)
 rowClassAttrs config row =
     case config.rowClass row of
         Just c ->
@@ -625,7 +666,12 @@ rowClassAttrs config row =
             []
 
 
-viewRow : Config a -> a -> Html Msg
+{-| `col.render`'s `Html msg` already matches this row's own `msg`
+(unlike before this module's `msg` parameterization, when `render` was
+always `Html Never` and needed `Html.map never` to fit anywhere) -- an
+`editableColumn` cell's `onInput`/`onClick` reaches the caller directly.
+-}
+viewRow : Config a msg -> a -> Html msg
 viewRow config row =
     Html.tr (rowClassAttrs config row)
         (List.map
@@ -633,7 +679,7 @@ viewRow config row =
                 Html.td (stickyAttrs col)
                     [ case col.render of
                         Just render ->
-                            Html.map never (render row)
+                            render row
 
                         Nothing ->
                             Html.text (col.toText row)

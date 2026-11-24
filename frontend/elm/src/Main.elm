@@ -62,9 +62,10 @@ below with the new state's string form, rather than that module owning
 any `Cmd` of its own (see `ThemeToggle.elm`'s module doc comment).
 `elm_mount.js`'s `app.ports.setTheme.subscribe` handler does the actual
 work, a direct port-ified translation of `theme_toggle_script.js`'s
-click handler body -- the dashboard (`src/dashboard/server.rs`,
-explicitly out of scope for this rewrite) keeps that original
-button/script pair untouched.
+click handler body -- `ThemeToggle.elm`'s own module doc comment covers
+Phase 6's later reuse of this same module from the dashboard board
+page's own separate `DashboardMain.elm` program, out of scope for (and
+unrelated to) this module.
 
 The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
 retired all of the above multi-mount/`Section`/`flags.section` machinery:

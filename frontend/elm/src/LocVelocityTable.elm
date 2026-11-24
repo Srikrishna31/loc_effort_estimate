@@ -156,7 +156,7 @@ Removed" order as `render_loc_velocity_html`'s own `<thead>` loop, each
 labeled with that bucket's name the same way (`"{bucket} PRs Opened"`
 etc.).
 -}
-bucketColumns : Int -> String -> List (Table.Column UserRow)
+bucketColumns : Int -> String -> List (Table.Column UserRow Msg)
 bucketColumns i bucket =
     [ Table.numericColumn { label = bucket ++ " PRs Opened", sticky = False, toText = bucketCellText .opened i }
     , Table.numericColumn { label = bucket ++ " PRs Merged", sticky = False, toText = bucketCellText .merged i }
@@ -165,7 +165,7 @@ bucketColumns i bucket =
     ]
 
 
-buildConfig : List String -> Table.Config UserRow
+buildConfig : List String -> Table.Config UserRow Msg
 buildConfig buckets =
     { id = "loc-velocity-table"
     , columns =
@@ -206,7 +206,7 @@ view state legendColumns chartsEnabled rows =
                     [ Html.text "LOC Velocity by User" ]
                 ]
             , Html.a [ HA.id "loc-velocity" ] []
-            , Html.map TableMsg (Table.view (buildConfig buckets) state.table rowsForTable)
+            , Table.view TableMsg (buildConfig buckets) state.table rowsForTable
             , Legend.view legendColumns
             , chartsMount state chartsEnabled rows
             ]

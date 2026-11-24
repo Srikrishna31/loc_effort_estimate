@@ -344,7 +344,7 @@ grandTotalCells visibleRows =
 tables' own generated filter-button DOM ids never collide on the same
 page, see `Table.elm`'s own doc on `Config.id`).
 -}
-configFor : String -> Table.Config Row
+configFor : String -> Table.Config Row Msg
 configFor tableId =
     { id = tableId
     , columns =
@@ -498,7 +498,7 @@ chartsMount state chartsEnabled merged =
 a state with zero scored rows (e.g. only "Closed PRs" has data) renders
 nothing at all for its half, not an empty table.
 -}
-viewStateTable : String -> (Table.Msg -> Msg) -> Table.Config Row -> Table.State -> List Row -> Html Msg
+viewStateTable : String -> (Table.Msg -> Msg) -> Table.Config Row Msg -> Table.State -> List Row -> Html Msg
 viewStateTable label toMsg config tableState rows =
     case rows of
         [] ->
@@ -507,7 +507,7 @@ viewStateTable label toMsg config tableState rows =
         nonEmpty ->
             Html.div []
                 [ Html.h3 [] [ Html.text (label ++ " (" ++ String.fromInt (List.length nonEmpty) ++ ")") ]
-                , Html.map toMsg (Table.view config tableState nonEmpty)
+                , Table.view toMsg config tableState nonEmpty
                 ]
 
 

@@ -223,7 +223,7 @@ grandTotalCells visibleRows =
     ]
 
 
-config : Table.Config Row
+config : Table.Config Row Msg
 config =
     { id = "module-summary-table"
     , columns =
@@ -261,7 +261,7 @@ view state legendColumns rows =
                         [ Html.text "Module Summary" ]
                     ]
                 , Html.a [ HA.id "module-summary" ] []
-                , Html.map TableMsg (Table.view config state nonEmpty)
+                , Table.view TableMsg config state nonEmpty
                 , Legend.view legendColumns
                 ]
 

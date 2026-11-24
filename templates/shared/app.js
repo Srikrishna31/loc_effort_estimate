@@ -519,11 +519,11 @@ function _Debug_crash_UNUSED(identifier, fact1, fact2, fact3, fact4)
 
 function _Debug_regionToString(region)
 {
-	if (region.db.bu === region.dQ.bu)
+	if (region.da.bv === region.dQ.bv)
 	{
-		return 'on line ' + region.db.bu;
+		return 'on line ' + region.da.bv;
 	}
-	return 'on lines ' + region.db.bu + ' through ' + region.dQ.bu;
+	return 'on lines ' + region.da.bv + ' through ' + region.dQ.bv;
 }
 
 
@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.ku,
-		impl.j2,
+		impl.hc,
+		impl.kB,
+		impl.j9,
 		function() { return function() {} }
 	);
 });
@@ -2728,8 +2728,8 @@ var _VirtualDom_mapEventRecord = F2(function(func, record)
 {
 	return {
 		$9: func(record.$9),
-		j1: record.j1,
-		jB: record.jB
+		j8: record.j8,
+		jE: record.jE
 	}
 });
 
@@ -2998,10 +2998,10 @@ function _VirtualDom_makeCallback(eventNode, initialHandler)
 
 		var value = result.a;
 		var message = !tag ? value : tag < 3 ? value.a : value.$9;
-		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.j1;
+		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.j8;
 		var currentEventNode = (
 			stopPropagation && event.stopPropagation(),
-			(tag == 2 ? value.b : tag == 3 && value.jB) && event.preventDefault(),
+			(tag == 2 ? value.b : tag == 3 && value.jE) && event.preventDefault(),
 			eventNode
 		);
 		var tagger;
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.ku,
-		impl.j2,
+		impl.hc,
+		impl.kB,
+		impl.j9,
 		function(sendToApp, initialModel) {
-			var view = impl.kw;
+			var view = impl.kF;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.ku,
-		impl.j2,
+		impl.hc,
+		impl.kB,
+		impl.j9,
 		function(sendToApp, initialModel) {
-			var divertHrefToApp = impl.c4 && impl.c4(sendToApp)
-			var view = impl.kw;
+			var divertHrefToApp = impl.c3 && impl.c3(sendToApp)
+			var view = impl.kF;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4000,12 +4000,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.ff);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.fh);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.az) && (_VirtualDom_doc.title = title = doc.az);
+				(title !== doc.ay) && (_VirtualDom_doc.title = title = doc.ay);
 			});
 		}
 	);
@@ -4066,7 +4066,7 @@ function _Browser_application(impl)
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
-		c4: function(sendToApp)
+		c3: function(sendToApp)
 		{
 			key.a = sendToApp;
 			_Browser_window.addEventListener('popstate', key);
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.eu === next.eu
+							&& curr.ew === next.ew
 							&& curr.d1 === next.d1
-							&& curr.eq.a === next.eq.a
+							&& curr.es.a === next.es.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		hb: function(flags)
+		hc: function(flags)
 		{
-			return A3(impl.hb, flags, _Browser_getUrl(), key);
+			return A3(impl.hc, flags, _Browser_getUrl(), key);
 		},
-		kw: impl.kw,
-		ku: impl.ku,
-		j2: impl.j2
+		kF: impl.kF,
+		kB: impl.kB,
+		j9: impl.j9
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { gJ: 'hidden', fu: 'visibilitychange' }
+		? { gK: 'hidden', fw: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { gJ: 'mozHidden', fu: 'mozvisibilitychange' }
+		? { gK: 'mozHidden', fw: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { gJ: 'msHidden', fu: 'msvisibilitychange' }
+		? { gK: 'msHidden', fw: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { gJ: 'webkitHidden', fu: 'webkitvisibilitychange' }
-		: { gJ: 'hidden', fu: 'visibilitychange' };
+		? { gK: 'webkitHidden', fw: 'webkitvisibilitychange' }
+		: { gK: 'hidden', fw: 'visibilitychange' };
 }
 
 
@@ -4255,11 +4255,11 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		eC: _Browser_getScene(),
-		bQ: {
-			e$: _Browser_window.pageXOffset,
-			ck: _Browser_window.pageYOffset,
-			kB: _Browser_doc.documentElement.clientWidth,
+		eE: _Browser_getScene(),
+		bP: {
+			e1: _Browser_window.pageXOffset,
+			cj: _Browser_window.pageYOffset,
+			kK: _Browser_doc.documentElement.clientWidth,
 			d$: _Browser_doc.documentElement.clientHeight
 		}
 	};
@@ -4270,7 +4270,7 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		kB: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		kK: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
 		d$: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
@@ -4294,14 +4294,14 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			eC: {
-				kB: node.scrollWidth,
+			eE: {
+				kK: node.scrollWidth,
 				d$: node.scrollHeight
 			},
-			bQ: {
-				e$: node.scrollLeft,
-				ck: node.scrollTop,
-				kB: node.clientWidth,
+			bP: {
+				e1: node.scrollLeft,
+				cj: node.scrollTop,
+				kK: node.clientWidth,
 				d$: node.clientHeight
 			}
 		};
@@ -4332,17 +4332,17 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			eC: _Browser_getScene(),
-			bQ: {
-				e$: x,
-				ck: y,
-				kB: _Browser_doc.documentElement.clientWidth,
+			eE: _Browser_getScene(),
+			bP: {
+				e1: x,
+				cj: y,
+				kK: _Browser_doc.documentElement.clientWidth,
 				d$: _Browser_doc.documentElement.clientHeight
 			},
-			b0: {
-				e$: x + rect.left,
-				ck: y + rect.top,
-				kB: rect.width,
+			b$: {
+				e1: x + rect.left,
+				cj: y + rect.top,
+				kK: rect.width,
 				d$: rect.height
 			}
 		};
@@ -4921,7 +4921,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {dV: fragment, d1: host, jq: path, eq: port_, eu: protocol, ev: query};
+		return {dV: fragment, d1: host, jt: path, es: port_, ew: protocol, ex: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -5204,7 +5204,7 @@ var $elm$json$Json$Decode$field = _Json_decodeField;
 var $elm$json$Json$Decode$decodeString = _Json_runOnString;
 var $author$project$Legend$Legends = F6(
 	function (delivered, module_, locVelocity, churn, weightedBreakdown, reportAndOpenPrs) {
-		return {du: churn, f5: delivered, hl: locVelocity, is: module_, jN: reportAndOpenPrs, ky: weightedBreakdown};
+		return {dt: churn, f6: delivered, hl: locVelocity, is: module_, jR: reportAndOpenPrs, kH: weightedBreakdown};
 	});
 var $elm$json$Json$Decode$index = _Json_decodeIndex;
 var $elm$core$Tuple$pair = F2(
@@ -5251,7 +5251,7 @@ var $author$project$Decode$decodeLegends = function (json) {
 };
 var $author$project$Notices$Notices = F2(
 	function (weightedLoc, weightedBreakdownOrientation) {
-		return {kz: weightedBreakdownOrientation, kA: weightedLoc};
+		return {kI: weightedBreakdownOrientation, kJ: weightedLoc};
 	});
 var $author$project$Notices$decoder = A3(
 	$elm$json$Json$Decode$map2,
@@ -5269,7 +5269,7 @@ var $author$project$Decode$decodeNotices = function (json) {
 };
 var $author$project$Generated$Types$EffortWeights = F7(
 	function (buckets, moveDetect, crossPrMove, copyDetect, complexity, content, traceability) {
-		return {fs: buckets, dv: complexity, bo: content, dw: copyDetect, dF: crossPrMove, eg: moveDetect, kn: traceability};
+		return {fu: buckets, du: complexity, bp: content, dv: copyDetect, dF: crossPrMove, ei: moveDetect, ku: traceability};
 	});
 var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) {
 	return function (bucketLow) {
@@ -5282,7 +5282,7 @@ var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) 
 								return function (thresholdLow) {
 									return function (thresholdMediumLow) {
 										return function (thresholdMediumHigh) {
-											return {ds: bucketCopy, fl: bucketFormatting, fm: bucketHigh, fn: bucketLow, fo: bucketMediumHigh, fp: bucketMediumLow, fq: bucketMove, fr: bucketNew, j7: thresholdLow, eQ: thresholdMediumHigh, j8: thresholdMediumLow};
+											return {dr: bucketCopy, fn: bucketFormatting, fo: bucketHigh, fp: bucketLow, fq: bucketMediumHigh, fr: bucketMediumLow, fs: bucketMove, ft: bucketNew, ke: thresholdLow, eS: thresholdMediumHigh, kf: thresholdMediumLow};
 										};
 									};
 								};
@@ -5386,7 +5386,7 @@ var $author$project$Generated$Types$bucketWeightsDecoder = A2(
 											$elm$json$Json$Decode$succeed($author$project$Generated$Types$BucketWeights))))))))))));
 var $author$project$Generated$Types$ComplexityWeights = F5(
 	function (complexityPlain, complexityBranch, complexityNested, complexityCap, tokensPerUnit) {
-		return {fB: complexityBranch, fC: complexityCap, fD: complexityNested, fE: complexityPlain, kj: tokensPerUnit};
+		return {fD: complexityBranch, fE: complexityCap, fF: complexityNested, fG: complexityPlain, kq: tokensPerUnit};
 	});
 var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5431,7 +5431,7 @@ var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$ComplexityWeights))))));
 var $author$project$Generated$Types$ContentFactors = F6(
 	function (factorProduction, factorTest, factorComment, factorDoc, factorBlank, removedContentWeight) {
-		return {gf: factorBlank, gg: factorComment, gh: factorDoc, gi: factorProduction, gj: factorTest, jJ: removedContentWeight};
+		return {gg: factorBlank, gh: factorComment, gi: factorDoc, gj: factorProduction, gk: factorTest, jN: removedContentWeight};
 	});
 var $author$project$Generated$Types$contentFactorsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5484,7 +5484,7 @@ var $author$project$Generated$Types$contentFactorsDecoder = A2(
 						$elm$json$Json$Decode$succeed($author$project$Generated$Types$ContentFactors)))))));
 var $author$project$Generated$Types$CopyDetectParams = F7(
 	function (copyDetectShingleSize, copyDetectMinhashCount, copyDetectLshBands, copyDetectLshRows, copyDetectMinTokens, copyDetectMatchThreshold, copyDetectMaxTreeFiles) {
-		return {dx: copyDetectLshBands, dy: copyDetectLshRows, dz: copyDetectMatchThreshold, dA: copyDetectMaxTreeFiles, dB: copyDetectMinTokens, dC: copyDetectMinhashCount, dD: copyDetectShingleSize};
+		return {dw: copyDetectLshBands, dx: copyDetectLshRows, dy: copyDetectMatchThreshold, dz: copyDetectMaxTreeFiles, dA: copyDetectMinTokens, dB: copyDetectMinhashCount, dC: copyDetectShingleSize};
 	});
 var $elm$json$Json$Decode$int = _Json_decodeInt;
 var $author$project$Generated$Types$copyDetectParamsDecoder = A2(
@@ -5591,7 +5591,7 @@ var $author$project$Generated$Types$crossPrMoveDetectParamsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$CrossPrMoveDetectParams))))));
 var $author$project$Generated$Types$MoveDetectParams = F4(
 	function (moveMatchThreshold, moveMinTokens, moveMinDistinctTokens, moveCandidateBudget) {
-		return {ef: moveCandidateBudget, eh: moveMatchThreshold, ei: moveMinDistinctTokens, ej: moveMinTokens};
+		return {eh: moveCandidateBudget, ej: moveMatchThreshold, ek: moveMinDistinctTokens, el: moveMinTokens};
 	});
 var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5628,7 +5628,7 @@ var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$MoveDetectParams)))));
 var $author$project$Generated$Types$TraceabilityConfig = F2(
 	function (traceabilityWeight, traceabilityTagPatterns) {
-		return {eU: traceabilityTagPatterns, kr: traceabilityWeight};
+		return {eW: traceabilityTagPatterns, ky: traceabilityWeight};
 	});
 var $author$project$Generated$Types$traceabilityConfigDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5712,13 +5712,13 @@ var $author$project$Decode$decodeWeights = function (json) {
 };
 var $elm$core$Dict$RBEmpty_elm_builtin = {$: -2};
 var $elm$core$Dict$empty = $elm$core$Dict$RBEmpty_elm_builtin;
-var $author$project$Table$init = {a1: true, aC: $elm$core$Dict$empty, Y: $elm$core$Maybe$Nothing, bd: $elm$core$Maybe$Nothing};
+var $author$project$Table$init = {a1: true, aB: $elm$core$Dict$empty, Y: $elm$core$Maybe$Nothing, be: $elm$core$Maybe$Nothing};
 var $author$project$Churn$init = $author$project$Table$init;
-var $author$project$DeliveredCharts$init = {bV: _List_Nil, aK: _List_Nil, b_: _List_Nil, b5: _List_Nil, b8: _List_Nil, cg: _List_Nil, ci: _List_Nil};
-var $author$project$MonthlyTrends$init = {ax: _List_Nil};
-var $author$project$DeliveredSummaryTable$init = {bq: $author$project$DeliveredCharts$init, bH: $author$project$Table$init, bM: $author$project$MonthlyTrends$init};
-var $author$project$LocVelocity$init = {bV: $elm$core$Dict$empty, bA: $elm$core$Dict$empty};
-var $author$project$LocVelocityTable$init = {bn: $author$project$LocVelocity$init, bH: $author$project$Table$init};
+var $author$project$DeliveredCharts$init = {bU: _List_Nil, aJ: _List_Nil, bZ: _List_Nil, b4: _List_Nil, b7: _List_Nil, cf: _List_Nil, ch: _List_Nil};
+var $author$project$MonthlyTrends$init = {aw: _List_Nil};
+var $author$project$DeliveredSummaryTable$init = {br: $author$project$DeliveredCharts$init, bG: $author$project$Table$init, bL: $author$project$MonthlyTrends$init};
+var $author$project$LocVelocity$init = {bU: $elm$core$Dict$empty, bA: $elm$core$Dict$empty};
+var $author$project$LocVelocityTable$init = {bo: $author$project$LocVelocity$init, bG: $author$project$Table$init};
 var $author$project$ModuleSummaryTable$init = $author$project$Table$init;
 var $author$project$OpenPrsTable$init = $author$project$Table$init;
 var $author$project$ReportTable$init = $author$project$Table$init;
@@ -5727,9 +5727,9 @@ var $author$project$ThemeToggle$Light = 0;
 var $author$project$ThemeToggle$init = function (initialTheme) {
 	return (initialTheme === 'dark') ? 1 : 0;
 };
-var $author$project$WeightedBreakdown$init = {aJ: _List_Nil, aR: _List_Nil, aS: _List_Nil, aT: _List_Nil, aV: _List_Nil, aX: _List_Nil};
-var $author$project$WeightsPanel$init = {a8: $elm$core$Maybe$Nothing, aP: $elm$core$Maybe$Nothing, aQ: $elm$core$Maybe$Nothing, a9: $elm$core$Maybe$Nothing};
-var $author$project$WeightedBreakdownTable$init = {bn: $author$project$WeightedBreakdown$init, bY: $author$project$Table$init, cD: $author$project$Table$init, O: $author$project$WeightsPanel$init};
+var $author$project$WeightedBreakdown$init = {aI: _List_Nil, aQ: _List_Nil, aR: _List_Nil, aS: _List_Nil, aU: _List_Nil, aX: _List_Nil};
+var $author$project$WeightsPanel$init = {a8: $elm$core$Maybe$Nothing, aO: $elm$core$Maybe$Nothing, aP: $elm$core$Maybe$Nothing, a9: $elm$core$Maybe$Nothing};
+var $author$project$WeightedBreakdownTable$init = {bo: $author$project$WeightedBreakdown$init, bX: $author$project$Table$init, cC: $author$project$Table$init, O: $author$project$WeightsPanel$init};
 var $author$project$Model$DecodeError = function (a) {
 	return {$: 1, a: a};
 };
@@ -5738,11 +5738,11 @@ var $author$project$Model$Loaded = function (a) {
 };
 var $author$project$Generated$Types$Row = F9(
 	function (identity, counts, summary, file, moduleInfo, monthlyTrend, locVelocity, churn, weightedLoc) {
-		return {du: churn, cl: counts, gl: file, a6: identity, hl: locVelocity, ed: moduleInfo, iu: monthlyTrend, eO: summary, kA: weightedLoc};
+		return {dt: churn, ck: counts, gm: file, a6: identity, hl: locVelocity, ef: moduleInfo, iu: monthlyTrend, eQ: summary, kJ: weightedLoc};
 	});
 var $author$project$Generated$Types$ChurnInfo = F2(
 	function (prePrLines, churnPct) {
-		return {fw: churnPct, jz: prePrLines};
+		return {fy: churnPct, jC: prePrLines};
 	});
 var $elm$json$Json$Decode$null = _Json_decodeNull;
 var $elm$json$Json$Decode$oneOf = _Json_oneOf;
@@ -5779,7 +5779,7 @@ var $author$project$Generated$Types$churnInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$ChurnInfo)));
 var $author$project$Generated$Types$FileInfo = F2(
 	function (path, status) {
-		return {jq: path, eK: status};
+		return {jt: path, eM: status};
 	});
 var $author$project$Generated$Types$fileInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5800,7 +5800,7 @@ var $author$project$Generated$Types$fileInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$FileInfo)));
 var $author$project$Generated$Types$LocVelocityInfo = F5(
 	function (bucket, linesAdded, linesRemoved, prsOpened, prsMerged) {
-		return {fk: bucket, hj: linesAdded, hk: linesRemoved, jE: prsMerged, jF: prsOpened};
+		return {fm: bucket, eb: linesAdded, ec: linesRemoved, jH: prsMerged, jI: prsOpened};
 	});
 var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5845,15 +5845,15 @@ var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$LocVelocityInfo))))));
 var $author$project$Generated$Types$ModuleInfo = F6(
 	function (moduleInfo, prs, fileCount, delivered, closed, noActivity) {
-		return {bY: closed, f5: delivered, dT: fileCount, ed: moduleInfo, jd: noActivity, bC: prs};
+		return {bX: closed, f6: delivered, dT: fileCount, ef: moduleInfo, jd: noActivity, bC: prs};
 	});
 var $author$project$Generated$Types$ModuleEffortTotals = F3(
 	function (prs, fileCount, lines) {
-		return {dT: fileCount, cC: lines, bC: prs};
+		return {dT: fileCount, cB: lines, bC: prs};
 	});
 var $author$project$Generated$Types$LineTotal = F4(
 	function (added, removed, net, totalChange) {
-		return {e4: added, iT: net, jI: removed, km: totalChange};
+		return {e6: added, iT: net, jM: removed, kt: totalChange};
 	});
 var $author$project$Generated$Types$lineTotalDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6001,7 +6001,7 @@ var $author$project$Generated$Types$PrIdentity = function (rowType) {
 							return function (prState) {
 								return function (prUrl) {
 									return function (prs) {
-										return {f$: createdOn, il: mergedOn, jv: prId, jw: prState, jy: prUrl, bC: prs, jM: repo, jU: rowType, az: title, kv: user};
+										return {dE: createdOn, il: mergedOn, jy: prId, jz: prState, jB: prUrl, bC: prs, jQ: repo, jY: rowType, ay: title, kD: user};
 									};
 								};
 							};
@@ -6289,15 +6289,15 @@ var $author$project$Generated$Types$prIdentityDecoder = A2(
 										$elm$json$Json$Decode$succeed($author$project$Generated$Types$PrIdentity)))))))))));
 var $author$project$Generated$Types$RowLineCounts = F3(
 	function (total, breakdown, lineStats) {
-		return {fi: breakdown, hi: lineStats, dg: total};
+		return {fk: breakdown, hk: lineStats, df: total};
 	});
 var $author$project$Generated$Types$BreakdownCounts = F4(
 	function (_new, modified, test, production) {
-		return {ir: modified, iU: _new, jC: production, j5: test};
+		return {ir: modified, iU: _new, jF: production, kc: test};
 	});
 var $author$project$Generated$Types$LineDelta = F2(
 	function (added, removed) {
-		return {e4: added, jI: removed};
+		return {e6: added, jM: removed};
 	});
 var $author$project$Generated$Types$lineDeltaDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6351,7 +6351,7 @@ var $author$project$Generated$Types$breakdownCountsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$BreakdownCounts)))));
 var $author$project$Generated$Types$LineCounts = F6(
 	function (commentAdded, commentRemoved, sourceAdded, sourceRemoved, blankAdded, blankRemoved) {
-		return {fd: blankAdded, fe: blankRemoved, fy: commentAdded, fA: commentRemoved, jX: sourceAdded, jY: sourceRemoved};
+		return {ff: blankAdded, fg: blankRemoved, fA: commentAdded, fC: commentRemoved, j1: sourceAdded, j2: sourceRemoved};
 	});
 var $author$project$Generated$Types$lineCountsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6435,11 +6435,11 @@ var $author$project$Generated$Types$rowLineCountsDecoder = A2(
 			$elm$json$Json$Decode$succeed($author$project$Generated$Types$RowLineCounts))));
 var $author$project$Generated$Types$SummaryTotals = F2(
 	function (delivered, closed) {
-		return {bY: closed, f5: delivered};
+		return {bX: closed, f6: delivered};
 	});
 var $author$project$Generated$Types$EffortTotals = F2(
 	function (prs, lines) {
-		return {cC: lines, bC: prs};
+		return {cB: lines, bC: prs};
 	});
 var $author$project$Generated$Types$effortTotalsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6477,7 +6477,7 @@ var $author$project$Generated$Types$summaryTotalsDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$SummaryTotals)));
 var $author$project$Generated$Types$WeightedLocInfo = F4(
 	function (status, pointsAdded, pointsRemoved, breakdown) {
-		return {fi: breakdown, js: pointsAdded, jt: pointsRemoved, eK: status};
+		return {fk: breakdown, jv: pointsAdded, jw: pointsRemoved, eM: status};
 	});
 var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints) {
 	return function (removedPoints) {
@@ -6652,7 +6652,7 @@ var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints
 																																																																																																																																																																										return function (movedLinesCrossPr) {
 																																																																																																																																																																											return function (copiedLines) {
 																																																																																																																																																																												return function (prTouchedLines) {
-																																																																																																																																																																													return {e5: addedPoints, fz: commentPoints, fG: copiedLines, fH: copyBranchComment, fI: copyBranchDoc, fJ: copyBranchProduction, fK: copyBranchTest, fL: copyComment, fM: copyDoc, fN: copyNestedComment, fO: copyNestedDoc, fP: copyNestedProduction, fQ: copyNestedTest, fR: copyNeutralCode, fS: copyNeutralComment, fT: copyNeutralDoc, fU: copyPlainComment, fV: copyPlainDoc, fW: copyPlainProduction, fX: copyPlainTest, fY: copyPoints, fZ: copyProduction, f_: copyTest, f8: docPoints, gn: formattingBranchComment, go: formattingBranchDoc, gp: formattingBranchProduction, gq: formattingBranchTest, gr: formattingComment, gs: formattingDoc, gt: formattingNestedComment, gu: formattingNestedDoc, gv: formattingNestedProduction, gw: formattingNestedTest, gx: formattingNeutralCode, gy: formattingNeutralComment, gz: formattingNeutralDoc, gA: formattingPlainComment, gB: formattingPlainDoc, gC: formattingPlainProduction, gD: formattingPlainTest, gE: formattingPoints, gF: formattingProduction, gG: formattingTest, gK: highBranchComment, gL: highBranchDoc, gM: highBranchProduction, gN: highBranchTest, gO: highComment, gP: highDoc, gQ: highNestedComment, gR: highNestedDoc, gS: highNestedProduction, gT: highNestedTest, gU: highNeutralCode, gV: highNeutralComment, gW: highNeutralDoc, gX: highPlainComment, gY: highPlainDoc, gZ: highPlainProduction, g_: highPlainTest, g$: highPoints, g0: highProduction, g1: highTest, hn: lowBranchComment, ho: lowBranchDoc, hp: lowBranchProduction, hq: lowBranchTest, hr: lowComment, hs: lowDoc, ht: lowNestedComment, hu: lowNestedDoc, hv: lowNestedProduction, hw: lowNestedTest, hx: lowNeutralCode, hy: lowNeutralComment, hz: lowNeutralDoc, hA: lowPlainComment, hB: lowPlainDoc, hC: lowPlainProduction, hD: lowPlainTest, hE: lowPoints, hF: lowProduction, hG: lowTest, hJ: mediumHighBranchComment, hK: mediumHighBranchDoc, hL: mediumHighBranchProduction, hM: mediumHighBranchTest, hN: mediumHighComment, hO: mediumHighDoc, hP: mediumHighNestedComment, hQ: mediumHighNestedDoc, hR: mediumHighNestedProduction, hS: mediumHighNestedTest, hT: mediumHighNeutralCode, hU: mediumHighNeutralComment, hV: mediumHighNeutralDoc, hW: mediumHighPlainComment, hX: mediumHighPlainDoc, hY: mediumHighPlainProduction, hZ: mediumHighPlainTest, h_: mediumHighPoints, h$: mediumHighProduction, h0: mediumHighTest, h1: mediumLowBranchComment, h2: mediumLowBranchDoc, h3: mediumLowBranchProduction, h4: mediumLowBranchTest, h5: mediumLowComment, h6: mediumLowDoc, h7: mediumLowNestedComment, h8: mediumLowNestedDoc, h9: mediumLowNestedProduction, ia: mediumLowNestedTest, ib: mediumLowNeutralCode, ic: mediumLowNeutralComment, id: mediumLowNeutralDoc, ie: mediumLowPlainComment, $8: mediumLowPlainDoc, ig: mediumLowPlainProduction, ih: mediumLowPlainTest, ii: mediumLowPoints, ij: mediumLowProduction, ik: mediumLowTest, iv: moveBranchComment, iw: moveBranchDoc, ix: moveBranchProduction, iy: moveBranchTest, iz: moveComment, iA: moveDoc, iB: moveNestedComment, iC: moveNestedDoc, iD: moveNestedProduction, iE: moveNestedTest, iF: moveNeutralCode, iG: moveNeutralComment, iH: moveNeutralDoc, iI: movePlainComment, iJ: movePlainDoc, iK: movePlainProduction, iL: movePlainTest, iM: movePoints, iN: moveProduction, iO: moveTest, iP: movedLines, iQ: movedLinesCrossPr, iV: newBranchComment, iW: newBranchDoc, iX: newBranchProduction, iY: newBranchTest, iZ: newComment, i_: newDoc, i$: newNestedComment, i0: newNestedDoc, i1: newNestedProduction, i2: newNestedTest, i3: newNeutralCode, i4: newNeutralComment, i5: newNeutralDoc, i6: newPlainComment, i7: newPlainDoc, i8: newPlainProduction, i9: newPlainTest, ja: newPoints, jb: newProduction, jc: newTest, jx: prTouchedLines, jD: productionPoints, jK: removedPoints, j6: testPoints, ko: traceabilityAddedRemovedCount, kp: traceabilityPoints, kq: traceabilityRelocatedCount};
+																																																																																																																																																																													return {e7: addedPoints, fB: commentPoints, fI: copiedLines, fJ: copyBranchComment, fK: copyBranchDoc, fL: copyBranchProduction, fM: copyBranchTest, fN: copyComment, fO: copyDoc, fP: copyNestedComment, fQ: copyNestedDoc, fR: copyNestedProduction, fS: copyNestedTest, fT: copyNeutralCode, fU: copyNeutralComment, fV: copyNeutralDoc, fW: copyPlainComment, fX: copyPlainDoc, fY: copyPlainProduction, fZ: copyPlainTest, f_: copyPoints, f$: copyProduction, f0: copyTest, f9: docPoints, go: formattingBranchComment, gp: formattingBranchDoc, gq: formattingBranchProduction, gr: formattingBranchTest, gs: formattingComment, gt: formattingDoc, gu: formattingNestedComment, gv: formattingNestedDoc, gw: formattingNestedProduction, gx: formattingNestedTest, gy: formattingNeutralCode, gz: formattingNeutralComment, gA: formattingNeutralDoc, gB: formattingPlainComment, gC: formattingPlainDoc, gD: formattingPlainProduction, gE: formattingPlainTest, gF: formattingPoints, gG: formattingProduction, gH: formattingTest, gL: highBranchComment, gM: highBranchDoc, gN: highBranchProduction, gO: highBranchTest, gP: highComment, gQ: highDoc, gR: highNestedComment, gS: highNestedDoc, gT: highNestedProduction, gU: highNestedTest, gV: highNeutralCode, gW: highNeutralComment, gX: highNeutralDoc, gY: highPlainComment, gZ: highPlainDoc, g_: highPlainProduction, g$: highPlainTest, g0: highPoints, g1: highProduction, g2: highTest, hn: lowBranchComment, ho: lowBranchDoc, hp: lowBranchProduction, hq: lowBranchTest, hr: lowComment, hs: lowDoc, ht: lowNestedComment, hu: lowNestedDoc, hv: lowNestedProduction, hw: lowNestedTest, hx: lowNeutralCode, hy: lowNeutralComment, hz: lowNeutralDoc, hA: lowPlainComment, hB: lowPlainDoc, hC: lowPlainProduction, hD: lowPlainTest, hE: lowPoints, hF: lowProduction, hG: lowTest, hJ: mediumHighBranchComment, hK: mediumHighBranchDoc, hL: mediumHighBranchProduction, hM: mediumHighBranchTest, hN: mediumHighComment, hO: mediumHighDoc, hP: mediumHighNestedComment, hQ: mediumHighNestedDoc, hR: mediumHighNestedProduction, hS: mediumHighNestedTest, hT: mediumHighNeutralCode, hU: mediumHighNeutralComment, hV: mediumHighNeutralDoc, hW: mediumHighPlainComment, hX: mediumHighPlainDoc, hY: mediumHighPlainProduction, hZ: mediumHighPlainTest, h_: mediumHighPoints, h$: mediumHighProduction, h0: mediumHighTest, h1: mediumLowBranchComment, h2: mediumLowBranchDoc, h3: mediumLowBranchProduction, h4: mediumLowBranchTest, h5: mediumLowComment, h6: mediumLowDoc, h7: mediumLowNestedComment, h8: mediumLowNestedDoc, h9: mediumLowNestedProduction, ia: mediumLowNestedTest, ib: mediumLowNeutralCode, ic: mediumLowNeutralComment, id: mediumLowNeutralDoc, ie: mediumLowPlainComment, $8: mediumLowPlainDoc, ig: mediumLowPlainProduction, ih: mediumLowPlainTest, ii: mediumLowPoints, ij: mediumLowProduction, ik: mediumLowTest, iv: moveBranchComment, iw: moveBranchDoc, ix: moveBranchProduction, iy: moveBranchTest, iz: moveComment, iA: moveDoc, iB: moveNestedComment, iC: moveNestedDoc, iD: moveNestedProduction, iE: moveNestedTest, iF: moveNeutralCode, iG: moveNeutralComment, iH: moveNeutralDoc, iI: movePlainComment, iJ: movePlainDoc, iK: movePlainProduction, iL: movePlainTest, iM: movePoints, iN: moveProduction, iO: moveTest, iP: movedLines, iQ: movedLinesCrossPr, iV: newBranchComment, iW: newBranchDoc, iX: newBranchProduction, iY: newBranchTest, iZ: newComment, i_: newDoc, i$: newNestedComment, i0: newNestedDoc, i1: newNestedProduction, i2: newNestedTest, i3: newNeutralCode, i4: newNeutralComment, i5: newNeutralDoc, i6: newPlainComment, i7: newPlainDoc, i8: newPlainProduction, i9: newPlainTest, ja: newPoints, jb: newProduction, jc: newTest, jA: prTouchedLines, jG: productionPoints, jO: removedPoints, kd: testPoints, kv: traceabilityAddedRemovedCount, kw: traceabilityPoints, kx: traceabilityRelocatedCount};
 																																																																																																																																																																												};
 																																																																																																																																																																											};
 																																																																																																																																																																										};
@@ -8369,19 +8369,19 @@ var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
 var $author$project$Main$init = function (flags) {
 	return _Utils_Tuple2(
 		{
-			aB: flags.aB,
-			du: $author$project$Churn$init,
-			br: $author$project$DeliveredSummaryTable$init,
+			aA: flags.aA,
+			dt: $author$project$Churn$init,
+			bs: $author$project$DeliveredSummaryTable$init,
 			a7: $author$project$Decode$decodeLegends(flags.a7),
-			bv: $author$project$LocVelocityTable$init,
-			bw: $author$project$ModuleSummaryTable$init,
+			bw: $author$project$LocVelocityTable$init,
+			bx: $author$project$ModuleSummaryTable$init,
 			ba: $author$project$Decode$decodeNotices(flags.ba),
 			bz: $author$project$OpenPrsTable$init,
-			ca: $author$project$Decode$modelFromRowsJson(flags.cV),
-			bF: $author$project$ReportTable$init,
-			bJ: $author$project$ThemeToggle$init(flags.df),
-			bR: $author$project$WeightedBreakdownTable$init,
-			bi: $author$project$Decode$decodeWeights(flags.bi)
+			b9: $author$project$Decode$modelFromRowsJson(flags.cU),
+			bE: $author$project$ReportTable$init,
+			bI: $author$project$ThemeToggle$init(flags.de),
+			bQ: $author$project$WeightedBreakdownTable$init,
+			bj: $author$project$Decode$decodeWeights(flags.bj)
 		},
 		$elm$core$Platform$Cmd$none);
 };
@@ -8900,10 +8900,10 @@ var $author$project$Table$visibleValues = function (f) {
 		function (v) {
 			return A2(
 				$elm$core$String$contains,
-				$elm$core$String$toLower(f.bG),
+				$elm$core$String$toLower(f.bF),
 				$elm$core$String$toLower(v));
 		},
-		f.bW);
+		f.bV);
 };
 var $author$project$Table$clearAllVisible = function (f) {
 	return _Utils_update(
@@ -9101,14 +9101,14 @@ var $author$project$Table$update = F2(
 			case 0:
 				var col = msg.a;
 				var ascending = _Utils_eq(
-					state.bd,
+					state.be,
 					$elm$core$Maybe$Just(col)) ? (!state.a1) : true;
 				return _Utils_Tuple2(
 					_Utils_update(
 						state,
 						{
 							a1: ascending,
-							bd: $elm$core$Maybe$Just(col)
+							be: $elm$core$Maybe$Just(col)
 						}),
 					$elm$core$Platform$Cmd$none);
 			case 1:
@@ -9141,28 +9141,28 @@ var $author$project$Table$update = F2(
 					var col = msg.a;
 					var values = msg.b;
 					var el = msg.c.a;
-					var top = ((el.b0.ck - el.bQ.ck) + el.b0.d$) + 4;
-					var left = el.b0.e$ - el.bQ.e$;
+					var top = ((el.b$.cj - el.bP.cj) + el.b$.d$) + 4;
+					var left = el.b$.e1 - el.bP.e1;
 					var current = A2(
 						$elm$core$Maybe$withDefault,
 						$elm$core$Set$fromList(values),
-						A2($elm$core$Dict$get, col, state.aC));
-					var clampedTop = (_Utils_cmp(top + 320, el.bQ.d$) > 0) ? A2($elm$core$Basics$max, 8, ((el.b0.ck - el.bQ.ck) - 320) - 4) : top;
+						A2($elm$core$Dict$get, col, state.aB));
+					var clampedTop = (_Utils_cmp(top + 320, el.bP.d$) > 0) ? A2($elm$core$Basics$max, 8, ((el.b$.cj - el.bP.cj) - 320) - 4) : top;
 					var clampedLeft = A2(
 						$elm$core$Basics$max,
 						8,
-						A2($elm$core$Basics$min, left, el.bQ.kB - 288));
+						A2($elm$core$Basics$min, left, el.bP.kK - 288));
 					return _Utils_Tuple2(
 						_Utils_update(
 							state,
 							{
 								Y: $elm$core$Maybe$Just(
 									{
-										bW: values,
+										bV: values,
 										a2: col,
-										cT: $elm$core$Maybe$Just(
-											{ea: clampedLeft, eT: clampedTop}),
-										bG: '',
+										cS: $elm$core$Maybe$Just(
+											{ea: clampedLeft, eV: clampedTop}),
+										bF: '',
 										P: current
 									})
 							}),
@@ -9178,7 +9178,7 @@ var $author$project$Table$update = F2(
 						function (f) {
 							return _Utils_update(
 								f,
-								{bG: s});
+								{bF: s});
 						},
 						state),
 					$elm$core$Platform$Cmd$none);
@@ -9204,11 +9204,11 @@ var $author$project$Table$update = F2(
 					var f = _v2.a;
 					var filters = _Utils_eq(
 						$elm$core$Set$size(f.P),
-						$elm$core$List$length(f.bW)) ? A2($elm$core$Dict$remove, f.a2, state.aC) : A3($elm$core$Dict$insert, f.a2, f.P, state.aC);
+						$elm$core$List$length(f.bV)) ? A2($elm$core$Dict$remove, f.a2, state.aB) : A3($elm$core$Dict$insert, f.a2, f.P, state.aB);
 					return _Utils_Tuple2(
 						_Utils_update(
 							state,
-							{aC: filters, Y: $elm$core$Maybe$Nothing}),
+							{aB: filters, Y: $elm$core$Maybe$Nothing}),
 						$elm$core$Platform$Cmd$none);
 				} else {
 					return _Utils_Tuple2(state, $elm$core$Platform$Cmd$none);
@@ -9241,37 +9241,37 @@ var $author$project$DeliveredCharts$update = F2(
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{bV: h});
+					{bU: h});
 			case 1:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{b5: h});
+					{b4: h});
 			case 2:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{b_: h});
+					{bZ: h});
 			case 3:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{b8: h});
+					{b7: h});
 			case 4:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aK: h});
+					{aJ: h});
 			case 5:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{cg: h});
+					{cf: h});
 			default:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{ci: h});
+					{ch: h});
 		}
 	});
 var $author$project$MonthlyTrends$update = F2(
@@ -9279,20 +9279,20 @@ var $author$project$MonthlyTrends$update = F2(
 		var hovering = msg;
 		return _Utils_update(
 			state,
-			{ax: hovering});
+			{aw: hovering});
 	});
 var $author$project$DeliveredSummaryTable$update = F2(
 	function (msg, state) {
 		switch (msg.$) {
 			case 0:
 				var tableMsg = msg.a;
-				var _v1 = A2($author$project$Table$update, tableMsg, state.bH);
+				var _v1 = A2($author$project$Table$update, tableMsg, state.bG);
 				var next = _v1.a;
 				var cmd = _v1.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						state,
-						{bH: next}),
+						{bG: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$DeliveredSummaryTable$TableMsg, cmd));
 			case 1:
 				var trendMsg = msg.a;
@@ -9300,7 +9300,7 @@ var $author$project$DeliveredSummaryTable$update = F2(
 					_Utils_update(
 						state,
 						{
-							bM: A2($author$project$MonthlyTrends$update, trendMsg, state.bM)
+							bL: A2($author$project$MonthlyTrends$update, trendMsg, state.bL)
 						}),
 					$elm$core$Platform$Cmd$none);
 			default:
@@ -9309,7 +9309,7 @@ var $author$project$DeliveredSummaryTable$update = F2(
 					_Utils_update(
 						state,
 						{
-							bq: A2($author$project$DeliveredCharts$update, chartsMsg, state.bq)
+							br: A2($author$project$DeliveredCharts$update, chartsMsg, state.br)
 						}),
 					$elm$core$Platform$Cmd$none);
 		}
@@ -9333,7 +9333,7 @@ var $author$project$LocVelocity$update = F2(
 			return _Utils_update(
 				state,
 				{
-					bV: A3($elm$core$Dict$insert, user, hover, state.bV)
+					bU: A3($elm$core$Dict$insert, user, hover, state.bU)
 				});
 		}
 	});
@@ -9341,13 +9341,13 @@ var $author$project$LocVelocityTable$update = F2(
 	function (msg, state) {
 		if (!msg.$) {
 			var tableMsg = msg.a;
-			var _v1 = A2($author$project$Table$update, tableMsg, state.bH);
+			var _v1 = A2($author$project$Table$update, tableMsg, state.bG);
 			var next = _v1.a;
 			var cmd = _v1.b;
 			return _Utils_Tuple2(
 				_Utils_update(
 					state,
-					{bH: next}),
+					{bG: next}),
 				A2($elm$core$Platform$Cmd$map, $author$project$LocVelocityTable$TableMsg, cmd));
 		} else {
 			var chartMsg = msg.a;
@@ -9355,7 +9355,7 @@ var $author$project$LocVelocityTable$update = F2(
 				_Utils_update(
 					state,
 					{
-						bn: A2($author$project$LocVelocity$update, chartMsg, state.bn)
+						bo: A2($author$project$LocVelocity$update, chartMsg, state.bo)
 					}),
 				$elm$core$Platform$Cmd$none);
 		}
@@ -9406,12 +9406,12 @@ var $author$project$WeightedBreakdown$update = F2(
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aT: h});
+					{aS: h});
 			case 1:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aS: h});
+					{aR: h});
 			case 2:
 				var h = msg.a;
 				return _Utils_update(
@@ -9421,17 +9421,17 @@ var $author$project$WeightedBreakdown$update = F2(
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aR: h});
+					{aQ: h});
 			case 4:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aJ: h});
+					{aI: h});
 			default:
 				var h = msg.a;
 				return _Utils_update(
 					state,
-					{aV: h});
+					{aU: h});
 		}
 	});
 var $author$project$WeightsPanel$update = F2(
@@ -9456,19 +9456,19 @@ var $author$project$WeightsPanel$update = F2(
 				return _Utils_update(
 					state,
 					{
-						aP: $elm$core$Maybe$Just(c)
+						aO: $elm$core$Maybe$Just(c)
 					});
 			case 3:
 				var f = msg.a;
 				return _Utils_update(
 					state,
 					{
-						aQ: $elm$core$Maybe$Just(f)
+						aP: $elm$core$Maybe$Just(f)
 					});
 			default:
 				return _Utils_update(
 					state,
-					{a8: $elm$core$Maybe$Nothing, aP: $elm$core$Maybe$Nothing, aQ: $elm$core$Maybe$Nothing, a9: $elm$core$Maybe$Nothing});
+					{a8: $elm$core$Maybe$Nothing, aO: $elm$core$Maybe$Nothing, aP: $elm$core$Maybe$Nothing, a9: $elm$core$Maybe$Nothing});
 		}
 	});
 var $author$project$WeightedBreakdownTable$update = F2(
@@ -9476,23 +9476,23 @@ var $author$project$WeightedBreakdownTable$update = F2(
 		switch (msg.$) {
 			case 0:
 				var tableMsg = msg.a;
-				var _v1 = A2($author$project$Table$update, tableMsg, state.cD);
+				var _v1 = A2($author$project$Table$update, tableMsg, state.cC);
 				var next = _v1.a;
 				var cmd = _v1.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						state,
-						{cD: next}),
+						{cC: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$WeightedBreakdownTable$MergedMsg, cmd));
 			case 1:
 				var tableMsg = msg.a;
-				var _v2 = A2($author$project$Table$update, tableMsg, state.bY);
+				var _v2 = A2($author$project$Table$update, tableMsg, state.bX);
 				var next = _v2.a;
 				var cmd = _v2.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						state,
-						{bY: next}),
+						{bX: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$WeightedBreakdownTable$ClosedMsg, cmd));
 			case 2:
 				var chartMsg = msg.a;
@@ -9500,7 +9500,7 @@ var $author$project$WeightedBreakdownTable$update = F2(
 					_Utils_update(
 						state,
 						{
-							bn: A2($author$project$WeightedBreakdown$update, chartMsg, state.bn)
+							bo: A2($author$project$WeightedBreakdown$update, chartMsg, state.bo)
 						}),
 					$elm$core$Platform$Cmd$none);
 			default:
@@ -9519,33 +9519,33 @@ var $author$project$Main$update = F2(
 		switch (msg.$) {
 			case 0:
 				var churnMsg = msg.a;
-				var _v1 = A2($author$project$Churn$update, churnMsg, model.du);
+				var _v1 = A2($author$project$Churn$update, churnMsg, model.dt);
 				var nextChurn = _v1.a;
 				var cmd = _v1.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{du: nextChurn}),
+						{dt: nextChurn}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$ChurnMsg, cmd));
 			case 1:
 				var tableMsg = msg.a;
-				var _v2 = A2($author$project$WeightedBreakdownTable$update, tableMsg, model.bR);
+				var _v2 = A2($author$project$WeightedBreakdownTable$update, tableMsg, model.bQ);
 				var next = _v2.a;
 				var cmd = _v2.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bR: next}),
+						{bQ: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$WeightedBreakdownTableMsg, cmd));
 			case 2:
 				var tableMsg = msg.a;
-				var _v3 = A2($author$project$ReportTable$update, tableMsg, model.bF);
+				var _v3 = A2($author$project$ReportTable$update, tableMsg, model.bE);
 				var next = _v3.a;
 				var cmd = _v3.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bF: next}),
+						{bE: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$ReportTableMsg, cmd));
 			case 3:
 				var tableMsg = msg.a;
@@ -9559,41 +9559,41 @@ var $author$project$Main$update = F2(
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$OpenPrsTableMsg, cmd));
 			case 4:
 				var tableMsg = msg.a;
-				var _v5 = A2($author$project$DeliveredSummaryTable$update, tableMsg, model.br);
+				var _v5 = A2($author$project$DeliveredSummaryTable$update, tableMsg, model.bs);
 				var next = _v5.a;
 				var cmd = _v5.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{br: next}),
+						{bs: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$DeliveredSummaryTableMsg, cmd));
 			case 5:
 				var tableMsg = msg.a;
-				var _v6 = A2($author$project$ModuleSummaryTable$update, tableMsg, model.bw);
+				var _v6 = A2($author$project$ModuleSummaryTable$update, tableMsg, model.bx);
 				var next = _v6.a;
 				var cmd = _v6.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bw: next}),
+						{bx: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$ModuleSummaryTableMsg, cmd));
 			case 6:
 				var tableMsg = msg.a;
-				var _v7 = A2($author$project$LocVelocityTable$update, tableMsg, model.bv);
+				var _v7 = A2($author$project$LocVelocityTable$update, tableMsg, model.bw);
 				var next = _v7.a;
 				var cmd = _v7.b;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bv: next}),
+						{bw: next}),
 					A2($elm$core$Platform$Cmd$map, $author$project$Main$LocVelocityTableMsg, cmd));
 			default:
 				var toggleMsg = msg.a;
-				var next = A2($author$project$ThemeToggle$toggle, toggleMsg, model.bJ);
+				var next = A2($author$project$ThemeToggle$toggle, toggleMsg, model.bI);
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bJ: next}),
+						{bI: next}),
 					$author$project$Main$setTheme(
 						$author$project$ThemeToggle$themeString(next)));
 		}
@@ -9645,7 +9645,7 @@ var $author$project$Churn$churnRows = function (rows) {
 	return A2(
 		$elm$core$List$filter,
 		function (r) {
-			return r.a6.jU === 13;
+			return r.a6.jY === 13;
 		},
 		rows);
 };
@@ -9708,9 +9708,9 @@ var $author$project$Churn$churnPctText = function (row) {
 	var _v0 = A2(
 		$elm$core$Maybe$andThen,
 		function ($) {
-			return $.fw;
+			return $.fy;
 		},
-		row.du);
+		row.dt);
 	if (!_v0.$) {
 		var pct = _v0.a;
 		return A2($author$project$Churn$formatFixed, 2, pct) + '%';
@@ -9725,9 +9725,9 @@ var $author$project$Churn$filePathText = function (row) {
 		A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.jq;
+				return $.jt;
 			},
-			row.gl));
+			row.gm));
 };
 var $elm$html$Html$Attributes$stringProperty = F2(
 	function (key, string) {
@@ -9746,10 +9746,10 @@ var $elm$html$Html$Attributes$href = function (url) {
 var $author$project$Table$linkColumn = function (opts) {
 	return {
 		al: opts.al,
-		by: false,
-		bE: $elm$core$Maybe$Just(
+		bb: false,
+		aW: $elm$core$Maybe$Just(
 			function (row) {
-				var _v0 = opts.g5(row);
+				var _v0 = opts.g6(row);
 				if (!_v0.$) {
 					var url = _v0.a;
 					return A2(
@@ -9762,27 +9762,27 @@ var $author$project$Table$linkColumn = function (opts) {
 						_List_fromArray(
 							[
 								$elm$html$Html$text(
-								opts.at(row))
+								opts.as(row))
 							]));
 				} else {
 					return $elm$html$Html$text(
-						opts.at(row));
+						opts.as(row));
 				}
 			}),
-		as: opts.as,
-		at: opts.at
+		ar: opts.ar,
+		as: opts.as
 	};
 };
 var $author$project$Table$numericColumn = function (opts) {
-	return {al: opts.al, by: true, bE: $elm$core$Maybe$Nothing, as: opts.as, at: opts.at};
+	return {al: opts.al, bb: true, aW: $elm$core$Maybe$Nothing, ar: opts.ar, as: opts.as};
 };
 var $author$project$Churn$prePrLinesText = function (row) {
 	var _v0 = A2(
 		$elm$core$Maybe$andThen,
 		function ($) {
-			return $.jz;
+			return $.jC;
 		},
-		row.du);
+		row.dt);
 	if (!_v0.$) {
 		var lines = _v0.a;
 		return $elm$core$String$fromInt(lines);
@@ -9791,85 +9791,85 @@ var $author$project$Churn$prePrLinesText = function (row) {
 	}
 };
 var $author$project$Table$textColumn = function (opts) {
-	return {al: opts.al, by: false, bE: $elm$core$Maybe$Nothing, as: opts.as, at: opts.at};
+	return {al: opts.al, bb: false, aW: $elm$core$Maybe$Nothing, ar: opts.ar, as: opts.as};
 };
 var $author$project$Churn$config = {
-	fx: _List_fromArray(
+	fz: _List_fromArray(
 		[
 			$author$project$Table$linkColumn(
 			{
-				g5: function (row) {
-					return row.a6.jy;
+				g6: function (row) {
+					return row.a6.jB;
 				},
 				al: 'File',
-				as: true,
-				at: $author$project$Churn$filePathText
+				ar: true,
+				as: $author$project$Churn$filePathText
 			}),
 			$author$project$Table$numericColumn(
-			{al: 'Churn %', as: false, at: $author$project$Churn$churnPctText}),
+			{al: 'Churn %', ar: false, as: $author$project$Churn$churnPctText}),
 			$author$project$Table$numericColumn(
-			{al: 'Pre-PR Lines', as: false, at: $author$project$Churn$prePrLinesText}),
+			{al: 'Pre-PR Lines', ar: false, as: $author$project$Churn$prePrLinesText}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Lines Added',
-				as: false,
-				at: function (r) {
-					return $elm$core$String$fromInt(r.cl.dg.e4);
+				ar: false,
+				as: function (r) {
+					return $elm$core$String$fromInt(r.ck.df.e6);
 				}
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Lines Removed',
-				as: false,
-				at: function (r) {
-					return $elm$core$String$fromInt(r.cl.dg.jI);
+				ar: false,
+				as: function (r) {
+					return $elm$core$String$fromInt(r.ck.df.jM);
 				}
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Total Change',
-				as: false,
-				at: function (r) {
-					return $elm$core$String$fromInt(r.cl.dg.km);
+				ar: false,
+				as: function (r) {
+					return $elm$core$String$fromInt(r.ck.df.kt);
 				}
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'PR #',
-				as: false,
-				at: function (r) {
+				ar: false,
+				as: function (r) {
 					return $elm$core$String$fromInt(
-						A2($elm$core$Maybe$withDefault, 0, r.a6.jv));
+						A2($elm$core$Maybe$withDefault, 0, r.a6.jy));
 				}
 			}),
 			$author$project$Table$textColumn(
 			{
 				al: 'PR State',
-				as: false,
-				at: function (r) {
-					return A2($elm$core$Maybe$withDefault, '', r.a6.jw);
+				ar: false,
+				as: function (r) {
+					return A2($elm$core$Maybe$withDefault, '', r.a6.jz);
 				}
 			}),
 			$author$project$Table$textColumn(
 			{
 				al: 'User',
-				as: false,
-				at: function (r) {
-					return r.a6.kv;
+				ar: false,
+				as: function (r) {
+					return r.a6.kD;
 				}
 			}),
 			$author$project$Table$textColumn(
 			{
 				al: 'Repo',
-				as: false,
-				at: function (r) {
-					return r.a6.jM;
+				ar: false,
+				as: function (r) {
+					return r.a6.jQ;
 				}
 			})
 		]),
-	gH: $elm$core$Maybe$Nothing,
-	g6: 'churn-table',
-	jT: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+	gI: $elm$core$Maybe$Nothing,
+	g7: 'churn-table',
+	jX: $elm$core$Basics$always($elm$core$Maybe$Nothing)
 };
 var $elm$html$Html$details = _VirtualDom_node('details');
 var $elm$html$Html$h2 = _VirtualDom_node('h2');
@@ -10006,18 +10006,18 @@ var $author$project$Table$passesFilters = F3(
 			function (_v0) {
 				var i = _v0.a;
 				var col = _v0.b;
-				var _v1 = A2($elm$core$Dict$get, i, state.aC);
+				var _v1 = A2($elm$core$Dict$get, i, state.aB);
 				if (_v1.$ === 1) {
 					return true;
 				} else {
 					var allowed = _v1.a;
 					return A2(
 						$elm$core$Set$member,
-						col.at(row),
+						col.as(row),
 						allowed);
 				}
 			},
-			A2($elm$core$List$indexedMap, $elm$core$Tuple$pair, config.fx));
+			A2($elm$core$List$indexedMap, $elm$core$Tuple$pair, config.fz));
 	});
 var $elm$core$Basics$negate = function (n) {
 	return -n;
@@ -10110,22 +10110,22 @@ var $author$project$Table$sortRows = F3(
 		var _v0 = A2(
 			$elm$core$Maybe$andThen,
 			function (c) {
-				return A2($author$project$Table$nth, c, config.fx);
+				return A2($author$project$Table$nth, c, config.fz);
 			},
-			state.bd);
+			state.be);
 		if (_v0.$ === 1) {
 			return rows;
 		} else {
 			var col = _v0.a;
 			var cmp = F2(
 				function (ra, rb) {
-					var order = col.by ? A2(
+					var order = col.bb ? A2(
 						$author$project$Table$compareNumeric,
-						col.at(ra),
-						col.at(rb)) : A2(
+						col.as(ra),
+						col.as(rb)) : A2(
 						$author$project$Table$compareText,
-						col.at(ra),
-						col.at(rb));
+						col.as(ra),
+						col.as(rb));
 					return state.a1 ? order : $author$project$Table$flipOrder(order);
 				});
 			return A2($elm$core$List$sortWith, cmp, rows);
@@ -10160,7 +10160,7 @@ var $author$project$Table$filterButtonId = F2(
 		return tableId + ('-filter-btn-' + $elm$core$String$fromInt(col));
 	});
 var $author$project$Table$stickyAttrs = function (col) {
-	return col.as ? _List_fromArray(
+	return col.ar ? _List_fromArray(
 		[
 			$elm$html$Html$Attributes$class('sticky-col')
 		]) : _List_Nil;
@@ -10181,7 +10181,7 @@ var $author$project$Table$stopPropagationClick = function (msg) {
 		$elm$html$Html$Events$custom,
 		'click',
 		$elm$json$Json$Decode$succeed(
-			{$9: msg, jB: false, j1: true}));
+			{$9: msg, jE: false, j8: true}));
 };
 var $elm$html$Html$Attributes$type_ = $elm$html$Html$Attributes$stringProperty('type');
 var $elm$core$List$member = F2(
@@ -10210,7 +10210,7 @@ var $author$project$Table$uniqueColumnValues = F2(
 			$elm$core$List$sortWith,
 			$author$project$Table$compareText,
 			$author$project$Table$uniqueOrdered(
-				A2($elm$core$List$map, col.at, rows)));
+				A2($elm$core$List$map, col.as, rows)));
 	});
 var $author$project$Table$viewFilterRow = F3(
 	function (config, state, allRows) {
@@ -10233,8 +10233,8 @@ var $author$project$Table$viewFilterRow = F3(
 									return $.a2;
 								},
 								state.Y));
-						var domId = A2($author$project$Table$filterButtonId, config.g6, i);
-						var active = A2($elm$core$Dict$member, i, state.aC);
+						var domId = A2($author$project$Table$filterButtonId, config.g7, i);
+						var active = A2($elm$core$Dict$member, i, state.aB);
 						var btnClass = active ? 'filter-btn filter-active' : 'filter-btn';
 						return A2(
 							$elm$html$Html$th,
@@ -10261,7 +10261,7 @@ var $author$project$Table$viewFilterRow = F3(
 										]))
 								]));
 					}),
-				config.fx));
+				config.fz));
 	});
 var $author$project$Table$viewGrandTotalRow = F2(
 	function (config, cells) {
@@ -10283,7 +10283,7 @@ var $author$project$Table$viewGrandTotalRow = F2(
 									$elm$html$Html$text(text)
 								]));
 					}),
-				config.fx,
+				config.fz,
 				cells));
 	});
 var $author$project$Table$SortBy = function (a) {
@@ -10316,7 +10316,7 @@ var $author$project$Table$viewHeaderRow = F2(
 				F2(
 					function (i, col) {
 						var arrow = _Utils_eq(
-							state.bd,
+							state.be,
 							$elm$core$Maybe$Just(i)) ? (state.a1 ? ' \u25B2' : ' \u25BC') : '';
 						return A2(
 							$elm$html$Html$th,
@@ -10347,7 +10347,7 @@ var $author$project$Table$viewHeaderRow = F2(
 										]))
 								]));
 					}),
-				config.fx));
+				config.fz));
 	});
 var $author$project$Table$ApplyFilter = {$: 7};
 var $author$project$Table$CancelFilter = {$: 8};
@@ -10432,7 +10432,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 		return $elm$html$Html$text('');
 	} else {
 		var f = _v0.a;
-		var _v1 = f.cT;
+		var _v1 = f.cS;
 		if (_v1.$ === 1) {
 			return $elm$html$Html$text('');
 		} else {
@@ -10449,7 +10449,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 						A2(
 						$elm$html$Html$Attributes$style,
 						'top',
-						$elm$core$String$fromFloat(rect.eT) + 'px')
+						$elm$core$String$fromFloat(rect.eV) + 'px')
 					]),
 				_List_fromArray(
 					[
@@ -10459,7 +10459,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 							[
 								$elm$html$Html$Attributes$type_('text'),
 								$elm$html$Html$Attributes$placeholder('Search values...'),
-								$elm$html$Html$Attributes$value(f.bG),
+								$elm$html$Html$Attributes$value(f.bF),
 								$elm$html$Html$Events$onInput($author$project$Table$SetSearch)
 							]),
 						_List_Nil),
@@ -10539,7 +10539,7 @@ var $author$project$Table$viewOpenPanel = function (state) {
 };
 var $author$project$Table$rowClassAttrs = F2(
 	function (config, row) {
-		var _v0 = config.jT(row);
+		var _v0 = config.jX(row);
 		if (!_v0.$) {
 			var c = _v0.a;
 			return _List_fromArray(
@@ -10564,27 +10564,24 @@ var $author$project$Table$viewRow = F2(
 						_List_fromArray(
 							[
 								function () {
-								var _v0 = col.bE;
+								var _v0 = col.aW;
 								if (!_v0.$) {
 									var render = _v0.a;
-									return A2(
-										$elm$html$Html$map,
-										$elm$core$Basics$never,
-										render(row));
+									return render(row);
 								} else {
 									return $elm$html$Html$text(
-										col.at(row));
+										col.as(row));
 								}
 							}()
 							]));
 				},
-				config.fx));
+				config.fz));
 	});
-var $author$project$Table$view = F3(
-	function (config, state, allRows) {
+var $author$project$Table$view = F4(
+	function (toMsg, config, state, allRows) {
 		var visible = A3($author$project$Table$filteredAndSorted, config, state, allRows);
 		var grandTotalRow = function () {
-			var _v0 = config.gH;
+			var _v0 = config.gI;
 			if (_v0.$ === 1) {
 				return _List_Nil;
 			} else {
@@ -10616,8 +10613,14 @@ var $author$project$Table$view = F3(
 							_List_Nil,
 							_List_fromArray(
 								[
-									A2($author$project$Table$viewHeaderRow, config, state),
-									A3($author$project$Table$viewFilterRow, config, state, allRows)
+									A2(
+									$elm$html$Html$map,
+									toMsg,
+									A2($author$project$Table$viewHeaderRow, config, state)),
+									A2(
+									$elm$html$Html$map,
+									toMsg,
+									A3($author$project$Table$viewFilterRow, config, state, allRows))
 								])),
 							A2(
 							$elm$html$Html$tbody,
@@ -10629,7 +10632,10 @@ var $author$project$Table$view = F3(
 									visible),
 								grandTotalRow))
 						])),
-					$author$project$Table$viewOpenPanel(state)
+					A2(
+					$elm$html$Html$map,
+					toMsg,
+					$author$project$Table$viewOpenPanel(state))
 				]));
 	});
 var $author$project$Churn$view = F3(
@@ -10669,10 +10675,7 @@ var $author$project$Churn$view = F3(
 								$elm$html$Html$Attributes$id('churn')
 							]),
 						_List_Nil),
-						A2(
-						$elm$html$Html$map,
-						$elm$core$Basics$identity,
-						A3($author$project$Table$view, $author$project$Churn$config, state, nonEmpty)),
+						A4($author$project$Table$view, $elm$core$Basics$identity, $author$project$Churn$config, state, nonEmpty),
 						$author$project$Legend$view(legendColumns)
 					]));
 		}
@@ -10704,7 +10707,7 @@ var $elm$core$List$filterMap = F2(
 	});
 var $elm$core$Basics$neq = _Utils_notEqual;
 var $author$project$MonthlyTrends$toPoint = function (info) {
-	return {cD: info.im, it: info.it, cN: info.jo};
+	return {cC: info.im, it: info.it, cM: info.jo};
 };
 var $author$project$MonthlyTrends$points = function (rows) {
 	return A2(
@@ -10726,7 +10729,7 @@ var $author$project$DeliveredSummaryTable$totalRows = function (rows) {
 	return A2(
 		$elm$core$List$filter,
 		function (r) {
-			return r.a6.jU === 3;
+			return r.a6.jY === 3;
 		},
 		rows);
 };
@@ -10775,15 +10778,15 @@ var $elm$core$Basics$composeR = F3(
 			f(x));
 	});
 var $author$project$DeliveredCharts$toEntry = function (row) {
-	if (row.a6.jU !== 3) {
+	if (row.a6.jY !== 3) {
 		return $elm$core$Maybe$Nothing;
 	} else {
 		var delivered = A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
-			row.eO);
+			row.eQ);
 		var prs = A2(
 			$elm$core$Maybe$withDefault,
 			0,
@@ -10804,12 +10807,12 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.jI;
+							return $.jM;
 						},
 						$elm$core$Basics$toFloat)),
 				delivered));
@@ -10821,12 +10824,12 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.km;
+							return $.kt;
 						},
 						$elm$core$Basics$toFloat)),
 				delivered));
@@ -10838,7 +10841,7 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.bY;
+						return $.bX;
 					},
 					A2(
 						$elm$core$Basics$composeR,
@@ -10846,8 +10849,8 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 							return $.bC;
 						},
 						$elm$core$Basics$toFloat)),
-				row.eO));
-		var breakdown = row.cl.fi;
+				row.eQ));
+		var breakdown = row.ck.fk;
 		var modifiedAdded = A2(
 			$elm$core$Maybe$withDefault,
 			0,
@@ -10861,7 +10864,7 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						$elm$core$Basics$toFloat)),
 				breakdown));
@@ -10878,7 +10881,7 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						$elm$core$Basics$toFloat)),
 				breakdown));
@@ -10890,12 +10893,12 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.jC;
+						return $.jF;
 					},
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						$elm$core$Basics$toFloat)),
 				breakdown));
@@ -10907,12 +10910,12 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.j5;
+						return $.kc;
 					},
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						$elm$core$Basics$toFloat)),
 				breakdown));
@@ -10924,29 +10927,29 @@ var $author$project$DeliveredCharts$toEntry = function (row) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						$elm$core$Basics$toFloat)),
 				delivered));
 		return $elm$core$Maybe$Just(
 			{
-				e4: added,
-				aK: (prs > 0) ? (added / prs) : 0,
-				bY: closed,
-				cH: modifiedAdded,
-				cK: newAdded,
-				cR: productionAdded,
+				e6: added,
+				aJ: (prs > 0) ? (added / prs) : 0,
+				bX: closed,
+				cG: modifiedAdded,
+				cJ: newAdded,
+				cQ: productionAdded,
 				bC: prs,
-				jI: removed,
-				dd: testAdded,
-				km: totalChange,
-				dh: row.cl.dg.km,
-				kv: row.a6.kv
+				jM: removed,
+				dc: testAdded,
+				kt: totalChange,
+				dg: row.ck.df.kt,
+				kD: row.a6.kD
 			});
 	}
 };
@@ -10973,7 +10976,7 @@ var $terezka$elm_charts$Chart$Attributes$background = function (v) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{e9: v});
+			{fb: v});
 	};
 };
 var $terezka$elm_charts$Internal$Property$NotStacked = function (a) {
@@ -10983,12 +10986,12 @@ var $terezka$elm_charts$Internal$Property$notStacked = F3(
 	function (toY, interpolation, presentation) {
 		return $terezka$elm_charts$Internal$Property$NotStacked(
 			{
-				hc: interpolation,
-				jA: presentation,
-				ch: toY,
-				bL: toY,
-				eS: $elm$core$Maybe$Nothing,
-				kl: function (datum) {
+				hd: interpolation,
+				jD: presentation,
+				cg: toY,
+				bK: toY,
+				eU: $elm$core$Maybe$Nothing,
+				ks: function (datum) {
 					return A2(
 						$elm$core$Maybe$withDefault,
 						'N/A',
@@ -10997,7 +11000,7 @@ var $terezka$elm_charts$Internal$Property$notStacked = F3(
 							$elm$core$String$fromFloat,
 							toY(datum)));
 				},
-				eX: F2(
+				eZ: F2(
 					function (_v0, _v1) {
 						return _List_Nil;
 					})
@@ -11042,10 +11045,10 @@ var $elm$core$List$concatMap = F2(
 		return $elm$core$List$concat(
 			A2($elm$core$List$map, f, list));
 	});
-var $terezka$elm_charts$Internal$Produce$defaultBars = {l: false, gI: true, X: 0.1, jR: 0, jS: 0, jZ: 0.05, bj: $elm$core$Maybe$Nothing, bS: $elm$core$Maybe$Nothing};
+var $terezka$elm_charts$Internal$Produce$defaultBars = {l: false, gJ: true, X: 0.1, jV: 0, jW: 0, j3: 0.05, bk: $elm$core$Maybe$Nothing, bR: $elm$core$Maybe$Nothing};
 var $terezka$elm_charts$Internal$Coordinates$Position = F4(
 	function (x1, x2, y1, y2) {
-		return {bj: x1, bS: x2, kE: y1, dk: y2};
+		return {bk: x1, bR: x2, kO: y1, dj: y2};
 	});
 var $terezka$elm_charts$Internal$Coordinates$foldPosition = F2(
 	function (func, data) {
@@ -11055,22 +11058,22 @@ var $terezka$elm_charts$Internal$Coordinates$foldPosition = F2(
 					var pos = posM.a;
 					return $elm$core$Maybe$Just(
 						{
-							bj: A2(
+							bk: A2(
 								$elm$core$Basics$min,
-								func(datum).bj,
-								pos.bj),
-							bS: A2(
+								func(datum).bk,
+								pos.bk),
+							bR: A2(
 								$elm$core$Basics$max,
-								func(datum).bS,
-								pos.bS),
-							kE: A2(
+								func(datum).bR,
+								pos.bR),
+							kO: A2(
 								$elm$core$Basics$min,
-								func(datum).kE,
-								pos.kE),
-							dk: A2(
+								func(datum).kO,
+								pos.kO),
+							dj: A2(
 								$elm$core$Basics$max,
-								func(datum).dk,
-								pos.dk)
+								func(datum).dj,
+								pos.dj)
 						});
 				} else {
 					return $elm$core$Maybe$Just(
@@ -11102,23 +11105,23 @@ var $terezka$elm_charts$Internal$Item$map = F2(
 			$terezka$elm_charts$Internal$Item$Rendered,
 			{
 				U: meta.U,
-				f2: func(meta.f2),
-				g7: meta.g7,
-				he: meta.he,
+				f3: func(meta.f3),
+				g8: meta.g8,
+				hf: meta.hf,
 				N: meta.N,
-				jA: meta.jA,
-				ke: meta.ke,
+				jD: meta.jD,
 				kl: meta.kl,
-				bj: meta.bj,
-				bS: meta.bS,
-				ck: meta.ck
+				ks: meta.ks,
+				bk: meta.bk,
+				bR: meta.bR,
+				cj: meta.cj
 			},
 			item);
 	});
 var $elm$svg$Svg$map = $elm$virtual_dom$VirtualDom$map;
 var $terezka$elm_charts$Internal$Item$render = function (_v0) {
 	var item = _v0.b;
-	return item.bE(0);
+	return item.aW(0);
 };
 var $terezka$elm_charts$Internal$Legend$BarLegend = F2(
 	function (a, b) {
@@ -11139,19 +11142,19 @@ var $terezka$elm_charts$Chart$Attributes$color = function (v) {
 	};
 };
 var $terezka$elm_charts$Internal$Helpers$pink = '#ea60df';
-var $terezka$elm_charts$Internal$Svg$defaultBar = {g: _List_Nil, J: 'white', T: 0, U: $terezka$elm_charts$Internal$Helpers$pink, co: $elm$core$Maybe$Nothing, g2: 0, g3: '', g4: 10, ao: 1, jR: 0, jS: 0};
+var $terezka$elm_charts$Internal$Svg$defaultBar = {g: _List_Nil, J: 'white', T: 0, U: $terezka$elm_charts$Internal$Helpers$pink, cn: $elm$core$Maybe$Nothing, g3: 0, g4: '', g5: 10, ao: 1, jV: 0, jW: 0};
 var $terezka$elm_charts$Chart$Attributes$roundBottom = function (v) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{jR: v});
+			{jV: v});
 	};
 };
 var $terezka$elm_charts$Chart$Attributes$roundTop = function (v) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{jS: v});
+			{jW: v});
 	};
 };
 var $terezka$elm_charts$Internal$Property$toConfigs = function (property) {
@@ -11209,7 +11212,7 @@ var $terezka$elm_charts$Internal$Legend$toBarLegends = F3(
 		var barsConfig = A2($terezka$elm_charts$Internal$Helpers$apply, barsAttrs, $terezka$elm_charts$Internal$Produce$defaultBars);
 		var toBarLegend = F2(
 			function (colorIndex, prop) {
-				var rounding = A2($elm$core$Basics$max, barsConfig.jS, barsConfig.jR);
+				var rounding = A2($elm$core$Basics$max, barsConfig.jW, barsConfig.jV);
 				var defaultName = 'Property #' + $elm$core$String$fromInt(colorIndex + 1);
 				var defaultColor = $terezka$elm_charts$Internal$Helpers$toDefaultColor(colorIndex);
 				var defaultAttrs = _List_fromArray(
@@ -11219,7 +11222,7 @@ var $terezka$elm_charts$Internal$Legend$toBarLegends = F3(
 						$terezka$elm_charts$Chart$Attributes$color(defaultColor),
 						$terezka$elm_charts$Chart$Attributes$border(defaultColor)
 					]);
-				var attrsOrg = _Utils_ap(defaultAttrs, prop.jA);
+				var attrsOrg = _Utils_ap(defaultAttrs, prop.jD);
 				var productOrg = toBarConfig(attrsOrg);
 				var attrs = _Utils_eq(productOrg.J, defaultColor) ? _Utils_ap(
 					attrsOrg,
@@ -11229,7 +11232,7 @@ var $terezka$elm_charts$Internal$Legend$toBarLegends = F3(
 						])) : attrsOrg;
 				return A2(
 					$terezka$elm_charts$Internal$Legend$BarLegend,
-					A2($elm$core$Maybe$withDefault, defaultName, prop.eS),
+					A2($elm$core$Maybe$withDefault, defaultName, prop.eU),
 					attrs);
 			});
 		return A2(
@@ -11376,32 +11379,32 @@ var $terezka$elm_charts$Internal$Coordinates$innerLength = function (axis) {
 	return A2($elm$core$Basics$max, 1, (axis.z - axis.hI) - axis.hH);
 };
 var $terezka$elm_charts$Internal$Coordinates$innerWidth = function (plane) {
-	return $terezka$elm_charts$Internal$Coordinates$innerLength(plane.e$);
+	return $terezka$elm_charts$Internal$Coordinates$innerLength(plane.e1);
 };
 var $terezka$elm_charts$Internal$Coordinates$range = function (axis) {
-	var diff = axis.eb - axis.ac;
+	var diff = axis.ed - axis.ac;
 	return (diff > 0) ? diff : 1;
 };
 var $terezka$elm_charts$Internal$Coordinates$scaleSVGX = F2(
 	function (plane, value) {
-		var range_ = $terezka$elm_charts$Internal$Coordinates$range(plane.e$);
-		return ((plane.e$.f ? (range_ - value) : value) * $terezka$elm_charts$Internal$Coordinates$innerWidth(plane)) / range_;
+		var range_ = $terezka$elm_charts$Internal$Coordinates$range(plane.e1);
+		return ((plane.e1.f ? (range_ - value) : value) * $terezka$elm_charts$Internal$Coordinates$innerWidth(plane)) / range_;
 	});
 var $terezka$elm_charts$Internal$Coordinates$toSVGX = F2(
 	function (plane, value) {
-		return A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, value - plane.e$.ac) + plane.e$.hI;
+		return A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, value - plane.e1.ac) + plane.e1.hI;
 	});
 var $terezka$elm_charts$Internal$Coordinates$innerHeight = function (plane) {
-	return $terezka$elm_charts$Internal$Coordinates$innerLength(plane.ck);
+	return $terezka$elm_charts$Internal$Coordinates$innerLength(plane.cj);
 };
 var $terezka$elm_charts$Internal$Coordinates$scaleSVGY = F2(
 	function (plane, value) {
-		var range_ = $terezka$elm_charts$Internal$Coordinates$range(plane.ck);
-		return ((plane.ck.f ? (range_ - value) : value) * $terezka$elm_charts$Internal$Coordinates$innerHeight(plane)) / range_;
+		var range_ = $terezka$elm_charts$Internal$Coordinates$range(plane.cj);
+		return ((plane.cj.f ? (range_ - value) : value) * $terezka$elm_charts$Internal$Coordinates$innerHeight(plane)) / range_;
 	});
 var $terezka$elm_charts$Internal$Coordinates$toSVGY = F2(
 	function (plane, value) {
-		return A2($terezka$elm_charts$Internal$Coordinates$scaleSVGY, plane, plane.ck.eb - value) + plane.ck.hI;
+		return A2($terezka$elm_charts$Internal$Coordinates$scaleSVGY, plane, plane.cj.ed - value) + plane.cj.hI;
 	});
 var $terezka$elm_charts$Internal$Commands$translate = F2(
 	function (plane, command) {
@@ -11501,11 +11504,11 @@ var $elm$svg$Svg$Attributes$fillOpacity = _VirtualDom_attribute('fill-opacity');
 var $elm$svg$Svg$path = $elm$svg$Svg$trustedNode('path');
 var $terezka$elm_charts$Internal$Coordinates$scaleCartesianX = F2(
 	function (plane, value) {
-		return (value * $terezka$elm_charts$Internal$Coordinates$range(plane.e$)) / $terezka$elm_charts$Internal$Coordinates$innerWidth(plane);
+		return (value * $terezka$elm_charts$Internal$Coordinates$range(plane.e1)) / $terezka$elm_charts$Internal$Coordinates$innerWidth(plane);
 	});
 var $terezka$elm_charts$Internal$Coordinates$scaleCartesianY = F2(
 	function (plane, value) {
-		return (value * $terezka$elm_charts$Internal$Coordinates$range(plane.ck)) / $terezka$elm_charts$Internal$Coordinates$innerHeight(plane);
+		return (value * $terezka$elm_charts$Internal$Coordinates$range(plane.cj)) / $terezka$elm_charts$Internal$Coordinates$innerHeight(plane);
 	});
 var $elm$svg$Svg$Attributes$stroke = _VirtualDom_attribute('stroke');
 var $elm$svg$Svg$Attributes$strokeOpacity = _VirtualDom_attribute('stroke-opacity');
@@ -11605,20 +11608,20 @@ var $terezka$elm_charts$Internal$Svg$toPattern = F2(
 					var config = A2(
 						$terezka$elm_charts$Internal$Helpers$apply,
 						edits,
-						{U: defaultColor, w: 45, jZ: 4, kB: 3});
+						{U: defaultColor, w: 45, j3: 4, kK: 3});
 					var theId = toPatternId(
 						_List_fromArray(
 							[
 								config.U,
-								$elm$core$String$fromFloat(config.kB),
-								$elm$core$String$fromFloat(config.jZ),
+								$elm$core$String$fromFloat(config.kK),
+								$elm$core$String$fromFloat(config.j3),
 								$elm$core$String$fromFloat(config.w)
 							]));
 					return _Utils_Tuple2(
 						A4(
 							toPatternDefs,
 							theId,
-							config.jZ,
+							config.j3,
 							config.w,
 							A2(
 								$elm$svg$Svg$line,
@@ -11628,10 +11631,10 @@ var $terezka$elm_charts$Internal$Svg$toPattern = F2(
 										$elm$svg$Svg$Attributes$y('0'),
 										$elm$svg$Svg$Attributes$x2('0'),
 										$elm$svg$Svg$Attributes$y2(
-										$elm$core$String$fromFloat(config.jZ)),
+										$elm$core$String$fromFloat(config.j3)),
 										$elm$svg$Svg$Attributes$stroke(config.U),
 										$elm$svg$Svg$Attributes$strokeWidth(
-										$elm$core$String$fromFloat(config.kB))
+										$elm$core$String$fromFloat(config.kK))
 									]),
 								_List_Nil)),
 						theId);
@@ -11640,20 +11643,20 @@ var $terezka$elm_charts$Internal$Svg$toPattern = F2(
 					var config = A2(
 						$terezka$elm_charts$Internal$Helpers$apply,
 						edits,
-						{U: defaultColor, w: 45, jZ: 4, kB: 3});
+						{U: defaultColor, w: 45, j3: 4, kK: 3});
 					var theId = toPatternId(
 						_List_fromArray(
 							[
 								config.U,
-								$elm$core$String$fromFloat(config.kB),
-								$elm$core$String$fromFloat(config.jZ),
+								$elm$core$String$fromFloat(config.kK),
+								$elm$core$String$fromFloat(config.j3),
 								$elm$core$String$fromFloat(config.w)
 							]));
 					return _Utils_Tuple2(
 						A4(
 							toPatternDefs,
 							theId,
-							config.jZ,
+							config.j3,
 							config.w,
 							A2(
 								$elm$svg$Svg$circle,
@@ -11661,11 +11664,11 @@ var $terezka$elm_charts$Internal$Svg$toPattern = F2(
 									[
 										$elm$svg$Svg$Attributes$fill(config.U),
 										$elm$svg$Svg$Attributes$cx(
-										$elm$core$String$fromFloat(config.kB / 3)),
+										$elm$core$String$fromFloat(config.kK / 3)),
 										$elm$svg$Svg$Attributes$cy(
-										$elm$core$String$fromFloat(config.kB / 3)),
+										$elm$core$String$fromFloat(config.kK / 3)),
 										$elm$svg$Svg$Attributes$r(
-										$elm$core$String$fromFloat(config.kB / 3))
+										$elm$core$String$fromFloat(config.kK / 3))
 									]),
 								_List_Nil)),
 						theId);
@@ -11740,16 +11743,16 @@ var $terezka$elm_charts$Internal$Coordinates$toId = function (plane) {
 		_List_fromArray(
 			[
 				'elm-charts__id',
-				numToStr(plane.e$.z),
-				numToStr(plane.e$.ac),
-				numToStr(plane.e$.eb),
-				numToStr(plane.e$.hI),
-				numToStr(plane.e$.hH),
-				numToStr(plane.ck.z),
-				numToStr(plane.ck.ac),
-				numToStr(plane.ck.eb),
-				numToStr(plane.ck.hI),
-				numToStr(plane.ck.hH)
+				numToStr(plane.e1.z),
+				numToStr(plane.e1.ac),
+				numToStr(plane.e1.ed),
+				numToStr(plane.e1.hI),
+				numToStr(plane.e1.hH),
+				numToStr(plane.cj.z),
+				numToStr(plane.cj.ac),
+				numToStr(plane.cj.ed),
+				numToStr(plane.cj.hI),
+				numToStr(plane.cj.hH)
 			]));
 };
 var $terezka$elm_charts$Internal$Svg$withinChartArea = function (plane) {
@@ -11781,31 +11784,31 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 						]),
 					_List_Nil);
 			});
-		var highlightColor = (config.g3 === '') ? config.U : config.g3;
+		var highlightColor = (config.g4 === '') ? config.U : config.g4;
 		var borderWidthCarY = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, config.T / 2);
-		var highlightWidthCarY = borderWidthCarY + A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, config.g4 / 2);
+		var highlightWidthCarY = borderWidthCarY + A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, config.g5 / 2);
 		var borderWidthCarX = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, config.T / 2);
-		var highlightWidthCarX = borderWidthCarX + A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, config.g4 / 2);
+		var highlightWidthCarX = borderWidthCarX + A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, config.g5 / 2);
 		var pos = {
-			bj: A2($elm$core$Basics$min, point.bj, point.bS) + borderWidthCarX,
-			bS: A2($elm$core$Basics$max, point.bj, point.bS) - borderWidthCarX,
-			kE: A2($elm$core$Basics$min, point.kE, point.dk) + borderWidthCarY,
-			dk: A2($elm$core$Basics$max, point.kE, point.dk) - borderWidthCarY
+			bk: A2($elm$core$Basics$min, point.bk, point.bR) + borderWidthCarX,
+			bR: A2($elm$core$Basics$max, point.bk, point.bR) - borderWidthCarX,
+			kO: A2($elm$core$Basics$min, point.kO, point.dj) + borderWidthCarY,
+			dj: A2($elm$core$Basics$max, point.kO, point.dj) - borderWidthCarY
 		};
-		var height = $elm$core$Basics$abs(pos.dk - pos.kE);
-		var highlightPos = {bj: pos.bj - highlightWidthCarX, bS: pos.bS + highlightWidthCarX, kE: pos.kE - highlightWidthCarY, dk: pos.dk + highlightWidthCarY};
-		var width = $elm$core$Basics$abs(pos.bS - pos.bj);
-		var roundingBottom = (A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, width) * 0.5) * A3($elm$core$Basics$clamp, 0, 1, config.jR);
+		var height = $elm$core$Basics$abs(pos.dj - pos.kO);
+		var highlightPos = {bk: pos.bk - highlightWidthCarX, bR: pos.bR + highlightWidthCarX, kO: pos.kO - highlightWidthCarY, dj: pos.dj + highlightWidthCarY};
+		var width = $elm$core$Basics$abs(pos.bR - pos.bk);
+		var roundingBottom = (A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, width) * 0.5) * A3($elm$core$Basics$clamp, 0, 1, config.jV);
 		var radiusBottomX = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, roundingBottom);
 		var radiusBottomY = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, roundingBottom);
-		var roundingTop = (A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, width) * 0.5) * A3($elm$core$Basics$clamp, 0, 1, config.jS);
+		var roundingTop = (A2($terezka$elm_charts$Internal$Coordinates$scaleSVGX, plane, width) * 0.5) * A3($elm$core$Basics$clamp, 0, 1, config.jW);
 		var radiusTopX = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, roundingTop);
 		var radiusTopY = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, roundingTop);
-		var _v0 = ((((height - (radiusTopY * 0.8)) - (radiusBottomY * 0.8)) <= 0) || (((width - (radiusTopX * 0.8)) - (radiusBottomX * 0.8)) <= 0)) ? _Utils_Tuple2(0, 0) : _Utils_Tuple2(config.jS, config.jR);
+		var _v0 = ((((height - (radiusTopY * 0.8)) - (radiusBottomY * 0.8)) <= 0) || (((width - (radiusTopX * 0.8)) - (radiusBottomX * 0.8)) <= 0)) ? _Utils_Tuple2(0, 0) : _Utils_Tuple2(config.jW, config.jV);
 		var roundTop = _v0.a;
 		var roundBottom = _v0.b;
 		var _v1 = function () {
-			if (_Utils_eq(pos.kE, pos.dk)) {
+			if (_Utils_eq(pos.kO, pos.dj)) {
 				return _Utils_Tuple2(_List_Nil, _List_Nil);
 			} else {
 				var _v2 = _Utils_Tuple2(roundTop > 0, roundBottom > 0);
@@ -11814,50 +11817,50 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 						return _Utils_Tuple2(
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, pos.bj, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, pos.bk, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO)
 								]),
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bj, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bk, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO)
 								]));
 					} else {
 						return _Utils_Tuple2(
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, pos.bj + radiusBottomX, pos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bj, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE + radiusBottomY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bS - radiusBottomX, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj + radiusBottomX, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, pos.bk + radiusBottomX, pos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bk, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO + radiusBottomY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bR - radiusBottomX, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk + radiusBottomX, pos.kO)
 								]),
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bj + radiusBottomX, highlightPos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bj, highlightPos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, highlightPos.kE + radiusBottomY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bS - radiusBottomX, highlightPos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj + radiusBottomX, highlightPos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS - radiusBottomX, pos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, false, pos.bS, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bk + radiusBottomX, highlightPos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bk, highlightPos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, highlightPos.kO + radiusBottomY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bR - radiusBottomX, highlightPos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk + radiusBottomX, highlightPos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR - radiusBottomX, pos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, false, pos.bR, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO)
 								]));
 					}
 				} else {
@@ -11865,62 +11868,62 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 						return _Utils_Tuple2(
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, pos.bj, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bj + radiusTopX, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS - radiusTopX, pos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bS, pos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, pos.bk, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bk + radiusTopX, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR - radiusTopX, pos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bR, pos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO)
 								]),
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bj, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj, highlightPos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bj + radiusTopX, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS - radiusTopX, highlightPos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bS, highlightPos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bS - radiusTopX, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj + radiusTopX, pos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bj, pos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bk, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk, highlightPos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bk + radiusTopX, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR - radiusTopX, highlightPos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bR, highlightPos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bR - radiusTopX, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk + radiusTopX, pos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bk, pos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO)
 								]));
 					} else {
 						return _Utils_Tuple2(
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, pos.bj + radiusBottomX, pos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bj, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bj + radiusTopX, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS - radiusTopX, pos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bS, pos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE + radiusBottomY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bS - radiusBottomX, pos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj + radiusBottomX, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, pos.bk + radiusBottomX, pos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bk, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bk + radiusTopX, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR - radiusTopX, pos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, pos.bR, pos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO + radiusBottomY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, pos.bR - radiusBottomX, pos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk + radiusBottomX, pos.kO)
 								]),
 							_List_fromArray(
 								[
-									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bj + radiusBottomX, highlightPos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bj, highlightPos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj, highlightPos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bj + radiusTopX, highlightPos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS - radiusTopX, highlightPos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bS, highlightPos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bS, highlightPos.kE + radiusBottomY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bS - radiusBottomX, highlightPos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bj + radiusBottomX, highlightPos.kE),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS - radiusBottomX, pos.kE),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, false, pos.bS, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.dk - radiusTopY),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bS - radiusTopX, pos.dk),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj + radiusTopX, pos.dk),
-									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bj, pos.dk - radiusTopY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bj, pos.kE + radiusBottomY),
-									A2($terezka$elm_charts$Internal$Commands$Line, pos.bS, pos.kE)
+									A2($terezka$elm_charts$Internal$Commands$Move, highlightPos.bk + radiusBottomX, highlightPos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bk, highlightPos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk, highlightPos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bk + radiusTopX, highlightPos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR - radiusTopX, highlightPos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, true, highlightPos.bR, highlightPos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bR, highlightPos.kO + radiusBottomY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, true, highlightPos.bR - radiusBottomX, highlightPos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, highlightPos.bk + radiusBottomX, highlightPos.kO),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR - radiusBottomX, pos.kO),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingBottom, roundingBottom, -45, false, false, pos.bR, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.dj - radiusTopY),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bR - radiusTopX, pos.dj),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk + radiusTopX, pos.dj),
+									A7($terezka$elm_charts$Internal$Commands$Arc, roundingTop, roundingTop, -45, false, false, pos.bk, pos.dj - radiusTopY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bk, pos.kO + radiusBottomY),
+									A2($terezka$elm_charts$Internal$Commands$Line, pos.bR, pos.kO)
 								]));
 					}
 				}
@@ -11929,7 +11932,7 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 		var commands = _v1.a;
 		var highlightCommands = _v1.b;
 		var viewAuraBar = function (fill) {
-			return (!config.g2) ? A6(viewBar, fill, config.ao, config.J, config.T, 1, commands) : A2(
+			return (!config.g3) ? A6(viewBar, fill, config.ao, config.J, config.T, 1, commands) : A2(
 				$elm$svg$Svg$g,
 				_List_fromArray(
 					[
@@ -11937,11 +11940,11 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 					]),
 				_List_fromArray(
 					[
-						A6(viewBar, highlightColor, config.g2, 'transparent', 0, 0, highlightCommands),
+						A6(viewBar, highlightColor, config.g3, 'transparent', 0, 0, highlightCommands),
 						A6(viewBar, fill, config.ao, config.J, config.T, 1, commands)
 					]));
 		};
-		var _v3 = config.co;
+		var _v3 = config.cn;
 		if (_v3.$ === 1) {
 			return viewAuraBar(config.U);
 		} else {
@@ -11964,19 +11967,19 @@ var $terezka$elm_charts$Internal$Svg$bar = F3(
 	});
 var $terezka$elm_charts$Internal$Coordinates$convertX = F3(
 	function (topLevel, plane, x) {
-		return topLevel.e$.ac + ($terezka$elm_charts$Internal$Coordinates$range(topLevel.e$) * ((x - plane.e$.ac) / $terezka$elm_charts$Internal$Coordinates$range(plane.e$)));
+		return topLevel.e1.ac + ($terezka$elm_charts$Internal$Coordinates$range(topLevel.e1) * ((x - plane.e1.ac) / $terezka$elm_charts$Internal$Coordinates$range(plane.e1)));
 	});
 var $terezka$elm_charts$Internal$Coordinates$convertY = F3(
 	function (topLevel, plane, y) {
-		return topLevel.ck.ac + ($terezka$elm_charts$Internal$Coordinates$range(topLevel.ck) * ((y - plane.ck.ac) / $terezka$elm_charts$Internal$Coordinates$range(plane.ck)));
+		return topLevel.cj.ac + ($terezka$elm_charts$Internal$Coordinates$range(topLevel.cj) * ((y - plane.cj.ac) / $terezka$elm_charts$Internal$Coordinates$range(plane.cj)));
 	});
 var $terezka$elm_charts$Internal$Coordinates$convertPos = F3(
 	function (topLevel, plane, pos) {
 		return {
-			bj: A3($terezka$elm_charts$Internal$Coordinates$convertX, topLevel, plane, pos.bj),
-			bS: A3($terezka$elm_charts$Internal$Coordinates$convertX, topLevel, plane, pos.bS),
-			kE: A3($terezka$elm_charts$Internal$Coordinates$convertY, topLevel, plane, pos.kE),
-			dk: A3($terezka$elm_charts$Internal$Coordinates$convertY, topLevel, plane, pos.dk)
+			bk: A3($terezka$elm_charts$Internal$Coordinates$convertX, topLevel, plane, pos.bk),
+			bR: A3($terezka$elm_charts$Internal$Coordinates$convertX, topLevel, plane, pos.bR),
+			kO: A3($terezka$elm_charts$Internal$Coordinates$convertY, topLevel, plane, pos.kO),
+			dj: A3($terezka$elm_charts$Internal$Coordinates$convertY, topLevel, plane, pos.dj)
 		};
 	});
 var $terezka$elm_charts$Internal$Item$getLimits = function (_v0) {
@@ -11989,12 +11992,12 @@ var $terezka$elm_charts$Internal$Item$getPosition = function (_v0) {
 };
 var $terezka$elm_charts$Internal$Produce$toBin = F5(
 	function (barsConfig, index, prevM, curr, nextM) {
-		var _v0 = _Utils_Tuple2(barsConfig.bj, barsConfig.bS);
+		var _v0 = _Utils_Tuple2(barsConfig.bk, barsConfig.bR);
 		if (_v0.a.$ === 1) {
 			if (_v0.b.$ === 1) {
 				var _v1 = _v0.a;
 				var _v2 = _v0.b;
-				return {f2: curr, dQ: (index + 1) + 0.5, db: (index + 1) - 0.5};
+				return {f3: curr, dQ: (index + 1) + 0.5, da: (index + 1) - 0.5};
 			} else {
 				var _v8 = _v0.a;
 				var toX2 = _v0.b.a;
@@ -12002,26 +12005,26 @@ var $terezka$elm_charts$Internal$Produce$toBin = F5(
 				if (!_v9.a.$) {
 					var prev = _v9.a.a;
 					return {
-						f2: curr,
+						f3: curr,
 						dQ: toX2(curr),
-						db: toX2(prev)
+						da: toX2(prev)
 					};
 				} else {
 					if (!_v9.b.$) {
 						var _v10 = _v9.a;
 						var next = _v9.b.a;
 						return {
-							f2: curr,
+							f3: curr,
 							dQ: toX2(curr),
-							db: toX2(curr) - (toX2(next) - toX2(curr))
+							da: toX2(curr) - (toX2(next) - toX2(curr))
 						};
 					} else {
 						var _v11 = _v9.a;
 						var _v12 = _v9.b;
 						return {
-							f2: curr,
+							f3: curr,
 							dQ: toX2(curr),
-							db: toX2(curr) - 1
+							da: toX2(curr) - 1
 						};
 					}
 				}
@@ -12034,26 +12037,26 @@ var $terezka$elm_charts$Internal$Produce$toBin = F5(
 				if (!_v4.b.$) {
 					var next = _v4.b.a;
 					return {
-						f2: curr,
+						f3: curr,
 						dQ: toX1(next),
-						db: toX1(curr)
+						da: toX1(curr)
 					};
 				} else {
 					if (!_v4.a.$) {
 						var prev = _v4.a.a;
 						var _v5 = _v4.b;
 						return {
-							f2: curr,
+							f3: curr,
 							dQ: toX1(curr) + (toX1(curr) - toX1(prev)),
-							db: toX1(curr)
+							da: toX1(curr)
 						};
 					} else {
 						var _v6 = _v4.a;
 						var _v7 = _v4.b;
 						return {
-							f2: curr,
+							f3: curr,
 							dQ: toX1(curr) + 1,
-							db: toX1(curr)
+							da: toX1(curr)
 						};
 					}
 				}
@@ -12061,9 +12064,9 @@ var $terezka$elm_charts$Internal$Produce$toBin = F5(
 				var toX1 = _v0.a.a;
 				var toX2 = _v0.b.a;
 				return {
-					f2: curr,
+					f3: curr,
 					dQ: toX2(curr),
-					db: toX1(curr)
+					da: toX1(curr)
 				};
 			}
 		}
@@ -12072,12 +12075,12 @@ var $terezka$elm_charts$Internal$Produce$toDefaultName = F2(
 	function (ids, name) {
 		return A2(
 			$elm$core$Maybe$withDefault,
-			'Property #' + $elm$core$String$fromInt(ids.e2 + 1),
+			'Property #' + $elm$core$String$fromInt(ids.e4 + 1),
 			name);
 	});
 var $terezka$elm_charts$Internal$Item$tooltip = function (_v0) {
 	var item = _v0.b;
-	return item.kk(0);
+	return item.kr(0);
 };
 var $terezka$elm_charts$Internal$Produce$tooltipRow = F3(
 	function (color, title, text) {
@@ -12136,7 +12139,7 @@ var $terezka$elm_charts$Internal$Produce$updateBorder = F2(
 	});
 var $terezka$elm_charts$Internal$Produce$updateColorIfGradientIsSet = F2(
 	function (defaultColor, product) {
-		var _v0 = product.co;
+		var _v0 = product.cn;
 		if (((!_v0.$) && (_v0.a.$ === 2)) && _v0.a.a.b) {
 			var _v1 = _v0.a.a;
 			var first = _v1.a;
@@ -12208,39 +12211,39 @@ var $terezka$elm_charts$Internal$Helpers$withSurround = F2(
 var $terezka$elm_charts$Internal$Produce$toBarSeries = F4(
 	function (elementIndex, barsAttrs, properties, data) {
 		var barsConfig = A2($terezka$elm_charts$Internal$Helpers$apply, barsAttrs, $terezka$elm_charts$Internal$Produce$defaultBars);
-		var numOfStacks = barsConfig.gI ? $elm$core$List$length(properties) : 1;
+		var numOfStacks = barsConfig.gJ ? $elm$core$List$length(properties) : 1;
 		var forEachDataPoint = F7(
 			function (absoluteIndex, stackSeriesConfigIndex, barSeriesConfigIndex, numOfBarsInStack, barSeriesConfig, dataIndex, bin) {
-				var ySum = barSeriesConfig.bL(bin.f2);
-				var y = barSeriesConfig.ch(bin.f2);
-				var start = bin.db;
+				var ySum = barSeriesConfig.bK(bin.f3);
+				var y = barSeriesConfig.cg(bin.f3);
+				var start = bin.da;
 				var minY = (numOfBarsInStack > 1) ? $elm$core$Basics$max(0) : $elm$core$Basics$identity;
 				var y1 = minY(
 					A2($elm$core$Maybe$withDefault, 0, ySum) - A2($elm$core$Maybe$withDefault, 0, y));
 				var y2 = minY(
 					A2($elm$core$Maybe$withDefault, 0, ySum));
 				var isSingle = numOfBarsInStack === 1;
-				var identification = {e2: absoluteIndex, dL: dataIndex, ga: elementIndex, jW: barSeriesConfigIndex, j_: stackSeriesConfigIndex};
-				var isBottom = _Utils_eq(identification.jW, numOfBarsInStack - 1);
-				var roundBottom = (isSingle || isBottom) ? barsConfig.jR : 0;
-				var isTop = !identification.jW;
-				var roundTop = (isSingle || isTop) ? barsConfig.jS : 0;
+				var identification = {e4: absoluteIndex, dL: dataIndex, gb: elementIndex, j0: barSeriesConfigIndex, j4: stackSeriesConfigIndex};
+				var isBottom = _Utils_eq(identification.j0, numOfBarsInStack - 1);
+				var roundBottom = (isSingle || isBottom) ? barsConfig.jV : 0;
+				var isTop = !identification.j0;
+				var roundTop = (isSingle || isTop) ? barsConfig.jW : 0;
 				var end = bin.dQ;
 				var length = end - start;
 				var margin = length * barsConfig.X;
-				var spacing = length * barsConfig.jZ;
+				var spacing = length * barsConfig.j3;
 				var width = ((length - (margin * 2)) - ((numOfStacks - 1) * spacing)) / numOfStacks;
-				var offset = barsConfig.gI ? ((identification.j_ * width) + (identification.j_ * spacing)) : 0;
+				var offset = barsConfig.gJ ? ((identification.j4 * width) + (identification.j4 * spacing)) : 0;
 				var x1 = (start + margin) + offset;
 				var x2 = ((start + margin) + offset) + width;
-				var position = {bj: x1, bS: x2, kE: y1, dk: y2};
+				var position = {bk: x1, bR: x2, kO: y1, dj: y2};
 				var limits = {
-					bj: start,
-					bS: end,
-					kE: A2($elm$core$Basics$min, y1, y2),
-					dk: A2($elm$core$Basics$max, y1, y2)
+					bk: start,
+					bR: end,
+					kO: A2($elm$core$Basics$min, y1, y2),
+					dj: A2($elm$core$Basics$max, y1, y2)
 				};
-				var defaultColor = $terezka$elm_charts$Internal$Helpers$toDefaultColor(identification.e2);
+				var defaultColor = $terezka$elm_charts$Internal$Helpers$toDefaultColor(identification.e4);
 				var basicAttributes = _List_fromArray(
 					[
 						$terezka$elm_charts$Chart$Attributes$roundTop(roundTop),
@@ -12259,8 +12262,8 @@ var $terezka$elm_charts$Internal$Produce$toBarSeries = F4(
 							_Utils_ap(
 								basicAttributes,
 								_Utils_ap(
-									barSeriesConfig.jA,
-									A2(barSeriesConfig.eX, identification, bin.f2))),
+									barSeriesConfig.jD,
+									A2(barSeriesConfig.eZ, identification, bin.f3))),
 							$terezka$elm_charts$Internal$Svg$defaultBar)));
 				return _Utils_Tuple2(
 					limits,
@@ -12270,35 +12273,35 @@ var $terezka$elm_charts$Internal$Produce$toBarSeries = F4(
 								$terezka$elm_charts$Internal$Item$Rendered,
 								{
 									U: barPresentationConfig.U,
-									f2: bin.f2,
-									g7: identification,
-									he: !_Utils_eq(y, $elm$core$Maybe$Nothing),
-									N: barSeriesConfig.eS,
-									jA: $terezka$elm_charts$Internal$Item$Bar(barPresentationConfig),
-									ke: $elm$core$Basics$identity,
-									kl: barSeriesConfig.kl(bin.f2),
-									bj: start,
-									bS: end,
-									ck: A2($elm$core$Maybe$withDefault, 0, y)
+									f3: bin.f3,
+									g8: identification,
+									hf: !_Utils_eq(y, $elm$core$Maybe$Nothing),
+									N: barSeriesConfig.eU,
+									jD: $terezka$elm_charts$Internal$Item$Bar(barPresentationConfig),
+									kl: $elm$core$Basics$identity,
+									ks: barSeriesConfig.ks(bin.f3),
+									bk: start,
+									bR: end,
+									cj: A2($elm$core$Maybe$withDefault, 0, y)
 								},
 								{
 									E: limits,
-									hh: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, limits),
+									hj: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, limits),
 									hm: localPlane,
-									jr: topLevel,
+									ju: topLevel,
 									A: position,
-									ju: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, position),
-									bE: function (_v11) {
+									jx: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, position),
+									aW: function (_v11) {
 										return A3($terezka$elm_charts$Internal$Svg$bar, localPlane, barPresentationConfig, position);
 									},
-									kk: function (_v12) {
+									kr: function (_v12) {
 										return _List_fromArray(
 											[
 												A3(
 												$terezka$elm_charts$Internal$Produce$tooltipRow,
 												barPresentationConfig.U,
-												A2($terezka$elm_charts$Internal$Produce$toDefaultName, identification, barSeriesConfig.eS),
-												barSeriesConfig.kl(bin.f2))
+												A2($terezka$elm_charts$Internal$Produce$toDefaultName, identification, barSeriesConfig.eU),
+												barSeriesConfig.ks(bin.f3))
 											]);
 									}
 								});
@@ -12336,12 +12339,12 @@ var $terezka$elm_charts$Internal$Produce$toBarSeries = F4(
 											_Utils_Tuple2(first, rest),
 											{
 												E: groupLimits,
-												hh: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupLimits),
+												hj: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupLimits),
 												hm: localPlane,
-												jr: topLevel,
+												ju: topLevel,
 												A: groupPosition,
-												ju: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupPosition),
-												bE: function (_v9) {
+												jx: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupPosition),
+												aW: function (_v9) {
 													return A2(
 														$elm$svg$Svg$g,
 														_List_fromArray(
@@ -12350,7 +12353,7 @@ var $terezka$elm_charts$Internal$Produce$toBarSeries = F4(
 															]),
 														A2($elm$core$List$map, $terezka$elm_charts$Internal$Item$render, barItems));
 												},
-												kk: function (_v10) {
+												kr: function (_v10) {
 													return _List_fromArray(
 														[
 															A2(
@@ -12474,7 +12477,7 @@ var $terezka$elm_charts$Chart$barsMap = F4(
 											$elm$core$List$concatMap,
 											function (limit) {
 												return _List_fromArray(
-													[limit.bj, limit.bS]);
+													[limit.bk, limit.bR]);
 											},
 											limits) : _List_Nil)
 								});
@@ -12515,18 +12518,18 @@ var $terezka$elm_charts$Internal$Many$Remodel = F2(
 	});
 var $terezka$elm_charts$Internal$Item$getTopLevelPosition = function (_v0) {
 	var item = _v0.b;
-	return item.ju;
+	return item.jx;
 };
 var $terezka$elm_charts$Internal$Item$isBar = function (_v0) {
 	var meta = _v0.a;
 	var item = _v0.b;
-	var _v1 = meta.jA;
+	var _v1 = meta.jD;
 	if (_v1.$ === 1) {
 		var bar = _v1.a;
 		return $elm$core$Maybe$Just(
 			A2(
 				$terezka$elm_charts$Internal$Item$Rendered,
-				{U: meta.U, f2: meta.f2, g7: meta.g7, he: meta.he, N: meta.N, jA: bar, ke: $terezka$elm_charts$Internal$Item$Bar, kl: meta.kl, bj: meta.bj, bS: meta.bS, ck: meta.ck},
+				{U: meta.U, f3: meta.f3, g8: meta.g8, hf: meta.hf, N: meta.N, jD: bar, kl: $terezka$elm_charts$Internal$Item$Bar, ks: meta.ks, bk: meta.bk, bR: meta.bR, cj: meta.cj},
 				item));
 	} else {
 		return $elm$core$Maybe$Nothing;
@@ -12569,11 +12572,11 @@ var $terezka$elm_charts$Internal$Many$editLimits = F2(
 	});
 var $terezka$elm_charts$Internal$Item$getX1 = function (_v0) {
 	var meta = _v0.a;
-	return meta.bj;
+	return meta.bk;
 };
 var $terezka$elm_charts$Internal$Item$getX2 = function (_v0) {
 	var meta = _v0.a;
-	return meta.bS;
+	return meta.bR;
 };
 var $elm$core$List$partition = F2(
 	function (pred, list) {
@@ -12621,11 +12624,11 @@ var $terezka$elm_charts$Internal$Helpers$gatherWith = F2(
 	});
 var $terezka$elm_charts$Internal$Item$getTopLevelLimits = function (_v0) {
 	var item = _v0.b;
-	return item.hh;
+	return item.hj;
 };
 var $terezka$elm_charts$Internal$Item$getTopLevelPlane = function (_v0) {
 	var item = _v0.b;
-	return item.jr;
+	return item.ju;
 };
 var $terezka$elm_charts$Internal$Many$toGroup = F2(
 	function (first, rest) {
@@ -12638,12 +12641,12 @@ var $terezka$elm_charts$Internal$Many$toGroup = F2(
 			_Utils_Tuple2(first, rest),
 			{
 				E: limits,
-				hh: limits,
+				hj: limits,
 				hm: plane,
-				jr: plane,
+				ju: plane,
 				A: position,
-				ju: position,
-				bE: function (_v0) {
+				jx: position,
+				aW: function (_v0) {
 					return A2(
 						$elm$svg$Svg$g,
 						_List_fromArray(
@@ -12652,7 +12655,7 @@ var $terezka$elm_charts$Internal$Many$toGroup = F2(
 							]),
 						A2($elm$core$List$map, $terezka$elm_charts$Internal$Item$render, all));
 				},
-				kk: function (c) {
+				kr: function (c) {
 					return _List_fromArray(
 						[
 							A2(
@@ -12665,9 +12668,9 @@ var $terezka$elm_charts$Internal$Many$toGroup = F2(
 	});
 var $terezka$elm_charts$Internal$Many$groupingHelp = F2(
 	function (_v0, items) {
-		var shared = _v0.ce;
-		var equality = _v0.b1;
-		var edits = _v0.b$;
+		var shared = _v0.cd;
+		var equality = _v0.b0;
+		var edits = _v0.b_;
 		var toShared = function (_v2) {
 			var meta = _v2.a;
 			var item = _v2.b;
@@ -12696,28 +12699,28 @@ var $terezka$elm_charts$Internal$Many$bins = A2(
 	$terezka$elm_charts$Internal$Item$getPosition,
 	$terezka$elm_charts$Internal$Many$groupingHelp(
 		{
-			b$: $terezka$elm_charts$Internal$Many$editLimits(
+			b_: $terezka$elm_charts$Internal$Many$editLimits(
 				F2(
 					function (item, pos) {
 						return _Utils_update(
 							pos,
 							{
-								bj: $terezka$elm_charts$Internal$Item$getX1(item),
-								bS: $terezka$elm_charts$Internal$Item$getX2(item)
+								bk: $terezka$elm_charts$Internal$Item$getX1(item),
+								bR: $terezka$elm_charts$Internal$Item$getX2(item)
 							});
 					})),
-			b1: F2(
+			b0: F2(
 				function (a, b) {
-					return _Utils_eq(a.bj, b.bj) && (_Utils_eq(a.bS, b.bS) && (_Utils_eq(a.cp, b.cp) && _Utils_eq(a.dL, b.dL)));
+					return _Utils_eq(a.bk, b.bk) && (_Utils_eq(a.bR, b.bR) && (_Utils_eq(a.co, b.co) && _Utils_eq(a.dL, b.dL)));
 				}),
-			ce: function (config) {
-				return {dL: config.g7.dL, cp: config.g7.ga, bj: config.bj, bS: config.bS};
+			cd: function (config) {
+				return {dL: config.g8.dL, co: config.g8.gb, bk: config.bk, bR: config.bR};
 			}
 		}));
 var $terezka$elm_charts$Chart$Item$bins = $terezka$elm_charts$Internal$Many$bins;
 var $terezka$elm_charts$Internal$Svg$defaultLabel = {o: $elm$core$Maybe$Nothing, g: _List_Nil, J: 'white', T: 0, U: '#808BAB', q: $elm$core$Maybe$Nothing, r: $elm$core$Maybe$Nothing, s: false, w: 0, y: false, m: 0, n: 0};
 var $terezka$elm_charts$Internal$Coordinates$bottom = function (pos) {
-	return {e$: pos.bj + ((pos.bS - pos.bj) / 2), ck: pos.kE};
+	return {e1: pos.bk + ((pos.bR - pos.bk) / 2), cj: pos.kO};
 };
 var $terezka$elm_charts$Internal$Item$getPositionIn = F2(
 	function (plane, _v0) {
@@ -12754,7 +12757,7 @@ var $terezka$elm_charts$Chart$eachCustom = F2(
 	});
 var $terezka$elm_charts$Internal$Item$getDatum = function (_v0) {
 	var meta = _v0.a;
-	return meta.f2;
+	return meta.f3;
 };
 var $terezka$elm_charts$Internal$Many$getData = function (_v0) {
 	var _v1 = _v0.a;
@@ -12829,7 +12832,7 @@ var $terezka$elm_charts$Internal$Svg$label = F4(
 							$elm$svg$Svg$Attributes$strokeWidth(
 							$elm$core$String$fromFloat(config.T)),
 							$elm$svg$Svg$Attributes$fill(config.U),
-							A6($terezka$elm_charts$Internal$Svg$position, plane, -config.w, point.e$, point.ck, config.m, config.n),
+							A6($terezka$elm_charts$Internal$Svg$position, plane, -config.w, point.e1, point.cj, config.m, config.n),
 							$elm$svg$Svg$Attributes$style(
 							A2(
 								$elm$core$String$join,
@@ -12846,18 +12849,18 @@ var $terezka$elm_charts$Internal$Svg$label = F4(
 			var xOffWithAnchor = function () {
 				var _v11 = config.o;
 				if (_v11.$ === 1) {
-					return config.m - (ellipsis.kB / 2);
+					return config.m - (ellipsis.kK / 2);
 				} else {
 					switch (_v11.a) {
 						case 0:
 							var _v12 = _v11.a;
-							return config.m - ellipsis.kB;
+							return config.m - ellipsis.kK;
 						case 1:
 							var _v13 = _v11.a;
 							return config.m;
 						default:
 							var _v14 = _v11.a;
-							return config.m - (ellipsis.kB / 2);
+							return config.m - (ellipsis.kK / 2);
 					}
 				}
 			}();
@@ -12912,10 +12915,10 @@ var $terezka$elm_charts$Internal$Svg$label = F4(
 							$elm$svg$Svg$Attributes$class('elm-charts__label'),
 							$elm$svg$Svg$Attributes$class('elm-charts__html-label'),
 							$elm$svg$Svg$Attributes$width(
-							$elm$core$String$fromFloat(ellipsis.kB)),
+							$elm$core$String$fromFloat(ellipsis.kK)),
 							$elm$svg$Svg$Attributes$height(
 							$elm$core$String$fromFloat(ellipsis.d$)),
-							A6($terezka$elm_charts$Internal$Svg$position, plane, -config.w, point.e$, point.ck, xOffWithAnchor, config.n - 10)
+							A6($terezka$elm_charts$Internal$Svg$position, plane, -config.w, point.e1, point.cj, xOffWithAnchor, config.n - 10)
 						]),
 					_List_fromArray(
 						[
@@ -12998,7 +13001,7 @@ var $terezka$elm_charts$Chart$Attributes$circle = function (config) {
 	return _Utils_update(
 		config,
 		{
-			bb: $elm$core$Maybe$Just(0)
+			bc: $elm$core$Maybe$Just(0)
 		});
 };
 var $terezka$elm_charts$Internal$Helpers$darkGray = 'rgb(200 200 200)';
@@ -13006,16 +13009,16 @@ var $terezka$elm_charts$Chart$Attributes$dashed = function (value) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{bZ: value});
+			{bY: value});
 	};
 };
-var $terezka$elm_charts$Internal$Svg$defaultDot = {J: '', fg: 1, T: 0, U: $terezka$elm_charts$Internal$Helpers$pink, s: false, g2: 0, g3: '', g4: 5, ao: 1, bb: $elm$core$Maybe$Nothing, eH: 6};
+var $terezka$elm_charts$Internal$Svg$defaultDot = {J: '', fi: 1, T: 0, U: $terezka$elm_charts$Internal$Helpers$pink, s: false, g3: 0, g4: '', g5: 5, ao: 1, bc: $elm$core$Maybe$Nothing, eJ: 6};
 var $terezka$elm_charts$Internal$Svg$isWithinPlane = F3(
 	function (plane, x, y) {
 		return _Utils_eq(
-			A3($elm$core$Basics$clamp, plane.e$.ac, plane.e$.eb, x),
+			A3($elm$core$Basics$clamp, plane.e1.ac, plane.e1.ed, x),
 			x) && _Utils_eq(
-			A3($elm$core$Basics$clamp, plane.ck.ac, plane.ck.eb, y),
+			A3($elm$core$Basics$clamp, plane.cj.ac, plane.cj.ed, y),
 			y);
 	});
 var $elm$core$Basics$pi = _Basics_pi;
@@ -13083,7 +13086,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 				$elm$svg$Svg$Attributes$strokeWidth(
 				$elm$core$String$fromFloat(config.T)),
 				$elm$svg$Svg$Attributes$strokeOpacity(
-				$elm$core$String$fromFloat(config.fg)),
+				$elm$core$String$fromFloat(config.fi)),
 				$elm$svg$Svg$Attributes$fillOpacity(
 				$elm$core$String$fromFloat(config.ao)),
 				$elm$svg$Svg$Attributes$fill(config.U),
@@ -13091,20 +13094,20 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 				config.s ? $terezka$elm_charts$Internal$Svg$withinChartArea(plane) : $elm$svg$Svg$Attributes$class('')
 			]);
 		var showDot = A3($terezka$elm_charts$Internal$Svg$isWithinPlane, plane, xOrg, yOrg) || config.s;
-		var highlightColor = (config.g3 === '') ? config.U : config.g3;
+		var highlightColor = (config.g4 === '') ? config.U : config.g4;
 		var highlightAttrs = _List_fromArray(
 			[
 				$elm$svg$Svg$Attributes$stroke(highlightColor),
 				$elm$svg$Svg$Attributes$strokeWidth(
-				$elm$core$String$fromFloat(config.g4)),
+				$elm$core$String$fromFloat(config.g5)),
 				$elm$svg$Svg$Attributes$strokeOpacity(
-				$elm$core$String$fromFloat(config.g2)),
+				$elm$core$String$fromFloat(config.g3)),
 				$elm$svg$Svg$Attributes$fill('transparent'),
 				$elm$svg$Svg$Attributes$class('elm-charts__dot-highlight')
 			]);
 		var view = F3(
 			function (toEl, highlightOff, toAttrs) {
-				return (config.g2 > 0) ? A2(
+				return (config.g3 > 0) ? A2(
 					$elm$svg$Svg$g,
 					_List_fromArray(
 						[
@@ -13131,11 +13134,11 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						styleAttrs),
 					_List_Nil);
 			});
-		var area_ = (2 * $elm$core$Basics$pi) * config.eH;
+		var area_ = (2 * $elm$core$Basics$pi) * config.eJ;
 		if (!showDot) {
 			return $elm$svg$Svg$text('');
 		} else {
-			var _v0 = config.bb;
+			var _v0 = config.bc;
 			if (_v0.$ === 1) {
 				return $elm$svg$Svg$text('');
 			} else {
@@ -13145,7 +13148,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$circle,
-							config.g4 / 2,
+							config.g5 / 2,
 							function (off) {
 								var radius = $elm$core$Basics$sqrt(area_ / $elm$core$Basics$pi);
 								return _List_fromArray(
@@ -13163,7 +13166,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$path,
-							config.g4,
+							config.g5,
 							function (off) {
 								return _List_fromArray(
 									[
@@ -13176,7 +13179,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$rect,
-							config.g4,
+							config.g5,
 							function (off) {
 								var side = $elm$core$Basics$sqrt(area_);
 								var sideOff = side + off;
@@ -13197,7 +13200,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$rect,
-							config.g4,
+							config.g5,
 							function (off) {
 								var side = $elm$core$Basics$sqrt(area_);
 								var sideOff = side + off;
@@ -13220,7 +13223,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$path,
-							config.g4,
+							config.g5,
 							function (off) {
 								return _List_fromArray(
 									[
@@ -13235,7 +13238,7 @@ var $terezka$elm_charts$Internal$Svg$dot = F5(
 						return A3(
 							view,
 							$elm$svg$Svg$path,
-							config.g4,
+							config.g5,
 							function (off) {
 								return _List_fromArray(
 									[
@@ -13257,7 +13260,7 @@ var $terezka$elm_charts$Chart$Svg$dot = F4(
 			A2($terezka$elm_charts$Internal$Helpers$apply, edits, $terezka$elm_charts$Internal$Svg$defaultDot));
 	});
 var $terezka$elm_charts$Internal$Helpers$gray = '#EFF2FA';
-var $terezka$elm_charts$Internal$Svg$defaultLine = {g: _List_Nil, fh: false, U: 'rgb(210, 210, 210)', bZ: _List_Nil, f: false, s: false, ao: 1, j9: -90, ka: 0, kB: 1, bj: $elm$core$Maybe$Nothing, bS: $elm$core$Maybe$Nothing, kD: $elm$core$Maybe$Nothing, m: 0, kE: $elm$core$Maybe$Nothing, dk: $elm$core$Maybe$Nothing, kF: $elm$core$Maybe$Nothing, n: 0};
+var $terezka$elm_charts$Internal$Svg$defaultLine = {g: _List_Nil, fj: false, U: 'rgb(210, 210, 210)', bY: _List_Nil, f: false, s: false, ao: 1, kg: -90, kh: 0, kK: 1, bk: $elm$core$Maybe$Nothing, bR: $elm$core$Maybe$Nothing, kN: $elm$core$Maybe$Nothing, m: 0, kO: $elm$core$Maybe$Nothing, dj: $elm$core$Maybe$Nothing, kP: $elm$core$Maybe$Nothing, n: 0};
 var $elm$core$Basics$cos = _Basics_cos;
 var $terezka$elm_charts$Internal$Svg$lengthInCartesianX = $terezka$elm_charts$Internal$Coordinates$scaleCartesianX;
 var $terezka$elm_charts$Internal$Svg$lengthInCartesianY = $terezka$elm_charts$Internal$Coordinates$scaleCartesianY;
@@ -13265,12 +13268,12 @@ var $elm$core$Basics$sin = _Basics_sin;
 var $elm$svg$Svg$Attributes$strokeDasharray = _VirtualDom_attribute('stroke-dasharray');
 var $terezka$elm_charts$Internal$Svg$line = F2(
 	function (plane, config) {
-		var angle = $elm$core$Basics$degrees(config.j9);
+		var angle = $elm$core$Basics$degrees(config.kg);
 		var _v0 = function () {
 			var _v3 = _Utils_Tuple3(
-				_Utils_Tuple2(config.bj, config.bS),
-				_Utils_Tuple2(config.kE, config.dk),
-				_Utils_Tuple2(config.kD, config.kF));
+				_Utils_Tuple2(config.bk, config.bR),
+				_Utils_Tuple2(config.kO, config.dj),
+				_Utils_Tuple2(config.kN, config.kP));
 			if (!_v3.a.a.$) {
 				if (!_v3.a.b.$) {
 					if (_v3.b.a.$ === 1) {
@@ -13283,7 +13286,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var _v7 = _v5.b;
 							return _Utils_Tuple2(
 								_Utils_Tuple2(a, b),
-								_Utils_Tuple2(plane.ck.ac, plane.ck.ac));
+								_Utils_Tuple2(plane.cj.ac, plane.cj.ac));
 						} else {
 							var _v38 = _v3.a;
 							var a = _v38.a.a;
@@ -13309,11 +13312,11 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 						} else {
 							return _Utils_Tuple2(
 								_Utils_Tuple2(
-									A2($elm$core$Maybe$withDefault, plane.e$.ac, config.bj),
-									A2($elm$core$Maybe$withDefault, plane.e$.eb, config.bS)),
+									A2($elm$core$Maybe$withDefault, plane.e1.ac, config.bk),
+									A2($elm$core$Maybe$withDefault, plane.e1.ed, config.bR)),
 								_Utils_Tuple2(
-									A2($elm$core$Maybe$withDefault, plane.ck.ac, config.kE),
-									A2($elm$core$Maybe$withDefault, plane.ck.eb, config.dk)));
+									A2($elm$core$Maybe$withDefault, plane.cj.ac, config.kO),
+									A2($elm$core$Maybe$withDefault, plane.cj.ed, config.dj)));
 						}
 					}
 				} else {
@@ -13327,7 +13330,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var _v12 = _v10.b;
 							return _Utils_Tuple2(
 								_Utils_Tuple2(a, a),
-								_Utils_Tuple2(plane.ck.ac, plane.ck.eb));
+								_Utils_Tuple2(plane.cj.ac, plane.cj.ed));
 						} else {
 							if (!_v3.c.a.$) {
 								if (!_v3.c.b.$) {
@@ -13375,7 +13378,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 									var _v49 = _v48.a;
 									var _v50 = _v48.b;
 									return _Utils_Tuple2(
-										_Utils_Tuple2(a, plane.e$.eb),
+										_Utils_Tuple2(a, plane.e1.ed),
 										_Utils_Tuple2(b, b));
 								} else {
 									var _v62 = _v3.a;
@@ -13453,7 +13456,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 									var _v73 = _v72.a;
 									var _v74 = _v72.b;
 									return _Utils_Tuple2(
-										_Utils_Tuple2(a, plane.e$.eb),
+										_Utils_Tuple2(a, plane.e1.ed),
 										_Utils_Tuple2(b, b));
 								} else {
 									var _v86 = _v3.a;
@@ -13487,7 +13490,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var _v17 = _v15.b;
 							return _Utils_Tuple2(
 								_Utils_Tuple2(b, b),
-								_Utils_Tuple2(plane.ck.ac, plane.ck.eb));
+								_Utils_Tuple2(plane.cj.ac, plane.cj.ed));
 						} else {
 							if (!_v3.c.a.$) {
 								if (!_v3.c.b.$) {
@@ -13535,7 +13538,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 									var _v97 = _v96.a;
 									var _v98 = _v96.b;
 									return _Utils_Tuple2(
-										_Utils_Tuple2(a, plane.e$.eb),
+										_Utils_Tuple2(a, plane.e1.ed),
 										_Utils_Tuple2(b, b));
 								} else {
 									var _v110 = _v3.a;
@@ -13613,7 +13616,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 									var _v121 = _v120.a;
 									var _v122 = _v120.b;
 									return _Utils_Tuple2(
-										_Utils_Tuple2(a, plane.e$.eb),
+										_Utils_Tuple2(a, plane.e1.ed),
 										_Utils_Tuple2(b, b));
 								} else {
 									var _v134 = _v3.a;
@@ -13644,7 +13647,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var a = _v21.a.a;
 							var b = _v21.b.a;
 							return _Utils_Tuple2(
-								_Utils_Tuple2(plane.e$.ac, plane.e$.ac),
+								_Utils_Tuple2(plane.e1.ac, plane.e1.ac),
 								_Utils_Tuple2(a, b));
 						} else {
 							var _v22 = _v3.a;
@@ -13654,7 +13657,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var a = _v25.a.a;
 							var _v26 = _v25.b;
 							return _Utils_Tuple2(
-								_Utils_Tuple2(plane.e$.ac, plane.e$.eb),
+								_Utils_Tuple2(plane.e1.ac, plane.e1.ed),
 								_Utils_Tuple2(a, a));
 						}
 					} else {
@@ -13666,7 +13669,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var _v31 = _v30.a;
 							var b = _v30.b.a;
 							return _Utils_Tuple2(
-								_Utils_Tuple2(plane.e$.ac, plane.e$.eb),
+								_Utils_Tuple2(plane.e1.ac, plane.e1.ed),
 								_Utils_Tuple2(b, b));
 						} else {
 							var _v140 = _v3.a;
@@ -13676,8 +13679,8 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 							var _v144 = _v143.a;
 							var _v145 = _v143.b;
 							return _Utils_Tuple2(
-								_Utils_Tuple2(plane.e$.ac, plane.e$.eb),
-								_Utils_Tuple2(plane.ck.ac, plane.ck.eb));
+								_Utils_Tuple2(plane.e1.ac, plane.e1.ed),
+								_Utils_Tuple2(plane.cj.ac, plane.cj.ed));
 						}
 					}
 				}
@@ -13693,19 +13696,19 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 		var x2_ = x2 + A2($terezka$elm_charts$Internal$Svg$lengthInCartesianX, plane, config.m);
 		var y1_ = y1 - A2($terezka$elm_charts$Internal$Svg$lengthInCartesianY, plane, config.n);
 		var y2_ = y2 - A2($terezka$elm_charts$Internal$Svg$lengthInCartesianY, plane, config.n);
-		var _v146 = (config.ka > 0) ? _Utils_Tuple2(
+		var _v146 = (config.kh > 0) ? _Utils_Tuple2(
 			A2(
 				$terezka$elm_charts$Internal$Svg$lengthInCartesianX,
 				plane,
-				$elm$core$Basics$cos(angle) * config.ka),
+				$elm$core$Basics$cos(angle) * config.kh),
 			A2(
 				$terezka$elm_charts$Internal$Svg$lengthInCartesianY,
 				plane,
-				$elm$core$Basics$sin(angle) * config.ka)) : _Utils_Tuple2(0, 0);
+				$elm$core$Basics$sin(angle) * config.kh)) : _Utils_Tuple2(0, 0);
 		var tickOffsetX = _v146.a;
 		var tickOffsetY = _v146.b;
 		var cmds = config.f ? _Utils_ap(
-			(config.ka > 0) ? _List_fromArray(
+			(config.kh > 0) ? _List_fromArray(
 				[
 					A2($terezka$elm_charts$Internal$Commands$Move, x2_ + tickOffsetX, y2_ + tickOffsetY),
 					A2($terezka$elm_charts$Internal$Commands$Line, x2_, y2_)
@@ -13714,7 +13717,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 					A2($terezka$elm_charts$Internal$Commands$Move, x2_, y2_)
 				]),
 			_Utils_ap(
-				config.fh ? _List_fromArray(
+				config.fj ? _List_fromArray(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x2_, y1_),
 						A2($terezka$elm_charts$Internal$Commands$Line, x1_, y1_)
@@ -13722,11 +13725,11 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x1_, y1_)
 					]),
-				(config.ka > 0) ? _List_fromArray(
+				(config.kh > 0) ? _List_fromArray(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x1_ + tickOffsetX, y1_ + tickOffsetY)
 					]) : _List_Nil)) : _Utils_ap(
-			(config.ka > 0) ? _List_fromArray(
+			(config.kh > 0) ? _List_fromArray(
 				[
 					A2($terezka$elm_charts$Internal$Commands$Move, x1_ + tickOffsetX, y1_ + tickOffsetY),
 					A2($terezka$elm_charts$Internal$Commands$Line, x1_, y1_)
@@ -13735,7 +13738,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 					A2($terezka$elm_charts$Internal$Commands$Move, x1_, y1_)
 				]),
 			_Utils_ap(
-				config.fh ? _List_fromArray(
+				config.fj ? _List_fromArray(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x1_, y2_),
 						A2($terezka$elm_charts$Internal$Commands$Line, x2_, y2_)
@@ -13743,7 +13746,7 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x2_, y2_)
 					]),
-				(config.ka > 0) ? _List_fromArray(
+				(config.kh > 0) ? _List_fromArray(
 					[
 						A2($terezka$elm_charts$Internal$Commands$Line, x2_ + tickOffsetX, y2_ + tickOffsetY)
 					]) : _List_Nil));
@@ -13757,14 +13760,14 @@ var $terezka$elm_charts$Internal$Svg$line = F2(
 					$elm$svg$Svg$Attributes$fill('transparent'),
 					$elm$svg$Svg$Attributes$stroke(config.U),
 					$elm$svg$Svg$Attributes$strokeWidth(
-					$elm$core$String$fromFloat(config.kB)),
+					$elm$core$String$fromFloat(config.kK)),
 					$elm$svg$Svg$Attributes$strokeOpacity(
 					$elm$core$String$fromFloat(config.ao)),
 					$elm$svg$Svg$Attributes$strokeDasharray(
 					A2(
 						$elm$core$String$join,
 						' ',
-						A2($elm$core$List$map, $elm$core$String$fromFloat, config.bZ))),
+						A2($elm$core$List$map, $elm$core$String$fromFloat, config.bY))),
 					$elm$svg$Svg$Attributes$d(
 					A2($terezka$elm_charts$Internal$Commands$description, plane, cmds)),
 					config.s ? $terezka$elm_charts$Internal$Svg$withinChartArea(plane) : $elm$svg$Svg$Attributes$class('')
@@ -13782,14 +13785,14 @@ var $terezka$elm_charts$Chart$Attributes$size = function (v) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{eH: v});
+			{eJ: v});
 	};
 };
 var $terezka$elm_charts$Chart$Attributes$width = function (v) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{kB: v});
+			{kK: v});
 	};
 };
 var $terezka$elm_charts$Chart$Attributes$x1 = function (v) {
@@ -13797,7 +13800,7 @@ var $terezka$elm_charts$Chart$Attributes$x1 = function (v) {
 		return _Utils_update(
 			config,
 			{
-				bj: $elm$core$Maybe$Just(v)
+				bk: $elm$core$Maybe$Just(v)
 			});
 	};
 };
@@ -13806,7 +13809,7 @@ var $terezka$elm_charts$Chart$Attributes$y1 = function (v) {
 		return _Utils_update(
 			config,
 			{
-				kE: $elm$core$Maybe$Just(v)
+				kO: $elm$core$Maybe$Just(v)
 			});
 	};
 };
@@ -13814,20 +13817,20 @@ var $terezka$elm_charts$Chart$grid = function (edits) {
 	var config = A2(
 		$terezka$elm_charts$Internal$Helpers$apply,
 		edits,
-		{U: '', bZ: _List_Nil, bs: false, kB: 0});
-	var width = (!config.kB) ? (config.bs ? 0.5 : 1) : config.kB;
-	var color = $elm$core$String$isEmpty(config.U) ? (config.bs ? $terezka$elm_charts$Internal$Helpers$darkGray : $terezka$elm_charts$Internal$Helpers$gray) : config.U;
+		{U: '', bY: _List_Nil, bt: false, kK: 0});
+	var width = (!config.kK) ? (config.bt ? 0.5 : 1) : config.kK;
+	var color = $elm$core$String$isEmpty(config.U) ? (config.bt ? $terezka$elm_charts$Internal$Helpers$darkGray : $terezka$elm_charts$Internal$Helpers$gray) : config.U;
 	var toDot = F4(
 		function (vs, p, x, y) {
-			return (A2($elm$core$List$member, x, vs.bT) || A2($elm$core$List$member, y, vs.bU)) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
+			return (A2($elm$core$List$member, x, vs.bS) || A2($elm$core$List$member, y, vs.bT)) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
 				A5(
 					$terezka$elm_charts$Chart$Svg$dot,
 					p,
 					function ($) {
-						return $.e$;
+						return $.e1;
 					},
 					function ($) {
-						return $.ck;
+						return $.cj;
 					},
 					_List_fromArray(
 						[
@@ -13835,9 +13838,23 @@ var $terezka$elm_charts$Chart$grid = function (edits) {
 							$terezka$elm_charts$Chart$Attributes$size(width),
 							$terezka$elm_charts$Chart$Attributes$circle
 						]),
-					{e$: x, ck: y}));
+					{e1: x, cj: y}));
 		});
 	var toXGrid = F3(
+		function (vs, p, v) {
+			return A2($elm$core$List$member, v, vs.bS) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
+				A2(
+					$terezka$elm_charts$Chart$Svg$line,
+					p,
+					_List_fromArray(
+						[
+							$terezka$elm_charts$Chart$Attributes$color(color),
+							$terezka$elm_charts$Chart$Attributes$width(width),
+							$terezka$elm_charts$Chart$Attributes$x1(v),
+							$terezka$elm_charts$Chart$Attributes$dashed(config.bY)
+						])));
+		});
+	var toYGrid = F3(
 		function (vs, p, v) {
 			return A2($elm$core$List$member, v, vs.bT) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
 				A2(
@@ -13847,22 +13864,8 @@ var $terezka$elm_charts$Chart$grid = function (edits) {
 						[
 							$terezka$elm_charts$Chart$Attributes$color(color),
 							$terezka$elm_charts$Chart$Attributes$width(width),
-							$terezka$elm_charts$Chart$Attributes$x1(v),
-							$terezka$elm_charts$Chart$Attributes$dashed(config.bZ)
-						])));
-		});
-	var toYGrid = F3(
-		function (vs, p, v) {
-			return A2($elm$core$List$member, v, vs.bU) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
-				A2(
-					$terezka$elm_charts$Chart$Svg$line,
-					p,
-					_List_fromArray(
-						[
-							$terezka$elm_charts$Chart$Attributes$color(color),
-							$terezka$elm_charts$Chart$Attributes$width(width),
 							$terezka$elm_charts$Chart$Attributes$y1(v),
-							$terezka$elm_charts$Chart$Attributes$dashed(config.bZ)
+							$terezka$elm_charts$Chart$Attributes$dashed(config.bY)
 						])));
 		});
 	return $terezka$elm_charts$Chart$GridElement(
@@ -13874,7 +13877,7 @@ var $terezka$elm_charts$Chart$grid = function (edits) {
 						[
 							$elm$svg$Svg$Attributes$class('elm-charts__grid')
 						]),
-					config.bs ? A2(
+					config.bt ? A2(
 						$elm$core$List$concatMap,
 						function (x) {
 							return A2(
@@ -14009,7 +14012,7 @@ var $K_Adam$elm_dom$DOM$boundingClientRect = A4(
 		function (_v0, width, height) {
 			var x = _v0.a;
 			var y = _v0.b;
-			return {d$: height, ea: x, eT: y, kB: width};
+			return {d$: height, ea: x, eV: y, kK: width};
 		}),
 	A2($K_Adam$elm_dom$DOM$position, 0, 0),
 	$K_Adam$elm_dom$DOM$offsetWidth,
@@ -14041,17 +14044,17 @@ $terezka$elm_charts$Internal$Svg$cyclic$decodePosition = function () {
 };
 var $terezka$elm_charts$Internal$Coordinates$toCartesianX = F2(
 	function (plane, value) {
-		return plane.e$.f ? (($terezka$elm_charts$Internal$Coordinates$range(plane.e$) - A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, value - plane.e$.hI)) + plane.e$.ac) : (A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, value - plane.e$.hI) + plane.e$.ac);
+		return plane.e1.f ? (($terezka$elm_charts$Internal$Coordinates$range(plane.e1) - A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, value - plane.e1.hI)) + plane.e1.ac) : (A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, plane, value - plane.e1.hI) + plane.e1.ac);
 	});
 var $terezka$elm_charts$Internal$Coordinates$toCartesianY = F2(
 	function (plane, value) {
-		return plane.ck.f ? (A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, value - plane.ck.hI) + plane.ck.ac) : (($terezka$elm_charts$Internal$Coordinates$range(plane.ck) - A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, value - plane.ck.hI)) + plane.ck.ac);
+		return plane.cj.f ? (A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, value - plane.cj.hI) + plane.cj.ac) : (($terezka$elm_charts$Internal$Coordinates$range(plane.cj) - A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, plane, value - plane.cj.hI)) + plane.cj.ac);
 	});
 var $terezka$elm_charts$Internal$Svg$fromSvg = F2(
 	function (plane, point) {
 		return {
-			e$: A2($terezka$elm_charts$Internal$Coordinates$toCartesianX, plane, point.e$),
-			ck: A2($terezka$elm_charts$Internal$Coordinates$toCartesianY, plane, point.ck)
+			e1: A2($terezka$elm_charts$Internal$Coordinates$toCartesianX, plane, point.e1),
+			cj: A2($terezka$elm_charts$Internal$Coordinates$toCartesianY, plane, point.cj)
 		};
 	});
 var $K_Adam$elm_dom$DOM$target = function (decoder) {
@@ -14061,24 +14064,24 @@ var $terezka$elm_charts$Internal$Svg$decoder = F2(
 	function (plane, toMsg) {
 		var handle = F3(
 			function (mouseX, mouseY, box) {
-				var yPrev = plane.ck;
-				var xPrev = plane.e$;
-				var widthPercent = box.kB / plane.e$.z;
-				var heightPercent = box.d$ / plane.ck.z;
+				var yPrev = plane.cj;
+				var xPrev = plane.e1;
+				var widthPercent = box.kK / plane.e1.z;
+				var heightPercent = box.d$ / plane.cj.z;
 				var newPlane = _Utils_update(
 					plane,
 					{
-						e$: _Utils_update(
+						e1: _Utils_update(
 							xPrev,
-							{z: box.kB, hH: plane.e$.hH * widthPercent, hI: plane.e$.hI * widthPercent}),
-						ck: _Utils_update(
+							{z: box.kK, hH: plane.e1.hH * widthPercent, hI: plane.e1.hI * widthPercent}),
+						cj: _Utils_update(
 							yPrev,
-							{z: box.d$, hH: plane.ck.hH * heightPercent, hI: plane.ck.hI * heightPercent})
+							{z: box.d$, hH: plane.cj.hH * heightPercent, hI: plane.cj.hI * heightPercent})
 					});
 				var searched = A2(
 					$terezka$elm_charts$Internal$Svg$fromSvg,
 					newPlane,
-					{e$: mouseX - box.ea, ck: mouseY - box.eT});
+					{e1: mouseX - box.ea, cj: mouseY - box.eV});
 				return A3(toMsg, plane, newPlane, searched);
 			});
 		return A4(
@@ -14100,20 +14103,20 @@ var $terezka$elm_charts$Internal$Svg$container = F5(
 				A2($terezka$elm_charts$Internal$Svg$decoder, plane, event.dZ));
 		};
 		var svgAttrsSize = function () {
-			var _v0 = config.bQ;
+			var _v0 = config.bP;
 			if (!_v0.$) {
 				var viewport = _v0.a;
 				return _List_fromArray(
 					[
 						$elm$svg$Svg$Attributes$viewBox(
-						'0 0 ' + ($elm$core$String$fromInt(viewport.kB) + (' ' + $elm$core$String$fromInt(viewport.d$)))),
+						'0 0 ' + ($elm$core$String$fromInt(viewport.kK) + (' ' + $elm$core$String$fromInt(viewport.d$)))),
 						A2($elm$html$Html$Attributes$style, 'display', 'block')
 					]);
 			} else {
 				return _List_fromArray(
 					[
 						$elm$svg$Svg$Attributes$viewBox(
-						'0 0 ' + ($elm$core$String$fromFloat(plane.e$.z) + (' ' + $elm$core$String$fromFloat(plane.ck.z)))),
+						'0 0 ' + ($elm$core$String$fromFloat(plane.e1.z) + (' ' + $elm$core$String$fromFloat(plane.cj.z)))),
 						A2($elm$html$Html$Attributes$style, 'display', 'block')
 					]);
 			}
@@ -14129,13 +14132,13 @@ var $terezka$elm_charts$Internal$Svg$container = F5(
 			]);
 		var htmlAttrs = _Utils_ap(
 			htmlAttrsDefault,
-			_Utils_ap(htmlAttrsSize, config.b3));
+			_Utils_ap(htmlAttrsSize, config.b2));
 		var chartPosition = _List_fromArray(
 			[
 				$elm$svg$Svg$Attributes$x(
-				$elm$core$String$fromFloat(plane.e$.hI)),
+				$elm$core$String$fromFloat(plane.e1.hI)),
 				$elm$svg$Svg$Attributes$y(
-				$elm$core$String$fromFloat(plane.ck.hI)),
+				$elm$core$String$fromFloat(plane.cj.hI)),
 				$elm$svg$Svg$Attributes$width(
 				$elm$core$String$fromFloat(
 					$terezka$elm_charts$Internal$Coordinates$innerWidth(plane))),
@@ -14165,7 +14168,7 @@ var $terezka$elm_charts$Internal$Svg$container = F5(
 			$elm$svg$Svg$rect,
 			_Utils_ap(
 				chartPosition,
-				A2($elm$core$List$map, toEvent, config.gb)),
+				A2($elm$core$List$map, toEvent, config.gc)),
 			_List_Nil);
 		var chart = A2(
 			$elm$svg$Svg$svg,
@@ -14203,7 +14206,7 @@ var $terezka$elm_charts$Chart$Attributes$lowest = F2(
 			return _Utils_update(
 				b,
 				{
-					ac: A3(edit, v, b.ac, b.f1)
+					ac: A3(edit, v, b.ac, b.f2)
 				});
 		};
 	});
@@ -14213,16 +14216,16 @@ var $terezka$elm_charts$Chart$Attributes$orLower = F3(
 	});
 var $terezka$elm_charts$Chart$definePlane = F2(
 	function (config, elements) {
-		var width = A2($elm$core$Basics$max, 1, (config.kB - config.u.ea) - config.u.eA);
+		var width = A2($elm$core$Basics$max, 1, (config.kK - config.u.ea) - config.u.eC);
 		var toLimit = F5(
 			function (length, marginMin, marginMax, min, max) {
-				return {f0: max, f1: min, f: false, z: length, hH: marginMax, hI: marginMin, eb: max, ac: min};
+				return {f1: max, f2: min, f: false, z: length, hH: marginMax, hI: marginMin, ed: max, ac: min};
 			});
-		var height = A2($elm$core$Basics$max, 1, (config.d$ - config.u.dr) - config.u.eT);
+		var height = A2($elm$core$Basics$max, 1, (config.d$ - config.u.dq) - config.u.eV);
 		var fixSingles = function (bs) {
-			return _Utils_eq(bs.ac, bs.eb) ? _Utils_update(
+			return _Utils_eq(bs.ac, bs.ed) ? _Utils_update(
 				bs,
-				{eb: bs.ac + 10}) : bs;
+				{ed: bs.ac + 10}) : bs;
 		};
 		var collectLimits = F2(
 			function (el, acc) {
@@ -14274,16 +14277,16 @@ var $terezka$elm_charts$Chart$definePlane = F2(
 			});
 		var limits_ = function (pos) {
 			return function (_v5) {
-				var x = _v5.e$;
-				var y = _v5.ck;
+				var x = _v5.e1;
+				var y = _v5.cj;
 				return {
-					e$: fixSingles(x),
-					ck: fixSingles(y)
+					e1: fixSingles(x),
+					cj: fixSingles(y)
 				};
 			}(
 				{
-					e$: A5(toLimit, width, config.X.ea, config.X.eA, pos.bj, pos.bS),
-					ck: A5(toLimit, height, config.X.eT, config.X.dr, pos.kE, pos.dk)
+					e1: A5(toLimit, width, config.X.ea, config.X.eC, pos.bk, pos.bR),
+					cj: A5(toLimit, height, config.X.eV, config.X.dq, pos.kO, pos.dj)
 				});
 		}(
 			A2(
@@ -14291,12 +14294,12 @@ var $terezka$elm_charts$Chart$definePlane = F2(
 				$elm$core$Basics$identity,
 				A3($elm$core$List$foldl, collectLimits, _List_Nil, elements)));
 		var calcRange = function () {
-			var _v4 = config.aq;
+			var _v4 = config.ap;
 			if (!_v4.b) {
-				return limits_.e$;
+				return limits_.e1;
 			} else {
 				var some = _v4;
-				return A2($terezka$elm_charts$Internal$Helpers$apply, some, limits_.e$);
+				return A2($terezka$elm_charts$Internal$Helpers$apply, some, limits_.e1);
 			}
 		}();
 		var calcDomain = function () {
@@ -14308,28 +14311,28 @@ var $terezka$elm_charts$Chart$definePlane = F2(
 						[
 							A2($terezka$elm_charts$Chart$Attributes$lowest, 0, $terezka$elm_charts$Chart$Attributes$orLower)
 						]),
-					limits_.ck);
+					limits_.cj);
 			} else {
 				var some = _v3;
-				return A2($terezka$elm_charts$Internal$Helpers$apply, some, limits_.ck);
+				return A2($terezka$elm_charts$Internal$Helpers$apply, some, limits_.cj);
 			}
 		}();
-		var unpadded = {e$: calcRange, ck: calcDomain};
+		var unpadded = {e1: calcRange, cj: calcDomain};
 		var scalePadX = $terezka$elm_charts$Internal$Coordinates$scaleCartesianX(unpadded);
-		var xMax = calcRange.eb + scalePadX(
-			calcRange.f ? config.u.ea : config.u.eA);
+		var xMax = calcRange.ed + scalePadX(
+			calcRange.f ? config.u.ea : config.u.eC);
 		var xMin = calcRange.ac - scalePadX(
-			calcRange.f ? config.u.eA : config.u.ea);
+			calcRange.f ? config.u.eC : config.u.ea);
 		var scalePadY = $terezka$elm_charts$Internal$Coordinates$scaleCartesianY(unpadded);
-		var yMax = calcDomain.eb + scalePadY(
-			calcDomain.f ? config.u.dr : config.u.eT);
+		var yMax = calcDomain.ed + scalePadY(
+			calcDomain.f ? config.u.dq : config.u.eV);
 		var yMin = calcDomain.ac - scalePadY(
-			calcDomain.f ? config.u.eT : config.u.dr);
+			calcDomain.f ? config.u.eV : config.u.dq);
 		var _v1 = function () {
-			var _v2 = config.bQ;
+			var _v2 = config.bP;
 			if (!_v2.$) {
 				var vp = _v2.a;
-				return _Utils_Tuple2(vp.kB / config.kB, vp.d$ / config.d$);
+				return _Utils_Tuple2(vp.kK / config.kK, vp.d$ / config.d$);
 			} else {
 				return _Utils_Tuple2(1, 1);
 			}
@@ -14337,18 +14340,18 @@ var $terezka$elm_charts$Chart$definePlane = F2(
 		var ratioX = _v1.a;
 		var ratioY = _v1.b;
 		return {
-			e$: _Utils_update(
+			e1: _Utils_update(
 				calcRange,
 				{
-					z: config.kB * ratioX,
-					eb: A2($elm$core$Basics$max, xMin, xMax),
+					z: config.kK * ratioX,
+					ed: A2($elm$core$Basics$max, xMin, xMax),
 					ac: A2($elm$core$Basics$min, xMin, xMax)
 				}),
-			ck: _Utils_update(
+			cj: _Utils_update(
 				calcDomain,
 				{
 					z: config.d$ * ratioY,
-					eb: A2($elm$core$Basics$max, yMin, yMax),
+					ed: A2($elm$core$Basics$max, yMin, yMax),
 					ac: A2($elm$core$Basics$min, yMin, yMax)
 				})
 		};
@@ -14453,7 +14456,7 @@ var $terezka$elm_charts$Chart$getLegends = function (elements) {
 };
 var $terezka$elm_charts$Chart$TickValues = F4(
 	function (xAxis, yAxis, xs, ys) {
-		return {bT: xAxis, R: xs, bU: yAxis, ag: ys};
+		return {bS: xAxis, R: xs, bT: yAxis, ag: ys};
 	});
 var $terezka$elm_charts$Chart$getTickValues = F3(
 	function (plane, items, elements) {
@@ -14694,16 +14697,16 @@ var $terezka$elm_charts$Chart$chartAndPlane = F2(
 						$elm$svg$Svg$Attributes$style('overflow: visible;')
 					]),
 				aj: _List_Nil,
-				gb: _List_Nil,
+				gc: _List_Nil,
 				d$: 300,
-				b3: _List_Nil,
-				X: {dr: 0, ea: 0, eA: 0, eT: 0},
-				u: {dr: 0, ea: 0, eA: 0, eT: 0},
-				aq: _List_Nil,
-				bQ: $elm$core$Maybe$Nothing,
-				kB: 300
+				b2: _List_Nil,
+				X: {dq: 0, ea: 0, eC: 0, eV: 0},
+				u: {dq: 0, ea: 0, eC: 0, eV: 0},
+				ap: _List_Nil,
+				bP: $elm$core$Maybe$Nothing,
+				kK: 300
 			});
-		var planeConfig = {aj: config.aj, d$: config.d$, X: config.X, u: config.u, aq: config.aq, bQ: config.bQ, kB: config.kB};
+		var planeConfig = {aj: config.aj, d$: config.d$, X: config.X, u: config.u, ap: config.ap, bP: config.bP, kK: config.kK};
 		var _v0 = A3($terezka$elm_charts$Chart$addIndexes, planeConfig, 0, unindexedElements);
 		var indexedElements = _v0.a;
 		var elements = $terezka$elm_charts$Chart$addGridIfNone(indexedElements);
@@ -14712,7 +14715,7 @@ var $terezka$elm_charts$Chart$chartAndPlane = F2(
 		var items = A3($terezka$elm_charts$Chart$getItems, plane, plane, elements);
 		var toEvent = function (_v3) {
 			var event_ = _v3;
-			var _v2 = event_.f3;
+			var _v2 = event_.f4;
 			var decoder = _v2;
 			return A2(
 				$terezka$elm_charts$Internal$Svg$Event,
@@ -14730,9 +14733,9 @@ var $terezka$elm_charts$Chart$chartAndPlane = F2(
 				plane,
 				{
 					g: config.g,
-					gb: A2($elm$core$List$map, toEvent, config.gb),
-					b3: config.b3,
-					bQ: config.bQ
+					gc: A2($elm$core$List$map, toEvent, config.gc),
+					b2: config.b2,
+					bP: config.bP
 				},
 				beforeEls,
 				chartEls,
@@ -14931,19 +14934,19 @@ var $terezka$elm_charts$Internal$Events$Decoder = $elm$core$Basics$identity;
 var $terezka$elm_charts$Internal$Svg$closestPoint = F2(
 	function (pos, searched) {
 		return {
-			e$: A3($elm$core$Basics$clamp, pos.bj, pos.bS, searched.e$),
-			ck: A3($elm$core$Basics$clamp, pos.kE, pos.dk, searched.ck)
+			e1: A3($elm$core$Basics$clamp, pos.bk, pos.bR, searched.e1),
+			cj: A3($elm$core$Basics$clamp, pos.kO, pos.dj, searched.cj)
 		};
 	});
 var $terezka$elm_charts$Internal$Svg$distanceX = F3(
 	function (plane, searched, point) {
 		return $elm$core$Basics$abs(
-			A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, point.e$) - A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, searched.e$));
+			A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, point.e1) - A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, searched.e1));
 	});
 var $terezka$elm_charts$Internal$Svg$distanceY = F3(
 	function (plane, searched, point) {
 		return $elm$core$Basics$abs(
-			A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, point.ck) - A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, searched.ck));
+			A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, point.cj) - A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, searched.cj));
 	});
 var $terezka$elm_charts$Internal$Svg$distancePoints = F3(
 	function (plane, searched, point) {
@@ -14958,7 +14961,7 @@ var $terezka$elm_charts$Internal$Svg$distancePoints = F3(
 var $terezka$elm_charts$Internal$Svg$keepOne = function (toPosition) {
 	var toArea = function (a) {
 		return function (pos) {
-			return (pos.bj - pos.bS) * (pos.kE - pos.dk);
+			return (pos.bk - pos.bR) * (pos.kO - pos.dj);
 		}(
 			toPosition(a));
 	};
@@ -15058,7 +15061,7 @@ var $terezka$elm_charts$Internal$Property$name = F2(
 			return _Utils_update(
 				config,
 				{
-					eS: $elm$core$Maybe$Just(newName)
+					eU: $elm$core$Maybe$Just(newName)
 				});
 		};
 		if (!property.$) {
@@ -15096,10 +15099,10 @@ var $terezka$elm_charts$Internal$Events$on = F2(
 			return _Utils_update(
 				config,
 				{
-					gb: A2(
+					gc: A2(
 						$elm$core$List$cons,
-						{f3: decoder, N: name},
-						config.gb)
+						{f4: decoder, N: name},
+						config.gc)
 				});
 		};
 	});
@@ -15153,7 +15156,7 @@ var $terezka$elm_charts$Internal$Property$stacked = function (properties) {
 				if (list.b) {
 					var config = list.a;
 					var rest = list.b;
-					var toYs_ = A2($elm$core$List$cons, config.ch, toYs);
+					var toYs_ = A2($elm$core$List$cons, config.cg, toYs);
 					var $temp$list = rest,
 						$temp$toYs = toYs_,
 						$temp$result = A2(
@@ -15161,7 +15164,7 @@ var $terezka$elm_charts$Internal$Property$stacked = function (properties) {
 						_Utils_update(
 							config,
 							{
-								bL: toYSum(toYs_)
+								bK: toYSum(toYs_)
 							}),
 						result);
 					list = $temp$list;
@@ -15196,14 +15199,14 @@ var $terezka$elm_charts$Chart$html = function (func) {
 				return func(p);
 			}));
 };
-var $terezka$elm_charts$Internal$Svg$defaultTooltip = {a0: true, e9: 'white', J: '#D8D8D8', f6: $elm$core$Maybe$Nothing, gm: $elm$core$Maybe$Nothing, d$: 0, c: 8, kB: 0};
+var $terezka$elm_charts$Internal$Svg$defaultTooltip = {a0: true, fb: 'white', J: '#D8D8D8', f7: $elm$core$Maybe$Nothing, gn: $elm$core$Maybe$Nothing, d$: 0, c: 8, kK: 0};
 var $terezka$elm_charts$Internal$Svg$Bottom = 3;
 var $terezka$elm_charts$Internal$Svg$Left = 1;
 var $terezka$elm_charts$Internal$Svg$Right = 2;
 var $terezka$elm_charts$Internal$Svg$Top = 0;
 var $elm$core$Basics$ge = _Utils_ge;
 var $terezka$elm_charts$Internal$Coordinates$left = function (pos) {
-	return {e$: pos.bj, ck: pos.kE + ((pos.dk - pos.kE) / 2)};
+	return {e1: pos.bk, cj: pos.kO + ((pos.dj - pos.kO) / 2)};
 };
 var $elm$virtual_dom$VirtualDom$node = function (tag) {
 	return _VirtualDom_node(
@@ -15212,8 +15215,8 @@ var $elm$virtual_dom$VirtualDom$node = function (tag) {
 var $elm$html$Html$node = $elm$virtual_dom$VirtualDom$node;
 var $terezka$elm_charts$Internal$Svg$positionHtml = F7(
 	function (plane, x, y, xOff, yOff, attrs, content) {
-		var yPercentage = ((A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, y) - yOff) * 100) / plane.ck.z;
-		var xPercentage = ((A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, x) + xOff) * 100) / plane.e$.z;
+		var yPercentage = ((A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, y) - yOff) * 100) / plane.cj.z;
+		var xPercentage = ((A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, x) + xOff) * 100) / plane.e1.z;
 		var posititonStyles = _List_fromArray(
 			[
 				A2(
@@ -15233,44 +15236,44 @@ var $terezka$elm_charts$Internal$Svg$positionHtml = F7(
 			content);
 	});
 var $terezka$elm_charts$Internal$Coordinates$right = function (pos) {
-	return {e$: pos.bS, ck: pos.kE + ((pos.dk - pos.kE) / 2)};
+	return {e1: pos.bR, cj: pos.kO + ((pos.dj - pos.kO) / 2)};
 };
 var $terezka$elm_charts$Internal$Svg$tooltipPointerStyle = F4(
 	function (direction, className, background, borderColor) {
 		var config = function () {
 			switch (direction) {
 				case 0:
-					return {aI: 'right', ai: 'top', au: 'left'};
+					return {aH: 'right', ai: 'top', at: 'left'};
 				case 3:
-					return {aI: 'right', ai: 'bottom', au: 'left'};
+					return {aH: 'right', ai: 'bottom', at: 'left'};
 				case 1:
-					return {aI: 'bottom', ai: 'left', au: 'top'};
+					return {aH: 'bottom', ai: 'left', at: 'top'};
 				case 2:
-					return {aI: 'bottom', ai: 'right', au: 'top'};
+					return {aH: 'bottom', ai: 'right', at: 'top'};
 				case 4:
-					return {aI: 'bottom', ai: 'left', au: 'top'};
+					return {aH: 'bottom', ai: 'left', at: 'top'};
 				default:
-					return {aI: 'right', ai: 'top', au: 'left'};
+					return {aH: 'right', ai: 'top', at: 'left'};
 			}
 		}();
-		return '\n  .' + (className + (':before, .' + (className + (':after {\n    content: "";\n    position: absolute;\n    border-' + (config.au + (': 5px solid transparent;\n    border-' + (config.aI + (': 5px solid transparent;\n    ' + (config.ai + (': 100%;\n    ' + (config.au + (': 50%;\n    margin-' + (config.au + (': -5px;\n  }\n\n  .' + (className + (':after {\n    border-' + (config.ai + (': 5px solid ' + (background + (';\n    margin-' + (config.ai + (': -1px;\n    z-index: 1;\n    height: 0px;\n  }\n\n  .' + (className + (':before {\n    border-' + (config.ai + (': 5px solid ' + (borderColor + ';\n    height: 0px;\n  }\n  ')))))))))))))))))))))))))));
+		return '\n  .' + (className + (':before, .' + (className + (':after {\n    content: "";\n    position: absolute;\n    border-' + (config.at + (': 5px solid transparent;\n    border-' + (config.aH + (': 5px solid transparent;\n    ' + (config.ai + (': 100%;\n    ' + (config.at + (': 50%;\n    margin-' + (config.at + (': -5px;\n  }\n\n  .' + (className + (':after {\n    border-' + (config.ai + (': 5px solid ' + (background + (';\n    margin-' + (config.ai + (': -1px;\n    z-index: 1;\n    height: 0px;\n  }\n\n  .' + (className + (':before {\n    border-' + (config.ai + (': 5px solid ' + (borderColor + ';\n    height: 0px;\n  }\n  ')))))))))))))))))))))))))));
 	});
 var $terezka$elm_charts$Internal$Coordinates$top = function (pos) {
-	return {e$: pos.bj + ((pos.bS - pos.bj) / 2), ck: pos.dk};
+	return {e1: pos.bk + ((pos.bR - pos.bk) / 2), cj: pos.dj};
 };
 var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 	function (plane, pos, config, htmlAttrs, content) {
-		var distanceTop = A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, pos.dk);
-		var distanceRight = plane.e$.z - A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, pos.bj);
-		var distanceLeft = A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, pos.bS);
-		var distanceBottom = plane.ck.z - A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, pos.kE);
+		var distanceTop = A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, pos.dj);
+		var distanceRight = plane.e1.z - A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, pos.bk);
+		var distanceLeft = A2($terezka$elm_charts$Internal$Coordinates$toSVGX, plane, pos.bR);
+		var distanceBottom = plane.cj.z - A2($terezka$elm_charts$Internal$Coordinates$toSVGY, plane, pos.kO);
 		var direction = function () {
-			var _v5 = config.f6;
+			var _v5 = config.f7;
 			if (!_v5.$) {
 				switch (_v5.a) {
 					case 4:
 						var _v6 = _v5.a;
-						return (config.kB > 0) ? ((_Utils_cmp(distanceLeft, config.kB + config.c) > 0) ? 1 : 2) : ((_Utils_cmp(distanceLeft, distanceRight) > 0) ? 1 : 2);
+						return (config.kK > 0) ? ((_Utils_cmp(distanceLeft, config.kK + config.c) > 0) ? 1 : 2) : ((_Utils_cmp(distanceLeft, distanceRight) > 0) ? 1 : 2);
 					case 5:
 						var _v7 = _v5.a;
 						return (config.d$ > 0) ? ((_Utils_cmp(distanceTop, config.d$ + config.c) > 0) ? 0 : 3) : ((_Utils_cmp(distanceTop, distanceBottom) > 0) ? 0 : 3);
@@ -15301,7 +15304,7 @@ var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 			}
 		}();
 		var focalPoint = function () {
-			var _v2 = config.gm;
+			var _v2 = config.gn;
 			if (!_v2.$) {
 				var focal = _v2.a;
 				switch (direction) {
@@ -15345,23 +15348,23 @@ var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 		var _v0 = function () {
 			switch (direction) {
 				case 0:
-					return {aM: 'elm-charts__tooltip-top', aY: 'translate(-50%, -100%)', m: 0, n: config.c + arrowWidth};
+					return {aL: 'elm-charts__tooltip-top', aY: 'translate(-50%, -100%)', m: 0, n: config.c + arrowWidth};
 				case 3:
-					return {aM: 'elm-charts__tooltip-bottom', aY: 'translate(-50%, 0%)', m: 0, n: (-config.c) - arrowWidth};
+					return {aL: 'elm-charts__tooltip-bottom', aY: 'translate(-50%, 0%)', m: 0, n: (-config.c) - arrowWidth};
 				case 1:
-					return {aM: 'elm-charts__tooltip-left', aY: 'translate(-100%, -50%)', m: (-config.c) - arrowWidth, n: 0};
+					return {aL: 'elm-charts__tooltip-left', aY: 'translate(-100%, -50%)', m: (-config.c) - arrowWidth, n: 0};
 				case 2:
-					return {aM: 'elm-charts__tooltip-right', aY: 'translate(0, -50%)', m: config.c + arrowWidth, n: 0};
+					return {aL: 'elm-charts__tooltip-right', aY: 'translate(0, -50%)', m: config.c + arrowWidth, n: 0};
 				case 4:
-					return {aM: 'elm-charts__tooltip-leftOrRight', aY: 'translate(0, -50%)', m: (-config.c) - arrowWidth, n: 0};
+					return {aL: 'elm-charts__tooltip-leftOrRight', aY: 'translate(0, -50%)', m: (-config.c) - arrowWidth, n: 0};
 				default:
-					return {aM: 'elm-charts__tooltip-topOrBottom', aY: 'translate(-50%, -100%)', m: 0, n: config.c + arrowWidth};
+					return {aL: 'elm-charts__tooltip-topOrBottom', aY: 'translate(-50%, -100%)', m: 0, n: config.c + arrowWidth};
 			}
 		}();
 		var xOff = _v0.m;
 		var yOff = _v0.n;
 		var transformation = _v0.aY;
-		var className = _v0.aM;
+		var className = _v0.aL;
 		var children = config.a0 ? A2(
 			$elm$core$List$cons,
 			A3(
@@ -15371,7 +15374,7 @@ var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 				_List_fromArray(
 					[
 						$elm$html$Html$text(
-						A4($terezka$elm_charts$Internal$Svg$tooltipPointerStyle, direction, className, config.e9, config.J))
+						A4($terezka$elm_charts$Internal$Svg$tooltipPointerStyle, direction, className, config.fb, config.J))
 					])),
 			content) : content;
 		var attributes = _Utils_ap(
@@ -15380,7 +15383,7 @@ var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 					$elm$html$Html$Attributes$class(className),
 					A2($elm$html$Html$Attributes$style, 'transform', transformation),
 					A2($elm$html$Html$Attributes$style, 'padding', '5px 8px'),
-					A2($elm$html$Html$Attributes$style, 'background', config.e9),
+					A2($elm$html$Html$Attributes$style, 'background', config.fb),
 					A2($elm$html$Html$Attributes$style, 'border', '1px solid ' + config.J),
 					A2($elm$html$Html$Attributes$style, 'border-radius', '3px'),
 					A2($elm$html$Html$Attributes$style, 'pointer-events', 'none')
@@ -15389,7 +15392,7 @@ var $terezka$elm_charts$Internal$Svg$tooltip = F5(
 		return A2(
 			$elm$html$Html$map,
 			$elm$core$Basics$never,
-			A7($terezka$elm_charts$Internal$Svg$positionHtml, plane, focalPoint.e$, focalPoint.ck, xOff, yOff, attributes, children));
+			A7($terezka$elm_charts$Internal$Svg$positionHtml, plane, focalPoint.e1, focalPoint.cj, xOff, yOff, attributes, children));
 	});
 var $terezka$elm_charts$Chart$Svg$tooltip = F3(
 	function (plane, pos, edits) {
@@ -15405,7 +15408,7 @@ var $terezka$elm_charts$Chart$tooltip = F4(
 			function (p) {
 				var pos = A2($terezka$elm_charts$Internal$Item$getLimitsIn, p, i);
 				var content_ = _Utils_eq(content, _List_Nil) ? $terezka$elm_charts$Internal$Item$tooltip(i) : content;
-				return A3($terezka$elm_charts$Internal$Svg$isWithinPlane, p, pos.bj, pos.dk) ? A5(
+				return A3($terezka$elm_charts$Internal$Svg$isWithinPlane, p, pos.bk, pos.dj) ? A5(
 					$terezka$elm_charts$Chart$Svg$tooltip,
 					p,
 					A2($terezka$elm_charts$Internal$Item$getPositionIn, p, i),
@@ -15422,7 +15425,7 @@ var $terezka$elm_charts$Internal$Item$getName = function (_v0) {
 		var name = _v1.a;
 		return name;
 	} else {
-		return 'Property #' + $elm$core$String$fromInt(meta.g7.e2 + 1);
+		return 'Property #' + $elm$core$String$fromInt(meta.g8.e4 + 1);
 	}
 };
 var $terezka$elm_charts$Chart$Item$getName = $terezka$elm_charts$Internal$Item$getName;
@@ -15445,7 +15448,7 @@ var $author$project$DeliveredCharts$tooltipText = F3(
 							return _Utils_eq(s.N, name);
 						},
 						seriesList))));
-		return ($elm$core$List$length(seriesList) > 1) ? (datum.kv + (' \u2014 ' + (name + (': ' + A2($author$project$DeliveredCharts$formatValue, decimals, value))))) : (datum.kv + (': ' + A2($author$project$DeliveredCharts$formatValue, decimals, value)));
+		return ($elm$core$List$length(seriesList) > 1) ? (datum.kD + (' \u2014 ' + (name + (': ' + A2($author$project$DeliveredCharts$formatValue, decimals, value))))) : (datum.kD + (': ' + A2($author$project$DeliveredCharts$formatValue, decimals, value)));
 	});
 var $author$project$DeliveredCharts$viewLegendItem = F2(
 	function (color, name) {
@@ -15834,7 +15837,7 @@ var $terezka$intervals$Intervals$positions = F5(
 				$terezka$intervals$Intervals$correctFloat,
 				$terezka$intervals$Intervals$getPrecision(interval),
 				beginning + (m * interval));
-			if (_Utils_cmp(nextPosition, range.eb) > 0) {
+			if (_Utils_cmp(nextPosition, range.ed) > 0) {
 				return acc;
 			} else {
 				var $temp$range = range,
@@ -15856,7 +15859,7 @@ var $terezka$intervals$Intervals$positions = F5(
 	});
 var $terezka$intervals$Intervals$values = F4(
 	function (allowDecimals, exact, amountRough, range) {
-		var intervalRough = (range.eb - range.ac) / amountRough;
+		var intervalRough = (range.ed - range.ac) / amountRough;
 		var interval = A3($terezka$intervals$Intervals$getInterval, intervalRough, allowDecimals, exact);
 		var intervalSafe = (!interval) ? 1 : interval;
 		var beginning = A2($terezka$intervals$Intervals$getBeginning, range.ac, intervalSafe);
@@ -15877,12 +15880,12 @@ var $terezka$elm_charts$Internal$Svg$floats = F2(
 		return A2(
 			$terezka$intervals$Intervals$floats,
 			$terezka$intervals$Intervals$around(i),
-			{eb: b.eb, ac: b.ac});
+			{ed: b.ed, ac: b.ac});
 	});
 var $terezka$elm_charts$Chart$Svg$floats = $terezka$elm_charts$Internal$Svg$floats;
 var $ryan_haskell$date_format$DateFormat$Language$Language = F6(
 	function (toMonthName, toMonthAbbreviation, toWeekdayName, toWeekdayAbbreviation, toAmPm, toOrdinalSuffix) {
-		return {kd: toAmPm, kf: toMonthAbbreviation, kg: toMonthName, bf: toOrdinalSuffix, kh: toWeekdayAbbreviation, ki: toWeekdayName};
+		return {kk: toAmPm, km: toMonthAbbreviation, kn: toMonthName, bg: toOrdinalSuffix, ko: toWeekdayAbbreviation, kp: toWeekdayName};
 	});
 var $ryan_haskell$date_format$DateFormat$Language$toEnglishAmPm = function (hour) {
 	return (hour > 11) ? 'pm' : 'am';
@@ -15987,7 +15990,7 @@ var $elm$time$Time$toAdjustedMinutesHelp = F3(
 			} else {
 				var era = eras.a;
 				var olderEras = eras.b;
-				if (_Utils_cmp(era.db, posixMinutes) < 0) {
+				if (_Utils_cmp(era.da, posixMinutes) < 0) {
 					return posixMinutes + era.c;
 				} else {
 					var $temp$defaultOffset = defaultOffset,
@@ -16026,7 +16029,7 @@ var $elm$time$Time$toHour = F2(
 	});
 var $ryan_haskell$date_format$DateFormat$amPm = F3(
 	function (language, zone, posix) {
-		return language.kd(
+		return language.kk(
 			A2($elm$time$Time$toHour, zone, posix));
 	});
 var $elm$time$Time$toCivil = function (minutes) {
@@ -16041,7 +16044,7 @@ var $elm$time$Time$toCivil = function (minutes) {
 	return {
 		dM: (dayOfYear - ((((153 * mp) + 2) / 5) | 0)) + 1,
 		it: month,
-		e0: year + ((month <= 2) ? 1 : 0)
+		e2: year + ((month <= 2) ? 1 : 0)
 	};
 };
 var $elm$time$Time$toDay = F2(
@@ -16223,7 +16226,7 @@ var $ryan_haskell$date_format$DateFormat$monthNumber_ = F2(
 var $elm$time$Time$toYear = F2(
 	function (zone, time) {
 		return $elm$time$Time$toCivil(
-			A2($elm$time$Time$toAdjustedMinutes, zone, time)).e0;
+			A2($elm$time$Time$toAdjustedMinutes, zone, time)).e2;
 	});
 var $ryan_haskell$date_format$DateFormat$dayOfYear = F2(
 	function (zone, posix) {
@@ -16324,7 +16327,7 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					A2($ryan_haskell$date_format$DateFormat$monthNumber_, zone, posix));
 			case 2:
@@ -16333,10 +16336,10 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 					2,
 					A2($ryan_haskell$date_format$DateFormat$monthNumber_, zone, posix));
 			case 3:
-				return language.kf(
+				return language.km(
 					A2($elm$time$Time$toMonth, zone, posix));
 			case 4:
-				return language.kg(
+				return language.kn(
 					A2($elm$time$Time$toMonth, zone, posix));
 			case 17:
 				return $elm$core$String$fromInt(
@@ -16345,7 +16348,7 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					1 + A2($ryan_haskell$date_format$DateFormat$quarter, zone, posix));
 			case 5:
@@ -16355,7 +16358,7 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					A2($ryan_haskell$date_format$DateFormat$dayOfMonth, zone, posix));
 			case 7:
@@ -16370,7 +16373,7 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					A2($ryan_haskell$date_format$DateFormat$dayOfYear, zone, posix));
 			case 10:
@@ -16385,14 +16388,14 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					A2($ryan_haskell$date_format$DateFormat$dayOfWeek, zone, posix));
 			case 13:
-				return language.kh(
+				return language.ko(
 					A2($elm$time$Time$toWeekday, zone, posix));
 			case 14:
-				return language.ki(
+				return language.kp(
 					A2($elm$time$Time$toWeekday, zone, posix));
 			case 19:
 				return $elm$core$String$fromInt(
@@ -16401,7 +16404,7 @@ var $ryan_haskell$date_format$DateFormat$piece = F4(
 				return function (num) {
 					return _Utils_ap(
 						$elm$core$String$fromInt(num),
-						language.bf(num));
+						language.bg(num));
 				}(
 					A2($ryan_haskell$date_format$DateFormat$weekOfYear, zone, posix));
 			case 21:
@@ -16555,22 +16558,22 @@ var $terezka$elm_charts$Internal$Svg$formatYear = $ryan_haskell$date_format$Date
 		[$ryan_haskell$date_format$DateFormat$yearNumber]));
 var $terezka$elm_charts$Internal$Svg$formatTime = F2(
 	function (zone, time) {
-		var _v0 = A2($elm$core$Maybe$withDefault, time.kt, time.fu);
+		var _v0 = A2($elm$core$Maybe$withDefault, time.kA, time.fw);
 		switch (_v0) {
 			case 0:
-				return A2($terezka$elm_charts$Internal$Svg$formatClockMillis, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatClockMillis, zone, time.kj);
 			case 1:
-				return A2($terezka$elm_charts$Internal$Svg$formatClockSecond, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatClockSecond, zone, time.kj);
 			case 2:
-				return A2($terezka$elm_charts$Internal$Svg$formatClock, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatClock, zone, time.kj);
 			case 3:
-				return A2($terezka$elm_charts$Internal$Svg$formatClock, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatClock, zone, time.kj);
 			case 4:
-				return (time.iR === 7) ? A2($terezka$elm_charts$Internal$Svg$formatWeekday, zone, time.kc) : A2($terezka$elm_charts$Internal$Svg$formatDate, zone, time.kc);
+				return (time.iR === 7) ? A2($terezka$elm_charts$Internal$Svg$formatWeekday, zone, time.kj) : A2($terezka$elm_charts$Internal$Svg$formatDate, zone, time.kj);
 			case 5:
-				return A2($terezka$elm_charts$Internal$Svg$formatMonth, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatMonth, zone, time.kj);
 			default:
-				return A2($terezka$elm_charts$Internal$Svg$formatYear, zone, time.kc);
+				return A2($terezka$elm_charts$Internal$Svg$formatYear, zone, time.kj);
 		}
 	});
 var $terezka$elm_charts$Chart$Svg$formatTime = $terezka$elm_charts$Internal$Svg$formatTime;
@@ -16600,7 +16603,7 @@ var $terezka$elm_charts$Internal$Svg$ints = F2(
 		return A2(
 			$terezka$intervals$Intervals$ints,
 			$terezka$intervals$Intervals$around(i),
-			{eb: b.eb, ac: b.ac});
+			{ed: b.ed, ac: b.ac});
 	});
 var $terezka$elm_charts$Chart$Svg$ints = $terezka$elm_charts$Internal$Svg$ints;
 var $terezka$intervals$Intervals$Day = 4;
@@ -16759,7 +16762,7 @@ var $justinmimbs$date$Date$toCalendarDateHelp = F3(
 				d = $temp$d;
 				continue toCalendarDateHelp;
 			} else {
-				return {dM: d, it: m, e0: y};
+				return {dM: d, it: m, e2: y};
 			}
 		}
 	});
@@ -16790,14 +16793,14 @@ var $justinmimbs$date$Date$toOrdinalDate = function (_v0) {
 	var rd = _v0;
 	var y = $justinmimbs$date$Date$year(rd);
 	return {
-		cO: rd - $justinmimbs$date$Date$daysBeforeYear(y),
-		e0: y
+		cN: rd - $justinmimbs$date$Date$daysBeforeYear(y),
+		e2: y
 	};
 };
 var $justinmimbs$date$Date$toCalendarDate = function (_v0) {
 	var rd = _v0;
 	var date = $justinmimbs$date$Date$toOrdinalDate(rd);
-	return A3($justinmimbs$date$Date$toCalendarDateHelp, date.e0, 0, date.cO);
+	return A3($justinmimbs$date$Date$toCalendarDateHelp, date.e2, 0, date.cN);
 };
 var $justinmimbs$date$Date$add = F3(
 	function (unit, n, _v0) {
@@ -16807,7 +16810,7 @@ var $justinmimbs$date$Date$add = F3(
 				return A3($justinmimbs$date$Date$add, 1, 12 * n, rd);
 			case 1:
 				var date = $justinmimbs$date$Date$toCalendarDate(rd);
-				var wholeMonths = ((12 * (date.e0 - 1)) + ($justinmimbs$date$Date$monthToNumber(date.it) - 1)) + n;
+				var wholeMonths = ((12 * (date.e2 - 1)) + ($justinmimbs$date$Date$monthToNumber(date.it) - 1)) + n;
 				var m = $justinmimbs$date$Date$numberToMonth(
 					A2($elm$core$Basics$modBy, 12, wholeMonths) + 1);
 				var y = A2($justinmimbs$date$Date$floorDiv, wholeMonths, 12) + 1;
@@ -17177,13 +17180,13 @@ var $terezka$intervals$Intervals$Time$ceilingDay = F3(
 var $justinmimbs$time_extra$Time$Extra$Hour = 12;
 var $justinmimbs$time_extra$Time$Extra$partsToPosix = F2(
 	function (zone, _v0) {
-		var year = _v0.e0;
+		var year = _v0.e2;
 		var month = _v0.it;
 		var day = _v0.dM;
-		var hour = _v0.cs;
-		var minute = _v0.cG;
-		var second = _v0.c2;
-		var millisecond = _v0.cF;
+		var hour = _v0.cr;
+		var minute = _v0.cF;
+		var second = _v0.c1;
+		var millisecond = _v0.cE;
 		return A3(
 			$justinmimbs$time_extra$Time$Extra$posixFromDateTime,
 			zone,
@@ -17199,12 +17202,12 @@ var $justinmimbs$time_extra$Time$Extra$posixToParts = F2(
 	function (zone, posix) {
 		return {
 			dM: A2($elm$time$Time$toDay, zone, posix),
-			cs: A2($elm$time$Time$toHour, zone, posix),
-			cF: A2($elm$time$Time$toMillis, zone, posix),
-			cG: A2($elm$time$Time$toMinute, zone, posix),
+			cr: A2($elm$time$Time$toHour, zone, posix),
+			cE: A2($elm$time$Time$toMillis, zone, posix),
+			cF: A2($elm$time$Time$toMinute, zone, posix),
 			it: A2($elm$time$Time$toMonth, zone, posix),
-			c2: A2($elm$time$Time$toSecond, zone, posix),
-			e0: A2($elm$time$Time$toYear, zone, posix)
+			c1: A2($elm$time$Time$toSecond, zone, posix),
+			e2: A2($elm$time$Time$toYear, zone, posix)
 		};
 	});
 var $terezka$intervals$Intervals$Time$ceilingHour = F3(
@@ -17213,7 +17216,7 @@ var $terezka$intervals$Intervals$Time$ceilingHour = F3(
 			$justinmimbs$time_extra$Time$Extra$posixToParts,
 			zone,
 			A3($justinmimbs$time_extra$Time$Extra$ceiling, 12, zone, stamp));
-		var rem = parts.cs % mult;
+		var rem = parts.cr % mult;
 		var _new = A2($justinmimbs$time_extra$Time$Extra$partsToPosix, zone, parts);
 		return (!rem) ? _new : A4($justinmimbs$time_extra$Time$Extra$add, 12, mult - rem, zone, _new);
 	});
@@ -17224,7 +17227,7 @@ var $terezka$intervals$Intervals$Time$ceilingMinute = F3(
 			$justinmimbs$time_extra$Time$Extra$posixToParts,
 			zone,
 			A3($justinmimbs$time_extra$Time$Extra$ceiling, 13, zone, stamp));
-		var rem = parts.cG % mult;
+		var rem = parts.cF % mult;
 		var _new = A2($justinmimbs$time_extra$Time$Extra$partsToPosix, zone, parts);
 		return (!rem) ? _new : A4($justinmimbs$time_extra$Time$Extra$add, 13, mult - rem, zone, _new);
 	});
@@ -17302,7 +17305,7 @@ var $terezka$intervals$Intervals$Time$ceilingMonth = F3(
 				parts,
 				{
 					it: $terezka$intervals$Intervals$Time$intAsMonth(newMonth - 12),
-					e0: parts.e0 + 1
+					e2: parts.e2 + 1
 				}) : _Utils_update(
 				parts,
 				{
@@ -17312,7 +17315,7 @@ var $terezka$intervals$Intervals$Time$ceilingMonth = F3(
 var $terezka$intervals$Intervals$Time$ceilingMs = F3(
 	function (zone, mult, stamp) {
 		var parts = A2($justinmimbs$time_extra$Time$Extra$posixToParts, zone, stamp);
-		var rem = parts.cF % mult;
+		var rem = parts.cE % mult;
 		return (!rem) ? A2($justinmimbs$time_extra$Time$Extra$partsToPosix, zone, parts) : A4($justinmimbs$time_extra$Time$Extra$add, 15, mult - rem, zone, stamp);
 	});
 var $justinmimbs$time_extra$Time$Extra$Second = 14;
@@ -17322,7 +17325,7 @@ var $terezka$intervals$Intervals$Time$ceilingSecond = F3(
 			$justinmimbs$time_extra$Time$Extra$posixToParts,
 			zone,
 			A3($justinmimbs$time_extra$Time$Extra$ceiling, 14, zone, stamp));
-		var rem = parts.c2 % mult;
+		var rem = parts.c1 % mult;
 		var _new = A2($justinmimbs$time_extra$Time$Extra$partsToPosix, zone, parts);
 		return (!rem) ? _new : A4($justinmimbs$time_extra$Time$Extra$add, 14, mult - rem, zone, _new);
 	});
@@ -17333,14 +17336,14 @@ var $terezka$intervals$Intervals$Time$ceilingYear = F3(
 			$justinmimbs$time_extra$Time$Extra$posixToParts,
 			zone,
 			A3($justinmimbs$time_extra$Time$Extra$ceiling, 0, zone, stamp));
-		var rem = parts.e0 % mult;
-		var newYear = (!rem) ? parts.e0 : ((parts.e0 - rem) + mult);
+		var rem = parts.e2 % mult;
+		var newYear = (!rem) ? parts.e2 : ((parts.e2 - rem) + mult);
 		return A2(
 			$justinmimbs$time_extra$Time$Extra$partsToPosix,
 			zone,
 			_Utils_update(
 				parts,
-				{e0: newYear}));
+				{e2: newYear}));
 	});
 var $terezka$intervals$Intervals$Time$ceilingUnit = F3(
 	function (zone, unit, mult) {
@@ -17372,7 +17375,7 @@ var $terezka$intervals$Intervals$Time$getChange = F3(
 	function (zone, a, b) {
 		var bP = A2($justinmimbs$time_extra$Time$Extra$posixToParts, zone, b);
 		var aP = A2($justinmimbs$time_extra$Time$Extra$posixToParts, zone, a);
-		return (!_Utils_eq(aP.e0, bP.e0)) ? 6 : ((!_Utils_eq(aP.it, bP.it)) ? 5 : ((!_Utils_eq(aP.dM, bP.dM)) ? 4 : ((!_Utils_eq(aP.cs, bP.cs)) ? 3 : ((!_Utils_eq(aP.cG, bP.cG)) ? 2 : ((!_Utils_eq(aP.c2, bP.c2)) ? 1 : 0)))));
+		return (!_Utils_eq(aP.e2, bP.e2)) ? 6 : ((!_Utils_eq(aP.it, bP.it)) ? 5 : ((!_Utils_eq(aP.dM, bP.dM)) ? 4 : ((!_Utils_eq(aP.cr, bP.cr)) ? 3 : ((!_Utils_eq(aP.cF, bP.cF)) ? 2 : ((!_Utils_eq(aP.c1, bP.c1)) ? 1 : 0)))));
 	});
 var $danhandrea$elm_time_extra$Util$isLeapYear = function (year) {
 	return (!A2($elm$core$Basics$modBy, 400, year)) || ((!(!A2($elm$core$Basics$modBy, 100, year))) && (!A2($elm$core$Basics$modBy, 4, year)));
@@ -17419,21 +17422,21 @@ var $terezka$intervals$Intervals$Time$getDiff = F3(
 			A2($justinmimbs$time_extra$Time$Extra$posixToParts, zone, a));
 		var aP = _v0.a;
 		var bP = _v0.b;
-		var dMsX = bP.cF - aP.cF;
+		var dMsX = bP.cE - aP.cE;
 		var dMs = (dMsX < 0) ? (1000 + dMsX) : dMsX;
-		var dSecondX = (bP.c2 - aP.c2) + ((dMsX < 0) ? (-1) : 0);
-		var dMinuteX = (bP.cG - aP.cG) + ((dSecondX < 0) ? (-1) : 0);
-		var dHourX = (bP.cs - aP.cs) + ((dMinuteX < 0) ? (-1) : 0);
+		var dSecondX = (bP.c1 - aP.c1) + ((dMsX < 0) ? (-1) : 0);
+		var dMinuteX = (bP.cF - aP.cF) + ((dSecondX < 0) ? (-1) : 0);
+		var dHourX = (bP.cr - aP.cr) + ((dMinuteX < 0) ? (-1) : 0);
 		var dDayX = (bP.dM - aP.dM) + ((dHourX < 0) ? (-1) : 0);
-		var dDay = (dDayX < 0) ? (A2($danhandrea$elm_time_extra$TimeExtra$daysInMonth, bP.e0, bP.it) + dDayX) : dDayX;
+		var dDay = (dDayX < 0) ? (A2($danhandrea$elm_time_extra$TimeExtra$daysInMonth, bP.e2, bP.it) + dDayX) : dDayX;
 		var dMonthX = ($terezka$intervals$Intervals$Time$monthAsInt(bP.it) - $terezka$intervals$Intervals$Time$monthAsInt(aP.it)) + ((dDayX < 0) ? (-1) : 0);
 		var dMonth = (dMonthX < 0) ? (12 + dMonthX) : dMonthX;
 		var dHour = (dHourX < 0) ? (24 + dHourX) : dHourX;
 		var dMinute = (dMinuteX < 0) ? (60 + dMinuteX) : dMinuteX;
 		var dSecond = (dSecondX < 0) ? (60 + dSecondX) : dSecondX;
-		var dYearX = (bP.e0 - aP.e0) + ((dMonthX < 0) ? (-1) : 0);
+		var dYearX = (bP.e2 - aP.e2) + ((dMonthX < 0) ? (-1) : 0);
 		var dYear = (dYearX < 0) ? ($terezka$intervals$Intervals$Time$monthAsInt(bP.it) + dYearX) : dYearX;
-		return {dM: dDay, cs: dHour, cF: dMs, cG: dMinute, it: dMonth, c2: dSecond, e0: dYear};
+		return {dM: dDay, cr: dHour, cE: dMs, cF: dMinute, it: dMonth, c1: dSecond, e2: dYear};
 	});
 var $terezka$intervals$Intervals$Time$oneSecond = 1000;
 var $terezka$intervals$Intervals$Time$oneMinute = $terezka$intervals$Intervals$Time$oneSecond * 60;
@@ -17482,12 +17485,12 @@ var $terezka$intervals$Intervals$Time$getNumOfTicks = F5(
 			case 5:
 				return diff(
 					function (d) {
-						return d.it + (d.e0 * 12);
+						return d.it + (d.e2 * 12);
 					}) + 1;
 			default:
 				return diff(
 					function ($) {
-						return $.e0;
+						return $.e2;
 					}) + 1;
 		}
 	});
@@ -17618,14 +17621,14 @@ var $terezka$intervals$Intervals$Time$values = F4(
 		var toTick = F3(
 			function (x, timestamp, change) {
 				return {
-					fu: (_Utils_cmp(
+					fw: (_Utils_cmp(
 						$terezka$intervals$Intervals$Time$unitToInt(change),
 						$terezka$intervals$Intervals$Time$unitToInt(unit)) > 0) ? $elm$core$Maybe$Just(change) : $elm$core$Maybe$Nothing,
-					cA: !x,
+					cz: !x,
 					iR: mult,
-					kc: timestamp,
-					kt: unit,
-					dl: zone
+					kj: timestamp,
+					kA: unit,
+					dk: zone
 				};
 			});
 		var toTicks = F2(
@@ -17679,12 +17682,12 @@ var $terezka$intervals$Intervals$times = F3(
 		};
 		var translateUnit = function (time) {
 			return {
-				fu: A2($elm$core$Maybe$map, toUnit, time.fu),
-				cA: time.cA,
+				fw: A2($elm$core$Maybe$map, toUnit, time.fw),
+				cz: time.cz,
 				iR: time.iR,
-				kc: time.kc,
-				kt: toUnit(time.kt),
-				dl: time.dl
+				kj: time.kj,
+				kA: toUnit(time.kA),
+				dk: time.dk
 			};
 		};
 		var fromMs = function (ts) {
@@ -17699,7 +17702,7 @@ var $terezka$intervals$Intervals$times = F3(
 				zone,
 				amount,
 				fromMs(range.ac),
-				fromMs(range.eb)));
+				fromMs(range.ed)));
 	});
 var $terezka$elm_charts$Internal$Svg$times = function (zone) {
 	return F2(
@@ -17708,7 +17711,7 @@ var $terezka$elm_charts$Internal$Svg$times = function (zone) {
 				$terezka$intervals$Intervals$times,
 				zone,
 				i,
-				{eb: b.eb, ac: b.ac});
+				{ed: b.ed, ac: b.ac});
 		});
 };
 var $terezka$elm_charts$Chart$Svg$times = $terezka$elm_charts$Internal$Svg$times;
@@ -17728,7 +17731,7 @@ var $terezka$elm_charts$Chart$generateValues = F4(
 									return toString(i);
 								}
 							}(),
-							bP: toValue(i)
+							bO: toValue(i)
 						};
 					});
 			});
@@ -17753,7 +17756,7 @@ var $terezka$elm_charts$Chart$generateValues = F4(
 						$elm$core$Basics$composeL,
 						A2($elm$core$Basics$composeL, $elm$core$Basics$toFloat, $elm$time$Time$posixToMillis),
 						function ($) {
-							return $.kc;
+							return $.kj;
 						}),
 					$terezka$elm_charts$Chart$Svg$formatTime(zone),
 					A3(
@@ -17764,7 +17767,7 @@ var $terezka$elm_charts$Chart$generateValues = F4(
 		}
 	});
 var $terezka$elm_charts$Chart$Attributes$zero = function (b) {
-	return A3($elm$core$Basics$clamp, b.ac, b.eb, 0);
+	return A3($elm$core$Basics$clamp, b.ac, b.ed, 0);
 };
 var $terezka$elm_charts$Chart$yLabels = function (edits) {
 	var toTicks = F2(
@@ -17774,7 +17777,7 @@ var $terezka$elm_charts$Chart$yLabels = function (edits) {
 				config.ah,
 				config.ak,
 				config.L,
-				A2($terezka$elm_charts$Internal$Helpers$apply, config.E, p.ck));
+				A2($terezka$elm_charts$Internal$Helpers$apply, config.E, p.cj));
 		});
 	var toTickValues = F3(
 		function (p, config, ts) {
@@ -17786,7 +17789,7 @@ var $terezka$elm_charts$Chart$yLabels = function (edits) {
 						A2(
 							$elm$core$List$map,
 							function ($) {
-								return $.bP;
+								return $.bO;
 							},
 							A2(toTicks, p, config)))
 				});
@@ -17836,8 +17839,8 @@ var $terezka$elm_charts$Chart$yLabels = function (edits) {
 								$elm$svg$Svg$text(item.al)
 							]),
 						{
-							e$: config.v(p.e$),
-							ck: item.bP
+							e1: config.v(p.e1),
+							cj: item.bO
 						});
 				};
 				return A2(
@@ -17867,9 +17870,9 @@ var $author$project$DeliveredCharts$viewBarChart = function (cfg) {
 							$terezka$elm_charts$Chart$Attributes$color(s.U)
 						])));
 		},
-		cfg.aG);
+		cfg.aF);
 	var properties = function () {
-		var _v0 = cfg.be;
+		var _v0 = cfg.bf;
 		if (!_v0) {
 			return barProps;
 		} else {
@@ -17895,7 +17898,7 @@ var $author$project$DeliveredCharts$viewBarChart = function (cfg) {
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text(cfg.az)
+						$elm$html$Html$text(cfg.ay)
 					])),
 				A2(
 				$elm$html$Html$div,
@@ -17926,7 +17929,7 @@ var $author$project$DeliveredCharts$viewBarChart = function (cfg) {
 								$elm$svg$Svg$Attributes$preserveAspectRatio('none')
 							])),
 						$terezka$elm_charts$Chart$Attributes$margin(
-						{dr: 74, ea: 70, eA: 0, eT: 20})
+						{dq: 74, ea: 70, eC: 0, eV: 20})
 					]),
 				_Utils_ap(
 					_List_fromArray(
@@ -17944,7 +17947,7 @@ var $author$project$DeliveredCharts$viewBarChart = function (cfg) {
 							A2(
 							$terezka$elm_charts$Chart$binLabels,
 							function ($) {
-								return $.kv;
+								return $.kD;
 							},
 							_List_fromArray(
 								[
@@ -17971,11 +17974,11 @@ var $author$project$DeliveredCharts$viewBarChart = function (cfg) {
 								_List_fromArray(
 									[
 										$elm$html$Html$text(
-										A3($author$project$DeliveredCharts$tooltipText, cfg.aG, cfg._, item))
+										A3($author$project$DeliveredCharts$tooltipText, cfg.aF, cfg._, item))
 									]));
 						},
-						cfg.ax))),
-				$author$project$DeliveredCharts$viewLegend(cfg.aG)
+						cfg.aw))),
+				$author$project$DeliveredCharts$viewLegend(cfg.aF)
 			]));
 };
 var $terezka$elm_charts$Chart$Attributes$amount = function (value) {
@@ -18021,10 +18024,10 @@ var $author$project$DeliveredCharts$axisMaxForValues = function (values) {
 	return $elm$core$Basics$ceiling(rawMax_ / step) * step;
 };
 var $terezka$elm_charts$Internal$Coordinates$center = function (pos) {
-	return {e$: pos.bj + ((pos.bS - pos.bj) / 2), ck: pos.kE + ((pos.dk - pos.kE) / 2)};
+	return {e1: pos.bk + ((pos.bR - pos.bk) / 2), cj: pos.kO + ((pos.dj - pos.kO) / 2)};
 };
 var $terezka$elm_charts$Internal$Many$fromPoint = function (point) {
-	return {bj: point.e$, bS: point.e$, kE: point.ck, dk: point.ck};
+	return {bk: point.e1, bR: point.e1, kO: point.cj, dj: point.cj};
 };
 var $terezka$elm_charts$Internal$Item$Dot = function (a) {
 	return {$: 0, a: a};
@@ -18032,13 +18035,13 @@ var $terezka$elm_charts$Internal$Item$Dot = function (a) {
 var $terezka$elm_charts$Internal$Item$isDot = function (_v0) {
 	var meta = _v0.a;
 	var item = _v0.b;
-	var _v1 = meta.jA;
+	var _v1 = meta.jD;
 	if (!_v1.$) {
 		var dot = _v1.a;
 		return $elm$core$Maybe$Just(
 			A2(
 				$terezka$elm_charts$Internal$Item$Rendered,
-				{U: meta.U, f2: meta.f2, g7: meta.g7, he: meta.he, N: meta.N, jA: dot, ke: $terezka$elm_charts$Internal$Item$Dot, kl: meta.kl, bj: meta.bj, bS: meta.bS, ck: meta.ck},
+				{U: meta.U, f3: meta.f3, g8: meta.g8, hf: meta.hf, N: meta.N, jD: dot, kl: $terezka$elm_charts$Internal$Item$Dot, ks: meta.ks, bk: meta.bk, bR: meta.bR, cj: meta.cj},
 				item));
 	} else {
 		return $elm$core$Maybe$Nothing;
@@ -18058,7 +18061,7 @@ var $terezka$elm_charts$Internal$Many$dots = function () {
 var $terezka$elm_charts$Chart$Item$dots = $terezka$elm_charts$Internal$Many$dots;
 var $terezka$elm_charts$Internal$Item$isReal = function (_v0) {
 	var meta = _v0.a;
-	return meta.he;
+	return meta.hf;
 };
 var $terezka$elm_charts$Internal$Many$real = A2(
 	$terezka$elm_charts$Internal$Many$Remodel,
@@ -18086,7 +18089,7 @@ var $terezka$elm_charts$Chart$Item$getCenter = function (p) {
 };
 var $terezka$elm_charts$Internal$Item$getY = function (_v0) {
 	var meta = _v0.a;
-	return meta.ck;
+	return meta.cj;
 };
 var $terezka$elm_charts$Chart$Item$getY = $terezka$elm_charts$Internal$Item$getY;
 var $terezka$elm_charts$Chart$dotLabels = function (edits) {
@@ -18141,7 +18144,7 @@ var $terezka$elm_charts$Chart$Attributes$highest = F2(
 			return _Utils_update(
 				b,
 				{
-					eb: A3(edit, v, b.eb, b.f0)
+					ed: A3(edit, v, b.ed, b.f1)
 				});
 		};
 	});
@@ -18236,15 +18239,15 @@ var $author$project$DeliveredCharts$paretoPoints = function (pairs) {
 				var cat = _v0.a;
 				var v = _v0.b;
 				var frac = _v0.c;
-				return {bX: cat, cz: i, cB: frac * axisMax, b9: frac * 100, bP: v};
+				return {bW: cat, cy: i, cA: frac * axisMax, b8: frac * 100, bO: v};
 			}),
 		withFractions);
 };
 var $author$project$DeliveredCharts$paretoTooltipText = F2(
 	function (decimals, item) {
 		var p = $terezka$elm_charts$Chart$Item$getData(item);
-		return p.bX + (': ' + (A2($author$project$DeliveredCharts$formatValue, decimals, p.bP) + (' (Cumulative: ' + ($elm$core$String$fromInt(
-			$elm$core$Basics$round(p.b9)) + '%)'))));
+		return p.bW + (': ' + (A2($author$project$DeliveredCharts$formatValue, decimals, p.bO) + (' (Cumulative: ' + ($elm$core$String$fromInt(
+			$elm$core$Basics$round(p.b8)) + '%)'))));
 	});
 var $terezka$elm_charts$Chart$Attributes$pinned = function (value) {
 	return function (config) {
@@ -18261,7 +18264,7 @@ var $terezka$elm_charts$Internal$Legend$LineLegend = F3(
 	function (a, b, c) {
 		return {$: 1, a: a, b: b, c: c};
 	});
-var $terezka$elm_charts$Internal$Svg$defaultInterpolation = {g: _List_Nil, U: $terezka$elm_charts$Internal$Helpers$pink, bZ: _List_Nil, co: $elm$core$Maybe$Nothing, io: $elm$core$Maybe$Nothing, ao: 0, kB: 1};
+var $terezka$elm_charts$Internal$Svg$defaultInterpolation = {g: _List_Nil, U: $terezka$elm_charts$Internal$Helpers$pink, bY: _List_Nil, cn: $elm$core$Maybe$Nothing, io: $elm$core$Maybe$Nothing, ao: 0, kK: 1};
 var $terezka$elm_charts$Internal$Helpers$noChange = $elm$core$Basics$identity;
 var $terezka$elm_charts$Chart$Attributes$opacity = function (v) {
 	return function (config) {
@@ -18285,7 +18288,7 @@ var $terezka$elm_charts$Internal$Legend$toDotLegends = F2(
 							$terezka$elm_charts$Internal$Helpers$toDefaultColor(colorIndex)),
 							$terezka$elm_charts$Chart$Attributes$opacity(defaultOpacity)
 						]),
-					prop.hc);
+					prop.hd);
 				var interConfig = toInterConfig(interAttr);
 				var defaultName = 'Property #' + $elm$core$String$fromInt(colorIndex + 1);
 				var defaultAttrs = _List_fromArray(
@@ -18294,10 +18297,10 @@ var $terezka$elm_charts$Internal$Legend$toDotLegends = F2(
 						$terezka$elm_charts$Chart$Attributes$border(interConfig.U),
 						_Utils_eq(interConfig.io, $elm$core$Maybe$Nothing) ? $terezka$elm_charts$Chart$Attributes$circle : $terezka$elm_charts$Internal$Helpers$noChange
 					]);
-				var dotAttrs = _Utils_ap(defaultAttrs, prop.jA);
+				var dotAttrs = _Utils_ap(defaultAttrs, prop.jD);
 				return A3(
 					$terezka$elm_charts$Internal$Legend$LineLegend,
-					A2($elm$core$Maybe$withDefault, defaultName, prop.eS),
+					A2($elm$core$Maybe$withDefault, defaultName, prop.eU),
 					interAttr,
 					dotAttrs);
 			});
@@ -18319,14 +18322,14 @@ var $terezka$elm_charts$Internal$Legend$toDotLegends = F2(
 	});
 var $terezka$elm_charts$Internal$Coordinates$Point = F2(
 	function (x, y) {
-		return {e$: x, ck: y};
+		return {e1: x, cj: y};
 	});
 var $elm$svg$Svg$Attributes$fillRule = _VirtualDom_attribute('fill-rule');
 var $terezka$elm_charts$Internal$Interpolation$linear = $elm$core$List$map(
 	$elm$core$List$map(
 		function (_v0) {
-			var x = _v0.e$;
-			var y = _v0.ck;
+			var x = _v0.e1;
+			var y = _v0.cj;
 			return A2($terezka$elm_charts$Internal$Commands$Line, x, y);
 		}));
 var $terezka$elm_charts$Internal$Interpolation$First = {$: 0};
@@ -18335,13 +18338,13 @@ var $terezka$elm_charts$Internal$Interpolation$Previous = function (a) {
 };
 var $terezka$elm_charts$Internal$Interpolation$monotoneCurve = F4(
 	function (point0, point1, tangent0, tangent1) {
-		var dx = (point1.e$ - point0.e$) / 3;
-		return A6($terezka$elm_charts$Internal$Commands$CubicBeziers, point0.e$ + dx, point0.ck + (dx * tangent0), point1.e$ - dx, point1.ck - (dx * tangent1), point1.e$, point1.ck);
+		var dx = (point1.e1 - point0.e1) / 3;
+		return A6($terezka$elm_charts$Internal$Commands$CubicBeziers, point0.e1 + dx, point0.cj + (dx * tangent0), point1.e1 - dx, point1.cj - (dx * tangent1), point1.e1, point1.cj);
 	});
 var $terezka$elm_charts$Internal$Interpolation$slope2 = F3(
 	function (point0, point1, t) {
-		var h = point1.e$ - point0.e$;
-		return (!(!h)) ? ((((3 * (point1.ck - point0.ck)) / h) - t) / 2) : t;
+		var h = point1.e1 - point0.e1;
+		return (!(!h)) ? ((((3 * (point1.cj - point0.cj)) / h) - t) / 2) : t;
 	});
 var $terezka$elm_charts$Internal$Interpolation$sign = function (x) {
 	return (x < 0) ? (-1) : 1;
@@ -18352,12 +18355,12 @@ var $terezka$elm_charts$Internal$Interpolation$toH = F2(
 	});
 var $terezka$elm_charts$Internal$Interpolation$slope3 = F3(
 	function (point0, point1, point2) {
-		var h1 = point2.e$ - point1.e$;
-		var h0 = point1.e$ - point0.e$;
+		var h1 = point2.e1 - point1.e1;
+		var h0 = point1.e1 - point0.e1;
 		var s0h = A2($terezka$elm_charts$Internal$Interpolation$toH, h0, h1);
-		var s0 = (point1.ck - point0.ck) / s0h;
+		var s0 = (point1.cj - point0.cj) / s0h;
 		var s1h = A2($terezka$elm_charts$Internal$Interpolation$toH, h1, h0);
-		var s1 = (point2.ck - point1.ck) / s1h;
+		var s1 = (point2.cj - point1.cj) / s1h;
 		var p = ((s0 * h1) + (s1 * h0)) / (h0 + h1);
 		var slope = ($terezka$elm_charts$Internal$Interpolation$sign(s0) + $terezka$elm_charts$Internal$Interpolation$sign(s1)) * A2(
 			$elm$core$Basics$min,
@@ -18416,7 +18419,7 @@ var $terezka$elm_charts$Internal$Interpolation$monotonePart = F2(
 								_List_fromArray(
 									[
 										A4($terezka$elm_charts$Internal$Interpolation$monotoneCurve, p0, p1, t1, t1),
-										A2($terezka$elm_charts$Internal$Commands$Line, p1.e$, p1.ck)
+										A2($terezka$elm_charts$Internal$Commands$Line, p1.e1, p1.cj)
 									])));
 					}
 				} else {
@@ -18462,7 +18465,7 @@ var $terezka$elm_charts$Internal$Interpolation$monotonePart = F2(
 								_List_fromArray(
 									[
 										A4($terezka$elm_charts$Internal$Interpolation$monotoneCurve, p0, p1, t0, t1),
-										A2($terezka$elm_charts$Internal$Commands$Line, p1.e$, p1.ck)
+										A2($terezka$elm_charts$Internal$Commands$Line, p1.e1, p1.cj)
 									])));
 					}
 				} else {
@@ -18487,7 +18490,7 @@ var $terezka$elm_charts$Internal$Interpolation$monotoneSection = F2(
 						tangent,
 						_List_fromArray(
 							[
-								A2($terezka$elm_charts$Internal$Commands$Line, p0.e$, p0.ck)
+								A2($terezka$elm_charts$Internal$Commands$Line, p0.e1, p0.cj)
 							])));
 			} else {
 				return _Utils_Tuple2(tangent, _List_Nil);
@@ -18508,14 +18511,14 @@ var $terezka$elm_charts$Internal$Interpolation$monotone = function (sections) {
 };
 var $terezka$elm_charts$Internal$Interpolation$Point = F2(
 	function (x, y) {
-		return {e$: x, ck: y};
+		return {e1: x, cj: y};
 	});
 var $terezka$elm_charts$Internal$Interpolation$after = F2(
 	function (a, b) {
 		return _List_fromArray(
 			[
 				a,
-				A2($terezka$elm_charts$Internal$Interpolation$Point, b.e$, a.ck),
+				A2($terezka$elm_charts$Internal$Interpolation$Point, b.e1, a.cj),
 				b
 			]);
 	});
@@ -18553,8 +18556,8 @@ var $terezka$elm_charts$Internal$Interpolation$stepped = function (sections) {
 			expand(_List_Nil),
 			$elm$core$List$map(
 				function (_v2) {
-					var x = _v2.e$;
-					var y = _v2.ck;
+					var x = _v2.e1;
+					var y = _v2.cj;
 					return A2($terezka$elm_charts$Internal$Commands$Line, x, y);
 				})),
 		sections);
@@ -18610,8 +18613,8 @@ var $terezka$elm_charts$Internal$Svg$toCommands = F4(
 								_List_fromArray(
 									[
 										{
-										e$: toX(datum_),
-										ck: y_
+										e1: toX(datum_),
+										cj: y_
 									}
 									])),
 							rest);
@@ -18621,8 +18624,8 @@ var $terezka$elm_charts$Internal$Svg$toCommands = F4(
 							_List_fromArray(
 								[
 									{
-									e$: toX(datum_),
-									ck: y_
+									e1: toX(datum_),
+									cj: y_
 								}
 								]),
 							acc);
@@ -18651,7 +18654,7 @@ var $terezka$elm_charts$Internal$Svg$toCommands = F4(
 var $terezka$elm_charts$Internal$Svg$area = F6(
 	function (plane, toX, toY2M, toY, config, data) {
 		var _v0 = function () {
-			var _v1 = config.co;
+			var _v1 = config.cn;
 			if (_v1.$ === 1) {
 				return _Utils_Tuple2(
 					$elm$svg$Svg$text(''),
@@ -18694,21 +18697,21 @@ var $terezka$elm_charts$Internal$Svg$area = F6(
 					_Utils_ap(
 						_List_fromArray(
 							[
-								A2($terezka$elm_charts$Internal$Commands$Move, firstBottom.e$, firstBottom.ck),
-								A2($terezka$elm_charts$Internal$Commands$Line, firstTop.e$, firstTop.ck)
+								A2($terezka$elm_charts$Internal$Commands$Move, firstBottom.e1, firstBottom.cj),
+								A2($terezka$elm_charts$Internal$Commands$Line, firstTop.e1, firstTop.cj)
 							]),
 						_Utils_ap(
 							cmdsTop,
 							_Utils_ap(
 								_List_fromArray(
 									[
-										A2($terezka$elm_charts$Internal$Commands$Move, firstBottom.e$, firstBottom.ck)
+										A2($terezka$elm_charts$Internal$Commands$Move, firstBottom.e1, firstBottom.cj)
 									]),
 								_Utils_ap(
 									cmdsBottom,
 									_List_fromArray(
 										[
-											A2($terezka$elm_charts$Internal$Commands$Line, endTop.e$, endTop.ck)
+											A2($terezka$elm_charts$Internal$Commands$Line, endTop.e1, endTop.cj)
 										]))))));
 			});
 		var withoutUnder = function (_v4) {
@@ -18719,14 +18722,14 @@ var $terezka$elm_charts$Internal$Svg$area = F6(
 				_Utils_ap(
 					_List_fromArray(
 						[
-							A2($terezka$elm_charts$Internal$Commands$Move, first.e$, 0),
-							A2($terezka$elm_charts$Internal$Commands$Line, first.e$, first.ck)
+							A2($terezka$elm_charts$Internal$Commands$Move, first.e1, 0),
+							A2($terezka$elm_charts$Internal$Commands$Line, first.e1, first.cj)
 						]),
 					_Utils_ap(
 						cmds,
 						_List_fromArray(
 							[
-								A2($terezka$elm_charts$Internal$Commands$Line, end.e$, 0)
+								A2($terezka$elm_charts$Internal$Commands$Line, end.e1, 0)
 							]))));
 		};
 		if (config.ao <= 0) {
@@ -18785,16 +18788,16 @@ var $terezka$elm_charts$Internal$Svg$interpolation = F5(
 						A2(
 							$elm$core$String$join,
 							' ',
-							A2($elm$core$List$map, $elm$core$String$fromFloat, config.bZ))),
+							A2($elm$core$List$map, $elm$core$String$fromFloat, config.bY))),
 						$elm$svg$Svg$Attributes$strokeWidth(
-						$elm$core$String$fromFloat(config.kB)),
+						$elm$core$String$fromFloat(config.kK)),
 						$elm$svg$Svg$Attributes$d(
 						A2(
 							$terezka$elm_charts$Internal$Commands$description,
 							plane,
 							A2(
 								$elm$core$List$cons,
-								A2($terezka$elm_charts$Internal$Commands$Move, first.e$, first.ck),
+								A2($terezka$elm_charts$Internal$Commands$Move, first.e1, first.cj),
 								cmds))),
 						$terezka$elm_charts$Internal$Svg$withinChartArea(plane)
 					]),
@@ -18859,10 +18862,10 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 				var y = A2(
 					$elm$core$Maybe$withDefault,
 					0,
-					lineSeriesConfig.bL(datum));
+					lineSeriesConfig.bK(datum));
 				var x = toX(datum);
-				var limits = {bj: x, bS: x, kE: y, dk: y};
-				var identification = {e2: absoluteIndex, dL: dataIndex, ga: elementIndex, jW: lineSeriesConfigIndex, j_: stackSeriesConfigIndex};
+				var limits = {bk: x, bR: x, kO: y, dj: y};
+				var identification = {e4: absoluteIndex, dL: dataIndex, gb: elementIndex, j0: lineSeriesConfigIndex, j4: stackSeriesConfigIndex};
 				var defaultAttrs = _List_fromArray(
 					[
 						$terezka$elm_charts$Chart$Attributes$color(interpolationConfig.U),
@@ -18872,16 +18875,16 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 				var dotAttrs = _Utils_ap(
 					defaultAttrs,
 					_Utils_ap(
-						lineSeriesConfig.jA,
-						A2(lineSeriesConfig.eX, identification, datum)));
+						lineSeriesConfig.jD,
+						A2(lineSeriesConfig.eZ, identification, datum)));
 				var dotConfig = A2($terezka$elm_charts$Internal$Helpers$apply, dotAttrs, $terezka$elm_charts$Internal$Svg$defaultDot);
 				var radius = A2(
 					$elm$core$Maybe$withDefault,
 					0,
 					A2(
 						$elm$core$Maybe$map,
-						$terezka$elm_charts$Internal$Svg$toRadius(dotConfig.eH),
-						dotConfig.bb));
+						$terezka$elm_charts$Internal$Svg$toRadius(dotConfig.eJ),
+						dotConfig.bc));
 				var tooltipTextColor = (dotConfig.U === 'white') ? ((dotConfig.J === 'white') ? interpolationConfig.U : dotConfig.J) : dotConfig.U;
 				return _Utils_Tuple2(
 					limits,
@@ -18889,33 +18892,33 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 						function (topLevel, localPlane) {
 							var radiusY = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianY, localPlane, radius);
 							var radiusX = A2($terezka$elm_charts$Internal$Coordinates$scaleCartesianX, localPlane, radius);
-							var position = {bj: x - radiusX, bS: x + radiusX, kE: y - radiusY, dk: y + radiusY};
+							var position = {bk: x - radiusX, bR: x + radiusX, kO: y - radiusY, dj: y + radiusY};
 							return A2(
 								$terezka$elm_charts$Internal$Item$Rendered,
 								{
 									U: tooltipTextColor,
-									f2: datum,
-									g7: identification,
-									he: !_Utils_eq(
-										lineSeriesConfig.ch(datum),
+									f3: datum,
+									g8: identification,
+									hf: !_Utils_eq(
+										lineSeriesConfig.cg(datum),
 										$elm$core$Maybe$Nothing),
-									N: lineSeriesConfig.eS,
-									jA: $terezka$elm_charts$Internal$Item$Dot(dotConfig),
-									ke: $elm$core$Basics$identity,
-									kl: lineSeriesConfig.kl(datum),
-									bj: x,
-									bS: x,
-									ck: y
+									N: lineSeriesConfig.eU,
+									jD: $terezka$elm_charts$Internal$Item$Dot(dotConfig),
+									kl: $elm$core$Basics$identity,
+									ks: lineSeriesConfig.ks(datum),
+									bk: x,
+									bR: x,
+									cj: y
 								},
 								{
 									E: limits,
-									hh: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, limits),
+									hj: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, limits),
 									hm: localPlane,
-									jr: topLevel,
+									ju: topLevel,
 									A: position,
-									ju: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, position),
-									bE: function (_v11) {
-										var _v12 = lineSeriesConfig.ch(datum);
+									jx: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, position),
+									aW: function (_v11) {
+										var _v12 = lineSeriesConfig.cg(datum);
 										if (_v12.$ === 1) {
 											return $elm$svg$Svg$text('');
 										} else {
@@ -18923,23 +18926,23 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 												$terezka$elm_charts$Internal$Svg$dot,
 												localPlane,
 												function ($) {
-													return $.e$;
+													return $.e1;
 												},
 												function ($) {
-													return $.ck;
+													return $.cj;
 												},
 												dotConfig,
 												A2($terezka$elm_charts$Internal$Coordinates$Point, x, y));
 										}
 									},
-									kk: function (_v13) {
+									kr: function (_v13) {
 										return _List_fromArray(
 											[
 												A3(
 												$terezka$elm_charts$Internal$Produce$tooltipRow,
 												tooltipTextColor,
-												A2($terezka$elm_charts$Internal$Produce$toDefaultName, identification, lineSeriesConfig.eS),
-												lineSeriesConfig.kl(datum))
+												A2($terezka$elm_charts$Internal$Produce$toDefaultName, identification, lineSeriesConfig.eU),
+												lineSeriesConfig.ks(datum))
 											]);
 									}
 								});
@@ -18957,7 +18960,7 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 					]);
 				var interpolationConfig = A2(
 					$terezka$elm_charts$Internal$Helpers$apply,
-					_Utils_ap(interpolationAttrs, lineSeriesConfig.hc),
+					_Utils_ap(interpolationAttrs, lineSeriesConfig.hd),
 					$terezka$elm_charts$Internal$Svg$defaultInterpolation);
 				var viewSeries = F2(
 					function (plane, dotItems) {
@@ -18968,8 +18971,8 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 									function (y, ySum) {
 										return ySum - y;
 									}),
-								lineSeriesConfig.ch(datum),
-								lineSeriesConfig.bL(datum));
+								lineSeriesConfig.cg(datum),
+								lineSeriesConfig.bK(datum));
 						};
 						return A2(
 							$elm$svg$Svg$g,
@@ -18984,10 +18987,10 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 									plane,
 									toX,
 									$elm$core$Maybe$Just(toBottom),
-									lineSeriesConfig.bL,
+									lineSeriesConfig.bK,
 									interpolationConfig,
 									data),
-									A5($terezka$elm_charts$Internal$Svg$interpolation, plane, toX, lineSeriesConfig.bL, interpolationConfig, data),
+									A5($terezka$elm_charts$Internal$Svg$interpolation, plane, toX, lineSeriesConfig.bK, interpolationConfig, data),
 									A2(
 									$elm$svg$Svg$g,
 									_List_fromArray(
@@ -19026,15 +19029,15 @@ var $terezka$elm_charts$Internal$Produce$toDotSeries = F4(
 											_Utils_Tuple2(first, rest),
 											{
 												E: groupLimits,
-												hh: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupLimits),
+												hj: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupLimits),
 												hm: localPlane,
-												jr: topLevel,
+												ju: topLevel,
 												A: groupPosition,
-												ju: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupPosition),
-												bE: function (_v9) {
+												jx: A3($terezka$elm_charts$Internal$Coordinates$convertPos, topLevel, localPlane, groupPosition),
+												aW: function (_v9) {
 													return A2(viewSeries, localPlane, dotItems);
 												},
-												kk: function (_v10) {
+												kr: function (_v10) {
 													return _List_fromArray(
 														[
 															A2(
@@ -19189,14 +19192,14 @@ var $elm$svg$Svg$Attributes$points = _VirtualDom_attribute('points');
 var $elm$svg$Svg$polygon = $elm$svg$Svg$trustedNode('polygon');
 var $terezka$elm_charts$Internal$Svg$arrow = F3(
 	function (plane, config, point) {
-		var points_ = '0,0 ' + ($elm$core$String$fromFloat(config.z) + (',' + ($elm$core$String$fromFloat(config.kB) + (' 0, ' + $elm$core$String$fromFloat(config.kB * 2)))));
-		var commands = 'rotate(' + ($elm$core$String$fromFloat(config.w) + (') translate(0 ' + ($elm$core$String$fromFloat(-config.kB) + ') ')));
+		var points_ = '0,0 ' + ($elm$core$String$fromFloat(config.z) + (',' + ($elm$core$String$fromFloat(config.kK) + (' 0, ' + $elm$core$String$fromFloat(config.kK * 2)))));
+		var commands = 'rotate(' + ($elm$core$String$fromFloat(config.w) + (') translate(0 ' + ($elm$core$String$fromFloat(-config.kK) + ') ')));
 		return A2(
 			$elm$svg$Svg$g,
 			_List_fromArray(
 				[
 					$elm$svg$Svg$Attributes$class('elm-charts__arrow'),
-					A6($terezka$elm_charts$Internal$Svg$position, plane, 0, point.e$, point.ck, config.m, config.n)
+					A6($terezka$elm_charts$Internal$Svg$position, plane, 0, point.e1, point.cj, config.m, config.n)
 				]),
 			_List_fromArray(
 				[
@@ -19213,7 +19216,7 @@ var $terezka$elm_charts$Internal$Svg$arrow = F3(
 					_List_Nil)
 				]));
 	});
-var $terezka$elm_charts$Internal$Svg$defaultArrow = {g: _List_Nil, U: 'rgb(210, 210, 210)', z: 7, w: 0, kB: 4, m: 0, n: 0};
+var $terezka$elm_charts$Internal$Svg$defaultArrow = {g: _List_Nil, U: 'rgb(210, 210, 210)', z: 7, w: 0, kK: 4, m: 0, n: 0};
 var $terezka$elm_charts$Chart$Svg$arrow = F2(
 	function (plane, edits) {
 		return A2(
@@ -19226,7 +19229,7 @@ var $terezka$elm_charts$Chart$Attributes$y2 = function (v) {
 		return _Utils_update(
 			config,
 			{
-				dk: $elm$core$Maybe$Just(v)
+				dj: $elm$core$Maybe$Just(v)
 			});
 	};
 };
@@ -19234,23 +19237,23 @@ var $terezka$elm_charts$Chart$yAxis = function (edits) {
 	var config = A2(
 		$terezka$elm_charts$Internal$Helpers$apply,
 		edits,
-		{a0: true, g: _List_Nil, U: '', E: _List_Nil, v: $terezka$elm_charts$Chart$Attributes$zero, kB: 1});
+		{a0: true, g: _List_Nil, U: '', E: _List_Nil, v: $terezka$elm_charts$Chart$Attributes$zero, kK: 1});
 	var addTickValues = F2(
 		function (p, ts) {
 			return _Utils_update(
 				ts,
 				{
-					bT: A2(
+					bS: A2(
 						$elm$core$List$cons,
-						config.v(p.e$),
-						ts.bT)
+						config.v(p.e1),
+						ts.bS)
 				});
 		});
 	return A2(
 		$terezka$elm_charts$Chart$AxisElement,
 		addTickValues,
 		function (p) {
-			var yLimit = A2($terezka$elm_charts$Internal$Helpers$apply, config.E, p.ck);
+			var yLimit = A2($terezka$elm_charts$Internal$Helpers$apply, config.E, p.cj);
 			return A2(
 				$elm$svg$Svg$g,
 				_List_fromArray(
@@ -19265,13 +19268,13 @@ var $terezka$elm_charts$Chart$yAxis = function (edits) {
 						_List_fromArray(
 							[
 								$terezka$elm_charts$Chart$Attributes$color(config.U),
-								$terezka$elm_charts$Chart$Attributes$width(config.kB),
+								$terezka$elm_charts$Chart$Attributes$width(config.kK),
 								$terezka$elm_charts$Chart$Attributes$x1(
-								config.v(p.e$)),
+								config.v(p.e1)),
 								$terezka$elm_charts$Chart$Attributes$y1(
-								A2($elm$core$Basics$max, p.ck.ac, yLimit.ac)),
+								A2($elm$core$Basics$max, p.cj.ac, yLimit.ac)),
 								$terezka$elm_charts$Chart$Attributes$y2(
-								A2($elm$core$Basics$min, p.ck.eb, yLimit.eb)),
+								A2($elm$core$Basics$min, p.cj.ed, yLimit.ed)),
 								$terezka$elm_charts$Chart$Attributes$attrs(config.g)
 							])),
 						config.a0 ? A3(
@@ -19280,22 +19283,22 @@ var $terezka$elm_charts$Chart$yAxis = function (edits) {
 						_List_fromArray(
 							[
 								$terezka$elm_charts$Chart$Attributes$color(config.U),
-								p.ck.f ? $terezka$elm_charts$Chart$Attributes$rotate(90) : $terezka$elm_charts$Chart$Attributes$rotate(-90)
+								p.cj.f ? $terezka$elm_charts$Chart$Attributes$rotate(90) : $terezka$elm_charts$Chart$Attributes$rotate(-90)
 							]),
 						{
-							e$: config.v(p.e$),
-							ck: yLimit.eb
+							e1: config.v(p.e1),
+							cj: yLimit.ed
 						}) : $elm$svg$Svg$text('')
 					]));
 		});
 };
 var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
-	var points = $author$project$DeliveredCharts$paretoPoints(cfg.cP);
+	var points = $author$project$DeliveredCharts$paretoPoints(cfg.cO);
 	var axisMax = $author$project$DeliveredCharts$axisMaxForValues(
 		A2(
 			$elm$core$List$map,
 			function ($) {
-				return $.bP;
+				return $.bO;
 			},
 			points));
 	return A2(
@@ -19314,7 +19317,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text(cfg.az)
+						$elm$html$Html$text(cfg.ay)
 					])),
 				A2(
 				$elm$html$Html$div,
@@ -19345,7 +19348,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 								$elm$svg$Svg$Attributes$preserveAspectRatio('none')
 							])),
 						$terezka$elm_charts$Chart$Attributes$margin(
-						{dr: 74, ea: 70, eA: 55, eT: 20})
+						{dq: 74, ea: 70, eC: 55, eV: 20})
 					]),
 				_Utils_ap(
 					_List_fromArray(
@@ -19380,7 +19383,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 								[
 									$terezka$elm_charts$Chart$Attributes$pinned(
 									function ($) {
-										return $.eb;
+										return $.ed;
 									}),
 									$terezka$elm_charts$Chart$Attributes$limits(
 									_List_fromArray(
@@ -19394,7 +19397,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 								[
 									$terezka$elm_charts$Chart$Attributes$pinned(
 									function ($) {
-										return $.eb;
+										return $.ed;
 									}),
 									$terezka$elm_charts$Chart$Attributes$flip,
 									$terezka$elm_charts$Chart$Attributes$limits(
@@ -19421,7 +19424,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 									A2(
 										$terezka$elm_charts$Chart$bar,
 										function ($) {
-											return $.bP;
+											return $.bO;
 										},
 										_List_fromArray(
 											[
@@ -19432,7 +19435,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 							A2(
 							$terezka$elm_charts$Chart$binLabels,
 							function ($) {
-								return $.bX;
+								return $.bW;
 							},
 							_List_fromArray(
 								[
@@ -19443,14 +19446,14 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 							A3(
 							$terezka$elm_charts$Chart$series,
 							function (p) {
-								return p.cz + 1;
+								return p.cy + 1;
 							},
 							_List_fromArray(
 								[
 									A3(
 									$terezka$elm_charts$Chart$interpolated,
 									function ($) {
-										return $.cB;
+										return $.cA;
 									},
 									_List_fromArray(
 										[
@@ -19473,7 +19476,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 									function (item) {
 										return $elm$core$String$fromInt(
 											$elm$core$Basics$round(
-												$terezka$elm_charts$Chart$Item$getData(item).b9)) + '%';
+												$terezka$elm_charts$Chart$Item$getData(item).b8)) + '%';
 									})
 								]))
 						]),
@@ -19498,7 +19501,7 @@ var $author$project$DeliveredCharts$viewParetoChart = function (cfg) {
 										A2($author$project$DeliveredCharts$paretoTooltipText, cfg._, item))
 									]));
 						},
-						cfg.ax))),
+						cfg.aw))),
 				$author$project$DeliveredCharts$viewParetoLegend(cfg.af)
 			]));
 };
@@ -19517,26 +19520,26 @@ var $author$project$DeliveredCharts$view = F2(
 					{
 						_: 0,
 						a4: entries,
-						ax: state.bV,
-						aG: _List_fromArray(
+						aw: state.bU,
+						aF: _List_fromArray(
 							[
 								{
 								S: function ($) {
-									return $.e4;
+									return $.e6;
 								},
 								U: $author$project$DeliveredCharts$colorAt(0),
 								N: 'Delivered Lines Added'
 							},
 								{
 								S: function ($) {
-									return $.jI;
+									return $.jM;
 								},
 								U: $author$project$DeliveredCharts$colorAt(1),
 								N: 'Delivered Lines Removed'
 							}
 							]),
-						be: 0,
-						az: 'Delivered Lines Added vs Removed by User',
+						bf: 0,
+						ay: 'Delivered Lines Added vs Removed by User',
 						ae: $author$project$DeliveredCharts$OnHoverAddedRemoved,
 						af: 'Lines of Code'
 					}),
@@ -19544,8 +19547,8 @@ var $author$project$DeliveredCharts$view = F2(
 					{
 						_: 0,
 						a4: entries,
-						ax: state.b5,
-						aG: _List_fromArray(
+						aw: state.b4,
+						aF: _List_fromArray(
 							[
 								{
 								S: function ($) {
@@ -19556,28 +19559,28 @@ var $author$project$DeliveredCharts$view = F2(
 							},
 								{
 								S: function ($) {
-									return $.bY;
+									return $.bX;
 								},
 								U: $author$project$DeliveredCharts$colorAt(1),
 								N: 'Closed PRs'
 							}
 							]),
-						be: 0,
-						az: 'Merged vs Closed PRs by User',
+						bf: 0,
+						ay: 'Merged vs Closed PRs by User',
 						ae: $author$project$DeliveredCharts$OnHoverMergedClosed,
 						af: 'PR Count'
 					}),
 					$author$project$DeliveredCharts$viewParetoChart(
 					{
 						_: 0,
-						ax: state.b_,
-						cP: A2(
+						aw: state.bZ,
+						cO: A2(
 							$elm$core$List$map,
 							function (e) {
-								return _Utils_Tuple2(e.kv, e.km);
+								return _Utils_Tuple2(e.kD, e.kt);
 							},
 							entries),
-						az: 'Share of Total Delivered Effort by User',
+						ay: 'Share of Total Delivered Effort by User',
 						ae: $author$project$DeliveredCharts$OnHoverDeliveredShare,
 						af: 'Lines of Code'
 					}),
@@ -19585,26 +19588,26 @@ var $author$project$DeliveredCharts$view = F2(
 					{
 						_: 0,
 						a4: entries,
-						ax: state.b8,
-						aG: _List_fromArray(
+						aw: state.b7,
+						aF: _List_fromArray(
 							[
 								{
 								S: function ($) {
-									return $.cK;
+									return $.cJ;
 								},
 								U: $author$project$DeliveredCharts$colorAt(0),
 								N: 'New Lines Added'
 							},
 								{
 								S: function ($) {
-									return $.cH;
+									return $.cG;
 								},
 								U: $author$project$DeliveredCharts$colorAt(1),
 								N: 'Modified Lines Added'
 							}
 							]),
-						be: 1,
-						az: 'New vs Modified Lines Added by User',
+						bf: 1,
+						ay: 'New vs Modified Lines Added by User',
 						ae: $author$project$DeliveredCharts$OnHoverNewModified,
 						af: 'Lines of Code'
 					}),
@@ -19612,19 +19615,19 @@ var $author$project$DeliveredCharts$view = F2(
 					{
 						_: 1,
 						a4: entries,
-						ax: state.aK,
-						aG: _List_fromArray(
+						aw: state.aJ,
+						aF: _List_fromArray(
 							[
 								{
 								S: function ($) {
-									return $.aK;
+									return $.aJ;
 								},
 								U: $author$project$DeliveredCharts$colorAt(0),
 								N: 'Avg Delivered Lines/PR'
 							}
 							]),
-						be: 0,
-						az: 'Average Delivered Lines per PR by User',
+						bf: 0,
+						ay: 'Average Delivered Lines per PR by User',
 						ae: $author$project$DeliveredCharts$OnHoverAvgPerPr,
 						af: 'Lines per PR'
 					}),
@@ -19632,40 +19635,40 @@ var $author$project$DeliveredCharts$view = F2(
 					{
 						_: 0,
 						a4: entries,
-						ax: state.cg,
-						aG: _List_fromArray(
+						aw: state.cf,
+						aF: _List_fromArray(
 							[
 								{
 								S: function ($) {
-									return $.dd;
+									return $.dc;
 								},
 								U: $author$project$DeliveredCharts$colorAt(0),
 								N: 'Test Lines Added'
 							},
 								{
 								S: function ($) {
-									return $.cR;
+									return $.cQ;
 								},
 								U: $author$project$DeliveredCharts$colorAt(1),
 								N: 'Production Lines Added'
 							}
 							]),
-						be: 1,
-						az: 'Test vs Production Lines Added by User',
+						bf: 1,
+						ay: 'Test vs Production Lines Added by User',
 						ae: $author$project$DeliveredCharts$OnHoverTestProduction,
 						af: 'Lines of Code'
 					}),
 					$author$project$DeliveredCharts$viewParetoChart(
 					{
 						_: 0,
-						ax: state.ci,
-						cP: A2(
+						aw: state.ch,
+						cO: A2(
 							$elm$core$List$map,
 							function (e) {
-								return _Utils_Tuple2(e.kv, e.dh);
+								return _Utils_Tuple2(e.kD, e.dg);
 							},
 							entries),
-						az: 'Share of Total Effort (Merged + Closed) by User',
+						ay: 'Share of Total Effort (Merged + Closed) by User',
 						ae: $author$project$DeliveredCharts$OnHoverTotalShare,
 						af: 'Lines of Code'
 					})
@@ -19676,7 +19679,7 @@ var $terezka$elm_charts$Internal$Svg$Column = 1;
 var $terezka$elm_charts$Chart$Attributes$column = function (config) {
 	return _Utils_update(
 		config,
-		{dn: 1});
+		{dm: 1});
 };
 var $terezka$elm_charts$Chart$each = F2(
 	function (items, func) {
@@ -19691,7 +19694,7 @@ var $terezka$elm_charts$Chart$each = F2(
 	});
 var $terezka$elm_charts$Internal$Coordinates$Axis = F8(
 	function (length, marginMin, marginMax, dataMin, dataMax, min, max, flip) {
-		return {f0: dataMax, f1: dataMin, f: flip, z: length, hH: marginMax, hI: marginMin, eb: max, ac: min};
+		return {f1: dataMax, f2: dataMin, f: flip, z: length, hH: marginMax, hI: marginMin, ed: max, ac: min};
 	});
 var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 	function (config, barConfig) {
@@ -19708,8 +19711,8 @@ var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 			}
 		}();
 		var fakePlane = {
-			e$: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.kB, 0, 0, 0, 10, 0, 10, false),
-			ck: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.d$, 0, 0, 0, 10, 0, 10, false)
+			e1: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.kK, 0, 0, 0, 10, 0, 10, false),
+			cj: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.d$, 0, 0, 0, 10, 0, 10, false)
 		};
 		return A2(
 			$elm$html$Html$div,
@@ -19720,7 +19723,7 @@ var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 						A2($elm$html$Html$Attributes$style, 'display', 'flex'),
 						A2($elm$html$Html$Attributes$style, 'align-items', 'center')
 					]),
-				config.b3),
+				config.b2),
 			_List_fromArray(
 				[
 					A2(
@@ -19728,7 +19731,7 @@ var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 					_List_fromArray(
 						[
 							$elm$svg$Svg$Attributes$width(
-							$elm$core$String$fromFloat(config.kB)),
+							$elm$core$String$fromFloat(config.kK)),
 							$elm$svg$Svg$Attributes$height(
 							$elm$core$String$fromFloat(config.d$))
 						]),
@@ -19738,7 +19741,7 @@ var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 							$terezka$elm_charts$Internal$Svg$bar,
 							fakePlane,
 							barConfig,
-							{bj: 0, bS: 10, kE: 0, dk: 10})
+							{bk: 0, bR: 10, kO: 0, dj: 10})
 						])),
 					A2(
 					$elm$html$Html$div,
@@ -19748,16 +19751,16 @@ var $terezka$elm_charts$Internal$Svg$barLegend = F2(
 							A2(
 							$elm$html$Html$Attributes$style,
 							'margin-left',
-							$elm$core$String$fromFloat(config.jZ) + 'px'),
+							$elm$core$String$fromFloat(config.j3) + 'px'),
 							$elm$html$Html$Attributes$class('elm-charts__legend__label')
 						]),
 					_List_fromArray(
 						[
-							$elm$html$Html$text(config.az)
+							$elm$html$Html$text(config.ay)
 						]))
 				]));
 	});
-var $terezka$elm_charts$Internal$Svg$defaultBarLegend = {U: '#808BAB', r: $elm$core$Maybe$Nothing, d$: 10, b3: _List_Nil, jZ: 10, az: '', kB: 10, m: 0, n: 0};
+var $terezka$elm_charts$Internal$Svg$defaultBarLegend = {U: '#808BAB', r: $elm$core$Maybe$Nothing, d$: 10, b2: _List_Nil, j3: 10, ay: '', kK: 10, m: 0, n: 0};
 var $terezka$elm_charts$Chart$Svg$barLegend = F2(
 	function (edits, barAttrs) {
 		return A2(
@@ -19766,13 +19769,13 @@ var $terezka$elm_charts$Chart$Svg$barLegend = F2(
 			A2($terezka$elm_charts$Internal$Helpers$apply, barAttrs, $terezka$elm_charts$Internal$Svg$defaultBar));
 	});
 var $terezka$elm_charts$Internal$Svg$Row = 0;
-var $terezka$elm_charts$Internal$Svg$defaultLegends = {dn: 0, o: $elm$core$Maybe$Nothing, e9: '', J: '', T: 0, b3: _List_Nil, jZ: 10, m: 0, n: 0};
+var $terezka$elm_charts$Internal$Svg$defaultLegends = {dm: 0, o: $elm$core$Maybe$Nothing, fb: '', J: '', T: 0, b2: _List_Nil, j3: 10, m: 0, n: 0};
 var $terezka$elm_charts$Internal$Svg$legendsAt = F5(
 	function (plane, x, y, config, children) {
 		var otherAttrs = _List_fromArray(
 			[
 				$elm$html$Html$Attributes$class('elm-charts__legends'),
-				A2($elm$html$Html$Attributes$style, 'background', config.e9),
+				A2($elm$html$Html$Attributes$style, 'background', config.fb),
 				A2($elm$html$Html$Attributes$style, 'border-color', config.J),
 				A2(
 				$elm$html$Html$Attributes$style,
@@ -19811,7 +19814,7 @@ var $terezka$elm_charts$Internal$Svg$legendsAt = F5(
 			}
 		}();
 		var _v0 = function () {
-			var _v1 = config.dn;
+			var _v1 = config.dm;
 			if (!_v1) {
 				return _Utils_Tuple2(
 					_List_fromArray(
@@ -19833,7 +19836,7 @@ var $terezka$elm_charts$Internal$Svg$legendsAt = F5(
 		}();
 		var alignmentAttrs = _v0.a;
 		var direction = _v0.b;
-		var paddingStyle = ' .elm-charts__legends .elm-charts__legend {\n              margin-' + (direction + (':' + ($elm$core$String$fromFloat(config.jZ) + ('px;\n            }\n\n            .elm-charts__legends .elm-charts__legend:last-child {\n              margin-' + (direction + ': 0px;\n            }\n        ')))));
+		var paddingStyle = ' .elm-charts__legends .elm-charts__legend {\n              margin-' + (direction + (':' + ($elm$core$String$fromFloat(config.j3) + ('px;\n            }\n\n            .elm-charts__legends .elm-charts__legend:last-child {\n              margin-' + (direction + ': 0px;\n            }\n        ')))));
 		return A7(
 			$terezka$elm_charts$Internal$Svg$positionHtml,
 			plane,
@@ -19845,7 +19848,7 @@ var $terezka$elm_charts$Internal$Svg$legendsAt = F5(
 				anchorAttrs,
 				_Utils_ap(
 					alignmentAttrs,
-					_Utils_ap(otherAttrs, config.b3))),
+					_Utils_ap(otherAttrs, config.b2))),
 			A2(
 				$elm$core$List$cons,
 				A3(
@@ -19867,18 +19870,18 @@ var $terezka$elm_charts$Chart$Svg$legendsAt = F4(
 			y,
 			A2($terezka$elm_charts$Internal$Helpers$apply, edits, $terezka$elm_charts$Internal$Svg$defaultLegends));
 	});
-var $terezka$elm_charts$Internal$Svg$defaultLineLegend = {U: '#808BAB', r: $elm$core$Maybe$Nothing, d$: 16, b3: _List_Nil, jZ: 10, az: '', kB: 30, m: 0, n: 0};
+var $terezka$elm_charts$Internal$Svg$defaultLineLegend = {U: '#808BAB', r: $elm$core$Maybe$Nothing, d$: 16, b2: _List_Nil, j3: 10, ay: '', kK: 30, m: 0, n: 0};
 var $terezka$elm_charts$Internal$Svg$Point = F2(
 	function (x, y) {
-		return {e$: x, ck: y};
+		return {e1: x, cj: y};
 	});
 var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 	function (config, interConfig, dotConfig) {
 		var topMargin = function () {
-			var _v1 = dotConfig.bb;
+			var _v1 = dotConfig.bc;
 			if (!_v1.$) {
 				var shape = _v1.a;
-				return A2($terezka$elm_charts$Internal$Svg$toRadius, dotConfig.eH, shape);
+				return A2($terezka$elm_charts$Internal$Svg$toRadius, dotConfig.eJ, shape);
 			} else {
 				return 0;
 			}
@@ -19896,8 +19899,8 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 			}
 		}();
 		var fakePlane = {
-			e$: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.kB, 0, 0, 0, 10, 0, 10, false),
-			ck: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.d$, 0, 0, 0, 10, 0, 10, false)
+			e1: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.kK, 0, 0, 0, 10, 0, 10, false),
+			cj: A8($terezka$elm_charts$Internal$Coordinates$Axis, config.d$, 0, 0, 0, 10, 0, 10, false)
 		};
 		var bottomMargin = (!interConfig.ao) ? topMargin : 0;
 		return A2(
@@ -19909,7 +19912,7 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 						A2($elm$html$Html$Attributes$style, 'display', 'flex'),
 						A2($elm$html$Html$Attributes$style, 'align-items', 'center')
 					]),
-				config.b3),
+				config.b2),
 			_List_fromArray(
 				[
 					A2(
@@ -19917,7 +19920,7 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 					_List_fromArray(
 						[
 							$elm$svg$Svg$Attributes$width(
-							$elm$core$String$fromFloat(config.kB)),
+							$elm$core$String$fromFloat(config.kK)),
 							$elm$svg$Svg$Attributes$height(
 							$elm$core$String$fromFloat(config.d$))
 						]),
@@ -19927,12 +19930,12 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 							$terezka$elm_charts$Internal$Svg$interpolation,
 							fakePlane,
 							function ($) {
-								return $.e$;
+								return $.e1;
 							},
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.ck;
+									return $.cj;
 								},
 								$elm$core$Maybe$Just),
 							interConfig,
@@ -19945,13 +19948,13 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 							$terezka$elm_charts$Internal$Svg$area,
 							fakePlane,
 							function ($) {
-								return $.e$;
+								return $.e1;
 							},
 							$elm$core$Maybe$Nothing,
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.ck;
+									return $.cj;
 								},
 								$elm$core$Maybe$Just),
 							interConfig,
@@ -19964,10 +19967,10 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 							$terezka$elm_charts$Internal$Svg$dot,
 							fakePlane,
 							function ($) {
-								return $.e$;
+								return $.e1;
 							},
 							function ($) {
-								return $.ck;
+								return $.cj;
 							},
 							dotConfig,
 							A2($terezka$elm_charts$Internal$Svg$Point, 5, 5))
@@ -19980,12 +19983,12 @@ var $terezka$elm_charts$Internal$Svg$lineLegend = F3(
 							A2(
 							$elm$html$Html$Attributes$style,
 							'margin-left',
-							$elm$core$String$fromFloat(config.jZ) + 'px'),
+							$elm$core$String$fromFloat(config.j3) + 'px'),
 							$elm$html$Html$Attributes$class('elm-charts__legend__label')
 						]),
 					_List_fromArray(
 						[
-							$elm$html$Html$text(config.az)
+							$elm$html$Html$text(config.ay)
 						]))
 				]));
 	});
@@ -19996,10 +19999,10 @@ var $terezka$elm_charts$Chart$Svg$lineLegend = F3(
 		var adjustWidth = function (config) {
 			return _Utils_update(
 				config,
-				{kB: 10});
+				{kK: 10});
 		};
 		var _v0 = function () {
-			var _v1 = _Utils_Tuple2(interpolationConfigOrg.io, dotConfigOrg.bb);
+			var _v1 = _Utils_Tuple2(interpolationConfigOrg.io, dotConfigOrg.bc);
 			if (!_v1.a.$) {
 				if (_v1.b.$ === 1) {
 					var _v2 = _v1.b;
@@ -20055,7 +20058,7 @@ var $terezka$elm_charts$Chart$Attributes$title = function (value) {
 	return function (config) {
 		return _Utils_update(
 			config,
-			{az: value});
+			{ay: value});
 	};
 };
 var $terezka$elm_charts$Chart$legendsAt = F4(
@@ -20091,8 +20094,8 @@ var $terezka$elm_charts$Chart$legendsAt = F4(
 					return A5(
 						$terezka$elm_charts$Chart$Svg$legendsAt,
 						p,
-						toX(p.e$),
-						toY(p.ck),
+						toX(p.e1),
+						toY(p.cj),
 						attrs,
 						A2($elm$core$List$map, viewLegend, legends));
 				}));
@@ -20127,7 +20130,7 @@ var $author$project$MonthlyTrends$view = F2(
 							$terezka$elm_charts$Chart$Events$getNearest($terezka$elm_charts$Chart$Item$bars)),
 							$terezka$elm_charts$Chart$Events$onMouseLeave(_List_Nil),
 							$terezka$elm_charts$Chart$Attributes$margin(
-							{dr: 58, ea: 0, eA: 0, eT: 0})
+							{dq: 58, ea: 0, eC: 0, eV: 0})
 						]),
 					_List_fromArray(
 						[
@@ -20143,7 +20146,7 @@ var $author$project$MonthlyTrends$view = F2(
 									A2(
 										$terezka$elm_charts$Chart$bar,
 										function ($) {
-											return $.cN;
+											return $.cM;
 										},
 										_List_fromArray(
 											[
@@ -20155,7 +20158,7 @@ var $author$project$MonthlyTrends$view = F2(
 									A2(
 										$terezka$elm_charts$Chart$bar,
 										function ($) {
-											return $.cD;
+											return $.cC;
 										},
 										_List_fromArray(
 											[
@@ -20177,10 +20180,10 @@ var $author$project$MonthlyTrends$view = F2(
 							A4(
 							$terezka$elm_charts$Chart$legendsAt,
 							function ($) {
-								return $.eb;
+								return $.ed;
 							},
 							function ($) {
-								return $.eb;
+								return $.ed;
 							},
 							_List_fromArray(
 								[
@@ -20194,7 +20197,7 @@ var $author$project$MonthlyTrends$view = F2(
 								])),
 							A2(
 							$terezka$elm_charts$Chart$each,
-							state.ax,
+							state.aw,
 							F2(
 								function (_v0, item) {
 									return _List_fromArray(
@@ -20250,7 +20253,7 @@ var $author$project$DeliveredSummaryTable$chartsSection = F3(
 									A2(
 									$elm$html$Html$map,
 									$author$project$DeliveredSummaryTable$DeliveredChartsMsg,
-									A2($author$project$DeliveredCharts$view, state.bq, rows))
+									A2($author$project$DeliveredCharts$view, state.br, rows))
 								]) : _List_Nil,
 							hasMonthChart ? _List_fromArray(
 								[
@@ -20267,7 +20270,7 @@ var $author$project$DeliveredSummaryTable$chartsSection = F3(
 									A2(
 									$elm$html$Html$map,
 									$author$project$DeliveredSummaryTable$TrendMsg,
-									A2($author$project$MonthlyTrends$view, state.bM, rows))
+									A2($author$project$MonthlyTrends$view, state.bL, rows))
 								]) : _List_Nil))
 					]));
 		}
@@ -20281,17 +20284,17 @@ var $author$project$DeliveredSummaryTable$deliveredAdded = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
-						return $.e4;
+						return $.e6;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$deliveredPrs = function (row) {
 	return A2(
@@ -20302,12 +20305,12 @@ var $author$project$DeliveredSummaryTable$deliveredPrs = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				function ($) {
 					return $.bC;
 				}),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$avgPerPr = function (row) {
 	var prs = $author$project$DeliveredSummaryTable$deliveredPrs(row);
@@ -20322,12 +20325,12 @@ var $author$project$DeliveredSummaryTable$closedPrs = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.bY;
+					return $.bX;
 				},
 				function ($) {
 					return $.bC;
 				}),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$deliveredNet = function (row) {
 	return A2(
@@ -20338,17 +20341,17 @@ var $author$project$DeliveredSummaryTable$deliveredNet = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
 						return $.iT;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$deliveredRemoved = function (row) {
 	return A2(
@@ -20359,17 +20362,17 @@ var $author$project$DeliveredSummaryTable$deliveredRemoved = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
-						return $.jI;
+						return $.jM;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$deliveredTotalChange = function (row) {
 	return A2(
@@ -20380,17 +20383,17 @@ var $author$project$DeliveredSummaryTable$deliveredTotalChange = function (row) 
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
-						return $.km;
+						return $.kt;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$DeliveredSummaryTable$formatFixed = F2(
 	function (decimals, v) {
@@ -20414,12 +20417,12 @@ var $author$project$DeliveredSummaryTable$productionAdded = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.jC;
+					return $.jF;
 				},
 				function ($) {
-					return $.e4;
+					return $.e6;
 				}),
-			row.cl.fi));
+			row.ck.fk));
 };
 var $author$project$DeliveredSummaryTable$testAdded = function (row) {
 	return A2(
@@ -20430,12 +20433,12 @@ var $author$project$DeliveredSummaryTable$testAdded = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.j5;
+					return $.kc;
 				},
 				function ($) {
-					return $.e4;
+					return $.e6;
 				}),
-			row.cl.fi));
+			row.ck.fk));
 };
 var $author$project$DeliveredSummaryTable$grandTotalCells = function (visibleRows) {
 	var prsSum = $elm$core$List$sum(
@@ -20470,63 +20473,63 @@ var $author$project$DeliveredSummaryTable$grandTotalCells = function (visibleRow
 		]);
 };
 var $author$project$DeliveredSummaryTable$config = {
-	fx: _List_fromArray(
+	fz: _List_fromArray(
 		[
 			$author$project$Table$textColumn(
 			{
 				al: 'User',
-				as: true,
-				at: function (r) {
-					return r.a6.kv;
+				ar: true,
+				as: function (r) {
+					return r.a6.kD;
 				}
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered PRs',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredPrs, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredPrs, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Production Lines Added',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$productionAdded, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$productionAdded, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Test Lines Added',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$testAdded, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$testAdded, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Added',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredAdded, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredAdded, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Removed',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredRemoved, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredRemoved, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Net',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredNet, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredNet, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Total Change',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredTotalChange, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$deliveredTotalChange, $elm$core$String$fromInt)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Avg Delivered Lines/PR',
-				as: false,
-				at: function (r) {
+				ar: false,
+				as: function (r) {
 					return A2(
 						$author$project$DeliveredSummaryTable$formatFixed,
 						2,
@@ -20536,13 +20539,13 @@ var $author$project$DeliveredSummaryTable$config = {
 			$author$project$Table$numericColumn(
 			{
 				al: 'Closed PRs',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$closedPrs, $elm$core$String$fromInt)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$DeliveredSummaryTable$closedPrs, $elm$core$String$fromInt)
 			})
 		]),
-	gH: $elm$core$Maybe$Just($author$project$DeliveredSummaryTable$grandTotalCells),
-	g6: 'delivered-summary-table',
-	jT: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+	gI: $elm$core$Maybe$Just($author$project$DeliveredSummaryTable$grandTotalCells),
+	g7: 'delivered-summary-table',
+	jX: $elm$core$Basics$always($elm$core$Maybe$Nothing)
 };
 var $author$project$DeliveredSummaryTable$tableSection = F2(
 	function (state, rows) {
@@ -20551,10 +20554,7 @@ var $author$project$DeliveredSummaryTable$tableSection = F2(
 			return $elm$html$Html$text('');
 		} else {
 			var nonEmpty = _v0;
-			return A2(
-				$elm$html$Html$map,
-				$author$project$DeliveredSummaryTable$TableMsg,
-				A3($author$project$Table$view, $author$project$DeliveredSummaryTable$config, state.bH, nonEmpty));
+			return A4($author$project$Table$view, $author$project$DeliveredSummaryTable$TableMsg, $author$project$DeliveredSummaryTable$config, state.bG, nonEmpty);
 		}
 	});
 var $author$project$DeliveredSummaryTable$view = F4(
@@ -20633,12 +20633,12 @@ var $author$project$KpiStrip$closedPrs = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.bY;
+					return $.bX;
 				},
 				function ($) {
 					return $.bC;
 				}),
-			row.eO));
+			row.eQ));
 };
 var $author$project$KpiStrip$deliveredAdded = function (row) {
 	return A2(
@@ -20649,17 +20649,17 @@ var $author$project$KpiStrip$deliveredAdded = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
-						return $.e4;
+						return $.e6;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$KpiStrip$deliveredNet = function (row) {
 	return A2(
@@ -20670,17 +20670,17 @@ var $author$project$KpiStrip$deliveredNet = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
 						return $.iT;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$KpiStrip$deliveredPrs = function (row) {
 	return A2(
@@ -20691,12 +20691,12 @@ var $author$project$KpiStrip$deliveredPrs = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				function ($) {
 					return $.bC;
 				}),
-			row.eO));
+			row.eQ));
 };
 var $author$project$KpiStrip$deliveredRemoved = function (row) {
 	return A2(
@@ -20707,23 +20707,23 @@ var $author$project$KpiStrip$deliveredRemoved = function (row) {
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.f5;
+					return $.f6;
 				},
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.cC;
+						return $.cB;
 					},
 					function ($) {
-						return $.jI;
+						return $.jM;
 					})),
-			row.eO));
+			row.eQ));
 };
 var $author$project$KpiStrip$totalRows = function (rows) {
 	return A2(
 		$elm$core$List$filter,
 		function (r) {
-			return r.a6.jU === 3;
+			return r.a6.jY === 3;
 		},
 		rows);
 };
@@ -20782,7 +20782,7 @@ var $author$project$KpiStrip$view = function (rows) {
 var $author$project$LocVelocityTable$pointAt = F2(
 	function (i, row) {
 		return $elm$core$List$head(
-			A2($elm$core$List$drop, i, row.cQ));
+			A2($elm$core$List$drop, i, row.cP));
 	});
 var $author$project$LocVelocityTable$bucketCellText = F3(
 	function (field, i, row) {
@@ -20804,44 +20804,44 @@ var $author$project$LocVelocityTable$bucketColumns = F2(
 				$author$project$Table$numericColumn(
 				{
 					al: bucket + ' PRs Opened',
-					as: false,
-					at: A2(
+					ar: false,
+					as: A2(
 						$author$project$LocVelocityTable$bucketCellText,
 						function ($) {
-							return $.cN;
+							return $.cM;
 						},
 						i)
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: bucket + ' PRs Merged',
-					as: false,
-					at: A2(
+					ar: false,
+					as: A2(
 						$author$project$LocVelocityTable$bucketCellText,
 						function ($) {
-							return $.cD;
+							return $.cC;
 						},
 						i)
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: bucket + ' Added',
-					as: false,
-					at: A2(
+					ar: false,
+					as: A2(
 						$author$project$LocVelocityTable$bucketCellText,
 						function ($) {
-							return $.e4;
+							return $.e6;
 						},
 						i)
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: bucket + ' Removed',
-					as: false,
-					at: A2(
+					ar: false,
+					as: A2(
 						$author$project$LocVelocityTable$bucketCellText,
 						function ($) {
-							return $.jI;
+							return $.jM;
 						},
 						i)
 				})
@@ -20849,21 +20849,21 @@ var $author$project$LocVelocityTable$bucketColumns = F2(
 	});
 var $author$project$LocVelocityTable$buildConfig = function (buckets) {
 	return {
-		fx: A2(
+		fz: A2(
 			$elm$core$List$cons,
 			$author$project$Table$textColumn(
 				{
 					al: 'User',
-					as: true,
-					at: function ($) {
-						return $.kv;
+					ar: true,
+					as: function ($) {
+						return $.kD;
 					}
 				}),
 			$elm$core$List$concat(
 				A2($elm$core$List$indexedMap, $author$project$LocVelocityTable$bucketColumns, buckets))),
-		gH: $elm$core$Maybe$Nothing,
-		g6: 'loc-velocity-table',
-		jT: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+		gI: $elm$core$Maybe$Nothing,
+		g7: 'loc-velocity-table',
+		jX: $elm$core$Basics$always($elm$core$Maybe$Nothing)
 	};
 };
 var $author$project$LocVelocityTable$ChartMsg = function (a) {
@@ -20894,7 +20894,7 @@ var $author$project$LocVelocity$velocityBuckets = function (rows) {
 				return A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.fk;
+						return $.fm;
 					},
 					r.hl);
 			},
@@ -20911,7 +20911,7 @@ var $author$project$LocVelocity$takeWhileSameBucket = F2(
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.fk;
+						return $.fm;
 					},
 					r.hl),
 				$elm$core$Maybe$Just(bucket)) ? A2(
@@ -20924,7 +20924,7 @@ var $author$project$LocVelocity$velocityUsers = function (rows) {
 	var velocityRows = A2(
 		$elm$core$List$filter,
 		function (r) {
-			return r.a6.jU === 12;
+			return r.a6.jY === 12;
 		},
 		rows);
 	var firstBucket = A2(
@@ -20933,7 +20933,7 @@ var $author$project$LocVelocity$velocityUsers = function (rows) {
 			return A2(
 				$elm$core$Maybe$map,
 				function ($) {
-					return $.fk;
+					return $.fm;
 				},
 				r.hl);
 		},
@@ -20945,7 +20945,7 @@ var $author$project$LocVelocity$velocityUsers = function (rows) {
 		return A2(
 			$elm$core$List$map,
 			function (r) {
-				return r.a6.kv;
+				return r.a6.kD;
 			},
 			A2($author$project$LocVelocity$takeWhileSameBucket, bucket, velocityRows));
 	}
@@ -20995,7 +20995,7 @@ var $author$project$LocVelocity$pointsForUser = F3(
 						_Utils_Tuple2(bucket, user),
 						cells));
 				return {
-					e4: A2(
+					e6: A2(
 						$elm$core$Maybe$withDefault,
 						0,
 						A2(
@@ -21003,12 +21003,12 @@ var $author$project$LocVelocity$pointsForUser = F3(
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.hj;
+									return $.eb;
 								},
 								$elm$core$Basics$toFloat),
 							info)),
-					fk: bucket,
-					cD: A2(
+					fm: bucket,
+					cC: A2(
 						$elm$core$Maybe$withDefault,
 						0,
 						A2(
@@ -21016,11 +21016,11 @@ var $author$project$LocVelocity$pointsForUser = F3(
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.jE;
+									return $.jH;
 								},
 								$elm$core$Basics$toFloat),
 							info)),
-					cN: A2(
+					cM: A2(
 						$elm$core$Maybe$withDefault,
 						0,
 						A2(
@@ -21028,11 +21028,11 @@ var $author$project$LocVelocity$pointsForUser = F3(
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.jF;
+									return $.jI;
 								},
 								$elm$core$Basics$toFloat),
 							info)),
-					jI: A2(
+					jM: A2(
 						$elm$core$Maybe$withDefault,
 						0,
 						A2(
@@ -21040,7 +21040,7 @@ var $author$project$LocVelocity$pointsForUser = F3(
 							A2(
 								$elm$core$Basics$composeR,
 								function ($) {
-									return $.hk;
+									return $.ec;
 								},
 								$elm$core$Basics$toFloat),
 							info))
@@ -21057,7 +21057,7 @@ var $author$project$LocVelocity$velocityCells = function (rows) {
 					$elm$core$Maybe$map,
 					function (lv) {
 						return _Utils_Tuple2(
-							_Utils_Tuple2(lv.fk, r.a6.kv),
+							_Utils_Tuple2(lv.fm, r.a6.kD),
 							r);
 					},
 					r.hl);
@@ -21065,7 +21065,7 @@ var $author$project$LocVelocity$velocityCells = function (rows) {
 			A2(
 				$elm$core$List$filter,
 				function (r) {
-					return r.a6.jU === 12;
+					return r.a6.jY === 12;
 				},
 				rows)));
 };
@@ -21131,7 +21131,7 @@ var $author$project$LocVelocity$tooltipText = F3(
 							return _Utils_eq(s.N, name);
 						},
 						seriesList))));
-		return ($elm$core$List$length(seriesList) > 1) ? (datum.fk + (' \u2014 ' + (name + (': ' + A2($author$project$LocVelocity$formatValue, decimals, value))))) : (datum.fk + (': ' + A2($author$project$LocVelocity$formatValue, decimals, value)));
+		return ($elm$core$List$length(seriesList) > 1) ? (datum.fm + (' \u2014 ' + (name + (': ' + A2($author$project$LocVelocity$formatValue, decimals, value))))) : (datum.fm + (': ' + A2($author$project$LocVelocity$formatValue, decimals, value)));
 	});
 var $author$project$LocVelocity$viewLegendItem = F2(
 	function (color, name) {
@@ -21183,7 +21183,7 @@ var $author$project$LocVelocity$viewBarChart = function (cfg) {
 							$terezka$elm_charts$Chart$Attributes$color(s.U)
 						])));
 		},
-		cfg.aG);
+		cfg.aF);
 	return A2(
 		$elm$html$Html$div,
 		_List_fromArray(
@@ -21200,7 +21200,7 @@ var $author$project$LocVelocity$viewBarChart = function (cfg) {
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text(cfg.az)
+						$elm$html$Html$text(cfg.ay)
 					])),
 				A2(
 				$elm$html$Html$div,
@@ -21231,7 +21231,7 @@ var $author$project$LocVelocity$viewBarChart = function (cfg) {
 								$elm$svg$Svg$Attributes$preserveAspectRatio('none')
 							])),
 						$terezka$elm_charts$Chart$Attributes$margin(
-						{dr: 58, ea: 70, eA: 0, eT: 20})
+						{dq: 58, ea: 70, eC: 0, eV: 20})
 					]),
 				_Utils_ap(
 					_List_fromArray(
@@ -21245,11 +21245,11 @@ var $author$project$LocVelocity$viewBarChart = function (cfg) {
 										return A2($author$project$LocVelocity$formatValue, cfg._, v);
 									})
 								])),
-							A3($terezka$elm_charts$Chart$bars, _List_Nil, properties, cfg.cQ),
+							A3($terezka$elm_charts$Chart$bars, _List_Nil, properties, cfg.cP),
 							A2(
 							$terezka$elm_charts$Chart$binLabels,
 							function ($) {
-								return $.fk;
+								return $.fm;
 							},
 							_List_fromArray(
 								[
@@ -21276,11 +21276,11 @@ var $author$project$LocVelocity$viewBarChart = function (cfg) {
 								_List_fromArray(
 									[
 										$elm$html$Html$text(
-										A3($author$project$LocVelocity$tooltipText, cfg.aG, cfg._, item))
+										A3($author$project$LocVelocity$tooltipText, cfg.aF, cfg._, item))
 									]));
 						},
-						cfg.ax))),
-				$author$project$LocVelocity$viewLegend(cfg.aG)
+						cfg.aw))),
+				$author$project$LocVelocity$viewLegend(cfg.aF)
 			]));
 };
 var $author$project$LocVelocity$view = F2(
@@ -21306,52 +21306,52 @@ var $author$project$LocVelocity$view = F2(
 								$author$project$LocVelocity$viewBarChart(
 								{
 									_: 0,
-									ax: A2($author$project$LocVelocity$hoverFor, state.bA, user),
-									cQ: points,
-									aG: _List_fromArray(
+									aw: A2($author$project$LocVelocity$hoverFor, state.bA, user),
+									cP: points,
+									aF: _List_fromArray(
 										[
 											{
 											S: function ($) {
-												return $.cN;
+												return $.cM;
 											},
 											U: $author$project$LocVelocity$colorAt(0),
 											N: 'Opened'
 										},
 											{
 											S: function ($) {
-												return $.cD;
+												return $.cC;
 											},
 											U: $author$project$LocVelocity$colorAt(1),
 											N: 'Merged'
 										}
 										]),
-									az: 'PRs Opened & Merged by User per Bucket - ' + user,
+									ay: 'PRs Opened & Merged by User per Bucket - ' + user,
 									ae: $author$project$LocVelocity$OnHoverOpenedMerged(user),
 									af: 'PR Count'
 								}),
 								$author$project$LocVelocity$viewBarChart(
 								{
 									_: 0,
-									ax: A2($author$project$LocVelocity$hoverFor, state.bV, user),
-									cQ: points,
-									aG: _List_fromArray(
+									aw: A2($author$project$LocVelocity$hoverFor, state.bU, user),
+									cP: points,
+									aF: _List_fromArray(
 										[
 											{
 											S: function ($) {
-												return $.e4;
+												return $.e6;
 											},
 											U: $author$project$LocVelocity$colorAt(0),
 											N: 'Added'
 										},
 											{
 											S: function ($) {
-												return $.jI;
+												return $.jM;
 											},
 											U: $author$project$LocVelocity$colorAt(1),
 											N: 'Removed'
 										}
 										]),
-									az: 'Lines Added vs Removed by User per Bucket - ' + user,
+									ay: 'Lines Added vs Removed by User per Bucket - ' + user,
 									ae: $author$project$LocVelocity$OnHoverAddedRemoved(user),
 									af: 'Lines of Code'
 								})
@@ -21390,7 +21390,7 @@ var $author$project$LocVelocityTable$chartsMount = F3(
 								A2(
 								$elm$html$Html$map,
 								$author$project$LocVelocityTable$ChartMsg,
-								A2($author$project$LocVelocity$view, state.bn, rows))
+								A2($author$project$LocVelocity$view, state.bo, rows))
 							]))
 					]));
 		}
@@ -21402,8 +21402,8 @@ var $author$project$LocVelocityTable$userRows = function (rows) {
 		$elm$core$List$map,
 		function (user) {
 			return {
-				cQ: A3($author$project$LocVelocity$pointsForUser, buckets, cells, user),
-				kv: user
+				cP: A3($author$project$LocVelocity$pointsForUser, buckets, cells, user),
+				kD: user
 			};
 		},
 		$author$project$LocVelocity$velocityUsers(rows));
@@ -21440,14 +21440,12 @@ var $author$project$LocVelocityTable$view = F4(
 							$elm$html$Html$Attributes$id('loc-velocity')
 						]),
 					_List_Nil),
-					A2(
-					$elm$html$Html$map,
+					A4(
+					$author$project$Table$view,
 					$author$project$LocVelocityTable$TableMsg,
-					A3(
-						$author$project$Table$view,
-						$author$project$LocVelocityTable$buildConfig(buckets),
-						state.bH,
-						rowsForTable)),
+					$author$project$LocVelocityTable$buildConfig(buckets),
+					state.bG,
+					rowsForTable),
 					$author$project$Legend$view(legendColumns),
 					A3($author$project$LocVelocityTable$chartsMount, state, chartsEnabled, rows)
 				]));
@@ -21467,11 +21465,11 @@ var $author$project$ModuleSummaryTable$isNoActivity = function (row) {
 			function ($) {
 				return $.jd;
 			},
-			row.ed));
+			row.ef));
 };
 var $author$project$ModuleSummaryTable$statValue = F2(
 	function (getter, row) {
-		return $author$project$ModuleSummaryTable$isNoActivity(row) ? $elm$core$Maybe$Nothing : A2($elm$core$Maybe$map, getter, row.ed);
+		return $author$project$ModuleSummaryTable$isNoActivity(row) ? $elm$core$Maybe$Nothing : A2($elm$core$Maybe$map, getter, row.ef);
 	});
 var $author$project$ModuleSummaryTable$closedAdded = function (row) {
 	return A2(
@@ -21479,15 +21477,15 @@ var $author$project$ModuleSummaryTable$closedAdded = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.bY;
+				return $.bX;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
-					return $.e4;
+					return $.e6;
 				})),
 		row);
 };
@@ -21497,12 +21495,12 @@ var $author$project$ModuleSummaryTable$closedNet = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.bY;
+				return $.bX;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
 					return $.iT;
@@ -21515,7 +21513,7 @@ var $author$project$ModuleSummaryTable$closedPrs = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.bY;
+				return $.bX;
 			},
 			function ($) {
 				return $.bC;
@@ -21528,15 +21526,15 @@ var $author$project$ModuleSummaryTable$closedRemoved = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.bY;
+				return $.bX;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
-					return $.jI;
+					return $.jM;
 				})),
 		row);
 };
@@ -21546,15 +21544,15 @@ var $author$project$ModuleSummaryTable$deliveredAdded = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
-					return $.e4;
+					return $.e6;
 				})),
 		row);
 };
@@ -21564,7 +21562,7 @@ var $author$project$ModuleSummaryTable$deliveredFiles = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
 			function ($) {
 				return $.dT;
@@ -21577,12 +21575,12 @@ var $author$project$ModuleSummaryTable$deliveredNet = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
 					return $.iT;
@@ -21595,7 +21593,7 @@ var $author$project$ModuleSummaryTable$deliveredPrs = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
 			function ($) {
 				return $.bC;
@@ -21608,15 +21606,15 @@ var $author$project$ModuleSummaryTable$deliveredRemoved = function (row) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.f5;
+				return $.f6;
 			},
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.cC;
+					return $.cB;
 				},
 				function ($) {
-					return $.jI;
+					return $.jM;
 				})),
 		row);
 };
@@ -21662,82 +21660,82 @@ var $author$project$ModuleSummaryTable$moduleName = function (row) {
 		A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.ed;
+				return $.ef;
 			},
-			row.ed));
+			row.ef));
 };
 var $author$project$ModuleSummaryTable$rowClass = function (row) {
 	return $author$project$ModuleSummaryTable$isNoActivity(row) ? $elm$core$Maybe$Just('module-no-activity') : $elm$core$Maybe$Nothing;
 };
 var $author$project$ModuleSummaryTable$config = {
-	fx: _List_fromArray(
+	fz: _List_fromArray(
 		[
 			$author$project$Table$textColumn(
-			{al: 'Module', as: true, at: $author$project$ModuleSummaryTable$moduleName}),
+			{al: 'Module', ar: true, as: $author$project$ModuleSummaryTable$moduleName}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered PRs',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredPrs, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredPrs, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Files',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredFiles, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredFiles, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Added',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredAdded, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredAdded, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Removed',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredRemoved, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredRemoved, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Delivered Lines Net',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredNet, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$deliveredNet, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Closed PRs',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedPrs, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedPrs, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Closed Lines Added',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedAdded, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedAdded, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Closed Lines Removed',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedRemoved, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedRemoved, $author$project$ModuleSummaryTable$cellText)
 			}),
 			$author$project$Table$numericColumn(
 			{
 				al: 'Closed Lines Net',
-				as: false,
-				at: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedNet, $author$project$ModuleSummaryTable$cellText)
+				ar: false,
+				as: A2($elm$core$Basics$composeR, $author$project$ModuleSummaryTable$closedNet, $author$project$ModuleSummaryTable$cellText)
 			})
 		]),
-	gH: $elm$core$Maybe$Just($author$project$ModuleSummaryTable$grandTotalCells),
-	g6: 'module-summary-table',
-	jT: $author$project$ModuleSummaryTable$rowClass
+	gI: $elm$core$Maybe$Just($author$project$ModuleSummaryTable$grandTotalCells),
+	g7: 'module-summary-table',
+	jX: $author$project$ModuleSummaryTable$rowClass
 };
 var $author$project$ModuleSummaryTable$moduleRows = function (rows) {
 	return A2(
 		$elm$core$List$filter,
 		function (r) {
-			return r.a6.jU === 5;
+			return r.a6.jY === 5;
 		},
 		rows);
 };
@@ -21776,10 +21774,7 @@ var $author$project$ModuleSummaryTable$view = F3(
 								$elm$html$Html$Attributes$id('module-summary')
 							]),
 						_List_Nil),
-						A2(
-						$elm$html$Html$map,
-						$elm$core$Basics$identity,
-						A3($author$project$Table$view, $author$project$ModuleSummaryTable$config, state, nonEmpty)),
+						A4($author$project$Table$view, $elm$core$Basics$identity, $author$project$ModuleSummaryTable$config, state, nonEmpty),
 						$author$project$Legend$view(legendColumns)
 					]));
 		}
@@ -21792,7 +21787,7 @@ var $author$project$ReportRow$breakdownCell = F2(
 			A2(
 				$elm$core$Maybe$map,
 				A2($elm$core$Basics$composeR, accessor, $elm$core$String$fromInt),
-				entry.i.cl.fi));
+				entry.i.ck.fk));
 	});
 var $author$project$ReportRow$fileStatusText = function (entry) {
 	return A2(
@@ -21801,9 +21796,9 @@ var $author$project$ReportRow$fileStatusText = function (entry) {
 		A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.eK;
+				return $.eM;
 			},
-			entry.i.gl));
+			entry.i.gm));
 };
 var $author$project$ReportRow$lineStatsCell = F2(
 	function (accessor, entry) {
@@ -21813,25 +21808,25 @@ var $author$project$ReportRow$lineStatsCell = F2(
 			A2(
 				$elm$core$Maybe$map,
 				A2($elm$core$Basics$composeR, accessor, $elm$core$String$fromInt),
-				entry.i.cl.hi));
+				entry.i.ck.hk));
 	});
 var $author$project$ReportRow$mergedOnText = function (entry) {
-	return ((!entry.i.a6.jU) || (entry.i.a6.jU === 6)) ? A2(
+	return ((!entry.i.a6.jY) || (entry.i.a6.jY === 6)) ? A2(
 		$elm$core$String$left,
 		10,
 		A2($elm$core$Maybe$withDefault, '', entry.i.a6.il)) : '';
 };
 var $author$project$ReportRow$prStateText = function (entry) {
-	return A2($elm$core$Maybe$withDefault, '', entry.i.a6.jw);
+	return A2($elm$core$Maybe$withDefault, '', entry.i.a6.jz);
 };
 var $author$project$ReportRow$serialText = function (entry) {
 	return A2(
 		$elm$core$Maybe$withDefault,
 		'',
-		A2($elm$core$Maybe$map, $elm$core$String$fromInt, entry.c3));
+		A2($elm$core$Maybe$map, $elm$core$String$fromInt, entry.c2));
 };
 var $author$project$ReportRow$titleOrFileText = function (entry) {
-	var _v0 = entry.i.a6.jU;
+	var _v0 = entry.i.a6.jY;
 	switch (_v0) {
 		case 1:
 			return A2(
@@ -21840,9 +21835,9 @@ var $author$project$ReportRow$titleOrFileText = function (entry) {
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.jq;
+						return $.jt;
 					},
-					entry.i.gl));
+					entry.i.gm));
 		case 7:
 			return A2(
 				$elm$core$Maybe$withDefault,
@@ -21850,11 +21845,11 @@ var $author$project$ReportRow$titleOrFileText = function (entry) {
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.jq;
+						return $.jt;
 					},
-					entry.i.gl));
+					entry.i.gm));
 		default:
-			return A2($elm$core$Maybe$withDefault, '', entry.i.a6.az);
+			return A2($elm$core$Maybe$withDefault, '', entry.i.a6.ay);
 	}
 };
 var $author$project$ReportRow$formatFixed = F2(
@@ -21872,7 +21867,7 @@ var $author$project$ReportRow$formatFixed = F2(
 	});
 var $author$project$ReportRow$weightedScoreText = F2(
 	function (accessor, entry) {
-		var _v0 = A2($elm$core$Maybe$andThen, accessor, entry.i.kA);
+		var _v0 = A2($elm$core$Maybe$andThen, accessor, entry.i.kJ);
 		if (!_v0.$) {
 			var v = _v0.a;
 			return A2($author$project$ReportRow$formatFixed, 2, v);
@@ -21887,284 +21882,284 @@ var $author$project$ReportRow$weightedStatusText = function (entry) {
 		A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.eK;
+				return $.eM;
 			},
-			entry.i.kA));
+			entry.i.kJ));
 };
 var $author$project$ReportRow$columns = function (opts) {
 	return _Utils_ap(
 		_List_fromArray(
 			[
 				$author$project$Table$numericColumn(
-				{al: 'S.No', as: false, at: $author$project$ReportRow$serialText}),
+				{al: 'S.No', ar: false, as: $author$project$ReportRow$serialText}),
 				$author$project$Table$textColumn(
 				{
 					al: 'User',
-					as: false,
-					at: function (e) {
-						return e.i.a6.kv;
+					ar: false,
+					as: function (e) {
+						return e.i.a6.kD;
 					}
 				}),
 				$author$project$Table$linkColumn(
 				{
-					g5: function (e) {
-						return e.i.a6.jy;
+					g6: function (e) {
+						return e.i.a6.jB;
 					},
 					al: 'Title / File',
-					as: true,
-					at: $author$project$ReportRow$titleOrFileText
+					ar: true,
+					as: $author$project$ReportRow$titleOrFileText
 				})
 			]),
 		_Utils_ap(
-			opts.g9 ? _List_fromArray(
+			opts.ha ? _List_fromArray(
 				[
 					$author$project$Table$textColumn(
-					{al: 'File Status', as: false, at: $author$project$ReportRow$fileStatusText})
+					{al: 'File Status', ar: false, as: $author$project$ReportRow$fileStatusText})
 				]) : _List_Nil,
 			_Utils_ap(
 				_List_fromArray(
 					[
 						$author$project$Table$textColumn(
-						{al: 'Merged On', as: false, at: $author$project$ReportRow$mergedOnText}),
+						{al: 'Merged On', ar: false, as: $author$project$ReportRow$mergedOnText}),
 						$author$project$Table$textColumn(
-						{al: 'PR State', as: false, at: $author$project$ReportRow$prStateText}),
+						{al: 'PR State', ar: false, as: $author$project$ReportRow$prStateText}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Lines Added',
-							as: false,
-							at: function (e) {
-								return $elm$core$String$fromInt(e.i.cl.dg.e4);
+							ar: false,
+							as: function (e) {
+								return $elm$core$String$fromInt(e.i.ck.df.e6);
 							}
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Lines Removed',
-							as: false,
-							at: function (e) {
-								return $elm$core$String$fromInt(e.i.cl.dg.jI);
+							ar: false,
+							as: function (e) {
+								return $elm$core$String$fromInt(e.i.ck.df.jM);
 							}
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Lines Net',
-							as: false,
-							at: function (e) {
-								return $elm$core$String$fromInt(e.i.cl.dg.iT);
+							ar: false,
+							as: function (e) {
+								return $elm$core$String$fromInt(e.i.ck.df.iT);
 							}
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Total Change',
-							as: false,
-							at: function (e) {
-								return $elm$core$String$fromInt(e.i.cl.dg.km);
+							ar: false,
+							as: function (e) {
+								return $elm$core$String$fromInt(e.i.ck.df.kt);
 							}
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Added (New Files)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
 										return $.iU;
 									},
 									function ($) {
-										return $.e4;
+										return $.e6;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Removed (New Files)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
 										return $.iU;
 									},
 									function ($) {
-										return $.jI;
+										return $.jM;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Added (Modified Files)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
 										return $.ir;
 									},
 									function ($) {
-										return $.e4;
+										return $.e6;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Removed (Modified Files)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
 										return $.ir;
 									},
 									function ($) {
-										return $.jI;
+										return $.jM;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Added (Test)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
-										return $.j5;
+										return $.kc;
 									},
 									function ($) {
-										return $.e4;
+										return $.e6;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Removed (Test)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
-										return $.j5;
+										return $.kc;
 									},
 									function ($) {
-										return $.jI;
+										return $.jM;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Added (Production)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
-										return $.jC;
+										return $.jF;
 									},
 									function ($) {
-										return $.e4;
+										return $.e6;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Removed (Production)',
-							as: false,
-							at: $author$project$ReportRow$breakdownCell(
+							ar: false,
+							as: $author$project$ReportRow$breakdownCell(
 								A2(
 									$elm$core$Basics$composeR,
 									function ($) {
-										return $.jC;
+										return $.jF;
 									},
 									function ($) {
-										return $.jI;
+										return $.jM;
 									}))
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Comment Lines Added',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
-								function ($) {
-									return $.fy;
-								})
-						}),
-						$author$project$Table$numericColumn(
-						{
-							al: 'Comment Lines Removed',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
 								function ($) {
 									return $.fA;
 								})
 						}),
 						$author$project$Table$numericColumn(
 						{
-							al: 'Source Lines Added',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
+							al: 'Comment Lines Removed',
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
 								function ($) {
-									return $.jX;
+									return $.fC;
+								})
+						}),
+						$author$project$Table$numericColumn(
+						{
+							al: 'Source Lines Added',
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
+								function ($) {
+									return $.j1;
 								})
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Source Lines Removed',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
 								function ($) {
-									return $.jY;
+									return $.j2;
 								})
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Blank Lines Added',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
 								function ($) {
-									return $.fd;
+									return $.ff;
 								})
 						}),
 						$author$project$Table$numericColumn(
 						{
 							al: 'Blank Lines Removed',
-							as: false,
-							at: $author$project$ReportRow$lineStatsCell(
+							ar: false,
+							as: $author$project$ReportRow$lineStatsCell(
 								function ($) {
-									return $.fe;
+									return $.fg;
 								})
 						})
 					]),
 				_Utils_ap(
-					opts.ha ? _List_fromArray(
+					opts.hb ? _List_fromArray(
 						[
 							$author$project$Table$numericColumn(
 							{
 								al: 'Weighted Change Score Added',
-								as: false,
-								at: $author$project$ReportRow$weightedScoreText(
+								ar: false,
+								as: $author$project$ReportRow$weightedScoreText(
 									function ($) {
-										return $.js;
+										return $.jv;
 									})
 							}),
 							$author$project$Table$numericColumn(
 							{
 								al: 'Weighted Change Score Removed',
-								as: false,
-								at: $author$project$ReportRow$weightedScoreText(
+								ar: false,
+								as: $author$project$ReportRow$weightedScoreText(
 									function ($) {
-										return $.jt;
+										return $.jw;
 									})
 							}),
 							$author$project$Table$textColumn(
-							{al: 'Weighted Change Score Status', as: false, at: $author$project$ReportRow$weightedStatusText})
+							{al: 'Weighted Change Score Status', ar: false, as: $author$project$ReportRow$weightedStatusText})
 						]) : _List_Nil,
 					_List_fromArray(
 						[
 							$author$project$Table$textColumn(
 							{
 								al: 'Repo',
-								as: false,
-								at: function (e) {
-									return e.i.a6.jM;
+								ar: false,
+								as: function (e) {
+									return e.i.a6.jQ;
 								}
 							})
 						])))));
 };
 var $author$project$ReportRow$rowClass = function (entry) {
-	var _v0 = entry.i.a6.jU;
+	var _v0 = entry.i.a6.jY;
 	switch (_v0) {
 		case 2:
 			return $elm$core$Maybe$Just('subtotal');
@@ -22188,11 +22183,11 @@ var $author$project$ReportRow$rowClass = function (entry) {
 };
 var $author$project$OpenPrsTable$config = function (includeFileStatus) {
 	return {
-		fx: $author$project$ReportRow$columns(
-			{g9: includeFileStatus, ha: false}),
-		gH: $elm$core$Maybe$Nothing,
-		g6: 'open-prs-table',
-		jT: $author$project$ReportRow$rowClass
+		fz: $author$project$ReportRow$columns(
+			{ha: includeFileStatus, hb: false}),
+		gI: $elm$core$Maybe$Nothing,
+		g7: 'open-prs-table',
+		jX: $author$project$ReportRow$rowClass
 	};
 };
 var $author$project$ReportRow$computeSerials = function (rows) {
@@ -22203,12 +22198,12 @@ var $author$project$ReportRow$computeSerials = function (rows) {
 			var acc = _v2.c;
 			var _v1 = _Utils_eq(
 				currentUser,
-				$elm$core$Maybe$Just(row.a6.kv)) ? _Utils_Tuple2(currentUser, counter) : _Utils_Tuple2(
-				$elm$core$Maybe$Just(row.a6.kv),
+				$elm$core$Maybe$Just(row.a6.kD)) ? _Utils_Tuple2(currentUser, counter) : _Utils_Tuple2(
+				$elm$core$Maybe$Just(row.a6.kD),
 				0);
 			var user = _v1.a;
 			var count = _v1.b;
-			if ((!row.a6.jU) || (row.a6.jU === 6)) {
+			if ((!row.a6.jY) || (row.a6.jY === 6)) {
 				var next = count + 1;
 				return _Utils_Tuple3(
 					user,
@@ -22237,13 +22232,13 @@ var $author$project$ReportRow$entriesFor = F2(
 		return A2(
 			$elm$core$List$filter,
 			function (e) {
-				return predicate(e.i.a6.jU);
+				return predicate(e.i.a6.jY);
 			},
 			A3(
 				$elm$core$List$map2,
 				F2(
 					function (row, serial) {
-						return {i: row, c3: serial};
+						return {i: row, c2: serial};
 					}),
 				rows,
 				$author$project$ReportRow$computeSerials(rows)));
@@ -22252,7 +22247,7 @@ var $author$project$OpenPrsTable$hasOpenFileRows = function (rows) {
 	return A2(
 		$elm$core$List$any,
 		function (r) {
-			return r.a6.jU === 7;
+			return r.a6.jY === 7;
 		},
 		rows);
 };
@@ -22307,33 +22302,31 @@ var $author$project$OpenPrsTable$view = F2(
 								$elm$html$Html$Attributes$id('open-prs')
 							]),
 						_List_Nil),
-						A2(
-						$elm$html$Html$map,
+						A4(
+						$author$project$Table$view,
 						$elm$core$Basics$identity,
-						A3(
-							$author$project$Table$view,
-							$author$project$OpenPrsTable$config(
-								$author$project$OpenPrsTable$hasOpenFileRows(rows)),
-							state,
-							entries))
+						$author$project$OpenPrsTable$config(
+							$author$project$OpenPrsTable$hasOpenFileRows(rows)),
+						state,
+						entries)
 					]));
 		}
 	});
 var $author$project$ReportTable$config = F2(
 	function (includeFileStatus, includeWeightedLoc) {
 		return {
-			fx: $author$project$ReportRow$columns(
-				{g9: includeFileStatus, ha: includeWeightedLoc}),
-			gH: $elm$core$Maybe$Nothing,
-			g6: 'report-table',
-			jT: $author$project$ReportRow$rowClass
+			fz: $author$project$ReportRow$columns(
+				{ha: includeFileStatus, hb: includeWeightedLoc}),
+			gI: $elm$core$Maybe$Nothing,
+			g7: 'report-table',
+			jX: $author$project$ReportRow$rowClass
 		};
 	});
 var $author$project$ReportTable$hasFileRows = function (rows) {
 	return A2(
 		$elm$core$List$any,
 		function (r) {
-			return r.a6.jU === 1;
+			return r.a6.jY === 1;
 		},
 		rows);
 };
@@ -22345,9 +22338,9 @@ var $author$project$ReportTable$hasWeightedLocRows = function (rows) {
 				A2(
 					$elm$core$Maybe$andThen,
 					function ($) {
-						return $.js;
+						return $.jv;
 					},
-					r.kA),
+					r.kJ),
 				$elm$core$Maybe$Nothing);
 		},
 		rows);
@@ -22426,17 +22419,15 @@ var $author$project$ReportTable$view = F4(
 							$elm$html$Html$Attributes$id('report-table')
 						]),
 					_List_Nil),
-					A2(
-					$elm$html$Html$map,
+					A4(
+					$author$project$Table$view,
 					$elm$core$Basics$identity,
-					A3(
-						$author$project$Table$view,
-						A2(
-							$author$project$ReportTable$config,
-							$author$project$ReportTable$hasFileRows(rows),
-							includeWeightedLoc),
-						state,
-						entries)),
+					A2(
+						$author$project$ReportTable$config,
+						$author$project$ReportTable$hasFileRows(rows),
+						includeWeightedLoc),
+					state,
+					entries),
 					$author$project$Legend$view(legendColumns),
 					includeWeightedLoc ? $author$project$Notices$paragraphs(weightedLocNotices) : $elm$html$Html$text('')
 				]));
@@ -22509,17 +22500,17 @@ var $author$project$WeightedBreakdownTable$breakdownOf = function (row) {
 	return A2(
 		$elm$core$Maybe$andThen,
 		function ($) {
-			return $.fi;
+			return $.fk;
 		},
-		row.kA);
+		row.kJ);
 };
 var $author$project$WeightedBreakdownTable$rowsForState = F2(
 	function (state, rows) {
 		return A2(
 			$elm$core$List$filter,
 			function (r) {
-				return (!r.a6.jU) && (_Utils_eq(
-					r.a6.jw,
+				return (!r.a6.jY) && (_Utils_eq(
+					r.a6.jz,
 					$elm$core$Maybe$Just(state)) && (!_Utils_eq(
 					$author$project$WeightedBreakdownTable$breakdownOf(r),
 					$elm$core$Maybe$Nothing)));
@@ -22639,26 +22630,26 @@ var $author$project$WeightedBreakdownTable$PanelMsg = function (a) {
 };
 var $author$project$Score$applyShapeComplexity = F2(
 	function (w, g) {
-		var plainMult = A2($elm$core$Basics$min, w.fE, w.fC);
-		var nestedMult = A2($elm$core$Basics$min, w.fD, w.fC);
-		var branchMult = A2($elm$core$Basics$min, w.fB, w.fC);
+		var plainMult = A2($elm$core$Basics$min, w.fG, w.fE);
+		var nestedMult = A2($elm$core$Basics$min, w.fF, w.fE);
+		var branchMult = A2($elm$core$Basics$min, w.fD, w.fE);
 		var combine = F3(
 			function (plain, branch, nested) {
 				return ((plain * plainMult) + (branch * branchMult)) + (nested * nestedMult);
 			});
 		return {
-			fL: A3(combine, g.fU, g.fH, g.fN),
-			fM: A3(combine, g.fV, g.fI, g.fO),
-			fZ: A3(combine, g.fW, g.fJ, g.fP),
-			f_: A3(combine, g.fX, g.fK, g.fQ),
-			gr: A3(combine, g.gA, g.gn, g.gt),
+			fN: A3(combine, g.fW, g.fJ, g.fP),
+			fO: A3(combine, g.fX, g.fK, g.fQ),
+			f$: A3(combine, g.fY, g.fL, g.fR),
+			f0: A3(combine, g.fZ, g.fM, g.fS),
 			gs: A3(combine, g.gB, g.go, g.gu),
-			gF: A3(combine, g.gC, g.gp, g.gv),
+			gt: A3(combine, g.gC, g.gp, g.gv),
 			gG: A3(combine, g.gD, g.gq, g.gw),
-			gO: A3(combine, g.gX, g.gK, g.gQ),
+			gH: A3(combine, g.gE, g.gr, g.gx),
 			gP: A3(combine, g.gY, g.gL, g.gR),
-			g0: A3(combine, g.gZ, g.gM, g.gS),
+			gQ: A3(combine, g.gZ, g.gM, g.gS),
 			g1: A3(combine, g.g_, g.gN, g.gT),
+			g2: A3(combine, g.g$, g.gO, g.gU),
 			hr: A3(combine, g.hA, g.hn, g.ht),
 			hs: A3(combine, g.hB, g.ho, g.hu),
 			hF: A3(combine, g.hC, g.hp, g.hv),
@@ -22683,28 +22674,28 @@ var $author$project$Score$applyShapeComplexity = F2(
 	});
 var $author$project$Score$breakdownPoints = F2(
 	function (b, grid) {
-		var testPoints = (((((((grid.gG * b.fl) + (grid.hG * b.fn)) + (grid.ik * b.fp)) + (grid.h0 * b.fo)) + (grid.g1 * b.fm)) + (grid.iO * b.fq)) + (grid.f_ * b.ds)) + (grid.jc * b.fr);
-		var productionPoints = (((((((grid.gF * b.fl) + (grid.hF * b.fn)) + (grid.ij * b.fp)) + (grid.h$ * b.fo)) + (grid.g0 * b.fm)) + (grid.iN * b.fq)) + (grid.fZ * b.ds)) + (grid.jb * b.fr);
-		var newPoints = (((grid.jb + grid.jc) + grid.iZ) + grid.i_) * b.fr;
-		var movePoints = (((grid.iN + grid.iO) + grid.iz) + grid.iA) * b.fq;
-		var mediumLowPoints = (((grid.ij + grid.ik) + grid.h5) + grid.h6) * b.fp;
-		var mediumHighPoints = (((grid.h$ + grid.h0) + grid.hN) + grid.hO) * b.fo;
-		var lowPoints = (((grid.hF + grid.hG) + grid.hr) + grid.hs) * b.fn;
-		var highPoints = (((grid.g0 + grid.g1) + grid.gO) + grid.gP) * b.fm;
-		var formattingPoints = (((grid.gF + grid.gG) + grid.gr) + grid.gs) * b.fl;
-		var docPoints = (((((((grid.gs * b.fl) + (grid.hs * b.fn)) + (grid.h6 * b.fp)) + (grid.hO * b.fo)) + (grid.gP * b.fm)) + (grid.iA * b.fq)) + (grid.fM * b.ds)) + (grid.i_ * b.fr);
-		var copyPoints = (((grid.fZ + grid.f_) + grid.fL) + grid.fM) * b.ds;
-		var commentPoints = (((((((grid.gr * b.fl) + (grid.hr * b.fn)) + (grid.h5 * b.fp)) + (grid.hN * b.fo)) + (grid.gO * b.fm)) + (grid.iz * b.fq)) + (grid.fL * b.ds)) + (grid.iZ * b.fr);
-		return {e5: ((((((formattingPoints + lowPoints) + mediumLowPoints) + mediumHighPoints) + highPoints) + movePoints) + copyPoints) + newPoints, fz: commentPoints, fY: copyPoints, f8: docPoints, gE: formattingPoints, g$: highPoints, hE: lowPoints, h_: mediumHighPoints, ii: mediumLowPoints, iM: movePoints, ja: newPoints, jD: productionPoints, j6: testPoints};
+		var testPoints = (((((((grid.gH * b.fn) + (grid.hG * b.fp)) + (grid.ik * b.fr)) + (grid.h0 * b.fq)) + (grid.g2 * b.fo)) + (grid.iO * b.fs)) + (grid.f0 * b.dr)) + (grid.jc * b.ft);
+		var productionPoints = (((((((grid.gG * b.fn) + (grid.hF * b.fp)) + (grid.ij * b.fr)) + (grid.h$ * b.fq)) + (grid.g1 * b.fo)) + (grid.iN * b.fs)) + (grid.f$ * b.dr)) + (grid.jb * b.ft);
+		var newPoints = (((grid.jb + grid.jc) + grid.iZ) + grid.i_) * b.ft;
+		var movePoints = (((grid.iN + grid.iO) + grid.iz) + grid.iA) * b.fs;
+		var mediumLowPoints = (((grid.ij + grid.ik) + grid.h5) + grid.h6) * b.fr;
+		var mediumHighPoints = (((grid.h$ + grid.h0) + grid.hN) + grid.hO) * b.fq;
+		var lowPoints = (((grid.hF + grid.hG) + grid.hr) + grid.hs) * b.fp;
+		var highPoints = (((grid.g1 + grid.g2) + grid.gP) + grid.gQ) * b.fo;
+		var formattingPoints = (((grid.gG + grid.gH) + grid.gs) + grid.gt) * b.fn;
+		var docPoints = (((((((grid.gt * b.fn) + (grid.hs * b.fp)) + (grid.h6 * b.fr)) + (grid.hO * b.fq)) + (grid.gQ * b.fo)) + (grid.iA * b.fs)) + (grid.fO * b.dr)) + (grid.i_ * b.ft);
+		var copyPoints = (((grid.f$ + grid.f0) + grid.fN) + grid.fO) * b.dr;
+		var commentPoints = (((((((grid.gs * b.fn) + (grid.hr * b.fp)) + (grid.h5 * b.fr)) + (grid.hN * b.fq)) + (grid.gP * b.fo)) + (grid.iz * b.fs)) + (grid.fN * b.dr)) + (grid.iZ * b.ft);
+		return {e7: ((((((formattingPoints + lowPoints) + mediumLowPoints) + mediumHighPoints) + highPoints) + movePoints) + copyPoints) + newPoints, fB: commentPoints, f_: copyPoints, f9: docPoints, gF: formattingPoints, g0: highPoints, hE: lowPoints, h_: mediumHighPoints, ii: mediumLowPoints, iM: movePoints, ja: newPoints, jG: productionPoints, kd: testPoints};
 	});
 var $author$project$Model$neutralContentGrid = function (b) {
-	return {fR: b.fR, fS: b.fS, fT: b.fT, gx: b.gx, gy: b.gy, gz: b.gz, gU: b.gU, gV: b.gV, gW: b.gW, hx: b.hx, hy: b.hy, hz: b.hz, hT: b.hT, hU: b.hU, hV: b.hV, ib: b.ib, ic: b.ic, id: b.id, iF: b.iF, iG: b.iG, iH: b.iH, i3: b.i3, i4: b.i4, i5: b.i5};
+	return {fT: b.fT, fU: b.fU, fV: b.fV, gy: b.gy, gz: b.gz, gA: b.gA, gV: b.gV, gW: b.gW, gX: b.gX, hx: b.hx, hy: b.hy, hz: b.hz, hT: b.hT, hU: b.hU, hV: b.hV, ib: b.ib, ic: b.ic, id: b.id, iF: b.iF, iG: b.iG, iH: b.iH, i3: b.i3, i4: b.i4, i5: b.i5};
 };
 var $author$project$Model$rawScoringGrid = function (b) {
-	return {fL: b.fL, fM: b.fM, fZ: b.fZ, f_: b.f_, gr: b.gr, gs: b.gs, gF: b.gF, gG: b.gG, gO: b.gO, gP: b.gP, g0: b.g0, g1: b.g1, hr: b.hr, hs: b.hs, hF: b.hF, hG: b.hG, hN: b.hN, hO: b.hO, h$: b.h$, h0: b.h0, h5: b.h5, h6: b.h6, ij: b.ij, ik: b.ik, iz: b.iz, iA: b.iA, iN: b.iN, iO: b.iO, iZ: b.iZ, i_: b.i_, jb: b.jb, jc: b.jc};
+	return {fN: b.fN, fO: b.fO, f$: b.f$, f0: b.f0, gs: b.gs, gt: b.gt, gG: b.gG, gH: b.gH, gP: b.gP, gQ: b.gQ, g1: b.g1, g2: b.g2, hr: b.hr, hs: b.hs, hF: b.hF, hG: b.hG, hN: b.hN, hO: b.hO, h$: b.h$, h0: b.h0, h5: b.h5, h6: b.h6, ij: b.ij, ik: b.ik, iz: b.iz, iA: b.iA, iN: b.iN, iO: b.iO, iZ: b.iZ, i_: b.i_, jb: b.jb, jc: b.jc};
 };
 var $author$project$Model$rawScoringGridByShape = function (b) {
-	return {fH: b.fH, fI: b.fI, fJ: b.fJ, fK: b.fK, fN: b.fN, fO: b.fO, fP: b.fP, fQ: b.fQ, fU: b.fU, fV: b.fV, fW: b.fW, fX: b.fX, gn: b.gn, go: b.go, gp: b.gp, gq: b.gq, gt: b.gt, gu: b.gu, gv: b.gv, gw: b.gw, gA: b.gA, gB: b.gB, gC: b.gC, gD: b.gD, gK: b.gK, gL: b.gL, gM: b.gM, gN: b.gN, gQ: b.gQ, gR: b.gR, gS: b.gS, gT: b.gT, gX: b.gX, gY: b.gY, gZ: b.gZ, g_: b.g_, hn: b.hn, ho: b.ho, hp: b.hp, hq: b.hq, ht: b.ht, hu: b.hu, hv: b.hv, hw: b.hw, hA: b.hA, hB: b.hB, hC: b.hC, hD: b.hD, hJ: b.hJ, hK: b.hK, hL: b.hL, hM: b.hM, hP: b.hP, hQ: b.hQ, hR: b.hR, hS: b.hS, hW: b.hW, hX: b.hX, hY: b.hY, hZ: b.hZ, h1: b.h1, h2: b.h2, h3: b.h3, h4: b.h4, h7: b.h7, h8: b.h8, h9: b.h9, ia: b.ia, ie: b.ie, $8: b.$8, ig: b.ig, ih: b.ih, iv: b.iv, iw: b.iw, ix: b.ix, iy: b.iy, iB: b.iB, iC: b.iC, iD: b.iD, iE: b.iE, iI: b.iI, iJ: b.iJ, iK: b.iK, iL: b.iL, iV: b.iV, iW: b.iW, iX: b.iX, iY: b.iY, i$: b.i$, i0: b.i0, i1: b.i1, i2: b.i2, i6: b.i6, i7: b.i7, i8: b.i8, i9: b.i9};
+	return {fJ: b.fJ, fK: b.fK, fL: b.fL, fM: b.fM, fP: b.fP, fQ: b.fQ, fR: b.fR, fS: b.fS, fW: b.fW, fX: b.fX, fY: b.fY, fZ: b.fZ, go: b.go, gp: b.gp, gq: b.gq, gr: b.gr, gu: b.gu, gv: b.gv, gw: b.gw, gx: b.gx, gB: b.gB, gC: b.gC, gD: b.gD, gE: b.gE, gL: b.gL, gM: b.gM, gN: b.gN, gO: b.gO, gR: b.gR, gS: b.gS, gT: b.gT, gU: b.gU, gY: b.gY, gZ: b.gZ, g_: b.g_, g$: b.g$, hn: b.hn, ho: b.ho, hp: b.hp, hq: b.hq, ht: b.ht, hu: b.hu, hv: b.hv, hw: b.hw, hA: b.hA, hB: b.hB, hC: b.hC, hD: b.hD, hJ: b.hJ, hK: b.hK, hL: b.hL, hM: b.hM, hP: b.hP, hQ: b.hQ, hR: b.hR, hS: b.hS, hW: b.hW, hX: b.hX, hY: b.hY, hZ: b.hZ, h1: b.h1, h2: b.h2, h3: b.h3, h4: b.h4, h7: b.h7, h8: b.h8, h9: b.h9, ia: b.ia, ie: b.ie, $8: b.$8, ig: b.ig, ih: b.ih, iv: b.iv, iw: b.iw, ix: b.ix, iy: b.iy, iB: b.iB, iC: b.iC, iD: b.iD, iE: b.iE, iI: b.iI, iJ: b.iJ, iK: b.iK, iL: b.iL, iV: b.iV, iW: b.iW, iX: b.iX, iY: b.iY, i$: b.i$, i0: b.i0, i1: b.i1, i2: b.i2, i6: b.i6, i7: b.i7, i8: b.i8, i9: b.i9};
 };
 var $author$project$Score$redistributeContentCell = F5(
 	function (liveFactorComment, liveFactorDoc, neutralComment, neutralDoc, neutralCode) {
@@ -22727,24 +22718,24 @@ var $author$project$Score$redistributeContent = F3(
 	function (factors, neutral, base) {
 		var bucket = F5(
 			function (baseProduction, baseTest, neutralComment, neutralDoc, neutralCode) {
-				var _v0 = A5($author$project$Score$redistributeContentCell, factors.gg, factors.gh, neutralComment, neutralDoc, neutralCode);
+				var _v0 = A5($author$project$Score$redistributeContentCell, factors.gh, factors.gi, neutralComment, neutralDoc, neutralCode);
 				var comment = _v0.a;
 				var doc = _v0.b;
 				var code = _v0.c;
 				var _v1 = A3($author$project$Score$splitCodeByExistingRatio, baseProduction, baseTest, code);
 				var production = _v1.a;
 				var test = _v1.b;
-				return {av: comment, aw: doc, jC: production, j5: test};
+				return {au: comment, av: doc, jF: production, kc: test};
 			});
-		var copy_ = A5(bucket, base.fZ, base.f_, neutral.fS, neutral.fT, neutral.fR);
-		var formatting_ = A5(bucket, base.gF, base.gG, neutral.gy, neutral.gz, neutral.gx);
-		var high_ = A5(bucket, base.g0, base.g1, neutral.gV, neutral.gW, neutral.gU);
+		var copy_ = A5(bucket, base.f$, base.f0, neutral.fU, neutral.fV, neutral.fT);
+		var formatting_ = A5(bucket, base.gG, base.gH, neutral.gz, neutral.gA, neutral.gy);
+		var high_ = A5(bucket, base.g1, base.g2, neutral.gW, neutral.gX, neutral.gV);
 		var low_ = A5(bucket, base.hF, base.hG, neutral.hy, neutral.hz, neutral.hx);
 		var mediumHigh_ = A5(bucket, base.h$, base.h0, neutral.hU, neutral.hV, neutral.hT);
 		var mediumLow_ = A5(bucket, base.ij, base.ik, neutral.ic, neutral.id, neutral.ib);
 		var move_ = A5(bucket, base.iN, base.iO, neutral.iG, neutral.iH, neutral.iF);
 		var new_ = A5(bucket, base.jb, base.jc, neutral.i4, neutral.i5, neutral.i3);
-		return {fL: copy_.av, fM: copy_.aw, fZ: copy_.jC, f_: copy_.j5, gr: formatting_.av, gs: formatting_.aw, gF: formatting_.jC, gG: formatting_.j5, gO: high_.av, gP: high_.aw, g0: high_.jC, g1: high_.j5, hr: low_.av, hs: low_.aw, hF: low_.jC, hG: low_.j5, hN: mediumHigh_.av, hO: mediumHigh_.aw, h$: mediumHigh_.jC, h0: mediumHigh_.j5, h5: mediumLow_.av, h6: mediumLow_.aw, ij: mediumLow_.jC, ik: mediumLow_.j5, iz: move_.av, iA: move_.aw, iN: move_.jC, iO: move_.j5, iZ: new_.av, i_: new_.aw, jb: new_.jC, jc: new_.j5};
+		return {fN: copy_.au, fO: copy_.av, f$: copy_.jF, f0: copy_.kc, gs: formatting_.au, gt: formatting_.av, gG: formatting_.jF, gH: formatting_.kc, gP: high_.au, gQ: high_.av, g1: high_.jF, g2: high_.kc, hr: low_.au, hs: low_.av, hF: low_.jF, hG: low_.kc, hN: mediumHigh_.au, hO: mediumHigh_.av, h$: mediumHigh_.jF, h0: mediumHigh_.kc, h5: mediumLow_.au, h6: mediumLow_.av, ij: mediumLow_.jF, ik: mediumLow_.kc, iz: move_.au, iA: move_.av, iN: move_.jF, iO: move_.kc, iZ: new_.au, i_: new_.av, jb: new_.jF, jc: new_.kc};
 	});
 var $author$project$Score$traceabilityPoints = F4(
 	function (addedRemovedCount, relocatedCount, liveTraceabilityWeight, liveBucketMove) {
@@ -22779,20 +22770,20 @@ var $author$project$Score$applyLiveWeights = F5(
 		return _Utils_update(
 			breakdown,
 			{
-				e5: p.e5,
-				fz: p.fz,
-				fY: p.fY,
-				f8: p.f8,
-				gE: p.gE,
-				g$: p.g$,
+				e7: p.e7,
+				fB: p.fB,
+				f_: p.f_,
+				f9: p.f9,
+				gF: p.gF,
+				g0: p.g0,
 				hE: p.hE,
 				h_: p.h_,
 				ii: p.ii,
 				iM: p.iM,
 				ja: p.ja,
-				jD: p.jD,
-				j6: p.j6,
-				kp: A4($author$project$Score$traceabilityPoints, breakdown.ko, breakdown.kq, liveTraceabilityWeight, liveBuckets.fq)
+				jG: p.jG,
+				kd: p.kd,
+				kw: A4($author$project$Score$traceabilityPoints, breakdown.kv, breakdown.kx, liveTraceabilityWeight, liveBuckets.fs)
 			});
 	});
 var $author$project$WeightedBreakdownTable$applyLiveWeightsToRows = F5(
@@ -22800,12 +22791,12 @@ var $author$project$WeightedBreakdownTable$applyLiveWeightsToRows = F5(
 		return A2(
 			$elm$core$List$map,
 			function (row) {
-				var _v0 = row.kA;
+				var _v0 = row.kJ;
 				if (_v0.$ === 1) {
 					return row;
 				} else {
 					var info = _v0.a;
-					var _v1 = info.fi;
+					var _v1 = info.fk;
 					if (_v1.$ === 1) {
 						return row;
 					} else {
@@ -22813,11 +22804,11 @@ var $author$project$WeightedBreakdownTable$applyLiveWeightsToRows = F5(
 						return _Utils_update(
 							row,
 							{
-								kA: $elm$core$Maybe$Just(
+								kJ: $elm$core$Maybe$Just(
 									_Utils_update(
 										info,
 										{
-											fi: $elm$core$Maybe$Just(
+											fk: $elm$core$Maybe$Just(
 												A5($author$project$Score$applyLiveWeights, liveBuckets, liveComplexity, liveContentFactors, liveTraceabilityWeight, b))
 										}))
 							});
@@ -22884,17 +22875,17 @@ var $author$project$WeightedBreakdown$breakdowns = function (rows) {
 		A2(
 			$elm$core$Basics$composeR,
 			function ($) {
-				return $.kA;
+				return $.kJ;
 			},
 			$elm$core$Maybe$andThen(
 				function ($) {
-					return $.fi;
+					return $.fk;
 				})),
 		A2(
 			$elm$core$List$filter,
 			function (r) {
-				return (!r.a6.jU) && _Utils_eq(
-					r.a6.jw,
+				return (!r.a6.jY) && _Utils_eq(
+					r.a6.jz,
 					$elm$core$Maybe$Just('merged'));
 			},
 			rows));
@@ -22924,15 +22915,15 @@ var $author$project$WeightedBreakdown$segment = F3(
 	});
 var $author$project$WeightedBreakdown$segmentsFor = function (t) {
 	return {
-		aJ: _List_fromArray(
+		aI: _List_fromArray(
 			[
-				A3($author$project$WeightedBreakdown$segment, 0, 'Production', t.jD),
-				A3($author$project$WeightedBreakdown$segment, 1, 'Test', t.j6),
-				A3($author$project$WeightedBreakdown$segment, 2, 'Comment', t.fz),
-				A3($author$project$WeightedBreakdown$segment, 3, 'Doc', t.f8),
-				A3($author$project$WeightedBreakdown$segment, 4, 'Traceability', t.kp)
+				A3($author$project$WeightedBreakdown$segment, 0, 'Production', t.jG),
+				A3($author$project$WeightedBreakdown$segment, 1, 'Test', t.kd),
+				A3($author$project$WeightedBreakdown$segment, 2, 'Comment', t.fB),
+				A3($author$project$WeightedBreakdown$segment, 3, 'Doc', t.f9),
+				A3($author$project$WeightedBreakdown$segment, 4, 'Traceability', t.kw)
 			]),
-		aR: _List_fromArray(
+		aQ: _List_fromArray(
 			[
 				A3($author$project$WeightedBreakdown$segment, 0, 'Cross-PR Moved Lines', t.iQ),
 				A3(
@@ -22941,39 +22932,39 @@ var $author$project$WeightedBreakdown$segmentsFor = function (t) {
 				'In-PR-only Moved Lines',
 				A2($elm$core$Basics$max, 0, t.iP - t.iQ))
 			]),
+		aR: _List_fromArray(
+			[
+				A3($author$project$WeightedBreakdown$segment, 0, 'Added Points', t.e7),
+				A3($author$project$WeightedBreakdown$segment, 1, 'Removed Points', t.jO)
+			]),
 		aS: _List_fromArray(
 			[
-				A3($author$project$WeightedBreakdown$segment, 0, 'Added Points', t.e5),
-				A3($author$project$WeightedBreakdown$segment, 1, 'Removed Points', t.jK)
-			]),
-		aT: _List_fromArray(
-			[
-				A3($author$project$WeightedBreakdown$segment, 0, 'Formatting', t.gE),
+				A3($author$project$WeightedBreakdown$segment, 0, 'Formatting', t.gF),
 				A3($author$project$WeightedBreakdown$segment, 1, 'Low', t.hE),
 				A3($author$project$WeightedBreakdown$segment, 2, 'Medium-Low', t.ii),
 				A3($author$project$WeightedBreakdown$segment, 3, 'Medium-High', t.h_),
-				A3($author$project$WeightedBreakdown$segment, 4, 'High', t.g$),
+				A3($author$project$WeightedBreakdown$segment, 4, 'High', t.g0),
 				A3($author$project$WeightedBreakdown$segment, 5, 'Move', t.iM),
-				A3($author$project$WeightedBreakdown$segment, 6, 'Copy', t.fY),
+				A3($author$project$WeightedBreakdown$segment, 6, 'Copy', t.f_),
 				A3($author$project$WeightedBreakdown$segment, 7, 'New', t.ja)
 			]),
-		aV: _List_fromArray(
+		aU: _List_fromArray(
 			[
-				A3($author$project$WeightedBreakdown$segment, 0, 'Production Points', t.jD),
-				A3($author$project$WeightedBreakdown$segment, 1, 'Test Points', t.j6)
+				A3($author$project$WeightedBreakdown$segment, 0, 'Production Points', t.jG),
+				A3($author$project$WeightedBreakdown$segment, 1, 'Test Points', t.kd)
 			]),
 		aX: _List_fromArray(
 			[
 				A3($author$project$WeightedBreakdown$segment, 0, 'Moved Lines', t.iP),
-				A3($author$project$WeightedBreakdown$segment, 1, 'Copied Lines', t.fG)
+				A3($author$project$WeightedBreakdown$segment, 1, 'Copied Lines', t.fI)
 			])
 	};
 };
 var $author$project$WeightedBreakdown$addBreakdown = F2(
 	function (b, t) {
-		return {e5: t.e5 + b.e5, fz: t.fz + b.fz, fG: t.fG + b.fG, fY: t.fY + b.fY, f8: t.f8 + b.f8, gE: t.gE + b.gE, g$: t.g$ + b.g$, hE: t.hE + b.hE, h_: t.h_ + b.h_, ii: t.ii + b.ii, iM: t.iM + b.iM, iP: t.iP + b.iP, iQ: t.iQ + b.iQ, ja: t.ja + b.ja, jD: t.jD + b.jD, jK: t.jK + b.jK, j6: t.j6 + b.j6, kp: t.kp + b.kp};
+		return {e7: t.e7 + b.e7, fB: t.fB + b.fB, fI: t.fI + b.fI, f_: t.f_ + b.f_, f9: t.f9 + b.f9, gF: t.gF + b.gF, g0: t.g0 + b.g0, hE: t.hE + b.hE, h_: t.h_ + b.h_, ii: t.ii + b.ii, iM: t.iM + b.iM, iP: t.iP + b.iP, iQ: t.iQ + b.iQ, ja: t.ja + b.ja, jG: t.jG + b.jG, jO: t.jO + b.jO, kd: t.kd + b.kd, kw: t.kw + b.kw};
 	});
-var $author$project$WeightedBreakdown$zero = {e5: 0, fz: 0, fG: 0, fY: 0, f8: 0, gE: 0, g$: 0, hE: 0, h_: 0, ii: 0, iM: 0, iP: 0, iQ: 0, ja: 0, jD: 0, jK: 0, j6: 0, kp: 0};
+var $author$project$WeightedBreakdown$zero = {e7: 0, fB: 0, fI: 0, f_: 0, f9: 0, gF: 0, g0: 0, hE: 0, h_: 0, ii: 0, iM: 0, iP: 0, iQ: 0, ja: 0, jG: 0, jO: 0, kd: 0, kw: 0};
 var $author$project$WeightedBreakdown$totals = A2($elm$core$List$foldl, $author$project$WeightedBreakdown$addBreakdown, $author$project$WeightedBreakdown$zero);
 var $terezka$elm_charts$Chart$eachBar = function (func) {
 	return $terezka$elm_charts$Chart$SubElements(
@@ -23034,6 +23025,9 @@ var $terezka$elm_charts$Chart$barLabels = function (edits) {
 var $author$project$WeightedBreakdown$slotAccessors = _List_fromArray(
 	[
 		function ($) {
+		return $.cV;
+	},
+		function ($) {
 		return $.cW;
 	},
 		function ($) {
@@ -23053,9 +23047,6 @@ var $author$project$WeightedBreakdown$slotAccessors = _List_fromArray(
 	},
 		function ($) {
 		return $.c0;
-	},
-		function ($) {
-		return $.c1;
 	}
 	]);
 var $author$project$WeightedBreakdown$barProperties = function (segments_) {
@@ -23188,14 +23179,14 @@ var $author$project$WeightedBreakdown$toSlots = function (segments_) {
 			$author$project$WeightedBreakdown$plottedValue),
 		segments_);
 	return {
-		cW: A2($author$project$WeightedBreakdown$nthOr0, 0, vals),
-		cX: A2($author$project$WeightedBreakdown$nthOr0, 1, vals),
-		cY: A2($author$project$WeightedBreakdown$nthOr0, 2, vals),
-		cZ: A2($author$project$WeightedBreakdown$nthOr0, 3, vals),
-		c_: A2($author$project$WeightedBreakdown$nthOr0, 4, vals),
-		c$: A2($author$project$WeightedBreakdown$nthOr0, 5, vals),
-		c0: A2($author$project$WeightedBreakdown$nthOr0, 6, vals),
-		c1: A2($author$project$WeightedBreakdown$nthOr0, 7, vals)
+		cV: A2($author$project$WeightedBreakdown$nthOr0, 0, vals),
+		cW: A2($author$project$WeightedBreakdown$nthOr0, 1, vals),
+		cX: A2($author$project$WeightedBreakdown$nthOr0, 2, vals),
+		cY: A2($author$project$WeightedBreakdown$nthOr0, 3, vals),
+		cZ: A2($author$project$WeightedBreakdown$nthOr0, 4, vals),
+		c_: A2($author$project$WeightedBreakdown$nthOr0, 5, vals),
+		c$: A2($author$project$WeightedBreakdown$nthOr0, 6, vals),
+		c0: A2($author$project$WeightedBreakdown$nthOr0, 7, vals)
 	};
 };
 var $author$project$WeightedBreakdown$tooltipText = F3(
@@ -23257,7 +23248,7 @@ var $author$project$WeightedBreakdown$viewChart = function (cfg) {
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text(cfg.az)
+						$elm$html$Html$text(cfg.ay)
 					])),
 				A2(
 				$elm$html$Html$div,
@@ -23289,10 +23280,10 @@ var $author$project$WeightedBreakdown$viewChart = function (cfg) {
 							])),
 						$terezka$elm_charts$Chart$Attributes$margin(
 						{
-							dr: 0,
+							dq: 0,
 							ea: 70,
-							eA: 0,
-							eT: cfg.aD ? 70 : 20
+							eC: 0,
+							eV: cfg.aC ? 70 : 20
 						})
 					]),
 				_Utils_ap(
@@ -23322,7 +23313,7 @@ var $author$project$WeightedBreakdown$viewChart = function (cfg) {
 									$terezka$elm_charts$Chart$Attributes$withGrid,
 									$terezka$elm_charts$Chart$Attributes$format(
 									function (v) {
-										return (cfg.aD && _Utils_eq(v, tickCount)) ? '' : A2(
+										return (cfg.aC && _Utils_eq(v, tickCount)) ? '' : A2(
 											$author$project$WeightedBreakdown$formatValue,
 											cfg._,
 											A2($elm$core$Basics$pow, 10, v));
@@ -23377,7 +23368,7 @@ var $author$project$WeightedBreakdown$viewChart = function (cfg) {
 										A3($author$project$WeightedBreakdown$tooltipText, cfg.Z, cfg._, item))
 									]));
 						},
-						cfg.ax))),
+						cfg.aw))),
 				$author$project$WeightedBreakdown$viewLegend(cfg.Z)
 			]));
 };
@@ -23398,17 +23389,17 @@ var $author$project$WeightedBreakdown$view = F2(
 				_List_fromArray(
 					[
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 2, aD: true, ax: state.aT, Z: s.aT, az: 'Effort by Novelty (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverNovelty, af: 'Points'}),
+						{_: 2, aC: true, aw: state.aS, Z: s.aS, ay: 'Effort by Novelty (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverNovelty, af: 'Points'}),
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 2, aD: true, ax: state.aS, Z: s.aS, az: 'Net Effort Direction (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverNetDirection, af: 'Points'}),
+						{_: 2, aC: true, aw: state.aR, Z: s.aR, ay: 'Net Effort Direction (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverNetDirection, af: 'Points'}),
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 0, aD: false, ax: state.aX, Z: s.aX, az: 'Reuse Volume: Moved vs Copied Lines (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverReuseVolume, af: 'Lines'}),
+						{_: 0, aC: false, aw: state.aX, Z: s.aX, ay: 'Reuse Volume: Moved vs Copied Lines (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverReuseVolume, af: 'Lines'}),
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 0, aD: false, ax: state.aR, Z: s.aR, az: 'Move Locality (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverMoveLocality, af: 'Lines'}),
+						{_: 0, aC: false, aw: state.aQ, Z: s.aQ, ay: 'Move Locality (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverMoveLocality, af: 'Lines'}),
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 2, aD: false, ax: state.aJ, Z: s.aJ, az: 'Effort by Artifact Category (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverArtifact, af: 'Points'}),
+						{_: 2, aC: false, aw: state.aI, Z: s.aI, ay: 'Effort by Artifact Category (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverArtifact, af: 'Points'}),
 						$author$project$WeightedBreakdown$viewChart(
-						{_: 2, aD: false, ax: state.aV, Z: s.aV, az: 'Reconciliation: Production vs Test Effort (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverProductionVsTest, af: 'Points'})
+						{_: 2, aC: false, aw: state.aU, Z: s.aU, ay: 'Reconciliation: Production vs Test Effort (Merged PRs)', ae: $author$project$WeightedBreakdown$OnHoverProductionVsTest, af: 'Points'})
 					]));
 		}
 	});
@@ -23437,7 +23428,7 @@ var $author$project$WeightedBreakdownTable$chartsMount = F3(
 							A2(
 							$elm$html$Html$map,
 							$author$project$WeightedBreakdownTable$ChartMsg,
-							A2($author$project$WeightedBreakdown$view, state.bn, merged))
+							A2($author$project$WeightedBreakdown$view, state.bo, merged))
 						]))
 				]));
 	});
@@ -23470,7 +23461,7 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 		});
 	var touchedSum = sumI(
 		function ($) {
-			return $.jx;
+			return $.jA;
 		});
 	var pct = (!touchedSum) ? 0 : ((movedSum / touchedSum) * 100);
 	return _List_fromArray(
@@ -23482,21 +23473,21 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 			2,
 			sumF(
 				function ($) {
-					return $.jD;
+					return $.jG;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.j6;
+					return $.kd;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.gE;
+					return $.gF;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
@@ -23524,7 +23515,7 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 			2,
 			sumF(
 				function ($) {
-					return $.g$;
+					return $.g0;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
@@ -23538,7 +23529,7 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 			2,
 			sumF(
 				function ($) {
-					return $.fY;
+					return $.f_;
 				})),
 			$elm$core$String$fromInt(movedSum),
 			A2($author$project$WeightedBreakdownTable$formatFixed, 2, pct) + '%',
@@ -23550,7 +23541,7 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 			$elm$core$String$fromInt(
 			sumI(
 				function ($) {
-					return $.fG;
+					return $.fI;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
@@ -23564,35 +23555,35 @@ var $author$project$WeightedBreakdownTable$grandTotalCells = function (visibleRo
 			2,
 			sumF(
 				function ($) {
-					return $.fz;
+					return $.fB;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.f8;
+					return $.f9;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.kp;
+					return $.kw;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.e5;
+					return $.e7;
 				})),
 			A2(
 			$author$project$WeightedBreakdownTable$formatFixed,
 			2,
 			sumF(
 				function ($) {
-					return $.jK;
+					return $.jO;
 				})),
 			''
 		]);
@@ -23609,7 +23600,7 @@ var $author$project$WeightedBreakdownTable$intText = F2(
 		}
 	});
 var $author$project$WeightedBreakdownTable$movePct = function (b) {
-	return (!b.jx) ? 0 : ((b.iP / b.jx) * 100);
+	return (!b.jA) ? 0 : ((b.iP / b.jA) * 100);
 };
 var $author$project$WeightedBreakdownTable$movePctText = function (row) {
 	var _v0 = $author$project$WeightedBreakdownTable$breakdownOf(row);
@@ -23637,61 +23628,61 @@ var $author$project$WeightedBreakdownTable$pointsText = F2(
 		}
 	});
 var $author$project$WeightedBreakdownTable$titleText = function (row) {
-	return A2($elm$core$Maybe$withDefault, '', row.a6.az);
+	return A2($elm$core$Maybe$withDefault, '', row.a6.ay);
 };
 var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 	return {
-		fx: _List_fromArray(
+		fz: _List_fromArray(
 			[
 				$author$project$Table$linkColumn(
 				{
-					g5: function (row) {
-						return row.a6.jy;
+					g6: function (row) {
+						return row.a6.jB;
 					},
 					al: 'Title',
-					as: true,
-					at: $author$project$WeightedBreakdownTable$titleText
+					ar: true,
+					as: $author$project$WeightedBreakdownTable$titleText
 				}),
 				$author$project$Table$textColumn(
 				{
 					al: 'User',
-					as: false,
-					at: function (r) {
-						return r.a6.kv;
+					ar: false,
+					as: function (r) {
+						return r.a6.kD;
 					}
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Production Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.jD;
+							return $.jG;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Test Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.j6;
+							return $.kd;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Formatting Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.gE;
+							return $.gF;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Low Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
 							return $.hE;
 						})
@@ -23699,8 +23690,8 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'Medium-Low Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
 							return $.ii;
 						})
@@ -23708,8 +23699,8 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'Medium-High Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
 							return $.h_;
 						})
@@ -23717,17 +23708,17 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'High Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.g$;
+							return $.g0;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Move Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
 							return $.iM;
 						})
@@ -23735,28 +23726,28 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'Copy Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.fY;
+							return $.f_;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Moved Lines',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$intText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$intText(
 						function ($) {
 							return $.iP;
 						})
 				}),
 				$author$project$Table$numericColumn(
-				{al: '% PR Moved', as: false, at: $author$project$WeightedBreakdownTable$movePctText}),
+				{al: '% PR Moved', ar: false, as: $author$project$WeightedBreakdownTable$movePctText}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Cross-PR Moved Lines',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$intText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$intText(
 						function ($) {
 							return $.iQ;
 						})
@@ -23764,17 +23755,17 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'Copied Lines',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$intText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$intText(
 						function ($) {
-							return $.fG;
+							return $.fI;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'New Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
 							return $.ja;
 						})
@@ -23782,60 +23773,60 @@ var $author$project$WeightedBreakdownTable$configFor = function (tableId) {
 				$author$project$Table$numericColumn(
 				{
 					al: 'Comment Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.fz;
+							return $.fB;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Doc Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.f8;
+							return $.f9;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Traceability Pts',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.kp;
+							return $.kw;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Added Points',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.e5;
+							return $.e7;
 						})
 				}),
 				$author$project$Table$numericColumn(
 				{
 					al: 'Removed Points',
-					as: false,
-					at: $author$project$WeightedBreakdownTable$pointsText(
+					ar: false,
+					as: $author$project$WeightedBreakdownTable$pointsText(
 						function ($) {
-							return $.jK;
+							return $.jO;
 						})
 				}),
 				$author$project$Table$textColumn(
 				{
 					al: 'Repo',
-					as: false,
-					at: function (r) {
-						return r.a6.jM;
+					ar: false,
+					as: function (r) {
+						return r.a6.jQ;
 					}
 				})
 			]),
-		gH: $elm$core$Maybe$Just($author$project$WeightedBreakdownTable$grandTotalCells),
-		g6: tableId,
-		jT: $elm$core$Basics$always($elm$core$Maybe$Nothing)
+		gI: $elm$core$Maybe$Just($author$project$WeightedBreakdownTable$grandTotalCells),
+		g7: tableId,
+		jX: $elm$core$Basics$always($elm$core$Maybe$Nothing)
 	};
 };
 var $author$project$WeightsPanel$effectiveBuckets = F2(
@@ -23844,21 +23835,21 @@ var $author$project$WeightsPanel$effectiveBuckets = F2(
 	});
 var $author$project$WeightsPanel$effectiveComplexity = F2(
 	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.aP);
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.aO);
 	});
 var $author$project$WeightsPanel$effectiveContentFactors = F2(
 	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.aQ);
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.aP);
 	});
 var $author$project$WeightsPanel$effectiveTraceabilityWeight = F2(
 	function (reportDefault, state) {
 		return A2($elm$core$Maybe$withDefault, reportDefault, state.a9);
 	});
 var $author$project$WeightsPanel$liveComplexity = function (state) {
-	return state.aP;
+	return state.aO;
 };
 var $author$project$WeightsPanel$liveContentFactors = function (state) {
-	return state.aQ;
+	return state.aP;
 };
 var $elm$html$Html$code = _VirtualDom_node('code');
 var $author$project$Coefficients$f2 = $myrho$elm_round$Round$round(2);
@@ -23951,7 +23942,7 @@ var $author$project$Coefficients$complexityMultiplierTable = F2(
 			$author$project$Coefficients$subTable,
 			'Complexity Multiplier',
 			$elm$core$Maybe$Just(
-				'Stacks on the bucket weight above; result capped at ' + ($author$project$Coefficients$f2(c.fC) + ('.' + (adjusted ? ' Adjusted from the report\'s own defaults via the panel above.' : '')))),
+				'Stacks on the bucket weight above; result capped at ' + ($author$project$Coefficients$f2(c.fE) + ('.' + (adjusted ? ' Adjusted from the report\'s own defaults via the panel above.' : '')))),
 			_List_fromArray(
 				['Complexity', 'Multiplier']),
 			_List_fromArray(
@@ -23959,17 +23950,17 @@ var $author$project$Coefficients$complexityMultiplierTable = F2(
 					_List_fromArray(
 					[
 						'Plain',
-						$author$project$Coefficients$f2(c.fE)
+						$author$project$Coefficients$f2(c.fG)
 					]),
 					_List_fromArray(
 					[
 						'Branching',
-						$author$project$Coefficients$f2(c.fB)
+						$author$project$Coefficients$f2(c.fD)
 					]),
 					_List_fromArray(
 					[
 						'Nested',
-						$author$project$Coefficients$f2(c.fD)
+						$author$project$Coefficients$f2(c.fF)
 					])
 				]));
 	});
@@ -23987,27 +23978,27 @@ var $author$project$Coefficients$contentTypeFactorsTable = F3(
 					_List_fromArray(
 					[
 						'Production',
-						$author$project$Coefficients$f2(w.bo.gi)
+						$author$project$Coefficients$f2(w.bp.gj)
 					]),
 					_List_fromArray(
 					[
 						'Test',
-						$author$project$Coefficients$f2(w.bo.gj)
+						$author$project$Coefficients$f2(w.bp.gk)
 					]),
 					_List_fromArray(
 					[
 						'Comment',
-						$author$project$Coefficients$f2(f.gg)
-					]),
-					_List_fromArray(
-					[
-						'Doc',
 						$author$project$Coefficients$f2(f.gh)
 					]),
 					_List_fromArray(
 					[
+						'Doc',
+						$author$project$Coefficients$f2(f.gi)
+					]),
+					_List_fromArray(
+					[
 						'Blank',
-						$author$project$Coefficients$f2(w.bo.gf)
+						$author$project$Coefficients$f2(w.bp.gg)
 					])
 				]));
 	});
@@ -24028,43 +24019,43 @@ var $author$project$Coefficients$noveltyBucketWeightsTable = F2(
 					_List_fromArray(
 					[
 						'Formatting',
-						$author$project$Coefficients$f2(b.fl),
+						$author$project$Coefficients$f2(b.fn),
 						'Whitespace/reflow only'
 					]),
 					_List_fromArray(
 					[
 						'Low',
-						$author$project$Coefficients$f2(b.fn),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.j7)
+						$author$project$Coefficients$f2(b.fp),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.ke)
 					]),
 					_List_fromArray(
 					[
 						'Medium-Low',
-						$author$project$Coefficients$f2(b.fp),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.j8)
+						$author$project$Coefficients$f2(b.fr),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.kf)
 					]),
 					_List_fromArray(
 					[
 						'Medium-High',
-						$author$project$Coefficients$f2(b.fo),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.eQ)
+						$author$project$Coefficients$f2(b.fq),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.eS)
 					]),
 					_List_fromArray(
 					[
 						'High',
-						$author$project$Coefficients$f2(b.fm),
-						'edit_fraction >= ' + $author$project$Coefficients$percent(b.eQ)
+						$author$project$Coefficients$f2(b.fo),
+						'edit_fraction >= ' + $author$project$Coefficients$percent(b.eS)
 					]),
 					_List_fromArray(
 					[
 						'Move',
-						$author$project$Coefficients$f2(b.fq),
+						$author$project$Coefficients$f2(b.fs),
 						'Whole-file move/rename, reused content'
 					]),
 					_List_fromArray(
 					[
 						'New',
-						$author$project$Coefficients$f2(b.fr),
+						$author$project$Coefficients$f2(b.ft),
 						'No match anywhere'
 					])
 				]));
@@ -24081,7 +24072,7 @@ var $author$project$Coefficients$removedPointsTable = function (w) {
 				_List_fromArray(
 				[
 					'removed_content_weight (flat)',
-					$author$project$Coefficients$f2(w.bo.jJ),
+					$author$project$Coefficients$f2(w.bp.jN),
 					'Content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type.'
 				])
 			]));
@@ -24098,7 +24089,7 @@ var $author$project$Coefficients$sizeUnitTable = function (w) {
 				_List_fromArray(
 				[
 					'tokens_per_unit',
-					$author$project$Coefficients$f2(w.dv.kj),
+					$author$project$Coefficients$f2(w.du.kq),
 					'Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size unit, the quantity every weight/factor above multiplies.'
 				])
 			]));
@@ -24160,21 +24151,21 @@ var $author$project$Coefficients$view = F5(
 						])),
 					A2(
 					$author$project$Coefficients$noveltyBucketWeightsTable,
-					!_Utils_eq(effectiveBuckets, w.fs),
+					!_Utils_eq(effectiveBuckets, w.fu),
 					effectiveBuckets),
 					A2(
 					$author$project$Coefficients$complexityMultiplierTable,
-					!_Utils_eq(effectiveComplexity, w.dv),
+					!_Utils_eq(effectiveComplexity, w.du),
 					effectiveComplexity),
 					A3(
 					$author$project$Coefficients$contentTypeFactorsTable,
-					!_Utils_eq(effectiveContentFactors, w.bo),
+					!_Utils_eq(effectiveContentFactors, w.bp),
 					w,
 					effectiveContentFactors),
 					$author$project$Coefficients$removedPointsTable(w),
 					A2(
 					$author$project$Coefficients$traceabilityPtsTable,
-					!_Utils_eq(effectiveTraceabilityWeight, w.kn.kr),
+					!_Utils_eq(effectiveTraceabilityWeight, w.ku.ky),
 					effectiveTraceabilityWeight),
 					$author$project$Coefficients$sizeUnitTable(w)
 				]));
@@ -24448,17 +24439,6 @@ var $author$project$WeightsPanel$view = F6(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Formatting',
-					current.fl,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fl: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Low',
 					current.fn,
 					F2(
 						function (c, v) {
@@ -24469,7 +24449,7 @@ var $author$project$WeightsPanel$view = F6(
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
-					'Medium-Low',
+					'Low',
 					current.fp,
 					F2(
 						function (c, v) {
@@ -24480,7 +24460,29 @@ var $author$project$WeightsPanel$view = F6(
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
+					'Medium-Low',
+					current.fr,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fr: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
 					'Medium-High',
+					current.fq,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fq: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'High',
 					current.fo,
 					F2(
 						function (c, v) {
@@ -24491,24 +24493,13 @@ var $author$project$WeightsPanel$view = F6(
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
-					'High',
-					current.fm,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fm: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
 					'Move',
-					current.fq,
+					current.fs,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fq: v});
+								{fs: v});
 						}))
 				]),
 			_Utils_ap(
@@ -24518,12 +24509,12 @@ var $author$project$WeightsPanel$view = F6(
 						$author$project$WeightsPanel$sliderRow,
 						current,
 						'Copy',
-						current.ds,
+						current.dr,
 						F2(
 							function (c, v) {
 								return _Utils_update(
 									c,
-									{ds: v});
+									{dr: v});
 							}))
 					]) : _List_Nil,
 				_List_fromArray(
@@ -24532,12 +24523,12 @@ var $author$project$WeightsPanel$view = F6(
 						$author$project$WeightsPanel$sliderRow,
 						current,
 						'New',
-						current.fr,
+						current.ft,
 						F2(
 							function (c, v) {
 								return _Utils_update(
 									c,
-									{fr: v});
+									{ft: v});
 							}))
 					])));
 		var contentRows = _List_fromArray(
@@ -24546,23 +24537,23 @@ var $author$project$WeightsPanel$view = F6(
 				$author$project$WeightsPanel$contentSliderRow,
 				currentContentFactors,
 				'Comment',
-				currentContentFactors.gg,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{gg: v});
-					})),
-				A4(
-				$author$project$WeightsPanel$contentSliderRow,
-				currentContentFactors,
-				'Doc',
 				currentContentFactors.gh,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
 							{gh: v});
+					})),
+				A4(
+				$author$project$WeightsPanel$contentSliderRow,
+				currentContentFactors,
+				'Doc',
+				currentContentFactors.gi,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{gi: v});
 					}))
 			]);
 		var complexityRows = _List_fromArray(
@@ -24571,28 +24562,17 @@ var $author$project$WeightsPanel$view = F6(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Plain',
-				currentComplexity.fE,
+				currentComplexity.fG,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fE: v});
+							{fG: v});
 					})),
 				A4(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Branching',
-				currentComplexity.fB,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{fB: v});
-					})),
-				A4(
-				$author$project$WeightsPanel$complexitySliderRow,
-				currentComplexity,
-				'Nested',
 				currentComplexity.fD,
 				F2(
 					function (c, v) {
@@ -24603,16 +24583,27 @@ var $author$project$WeightsPanel$view = F6(
 				A4(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
-				'Cap',
-				currentComplexity.fC,
+				'Nested',
+				currentComplexity.fF,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fC: v});
+							{fF: v});
+					})),
+				A4(
+				$author$project$WeightsPanel$complexitySliderRow,
+				currentComplexity,
+				'Cap',
+				currentComplexity.fE,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{fE: v});
 					}))
 			]);
-		var adjusted = (!_Utils_eq(state.a8, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.a9, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.aP, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.aQ, $elm$core$Maybe$Nothing))));
+		var adjusted = (!_Utils_eq(state.a8, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.a9, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.aO, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.aP, $elm$core$Maybe$Nothing))));
 		return A2(
 			$elm$html$Html$div,
 			_List_fromArray(
@@ -24681,10 +24672,7 @@ var $author$project$WeightedBreakdownTable$viewStateTable = F5(
 								label + (' (' + ($elm$core$String$fromInt(
 									$elm$core$List$length(nonEmpty)) + ')')))
 							])),
-						A2(
-						$elm$html$Html$map,
-						toMsg,
-						A3($author$project$Table$view, config, tableState, nonEmpty))
+						A4($author$project$Table$view, toMsg, config, tableState, nonEmpty)
 					]));
 		}
 	});
@@ -24695,10 +24683,10 @@ var $author$project$WeightedBreakdownTable$view = F6(
 				var w = weights.a;
 				return A5(
 					$author$project$WeightedBreakdownTable$applyLiveWeightsToRows,
-					A2($author$project$WeightsPanel$effectiveBuckets, w.fs, state.O),
+					A2($author$project$WeightsPanel$effectiveBuckets, w.fu, state.O),
 					$author$project$WeightsPanel$liveComplexity(state.O),
 					$author$project$WeightsPanel$liveContentFactors(state.O),
-					A2($author$project$WeightsPanel$effectiveTraceabilityWeight, w.kn.kr, state.O),
+					A2($author$project$WeightsPanel$effectiveTraceabilityWeight, w.ku.ky, state.O),
 					rows);
 			} else {
 				return rows;
@@ -24749,7 +24737,7 @@ var $author$project$WeightedBreakdownTable$view = F6(
 									A2(
 										$elm$core$Maybe$map,
 										function (b) {
-											return b.fG > 0;
+											return b.fI > 0;
 										},
 										$author$project$WeightedBreakdownTable$breakdownOf(r)));
 							},
@@ -24757,7 +24745,7 @@ var $author$project$WeightedBreakdownTable$view = F6(
 						return A2(
 							$elm$html$Html$map,
 							$author$project$WeightedBreakdownTable$PanelMsg,
-							A6($author$project$WeightsPanel$view, w.fs, w.dv, w.bo, w.kn.kr, showCopySlider, state.O));
+							A6($author$project$WeightsPanel$view, w.fu, w.du, w.bp, w.ku.ky, showCopySlider, state.O));
 					} else {
 						return $elm$html$Html$text('');
 					}
@@ -24768,14 +24756,14 @@ var $author$project$WeightedBreakdownTable$view = F6(
 					'Merged PRs',
 					$author$project$WeightedBreakdownTable$MergedMsg,
 					$author$project$WeightedBreakdownTable$configFor('weighted-breakdown-merged-table'),
-					state.cD,
+					state.cC,
 					merged),
 					A5(
 					$author$project$WeightedBreakdownTable$viewStateTable,
 					'Closed PRs',
 					$author$project$WeightedBreakdownTable$ClosedMsg,
 					$author$project$WeightedBreakdownTable$configFor('weighted-breakdown-closed-table'),
-					state.bY,
+					state.bX,
 					closed),
 					$author$project$Legend$view(legendColumns),
 					function () {
@@ -24783,10 +24771,10 @@ var $author$project$WeightedBreakdownTable$view = F6(
 						var w = weights.a;
 						return A5(
 							$author$project$Coefficients$view,
-							A2($author$project$WeightsPanel$effectiveBuckets, w.fs, state.O),
-							A2($author$project$WeightsPanel$effectiveComplexity, w.dv, state.O),
-							A2($author$project$WeightsPanel$effectiveContentFactors, w.bo, state.O),
-							A2($author$project$WeightsPanel$effectiveTraceabilityWeight, w.kn.kr, state.O),
+							A2($author$project$WeightsPanel$effectiveBuckets, w.fu, state.O),
+							A2($author$project$WeightsPanel$effectiveComplexity, w.du, state.O),
+							A2($author$project$WeightsPanel$effectiveContentFactors, w.bp, state.O),
+							A2($author$project$WeightsPanel$effectiveTraceabilityWeight, w.ku.ky, state.O),
 							w);
 					} else {
 						var err = weights.a;
@@ -24827,7 +24815,7 @@ var $author$project$Main$viewApp = F2(
 					A2(
 					$elm$html$Html$map,
 					$author$project$Main$ThemeToggleMsg,
-					$author$project$ThemeToggle$view(model.bJ)),
+					$author$project$ThemeToggle$view(model.bI)),
 					$author$project$KpiStrip$view(rows),
 					$author$project$Toc$view(rows),
 					A2(
@@ -24835,19 +24823,19 @@ var $author$project$Main$viewApp = F2(
 					$author$project$Main$DeliveredSummaryTableMsg,
 					A4(
 						$author$project$DeliveredSummaryTable$view,
-						model.br,
+						model.bs,
 						legendFor(
 							function ($) {
-								return $.f5;
+								return $.f6;
 							}),
-						model.aB,
+						model.aA,
 						rows)),
 					A2(
 					$elm$html$Html$map,
 					$author$project$Main$ModuleSummaryTableMsg,
 					A3(
 						$author$project$ModuleSummaryTable$view,
-						model.bw,
+						model.bx,
 						legendFor(
 							function ($) {
 								return $.is;
@@ -24858,22 +24846,22 @@ var $author$project$Main$viewApp = F2(
 					$author$project$Main$LocVelocityTableMsg,
 					A4(
 						$author$project$LocVelocityTable$view,
-						model.bv,
+						model.bw,
 						legendFor(
 							function ($) {
 								return $.hl;
 							}),
-						model.aB,
+						model.aA,
 						rows)),
 					A2(
 					$elm$html$Html$map,
 					$author$project$Main$ChurnMsg,
 					A3(
 						$author$project$Churn$view,
-						model.du,
+						model.dt,
 						legendFor(
 							function ($) {
-								return $.du;
+								return $.dt;
 							}),
 						rows)),
 					A2(
@@ -24881,31 +24869,31 @@ var $author$project$Main$viewApp = F2(
 					$author$project$Main$WeightedBreakdownTableMsg,
 					A6(
 						$author$project$WeightedBreakdownTable$view,
-						model.bR,
+						model.bQ,
 						legendFor(
 							function ($) {
-								return $.ky;
+								return $.kH;
 							}),
 						noticesFor(
 							function ($) {
-								return $.kz;
+								return $.kI;
 							}),
-						model.bi,
-						model.aB,
+						model.bj,
+						model.aA,
 						rows)),
 					A2(
 					$elm$html$Html$map,
 					$author$project$Main$ReportTableMsg,
 					A4(
 						$author$project$ReportTable$view,
-						model.bF,
+						model.bE,
 						legendFor(
 							function ($) {
-								return $.jN;
+								return $.jR;
 							}),
 						noticesFor(
 							function ($) {
-								return $.kA;
+								return $.kJ;
 							}),
 						rows)),
 					A2(
@@ -24915,22 +24903,22 @@ var $author$project$Main$viewApp = F2(
 				]));
 	});
 var $author$project$Main$view = function (model) {
-	var _v0 = model.ca;
+	var _v0 = model.b9;
 	if (!_v0.$) {
 		var rows = _v0.a;
 		return A2($author$project$Main$viewApp, model, rows);
 	} else {
-		return $author$project$Model$view(model.ca);
+		return $author$project$Model$view(model.b9);
 	}
 };
 var $author$project$Main$main = $elm$browser$Browser$element(
 	{
-		hb: $author$project$Main$init,
-		j2: function (_v0) {
+		hc: $author$project$Main$init,
+		j9: function (_v0) {
 			return $elm$core$Platform$Sub$none;
 		},
-		ku: $author$project$Main$update,
-		kw: $author$project$Main$view
+		kB: $author$project$Main$update,
+		kF: $author$project$Main$view
 	});
 _Platform_export({'Main':{'init':$author$project$Main$main(
 	A2(
@@ -24952,7 +24940,7 @@ _Platform_export({'Main':{'init':$author$project$Main$main(
 												$elm$json$Json$Decode$andThen,
 												function (charts) {
 													return $elm$json$Json$Decode$succeed(
-														{aB: charts, a7: legends, ba: notices, cV: rows, df: theme, bi: weights});
+														{aA: charts, a7: legends, ba: notices, cU: rows, de: theme, bj: weights});
 												},
 												A2($elm$json$Json$Decode$field, 'charts', $elm$json$Json$Decode$bool));
 										},

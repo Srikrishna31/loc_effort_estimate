@@ -266,35 +266,35 @@ async fn api_prs_rejects_a_mismatched_bearer_token() {
 }
 
 #[tokio::test]
-async fn dashboard_html_renders_rows_and_escapes_title() {
+async fn api_version_returns_the_crate_version() {
+    let app = seeded_app().await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/version")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["version"], env!("CARGO_PKG_VERSION"));
+}
+
+/// Phase 6 Slice 6a: `/` is now `render_dashboard_shell`'s empty
+/// `#dashboard-app-root` mount, not a server-rendered table -- the only
+/// thing this route still interpolates into HTML itself is the
+/// workspace name (`data-workspace`), so that's the one escaping case
+/// left to check here (row data's own escaping, e.g. a PR title, is
+/// `DashboardMain.elm`'s problem now, via `Html.text`, not this
+/// module's).
+#[tokio::test]
+async fn dashboard_html_renders_an_elm_shell_and_escapes_the_workspace() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
-    replace_prs(
-        &pool,
-        "aevainc",
-        &[PrRecord {
-            identity: PrIdentity {
-                repo: "eve".to_string(),
-                pr_id: 1,
-                user_name: "Alice".to_string(),
-                title: "<script>alert(1)</script>".to_string(),
-                pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
-            },
-            lifecycle: PrLifecycle {
-                created_on: "2026-01-01T00:00:00Z".to_string(),
-                pr_state: "open".to_string(),
-                updated_on: "2026-01-01T00:00:00Z".to_string(),
-            },
-            scan: PrScanStats {
-                lines_added: 1,
-                lines_removed: 0,
-                scanned_at: "2026-01-02T00:00:00Z".to_string(),
-            },
-        }],
-    )
-    .await
-    .unwrap();
-    let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+    let state = test_state(pool, "<script>alert(1)</script>", "http://127.0.0.1:1").await;
     let app = build_router(state);
 
     let response = app
@@ -309,6 +309,8 @@ async fn dashboard_html_renders_rows_and_escapes_title() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(html.contains("id=\"dashboard-app-root\""));
+    assert!(html.contains("Elm.DashboardMain.init"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>alert"));
 }
@@ -390,11 +392,16 @@ async fn get_html(app: Router, uri: &str) -> String {
     String::from_utf8(body.to_vec()).unwrap()
 }
 
-/// §10 phase 7: the board (`/`) only ever shows `pr_state = 'open'`
-/// rows, regardless of what else is in the store -- merged/closed
-/// history lives on `/history` instead.
+/// §10 phase 7 originally asserted the board (`/`) only ever shows
+/// `pr_state = 'open'` rows server-side, regardless of what else is in
+/// the store. Phase 6 Slice 6a moved that scoping to `DashboardMain.elm`
+/// fetching `GET /api/prs?state=open` itself (covered by
+/// `api_prs_filters_by_state`) -- what's left to check here is that `/`
+/// itself stays a content-free shell no matter what rows exist, i.e. it
+/// never leaks row data (or a server-rendered `/history` link, now also
+/// `DashboardMain.elm`'s job) into the HTML `GET /` responds with.
 #[tokio::test]
-async fn board_shows_only_open_prs_even_when_history_exists() {
+async fn board_html_is_a_content_free_shell_regardless_of_store_contents() {
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
     replace_prs(&pool, "aevainc", &three_state_pr_records())
@@ -403,10 +410,10 @@ async fn board_shows_only_open_prs_even_when_history_exists() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
 
     let html = get_html(build_router(state), "/").await;
-    assert!(html.contains("Open PR"));
+    assert!(!html.contains("Open PR"));
     assert!(!html.contains("Merged PR"));
     assert!(!html.contains("Closed PR"));
-    assert!(html.contains("href=\"/history\""));
+    assert!(html.contains("id=\"dashboard-app-root\""));
 }
 
 /// Unfiltered `/history` means "merged or closed" -- open PRs (which

@@ -1,16 +1,24 @@
 //! Compiles `frontend/elm/src/Main.elm` into the checked-in
 //! `templates/shared/app.js`, same packaging role as the other
 //! `templates/shared/*.js` files (see ELM_FRONTEND_IMPLEMENTATION_PLAN.md
-//! Phase 0).
+//! Phase 0). Phase 6 added a second, independent bundle:
+//! `frontend/elm/src/DashboardMain.elm` -> `templates/shared/dashboard_app.js`,
+//! the dashboard board page's own separate Elm program (`DashboardMain.elm`'s
+//! own module doc comment) -- same compiler, same `elm.json`/source tree,
+//! just a different entry module and output file, so both go through the
+//! same `compile_elm` call below.
 //!
-//! Only runs for `cargo build --features dashboard` -- app.js is
+//! Only runs for `cargo build --features dashboard` -- both bundles are
 //! dashboard-only, so a plain `cargo build` stays free of any Elm
 //! requirement. Once the `dashboard` feature IS enabled, the pinned `elm`
 //! compiler is a hard requirement: this panics (failing the build) if it
-//! can't be found, rather than silently reusing a stale committed app.js.
+//! can't be found, rather than silently reusing stale committed output.
 //!
 //! Only reruns when `frontend/elm/elm.json` or a `.elm` source file
-//! changes, not on every build.
+//! changes, not on every build -- both bundles share the same source
+//! tree, so one `rerun-if-changed` sweep covers both; there's no way for
+//! only one entry module's own dependency closure to have changed without
+//! "some `.elm` file under `frontend/elm/src/` changed" also being true.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -27,7 +35,6 @@ fn main() {
     let elm_dir = manifest_dir.join("frontend/elm");
     let elm_json = elm_dir.join("elm.json");
     let elm_src_dir = elm_dir.join("src");
-    let out_app_js = manifest_dir.join("templates/shared/app.js");
 
     println!("cargo:rerun-if-changed={}", elm_json.display());
     for file in elm_files(&elm_src_dir) {
@@ -37,32 +44,50 @@ fn main() {
     let elm_bin = find_elm(&manifest_dir).unwrap_or_else(|| {
         panic!(
             "elm compiler not found, but the `dashboard` feature requires it to build \
-             templates/shared/app.js from frontend/elm/src/.\n\
+             templates/shared/app.js and templates/shared/dashboard_app.js from \
+             frontend/elm/src/.\n\
              Run `scripts/install-elm-toolchain.sh`, then either add its bin dir to PATH \
              or rely on the `.elm-toolchain/bin/elm` fallback this build script checks first.\n\
              See ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 0."
         )
     });
 
+    compile_elm(
+        &elm_bin,
+        &elm_dir,
+        "src/Main.elm",
+        &manifest_dir.join("templates/shared/app.js"),
+    );
+    compile_elm(
+        &elm_bin,
+        &elm_dir,
+        "src/DashboardMain.elm",
+        &manifest_dir.join("templates/shared/dashboard_app.js"),
+    );
+}
+
+/// Runs `elm make <entry> --optimize --output=<out>` from `elm_dir`,
+/// panicking (failing the build) on a non-zero exit -- shared by both of
+/// this build script's bundles (see module doc comment) rather than
+/// duplicated per-entry-module.
+fn compile_elm(elm_bin: &Path, elm_dir: &Path, entry: &str, out: &Path) {
     println!(
-        "cargo:warning=Compiling frontend/elm/src/Main.elm -> templates/shared/app.js via {}",
+        "cargo:warning=Compiling frontend/elm/{entry} -> {} via {}",
+        out.display(),
         elm_bin.display()
     );
 
-    let status = Command::new(&elm_bin)
-        .current_dir(&elm_dir)
+    let status = Command::new(elm_bin)
+        .current_dir(elm_dir)
         .arg("make")
-        .arg("src/Main.elm")
+        .arg(entry)
         .arg("--optimize")
-        .arg(format!("--output={}", out_app_js.display()))
+        .arg(format!("--output={}", out.display()))
         .status()
         .unwrap_or_else(|e| panic!("failed to run {}: {e}", elm_bin.display()));
 
     if !status.success() {
-        panic!(
-            "`elm make` failed ({status}) compiling frontend/elm/src/Main.elm -- \
-             see the elm compiler output above."
-        );
+        panic!("`elm make` failed ({status}) compiling frontend/elm/{entry} -- see the elm compiler output above.");
     }
 }
 

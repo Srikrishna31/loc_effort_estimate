@@ -228,7 +228,7 @@ they don't apply (`ReportTable.elm`'s `includeWeightedLoc`; the Open/WIP
 PRs table never passes `includeWeightedLoc = True`, since it never
 scores weighted-loc at all, same as the Rust original).
 -}
-columns : { includeFileStatus : Bool, includeWeightedLoc : Bool } -> List (Table.Column Entry)
+columns : { includeFileStatus : Bool, includeWeightedLoc : Bool } -> List (Table.Column Entry msg)
 columns opts =
     [ Table.numericColumn { label = "S.No", sticky = False, toText = serialText }
     , Table.textColumn { label = "User", sticky = False, toText = \e -> e.row.identity.user }

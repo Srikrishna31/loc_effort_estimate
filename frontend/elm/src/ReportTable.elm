@@ -121,7 +121,7 @@ hasWeightedLocRows rows =
     List.any (\r -> (r.weightedLoc |> Maybe.andThen .pointsAdded) /= Nothing) rows
 
 
-config : Bool -> Bool -> Table.Config Entry
+config : Bool -> Bool -> Table.Config Entry Msg
 config includeFileStatus includeWeightedLoc =
     { id = "report-table"
     , columns = ReportRow.columns { includeFileStatus = includeFileStatus, includeWeightedLoc = includeWeightedLoc }
@@ -147,8 +147,7 @@ view state legendColumns weightedLocNotices rows =
                 [ Html.text "Detailed LOC Report" ]
             ]
         , Html.a [ HA.id "report-table" ] []
-        , Html.map TableMsg
-            (Table.view (config (hasFileRows rows) includeWeightedLoc) state entries)
+        , Table.view TableMsg (config (hasFileRows rows) includeWeightedLoc) state entries
         , Legend.view legendColumns
         , if includeWeightedLoc then
             Notices.paragraphs weightedLocNotices

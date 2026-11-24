@@ -2,9 +2,12 @@ module ThemeToggle exposing (Msg, State, init, themeString, toggle, view)
 
 {-| The dark/light switch button, direct Elm port of
 `webtemplates::ThemeToggleButton`/`ThemeToggleScript` for the CLI-only
-report (`src/emit/html.rs`) -- the dashboard (`src/dashboard/server.rs`,
-explicitly out of scope for this rewrite) keeps that shared static
-button/script pair unchanged.
+report (`src/emit/html.rs`). Phase 6 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
+gave the dashboard board page (`src/dashboard/server.rs`'s `GET /`) its
+own separate Elm program, `DashboardMain.elm`, which mounts this same
+module too -- `/history`/`/trends` are still out of that migration's
+scope and keep the original static `ThemeToggleButton`/`ThemeToggleScript`
+pair unchanged.
 
 This is the first mount whose effect reaches *outside* its own `Browser.
 element` subtree: toggling `data-theme` on `<html>` and persisting the

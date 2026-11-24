@@ -283,6 +283,74 @@ struct Row {
     weighted_loc: Option<WeightedLocInfo>,
 }
 
+/// Mirror of `dashboard::store::PrIdentity` (Phase 6, board page) --
+/// `Dashboard`-prefixed (unlike `WeightedLocBreakdown`'s/`ModuleInfo`'s
+/// mirrors above) because the real `rows::PrIdentity` already claims
+/// the unprefixed Elm type name with a different shape; `elm_rs` has no
+/// type-level rename, only `#[serde(rename)]` for fields, so the two
+/// can't share a name in one generated module. This module is never
+/// compiled together with `src/dashboard/` (the `elm_codegen` Cargo
+/// feature doesn't imply `dashboard`, deliberately -- see this module's
+/// doc comment on why codegen stays independent of the sqlx/tokio/axum
+/// dependency chain), so these are hand-kept mirrors, not a direct
+/// `crate::dashboard::store` import; cross-check field names/types
+/// against `store.rs` by hand when either side changes.
+#[derive(Elm, ElmDecode, Serialize)]
+struct DashboardPrIdentity {
+    repo: String,
+    pr_id: i64,
+    user_name: String,
+    title: String,
+    pr_url: String,
+}
+
+/// Mirror of `dashboard::store::PrLifecycle` -- see `DashboardPrIdentity`'s
+/// doc comment for why this is prefixed/hand-mirrored.
+#[derive(Elm, ElmDecode, Serialize)]
+struct DashboardPrLifecycle {
+    created_on: String,
+    pr_state: String,
+    updated_on: String,
+}
+
+/// Mirror of `dashboard::store::PrScanStats` -- see `DashboardPrIdentity`'s
+/// doc comment for why this is prefixed/hand-mirrored.
+#[derive(Elm, ElmDecode, Serialize)]
+struct DashboardPrScanStats {
+    lines_added: i64,
+    lines_removed: i64,
+    scanned_at: String,
+}
+
+/// Mirror of `dashboard::store::PrOverlay` -- see `DashboardPrIdentity`'s
+/// doc comment for why this is prefixed/hand-mirrored. Every field is
+/// `Option` (absent override row serializes as all-`null`, not an
+/// absent/omitted `overlay` key -- it's a `LEFT JOIN`, always present).
+#[derive(Elm, ElmDecode, Serialize)]
+struct DashboardPrOverlay {
+    status_text: Option<String>,
+    status_color: Option<String>,
+    remarks: Option<String>,
+    override_updated_by: Option<String>,
+    override_updated_at: Option<String>,
+}
+
+/// Mirror of `dashboard::store::DashboardPrRow` -- the shape `GET /` and
+/// `GET /api/prs` (Phase 6 board page) actually return; no name
+/// collision at this top level, so it keeps its real name unprefixed.
+/// Decode-only: the Elm dashboard never re-serializes a whole row, only
+/// the small `status_text`/`status_color`/`remarks` subset `PATCH
+/// /api/prs/{...}` takes, which is simple enough to hand-encode in Elm
+/// directly rather than round-tripping it through codegen.
+#[derive(Elm, ElmDecode, Serialize)]
+struct DashboardPrRow {
+    workspace: String,
+    identity: DashboardPrIdentity,
+    lifecycle: DashboardPrLifecycle,
+    scan: DashboardPrScanStats,
+    overlay: DashboardPrOverlay,
+}
+
 /// Writes `frontend/elm/src/Generated/Types.elm` and returns `Ok(())` on
 /// success -- the `gen-elm-types` subcommand's entire implementation
 /// (`cli::Command::GenElmTypes`, dispatched from `main.rs`).
@@ -337,6 +405,11 @@ pub(crate) fn generate() -> Result<()> {
             WeightedLocBreakdown,
             WeightedLocInfo,
             Row,
+            DashboardPrIdentity,
+            DashboardPrLifecycle,
+            DashboardPrScanStats,
+            DashboardPrOverlay,
+            DashboardPrRow,
         ],
         queries: [],
         query_fields: [],

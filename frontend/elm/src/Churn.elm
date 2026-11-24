@@ -128,7 +128,7 @@ formatFixed decimals v =
     String.fromInt whole ++ "." ++ fracDigits
 
 
-config : Table.Config Row
+config : Table.Config Row Msg
 config =
     { id = "churn-table"
     , columns =
@@ -173,7 +173,7 @@ view state legendColumns rows =
                         [ Html.text ("High-Churn Files (" ++ String.fromInt (List.length nonEmpty) ++ " files)") ]
                     ]
                 , Html.a [ HA.id "churn" ] []
-                , Html.map TableMsg (Table.view config state nonEmpty)
+                , Table.view TableMsg config state nonEmpty
                 , Legend.view legendColumns
                 ]
 

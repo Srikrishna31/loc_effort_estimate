@@ -91,7 +91,7 @@ never scores weighted-loc at all (mirrors `main_table_headers(open_include_file_
 false)`'s own hardcoded `false`), so these rows need no `hasWeightedLocRows`
 check of their own.
 -}
-config : Bool -> Table.Config Entry
+config : Bool -> Table.Config Entry Msg
 config includeFileStatus =
     { id = "open-prs-table"
     , columns = ReportRow.columns { includeFileStatus = includeFileStatus, includeWeightedLoc = False }
@@ -113,7 +113,7 @@ view state rows =
                         [ Html.text "Open/WIP PRs" ]
                     ]
                 , Html.a [ HA.id "open-prs" ] []
-                , Html.map TableMsg (Table.view (config (hasOpenFileRows rows)) state entries)
+                , Table.view TableMsg (config (hasOpenFileRows rows)) state entries
                 ]
 
 

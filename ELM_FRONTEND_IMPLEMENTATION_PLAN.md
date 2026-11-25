@@ -7,14 +7,12 @@ rationale or its Q&A, only how to build it). Grounded against the actual
 repository as it stands today (file/line anchors below were re-read
 during the discussion this plan follows, not assumed).
 
-Status: **Phases 0–3 done** (toolchain, shared JSON contract, Elm core
-types/decoders/Tier-1 score replay + parity test, Monthly Trends chart
-rendered end-to-end via `terezka/elm-charts`); **Phase 4 in progress** --
-Weighted Change Breakdown gallery (`WeightedBreakdown.elm`) and the
-Delivered Charts gallery (`DeliveredCharts.elm`, the 7
-`render_delivered_charts_html` tiles) are both migrated and tested;
-Novelty/Artifact/Move-Locality and High-Churn remain. See the `Status`
-line under each phase heading below for the per-phase detail.
+Status: **Phases 0–8 done** (toolchain, shared JSON contract, Elm core
+types/decoders/Tier-1 score replay + parity test, every chart/table/gallery
+migrated, dashboard JSON API + liveness check, Tier 1 + Tier 2 weights
+panel, legacy rendering path decommissioned). Still on feature branch
+`ka/dynamic_weight_adjustment` (MR !9), not yet merged to `main`. See the
+`Status` line under each phase heading for the per-phase detail.
 
 ## How to use this document
 
@@ -351,6 +349,13 @@ Exit criteria (per chart group, repeated for each):
 
 ## Phase 5 — Migrate tables
 
+Status: **Done.** All four tables (High-Churn Files, Weighted Change
+Breakdown, Detailed LOC Report, Open/WIP PRs) migrated to
+`Table.elm`/`ReportTable.elm` et al.; `templates/shared/table_controls_script.js`
+deleted; `src/emit/html.rs` no longer has per-table row-render functions
+(only `render_elm_app_mount`/`render_elm_page_data_script` remain); no
+exact-HTML-string table assertions remain in `src/emit/html/tests.rs`.
+
 Tasks:
 1. `frontend/elm/src/View/Table.elm`: sortable/filterable table view,
    `Model` carries sort column/direction, active filters, and which
@@ -382,6 +387,11 @@ Exit criteria:
 ---
 
 ## Phase 6 — Dashboard: JSON API + liveness/version check
+
+Status: **Done** (Slices 6a/6b/6c). `render_html` replaced by
+`render_dashboard_shell` + `DashboardMain.elm` mounted via
+`templates/shared/dashboard_app.js`; `GET /api/version` added with
+poll-and-refresh-banner behavior in Elm.
 
 Tasks:
 1. `src/dashboard/server.rs`: replace the `render_html` path
@@ -417,6 +427,11 @@ Exit criteria:
 ---
 
 ## Phase 7 — Weights panel (Tier 1 + Tier 2), built directly in Elm
+
+Status: **Done** (Tier 1 + Tier 2). `WeightsPanel.elm` covers both tiers;
+sliders capped per the agreed ranges (0-5 general, `factor_production`/
+`factor_test` excluded; 0-1 step 0.01 for Tier-2 move/copy-match
+thresholds).
 
 All four open questions from `ELM_FRONTEND_PLAN.md` that gated this phase
 are now resolved (§7 of that document) — Tasks below reflect the actual
@@ -497,6 +512,19 @@ Exit criteria:
 ---
 
 ## Phase 8 — Decommission legacy rendering path, final cleanup
+
+Status: **Done.** All three tasks are satisfied: (1) `src/emit/charts_svg.rs`
+doesn't exist and `html.rs` has no row-render functions left (only the
+Elm-mount helpers); no exact-HTML-string table/chart tests remain. (2)
+`docs/architecture/diagram-manifest.json` is back in sync
+(`scripts/check-architecture-sync.sh` reports `OK`). (3) `README.md`'s
+test counts, diagram-staleness note, and Elm frontend section are updated
+for the two-bundle (`app.js` + `dashboard_app.js`) steady state. All exit
+criteria below are green. This work is still on feature branch
+`ka/dynamic_weight_adjustment` (MR !9), not yet merged to `main`; the
+"proven in production use" wording in the gate above (line 37-39) is
+accepted as satisfied at branch-completion level — merge/deploy is a
+separate, later step.
 
 Tasks:
 1. Remove `src/emit/charts_svg.rs`, the now-unused `html.rs` row-render

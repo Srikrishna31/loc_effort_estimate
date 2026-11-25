@@ -12,7 +12,7 @@ extra configuration. A secondary Python implementation lives in
 
 | | Location | Status |
 |---|---|---|
-| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete; 434 tests (500 with `--features dashboard`) |
+| **Rust** (primary) | [`src/`](./src), [`Cargo.toml`](./Cargo.toml) | Feature-complete; 513 tests (606 with `--features dashboard`) |
 | Python (secondary) | [`python/bb_loc_report/`](./python/bb_loc_report/) | Original implementation; covers the core scan/report flow only — see [§ Python version](#python-version) for the newer Rust-only features it lacks |
 
 Both read the same `report_settings.yaml` config (at the repo root) and hit
@@ -40,7 +40,7 @@ and [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
 configure, and run that dashboard in practice. For diagrams of the
 architecture (C4 context/container/component, a core-domain
 class diagram, and a scan→report sequence diagram, checked for staleness by
-a pre-commit hook — some diagrams currently lag recent changes), see
+a pre-commit hook via `scripts/check-architecture-sync.sh`), see
 [`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md).
 
 ---
@@ -980,13 +980,26 @@ needed.
 ### Elm frontend (`frontend/elm/`)
 
 A plain `cargo build` (no features) never needs this. **`cargo build
---features dashboard` does**: `build.rs` compiles
-`frontend/elm/src/Main.elm` into the checked-in `templates/shared/app.js`
+--features dashboard` does**: `build.rs` compiles two separate Elm
+programs into their own checked-in bundles under `templates/shared/`
 (same packaging role as the other `templates/shared/*.js` files) as part
 of the build, and **hard-fails the build if `elm` can't be found** — it
-does not silently fall back to reusing a stale `app.js`. (As of Phase 0,
-`app.js` isn't wired into the HTML shell yet — `src/webtemplates.rs` picks
-it up starting in Phase 3, see `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`.)
+does not silently fall back to reusing a stale bundle:
+
+- `frontend/elm/src/Main.elm` -> `templates/shared/app.js`: the
+  single-file static `--outfile *.html` report's Elm app (served via
+  `src/webtemplates.rs`), covering every chart/table/gallery the report
+  renders (Monthly Trends, Weighted Change Breakdown, Delivered Charts,
+  LOC Velocity, the sortable/filterable tables, Open/WIP PRs).
+- `frontend/elm/src/DashboardMain.elm` -> `templates/shared/dashboard_app.js`:
+  the `bb_loc_report dashboard` subcommand's own program, mounted by
+  `src/dashboard/server.rs` for `GET /` (board), `GET /history`, and
+  `GET /trends`, plus the Phase 7 dynamic-weights panel.
+
+Both phases of the Elm rewrite (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
+Phases 0-7) are complete and in production use on this feature branch;
+there is no longer any server-rendered HTML row/chart path for either the
+static report or the dashboard.
 
 `build.rs` looks for `elm` in `.elm-toolchain/bin/` first (the pinned
 toolchain below), falling back to `elm` on `PATH` only if that's absent.

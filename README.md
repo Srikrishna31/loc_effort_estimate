@@ -40,6 +40,11 @@ and [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
 configure, and run that dashboard in practice. For the system overview and the
 report generation, cache reuse, and dashboard diagrams, see
 [`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md).
+See [`PR_FILE_LEVEL_CHARTS_PLAN.md`](./PR_FILE_LEVEL_CHARTS_PLAN.md) for
+the plan to add per-PR and per-file weighted charts, and
+[`DASHBOARD_PARITY_PLAN.md`](./DASHBOARD_PARITY_PLAN.md) for the plan to
+bring the dashboard to section-for-section parity with the static
+report — both design records with nothing implemented yet.
 
 ---
 

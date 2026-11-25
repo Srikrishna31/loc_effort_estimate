@@ -14,6 +14,13 @@ panel, legacy rendering path decommissioned). Still on feature branch
 `ka/dynamic_weight_adjustment` (MR !9), not yet merged to `main`. See the
 `Status` line under each phase heading for the per-phase detail.
 
+Two follow-on plans build directly on this completed work (not phases of
+this document, separate scoped plans):
+[`PR_FILE_LEVEL_CHARTS_PLAN.md`](./PR_FILE_LEVEL_CHARTS_PLAN.md) (per-PR
+and per-file weighted charts) and
+[`DASHBOARD_PARITY_PLAN.md`](./DASHBOARD_PARITY_PLAN.md) (dashboard
+section parity with the static report).
+
 ## How to use this document
 
 Each phase is a separately buildable, separately testable increment:

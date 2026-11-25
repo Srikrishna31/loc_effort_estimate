@@ -102,38 +102,167 @@ classDiagram
   CacheEntry "1" o-- "0..*" DiffstatFile : V2.files
 
   class Row {
+    +identity: PrIdentity
+    +counts: RowLineCounts
+    +summary: Option~SummaryTotals~
+    +file: Option~FileInfo~
+    +module: Option~ModuleInfo~
+    +monthly_trend: Option~MonthlyTrendInfo~
+    +loc_velocity: Option~LocVelocityInfo~
+    +churn: Option~ChurnInfo~
+    +weighted_loc: Option~WeightedLocInfo~
+  }
+  note for Row "One output row (Pr/File/Subtotal/Total/GrandTotal/Module/OpenPr family/MonthlyTrend/LocVelocity/ChurnFile), grouped into identity+counts (every row type) plus one Option payload per row-type-specific family. summary/file/module/monthly_trend/loc_velocity/churn/weighted_loc are mutually exclusive except file+churn (both set on a ChurnFile row) and weighted_loc, which can ride alongside summary on subtotal/total/grand_total rows."
+
+  class PrIdentity {
     +row_type: RowType
     +user: String
     +repo: String
     +pr_id: Option~u64~
     +title: Option~String~
-    +merged_on: Option~String~
+    +created_on/merged_on: Option~String~
     +pr_state: Option~String~
     +pr_url: Option~String~
-    +file_path/file_status: Option~String~
+    +dest_commit_hash/source_commit_hash: Option~String~
     +prs: Option~u64~
-    +lines_added/removed/net/total_change: i64
-    +lines_added_new/.._modified/.._test/.._production: Option~i64~
-    +comment_lines_*/source_lines_*/blank_lines_*: Option~i64~
-    +delivered_*/closed_*: Option
-    +module/module_*: Option
-    +module_no_activity: bool
-    +month: Option~String~
-    +monthly_opened_prs/monthly_merged_prs: Option~u64~
-    +weighted_points_added/removed: Option~f64~
-    +weighted_loc_status: Option~String~
-    +weighted_loc_breakdown: Option~WeightedLocBreakdown~
   }
-  Row "1" o-- "0..1" WeightedLocBreakdown : weighted_loc_breakdown
+  Row "1" *-- "1" PrIdentity : identity
+  PrIdentity --> RowType
+
+  class RowLineCounts {
+    +total: LineTotal
+    +breakdown: Option~BreakdownCounts~
+    +line_stats: Option~LineStatsCounts~
+  }
+  Row "1" *-- "1" RowLineCounts : counts
+
+  class LineTotal {
+    +added/removed/net/total_change: i64
+  }
+  RowLineCounts "1" *-- "1" LineTotal : total
+
+  class LineDelta {
+    +added/removed: i64
+  }
+  class BreakdownCounts {
+    +new/modified/test/production: LineDelta
+  }
+  RowLineCounts "1" o-- "0..1" BreakdownCounts : breakdown
+  BreakdownCounts "1" *-- "4" LineDelta : new/modified/test/production
+
+  class SummaryTotals {
+    +delivered: EffortTotals
+    +closed: EffortTotals
+  }
+  Row "1" o-- "0..1" SummaryTotals : summary
+  note for SummaryTotals "Subtotal/Total/GrandTotal rows only: delivered (merged-only) + closed always sum to counts.total/identity.prs."
+
+  class EffortTotals {
+    +prs: u64
+    +lines: LineTotal
+  }
+  SummaryTotals "1" *-- "2" EffortTotals : delivered/closed
+
+  class FileInfo {
+    +path: String
+    +status: String
+  }
+  Row "1" o-- "0..1" FileInfo : file
+
+  class ModuleInfo {
+    +module: String
+    +prs/file_count: u64
+    +delivered: ModuleEffortTotals
+    +closed: ModuleEffortTotals
+    +no_activity: bool
+  }
+  Row "1" o-- "0..1" ModuleInfo : module
+  note for ModuleInfo "Set only on Module rows. no_activity marks a configured module rule that matched zero files -- rendered as N/A, not 0, so a configured-but-idle module still appears."
+
+  class ModuleEffortTotals {
+    +prs/file_count: u64
+    +lines: LineTotal
+  }
+  ModuleInfo "1" *-- "2" ModuleEffortTotals : delivered/closed
+
+  class MonthlyTrendInfo {
+    +month: String
+    +opened_prs/merged_prs: u64
+  }
+  Row "1" o-- "0..1" MonthlyTrendInfo : monthly_trend
+
+  class LocVelocityInfo {
+    +bucket: String
+    +lines_added/lines_removed: i64
+    +prs_opened/prs_merged: i64
+  }
+  Row "1" o-- "0..1" LocVelocityInfo : loc_velocity
+  note for LocVelocityInfo "Set only on LocVelocity rows (loc_velocity_stats.rs, CLI --bucket parity with dashboard/store.rs's loc_trends): bucket is 'YYYY-MM' or ISO 'YYYY-Www'; lines_added/removed are merged-only; prs_opened counts every PR raised this bucket incl. still-open."
+
+  class ChurnInfo {
+    +pre_pr_lines: Option~i64~
+    +churn_pct: Option~f64~
+  }
+  Row "1" o-- "0..1" ChurnInfo : churn
+  note for ChurnInfo "Set only on ChurnFile rows (--file-churn, churn_stats.rs): churn_pct = (lines_added+lines_removed)/pre_pr_lines*100, always Some(0.0) (never None) for binary/untrackable-rename files; None only when the pre-PR fetch itself failed."
+
+  class WeightedLocInfo {
+    +status: String
+    +points_added: Option~f64~
+    +points_removed: Option~f64~
+    +breakdown: Option~WeightedLocBreakdown~
+  }
+  Row "1" o-- "0..1" WeightedLocInfo : weighted_loc
+  note for WeightedLocInfo "Set only when --weighted-loc was requested. status: ok/partial/unavailable. breakdown set only on a Pr row when status is ok/partial."
 
   class WeightedLocBreakdown {
-    +added_points: f64
-    +removed_points: f64
-    +formatting/low/medium_low/medium_high/high_points: f64
-    +move_points/new_points: f64
-    +production/test/comment/doc/traceability_points: f64
+    +rollup: WlbRollup
+    +novelty: NoveltyBucketPoints
+    +artifact: ArtifactBucketPoints
+    +raw_grid: RawScoringGrid
+    +raw_grid_by_shape: RawScoringGridByShape
+    +neutral_content_grid: NeutralContentGrid
+    +moved_lines/moved_lines_cross_pr: u64
+    +copied_lines/pr_touched_lines: u64
+    +move_pct() f64
   }
-  note for WeightedLocBreakdown "Flattened, legend-documented novelty-bucket + artifact-category point breakdown for one PR; set only on RowType::Pr rows when --weighted-loc scored successfully. Surfaced in the HTML collapsed <details> section and the XLSX breakdown sheet only -- Markdown/CSV keep the existing rollup legend."
+  note for WeightedLocBreakdown "Per-PR category/artifact breakdown behind a Pr row's weighted_loc rollup. All 6 sub-structs are #[serde(flatten)]'d so the JSON/CSV/XLSX column shape is unchanged from before this struct was split (one flat struct, pre-Phase-7). raw_grid/raw_grid_by_shape/neutral_content_grid are large zero-filled (bucket x content-type[ x complexity-shape]) grids behind the novelty/artifact rollups, feeding Score.elm's client-side dynamic-weights recompute -- see rows.rs for the full field lists (28/84/21 fields respectively)."
+
+  class WlbRollup {
+    +added_points/removed_points: f64
+  }
+  class NoveltyBucketPoints {
+    +formatting/low/medium_low/medium_high/high_points: f64
+    +move_points/copy_points/new_points: f64
+  }
+  note for NoveltyBucketPoints "copy_points always 0 without --copy-detect; move_points always 0 without --cross-pr-move-detect."
+  class ArtifactBucketPoints {
+    +production/test/comment/doc/traceability_points: f64
+    +traceability_added_removed_count: f64
+    +traceability_relocated_count: f64
+  }
+  class RawScoringGrid {
+    <<flattened grid, 28 fields>>
+    +cell(bucket, artifact) f64
+  }
+  note for RawScoringGrid "Field names follow bucket_artifact (e.g. low_production, high_test); bucket in formatting/low/medium_low/medium_high/high/move/copy/new, artifact in production/test/comment/doc -- raw (unweighted) size-unit cells behind novelty x artifact."
+  class RawScoringGridByShape {
+    <<flattened grid, 84 fields>>
+    +cell(bucket, shape, artifact) f64
+  }
+  note for RawScoringGridByShape "Field names follow bucket_shape_artifact (e.g. low_plain_production); shape in plain/branch/nested (weighted_loc::ComplexityShape). RawScoringGrid further split by shape; summing a bucket's 3 shapes reproduces RawScoringGrid's matching field."
+  class NeutralContentGrid {
+    <<flattened grid, 21 fields>>
+    +cell(bucket, kind) f64
+  }
+  note for NeutralContentGrid "Field names follow bucket_neutral_kind (e.g. low_neutral_comment); kind in comment/doc/code."
+  WeightedLocBreakdown "1" *-- "1" WlbRollup : rollup
+  WeightedLocBreakdown "1" *-- "1" NoveltyBucketPoints : novelty
+  WeightedLocBreakdown "1" *-- "1" ArtifactBucketPoints : artifact
+  WeightedLocBreakdown "1" *-- "1" RawScoringGrid : raw_grid
+  WeightedLocBreakdown "1" *-- "1" RawScoringGridByShape : raw_grid_by_shape
+  WeightedLocBreakdown "1" *-- "1" NeutralContentGrid : neutral_content_grid
+  WeightedLocInfo "1" *-- "1" WeightedLocBreakdown : breakdown
 
   class RowType {
     <<enumeration>>
@@ -149,8 +278,9 @@ classDiagram
     OpenTotal
     OpenGrandTotal
     MonthlyTrend
+    LocVelocity
+    ChurnFile
   }
-  Row --> RowType
 
   class ExcludeMatcher {
     -set: GlobSet
@@ -208,6 +338,14 @@ classDiagram
     <<module>>
     +build_monthly_trend_rows(pr_details, open_pr_details, since, until) Vec~Row~
   }
+  class loc_velocity_stats_rs["loc_velocity_stats.rs"] {
+    <<module>>
+    +build_loc_velocity_rows(pr_details, open_pr_details, uuid_to_name, bucket) Vec~Row~
+  }
+  class churn_stats_rs["churn_stats.rs"] {
+    <<module>>
+    +build_churn_file_rows(pr_details, uuid_to_name) Vec~Row~
+  }
 
   scan_rs --> BitbucketClient : lists/matches PRs via
   scan_rs ..> MatchedPr : produces
@@ -228,3 +366,7 @@ classDiagram
   monthly_stats_rs --> PrDetail : reads (merged+closed pr_details)
   monthly_stats_rs --> PrDetail : reads (open_pr_details, opened-only)
   monthly_stats_rs ..> Row : builds (MonthlyTrend rows, zero-filled)
+  loc_velocity_stats_rs --> PrDetail : reads (merged-only lines -- opened counts incl. open_pr_details)
+  loc_velocity_stats_rs ..> Row : builds (LocVelocity rows, zero-filled per bucket x tracked user)
+  churn_stats_rs --> PrDetail : reads (files[].pre_pr_lines, filled during fetch_rs's optional --file-churn pass)
+  churn_stats_rs ..> Row : builds (ChurnFile rows, sorted desc by churn_pct)

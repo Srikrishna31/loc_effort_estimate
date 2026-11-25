@@ -52,9 +52,11 @@ for a second Elm program to find.
 -}
 
 import Coefficients
+import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
+import Html.Events as HE
 import Json.Decode
 import Legend
 import Model exposing (EffortWeights, Row, WeightedLocBreakdown)
@@ -84,18 +86,34 @@ own doc comment for why it can no longer be a separate, independent
 `Elm.Main.init()` instance. `Coefficients.elm` stays stateless (no `Msg`
 of its own to absorb, see `view`'s own call site) -- only its mount
 `<div>` placeholder is replaced by its actual rendered output now.
+
+`expandedCharts` is `PR_FILE_LEVEL_CHARTS_PLAN.md` Phase A's per-row
+drill-down: one independent `WeightedBreakdown.State` (its own hover state
+per chart) per currently-expanded PR, keyed by `rowKey` -- a `Dict` rather
+than a `Set` of expanded keys because each expanded chart needs somewhere
+to keep its own hover state across renders, not just an on/off flag.
+Collapsing a row (`ToggleExpand`) drops its entry entirely rather than
+hiding it, so re-expanding the same PR later starts from a fresh
+`WeightedBreakdown.init` -- cheap, and avoids keeping stale hover state
+around indefinitely for a row the user is no longer looking at.
 -}
 type alias State =
     { merged : Table.State
     , closed : Table.State
     , chart : WeightedBreakdown.State
     , panel : WeightsPanel.State
+    , expandedCharts : Dict String WeightedBreakdown.State
     }
 
 
 init : State
 init =
-    { merged = Table.init, closed = Table.init, chart = WeightedBreakdown.init, panel = WeightsPanel.init }
+    { merged = Table.init
+    , closed = Table.init
+    , chart = WeightedBreakdown.init
+    , panel = WeightsPanel.init
+    , expandedCharts = Dict.empty
+    }
 
 
 type Msg
@@ -103,6 +121,8 @@ type Msg
     | ClosedMsg Table.Msg
     | ChartMsg WeightedBreakdown.Msg
     | PanelMsg WeightsPanel.Msg
+    | ToggleExpand String
+    | ExpandedChartMsg String WeightedBreakdown.Msg
 
 
 {-| Same "`Table.update` itself returns a `Cmd`" plumbing as `Churn.update`
@@ -134,10 +154,58 @@ update msg state =
         PanelMsg panelMsg ->
             ( { state | panel = WeightsPanel.update panelMsg state.panel }, Cmd.none )
 
+        ToggleExpand key ->
+            ( { state
+                | expandedCharts =
+                    if Dict.member key state.expandedCharts then
+                        Dict.remove key state.expandedCharts
+
+                    else
+                        Dict.insert key WeightedBreakdown.init state.expandedCharts
+              }
+            , Cmd.none
+            )
+
+        ExpandedChartMsg key chartMsg ->
+            case Dict.get key state.expandedCharts of
+                Just chartState ->
+                    ( { state | expandedCharts = Dict.insert key (WeightedBreakdown.update chartMsg chartState) state.expandedCharts }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( state, Cmd.none )
+
 
 breakdownOf : Row -> Maybe WeightedLocBreakdown
 breakdownOf row =
     row.weightedLoc |> Maybe.andThen .breakdown
+
+
+{-| A merged/closed PR row's unique key within this section -- `repo` plus
+`prId` (`PrIdentity`'s only other per-PR identifier, `title`, isn't
+guaranteed unique) -- used to key `State.expandedCharts`, so expanding one
+PR's chart never collides with another PR of the same number in a
+different repo.
+-}
+rowKey : Row -> String
+rowKey row =
+    row.identity.repo ++ "#" ++ (row.identity.prId |> Maybe.map String.fromInt |> Maybe.withDefault "?")
+
+
+{-| The expanded chart's own bin label (`WeightedBreakdown.viewFor`'s
+`binLabel`, also reused as its title suffix) -- the PR number when present
+(every real `Pr` row has one), falling back to its title so this is still a
+total function for the hypothetical case it's missing.
+-}
+prBinLabel : Row -> String
+prBinLabel row =
+    case row.identity.prId of
+        Just n ->
+            "PR #" ++ String.fromInt n
+
+        Nothing ->
+            titleText row
 
 
 {-| Rescales every row's breakdown under `liveBuckets` (`WeightsPanel`'s
@@ -353,16 +421,22 @@ grandTotalCells visibleRows =
     , formatFixed 2 (sumF .addedPoints)
     , formatFixed 2 (sumF .removedPoints)
     , ""
+    , "" -- the trailing Chart toggle column's own grand-total cell when
+         -- `chartsEnabled`; harmless/unused otherwise (`Table.viewGrandTotalRow`'s
+         -- `List.map2` with `config.columns` just ignores a longer `cells` list).
     ]
 
 
 {-| One state-scoped table's column set -- identical for "Merged PRs" and
 "Closed PRs", just under a different `Table.Config.id` (so the two
 tables' own generated filter-button DOM ids never collide on the same
-page, see `Table.elm`'s own doc on `Config.id`).
+page, see `Table.elm`'s own doc on `Config.id`). The trailing Chart toggle
+column (`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase A) only appears when
+`chartsEnabled` -- a `--charts`-less report has no per-PR chart to expand
+into, same gate `chartsMount` already applies to the aggregate gallery.
 -}
-configFor : String -> Table.Config Row Msg
-configFor tableId =
+configFor : String -> Bool -> Dict String WeightedBreakdown.State -> Table.Config Row Msg
+configFor tableId chartsEnabled expandedCharts =
     { id = tableId
     , columns =
         [ Table.linkColumn
@@ -393,9 +467,54 @@ configFor tableId =
         , Table.numericColumn { label = "Removed Points", sticky = False, toText = pointsText .removedPoints }
         , Table.textColumn { label = "Repo", sticky = False, toText = \r -> r.identity.repo }
         ]
+            ++ (if chartsEnabled then
+                    [ chartToggleColumn expandedCharts ]
+
+                else
+                    []
+               )
     , grandTotal = Just grandTotalCells
     , rowClass = always Nothing
     }
+
+
+{-| The per-row "Show chart"/"Hide chart" button (`PR_FILE_LEVEL_CHARTS_PLAN.md`
+Phase A) -- an `editableColumn` since it needs a real `onClick` producing
+this module's own `Msg`, unlike every other column here. `toText` (used
+only for this column's own sort/filter, see `Table.elm`'s doc on
+`editableColumn`) reports expanded/collapsed state as plain text, not the
+button's own label, so filtering this column reads naturally.
+-}
+chartToggleColumn : Dict String WeightedBreakdown.State -> Table.Column Row Msg
+chartToggleColumn expandedCharts =
+    Table.editableColumn
+        { label = "Chart"
+        , sticky = False
+        , toText =
+            \row ->
+                if Dict.member (rowKey row) expandedCharts then
+                    "Expanded"
+
+                else
+                    "Collapsed"
+        , render =
+            \row ->
+                let
+                    key : String
+                    key =
+                        rowKey row
+                in
+                Html.button
+                    [ HA.type_ "button", HE.onClick (ToggleExpand key) ]
+                    [ Html.text
+                        (if Dict.member key expandedCharts then
+                            "Hide chart"
+
+                         else
+                            "Show chart"
+                        )
+                    ]
+        }
 
 
 {-| Mirrors `render_weighted_loc_breakdown_html`'s overall early return
@@ -480,8 +599,13 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                 Err _ ->
                     Html.text ""
             , chartsMount state chartsEnabled merged
-            , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table") state.merged merged
-            , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table") state.closed closed
+            , viewStateTable "Merged PRs" MergedMsg (configFor "weighted-breakdown-merged-table" chartsEnabled state.expandedCharts) state.merged merged
+            , viewStateTable "Closed PRs" ClosedMsg (configFor "weighted-breakdown-closed-table" chartsEnabled state.expandedCharts) state.closed closed
+            , if chartsEnabled then
+                viewExpandedCharts state.expandedCharts (merged ++ closed)
+
+              else
+                Html.text ""
             , Legend.view legendColumns
             , case weights of
                 Ok w ->
@@ -518,6 +642,46 @@ chartsMount state chartsEnabled merged =
             , Html.div [ HA.class "charts" ]
                 [ Html.map ChartMsg (WeightedBreakdown.view state.chart merged) ]
             ]
+
+
+{-| Renders one expanded chart gallery per entry currently in
+`expandedCharts` (`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase A's per-row
+drill-down) -- `rows` is `merged ++ closed` so a toggled row is found and
+rendered regardless of which table it lives in. Looks up each key against
+`rows` rather than iterating `expandedCharts` directly so a row that
+disappears from view (e.g. a future filter) silently drops its expanded
+chart too, rather than rendering a chart for a row no longer on screen.
+-}
+viewExpandedCharts : Dict String WeightedBreakdown.State -> List Row -> Html Msg
+viewExpandedCharts expandedCharts rows =
+    if Dict.isEmpty expandedCharts then
+        Html.text ""
+
+    else
+        Html.div [ HA.class "expanded-pr-charts" ]
+            (rows
+                |> List.filterMap
+                    (\row ->
+                        let
+                            key : String
+                            key =
+                                rowKey row
+                        in
+                        Dict.get key expandedCharts
+                            |> Maybe.andThen
+                                (\chartState ->
+                                    breakdownOf row
+                                        |> Maybe.map
+                                            (\b ->
+                                                Html.div [ HA.class "expanded-pr-chart" ]
+                                                    [ Html.h4 [] [ Html.text (titleText row) ]
+                                                    , Html.map (ExpandedChartMsg key)
+                                                        (WeightedBreakdown.viewFor chartState (prBinLabel row) WeightedBreakdown.LinearScale [ b ])
+                                                    ]
+                                            )
+                                )
+                    )
+            )
 
 
 {-| One state's own heading + table -- mirrors

@@ -1,4 +1,4 @@
-module ModelTest exposing (suite)
+module ModelTest exposing (sampleBreakdown, suite)
 
 {-| Phase 2 task 1 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): proves
 `Model.rawScoringGrid` re-groups `Generated.Types.WeightedLocBreakdown`'s
@@ -17,6 +17,11 @@ value for every field across all three groupings (1-32 for
 `RawScoringGrid`'s own fields, 33-128 for `RawScoringGridByShape`'s,
 129-152 for `NeutralContentGrid`'s) so a cross-wiring mistake between any
 two of the three builders fails loudly too.
+
+Exposed (not just `suite`) so `WeightedBreakdownTest.elm` can reuse it as a
+single-row `WeightedLocBreakdown` fixture too (`PR_FILE_LEVEL_CHARTS_PLAN.md`
+Phase A) -- one canonical "every field distinct" fixture, rather than a
+second hand-maintained ~130-field record drifting out of sync with this one.
 -}
 
 import Expect

@@ -18,6 +18,14 @@ PR-comments/review-sentiment plan, see
 to build, configure, and run the dashboard server described below in a
 real environment, see [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md).
 
+**Note (later session):** [`DASHBOARD_PARITY_PLAN.md`](./DASHBOARD_PARITY_PLAN.md)
+deliberately revisits and supersedes this document's "dashboard renders a
+narrower set of sections than the report, by design" position (see its
+§0) for the specific sections it scopes in. Read that document for the
+current plan on dashboard/report section parity; nothing here about that
+original scoping decision was a mistake, it was simply revisited later
+with a new explicit reason.
+
 ---
 
 ## 0. Scope and non-goals

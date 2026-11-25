@@ -69,16 +69,16 @@ fn render_elm_app_mount() -> String {
 /// (see this module's own doc comment) -- this function itself does
 /// nothing but drop the single root mount `<div>`
 /// (`render_elm_app_mount`), the shared `#page-data` payload, and the Elm
-/// bundle scripts. `TableControlsScript` (the vanilla-JS sort/filter/
-/// sticky-column enhancer `Table.elm` replaced, Phase 5) is deliberately
-/// *not* emitted here any more: every `table.data-table` left in this
-/// document is one of `Table.elm`'s own Elm-rendered tables, and that
-/// script's direct DOM mutation of a table's `<thead>` (new filter row,
-/// rewritten header cells) would fight Elm's own virtual-DOM diffing of
-/// the exact same elements, as well as duplicate the sort/filter controls
-/// `Table.elm` already renders natively. The dashboard
-/// (`src/dashboard/server.rs`) still emits this script, since its own
-/// legacy tables haven't migrated to `Table.elm` yet (Phase 6).
+/// bundle scripts. The vanilla-JS sort/filter/sticky-column enhancer
+/// `Table.elm` replaced (`TableControlsScript`, Phase 5) is gone entirely
+/// now (deleted once Phase 6 Slices 6a/6b/6c moved the dashboard's own
+/// last legacy tables onto `Table.elm` too): every `table.data-table`
+/// left in either the static report or the dashboard is one of
+/// `Table.elm`'s own Elm-rendered tables, and that script's direct DOM
+/// mutation of a table's `<thead>` (new filter row, rewritten header
+/// cells) would have fought Elm's own virtual-DOM diffing of the exact
+/// same elements, as well as duplicated the sort/filter controls
+/// `Table.elm` already renders natively.
 ///
 /// Unlike the former per-section mounts, there is no
 /// presence gate to re-derive here before loading the bundle: a single

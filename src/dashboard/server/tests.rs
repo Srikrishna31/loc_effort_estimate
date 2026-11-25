@@ -901,6 +901,452 @@ async fn api_trends_loc_honors_week_bucket_param() {
 // from `GET /api/trends/loc` -- Elm-side coverage for those lives in
 // `DashboardMainTest.elm`, not here.
 
+/// Like `test_state`, but lets a test override `config_path` -- needed
+/// by every `POST /api/weights/save` test, which must never patch the
+/// real repo-root `report_settings.yaml` `test_state`/`test_config`
+/// point at by default.
+async fn test_state_with_config_path(
+    pool: SqlitePool,
+    workspace: &str,
+    base_url: &str,
+    config_path: &str,
+) -> Arc<AppState> {
+    let workspace = workspace.to_string();
+    let base_url = base_url.to_string();
+    let client =
+        tokio::task::spawn_blocking(move || BitbucketClient::for_tests("tok", &base_url).unwrap())
+            .await
+            .unwrap();
+    Arc::new(AppState {
+        db: DbContext {
+            pool,
+            workspace: workspace.clone(),
+        },
+        scan_ctx: ScanContext {
+            config: test_config(&workspace),
+            config_path: config_path.to_string(),
+            client,
+            scan: ScanHandle::new(),
+        },
+        security: SecurityConfig { api_token: None },
+    })
+}
+
+/// A unique path under the OS temp dir for one test's own scratch
+/// config file -- `name` just needs to be unique per test function
+/// (all tests share one process, so `std::process::id()` alone would
+/// collide between tests run in the same binary).
+fn temp_config_path(name: &str) -> String {
+    format!(
+        "{}/bb_loc_report_test_{name}_{}.yaml",
+        std::env::temp_dir().display(),
+        std::process::id()
+    )
+}
+
+/// Same two PRs `seeded_app` seeds, but against a caller-supplied
+/// `base_url` -- `seeded_app` itself hardcodes an unreachable
+/// `http://127.0.0.1:1` (fine for routes that never touch the network),
+/// but `POST /api/rescan` tests need a real mockito server behind the
+/// client. Returns the pool alongside the router so tests can assert
+/// directly against the store after an HTTP round trip.
+async fn seeded_app_with_base_url(base_url: &str) -> (Router, SqlitePool) {
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    replace_prs(
+        &pool,
+        "aevainc",
+        &[
+            PrRecord {
+                identity: PrIdentity {
+                    repo: "eve".to_string(),
+                    pr_id: 1,
+                    user_name: "Alice".to_string(),
+                    title: "Add widget".to_string(),
+                    pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+                    source_commit_hash: String::new(),
+                    dest_commit_hash: String::new(),
+                },
+                lifecycle: PrLifecycle {
+                    created_on: "2026-01-01T00:00:00Z".to_string(),
+                    pr_state: "open".to_string(),
+                    updated_on: "2026-01-01T00:00:00Z".to_string(),
+                },
+                scan: PrScanStats {
+                    lines_added: 20,
+                    lines_removed: 5,
+                    scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                    weighted_loc_json: None,
+                },
+            },
+            PrRecord {
+                identity: PrIdentity {
+                    repo: "eve".to_string(),
+                    pr_id: 2,
+                    user_name: "Bob".to_string(),
+                    title: "Fix bug".to_string(),
+                    pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+                    source_commit_hash: String::new(),
+                    dest_commit_hash: String::new(),
+                },
+                lifecycle: PrLifecycle {
+                    created_on: "2026-01-03T00:00:00Z".to_string(),
+                    pr_state: "merged".to_string(),
+                    updated_on: "2026-01-03T00:00:00Z".to_string(),
+                },
+                scan: PrScanStats {
+                    lines_added: 3,
+                    lines_removed: 1,
+                    scanned_at: "2026-01-02T00:00:00Z".to_string(),
+                    weighted_loc_json: None,
+                },
+            },
+        ],
+    )
+    .await
+    .unwrap();
+
+    let state = test_state(pool.clone(), "aevainc", base_url).await;
+    (build_router(state), pool)
+}
+
+fn rescan_request(repo: &str, pr_id: i64, weights: &serde_json::Value) -> Request<axum::body::Body> {
+    let body = serde_json::json!({ "repo": repo, "pr_id": pr_id, "weights": weights }).to_string();
+    Request::builder()
+        .method("POST")
+        .uri("/api/rescan")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body))
+        .unwrap()
+}
+
+/// A single-file, `status: "added"` diffstat (as `rescan/tests.rs`'s own
+/// `cache_miss_fetches_from_bitbucket_and_returns_a_fresh_entry` relies
+/// on too) needs no pre-PR snapshot fetch, keeping each test's mock set
+/// to just the diff + diffstat routes.
+fn mock_pr_diff_and_diffstat(server: &mut mockito::ServerGuard, repo: &str, pr_id: i64) {
+    server
+        .mock(
+            "GET",
+            format!("/repositories/aevainc/{repo}/pullrequests/{pr_id}/diff").as_str(),
+        )
+        .with_status(200)
+        .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
+        .create();
+    server
+        .mock(
+            "GET",
+            format!("/repositories/aevainc/{repo}/pullrequests/{pr_id}/diffstat").as_str(),
+        )
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
+            ]}"#,
+        )
+        .create();
+}
+
+/// Phase 7 Tier 2 exit criterion: a rescan under a reviewer-adjusted
+/// `EffortWeights` re-scores the PR (not just echoes the request back)
+/// and persists the result into `prs.weighted_loc_json` -- not just a
+/// client-side-only preview, see `post_rescan`'s own doc comment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_rescan_scores_the_pr_and_persists_the_result() {
+    let mut server = mockito::Server::new_async().await;
+    mock_pr_diff_and_diffstat(&mut server, "eve", 1);
+    let (app, pool) = seeded_app_with_base_url(&server.url()).await;
+
+    let weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    let response = app
+        .oneshot(rescan_request("eve", 1, &weights))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let row: DashboardPrRow = serde_json::from_slice(&body).unwrap();
+    assert_eq!(row.identity.pr_id, 1);
+    let json = serde_json::to_value(&row).unwrap();
+    assert!(
+        json["scan"]["weighted_loc"].is_object(),
+        "a successful rescan must persist a real score, got {:?}",
+        json["scan"]["weighted_loc"]
+    );
+
+    // Persisted into the store, not just echoed in the response.
+    let stored = store::get_pr(&pool, "aevainc", "eve", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.scan.weighted_loc_json.is_some());
+}
+
+#[tokio::test]
+async fn post_rescan_rejects_invalid_weights() {
+    let (app, _pool) = seeded_app_with_base_url("http://127.0.0.1:1").await;
+    let mut weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights["buckets"]["bucket_low"] = serde_json::json!(-1.0);
+
+    let response = app.oneshot(rescan_request("eve", 1, &weights)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn post_rescan_404s_for_a_pr_that_was_never_scanned() {
+    let (app, _pool) = seeded_app_with_base_url("http://127.0.0.1:1").await;
+    let weights = serde_json::to_value(EffortWeights::default()).unwrap();
+
+    let response = app
+        .oneshot(rescan_request("eve", 999, &weights))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+/// Phase 7 Tier 2 exit criterion (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
+/// Phase 7): "a second Tier-2 rescan for the same PR completes with no
+/// Bitbucket API call" -- `.expect(1)` on both mocks makes a second,
+/// unexpected fetch fail the `assert()` call below rather than just
+/// silently succeeding twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_rescan_second_call_for_the_same_pr_hits_the_raw_hunk_cache_not_bitbucket() {
+    let mut server = mockito::Server::new_async().await;
+    let diff_mock = server
+        .mock("GET", "/repositories/aevainc/eve/pullrequests/1/diff")
+        .with_status(200)
+        .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
+        .expect(1)
+        .create();
+    let diffstat_mock = server
+        .mock("GET", "/repositories/aevainc/eve/pullrequests/1/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 20, "lines_removed": 0, "new": {"path": "a.py"}}
+            ]}"#,
+        )
+        .expect(1)
+        .create();
+    let (app, _pool) = seeded_app_with_base_url(&server.url()).await;
+
+    let mut weights_v1 = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights_v1["content"]["factor_comment"] = serde_json::json!(0.5);
+    let response = app
+        .clone()
+        .oneshot(rescan_request("eve", 1, &weights_v1))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // A different weight set, same PR -- must reuse the cached raw
+    // hunk rather than re-fetching, since only the PR's own commit
+    // hashes (unchanged here) invalidate that cache, not the weights.
+    let mut weights_v2 = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights_v2["content"]["factor_comment"] = serde_json::json!(2.0);
+    let response = app
+        .oneshot(rescan_request("eve", 1, &weights_v2))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    diff_mock.assert();
+    diffstat_mock.assert();
+}
+
+/// Two simultaneous rescans against two different PRs must not
+/// deadlock or cross-contaminate each other's persisted result -- each
+/// request's own `spawn_blocking` scoring work and DB write are
+/// independent of the other's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_rescans_for_different_prs_do_not_deadlock_or_corrupt_rows() {
+    let mut server = mockito::Server::new_async().await;
+    mock_pr_diff_and_diffstat(&mut server, "eve", 1);
+    mock_pr_diff_and_diffstat(&mut server, "eve", 2);
+    let (app, pool) = seeded_app_with_base_url(&server.url()).await;
+
+    let weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    let (response1, response2) = tokio::join!(
+        app.clone().oneshot(rescan_request("eve", 1, &weights)),
+        app.oneshot(rescan_request("eve", 2, &weights))
+    );
+    assert_eq!(response1.unwrap().status(), StatusCode::OK);
+    assert_eq!(response2.unwrap().status(), StatusCode::OK);
+
+    let row1 = store::get_pr(&pool, "aevainc", "eve", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    let row2 = store::get_pr(&pool, "aevainc", "eve", 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(row1.scan.weighted_loc_json.is_some());
+    assert!(row2.scan.weighted_loc_json.is_some());
+    // Each row kept its own identity -- no cross-write between the two
+    // concurrent requests.
+    assert_eq!(row1.identity.user_name, "Alice");
+    assert_eq!(row2.identity.user_name, "Bob");
+}
+
+fn save_weights_request(
+    weights: &serde_json::Value,
+    header: Option<(&str, &str)>,
+) -> Request<axum::body::Body> {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/api/weights/save")
+        .header("content-type", "application/json");
+    if let Some((name, value)) = header {
+        builder = builder.header(name, value);
+    }
+    let body = serde_json::json!({ "weights": weights }).to_string();
+    builder.body(axum::body::Body::from(body)).unwrap()
+}
+
+#[derive(sqlx::FromRow)]
+struct WeightsAuditRow {
+    updated_by: String,
+    weights_json: String,
+}
+
+async fn weights_audit_rows(pool: &SqlitePool, workspace: &str) -> Vec<WeightsAuditRow> {
+    sqlx::query_as(
+        "SELECT updated_by, weights_json FROM weights_audit WHERE workspace = ? ORDER BY updated_at",
+    )
+    .bind(workspace)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Phase 7 Tier 2 ("save as defaults") exit criterion: a save
+/// surgically patches the server's config file (`weights_patch`) and
+/// records exactly one audit-trail row -- the full flow `post_save_weights`'s
+/// own doc comment describes, exercised end to end through the HTTP layer.
+#[tokio::test]
+async fn post_save_weights_patches_the_config_file_and_records_an_audit_row() {
+    let config_path = temp_config_path("patches_config_and_audits");
+    std::fs::write(&config_path, "workspace: ws\nrepos:\n  - eve\nusers: []\n").unwrap();
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state_with_config_path(pool.clone(), "ws", "http://127.0.0.1:1", &config_path).await;
+    let app = build_router(state);
+
+    let mut weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights["content"]["factor_comment"] = serde_json::json!(0.42);
+
+    let response = app
+        .oneshot(save_weights_request(
+            &weights,
+            Some(("x-forwarded-user", "alice")),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["status"], "saved");
+    assert_eq!(parsed["updated_by"], "alice");
+
+    let patched = std::fs::read_to_string(&config_path).unwrap();
+    assert!(patched.contains("effort_weights:"));
+    assert!(patched.contains("factor_comment: 0.42"));
+    // The rest of the file survives the surgical patch untouched.
+    assert!(patched.contains("workspace: ws"));
+
+    let audit_rows = weights_audit_rows(&pool, "ws").await;
+    assert_eq!(audit_rows.len(), 1);
+    assert_eq!(audit_rows[0].updated_by, "alice");
+    assert!(audit_rows[0].weights_json.contains("0.42"));
+
+    let _ = std::fs::remove_file(&config_path);
+}
+
+#[tokio::test]
+async fn post_save_weights_defaults_updated_by_to_unknown_without_the_forwarded_user_header() {
+    let config_path = temp_config_path("defaults_updated_by");
+    std::fs::write(&config_path, "workspace: ws\nrepos:\n  - eve\nusers: []\n").unwrap();
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state_with_config_path(pool.clone(), "ws", "http://127.0.0.1:1", &config_path).await;
+    let app = build_router(state);
+
+    let weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    let response = app
+        .oneshot(save_weights_request(&weights, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["updated_by"], "unknown");
+
+    let audit_rows = weights_audit_rows(&pool, "ws").await;
+    assert_eq!(audit_rows[0].updated_by, "unknown");
+
+    let _ = std::fs::remove_file(&config_path);
+}
+
+/// Invalid weights must reject with `400` *before* touching the config
+/// file or the audit trail -- a rejected save must be a true no-op, not
+/// a partially-applied one.
+#[tokio::test]
+async fn post_save_weights_rejects_invalid_weights_without_touching_the_file_or_audit_trail() {
+    let config_path = temp_config_path("rejects_invalid");
+    let original = "workspace: ws\nrepos:\n  - eve\nusers: []\n";
+    std::fs::write(&config_path, original).unwrap();
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state_with_config_path(pool.clone(), "ws", "http://127.0.0.1:1", &config_path).await;
+    let app = build_router(state);
+
+    let mut weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights["buckets"]["bucket_low"] = serde_json::json!(-1.0);
+
+    let response = app
+        .oneshot(save_weights_request(&weights, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), original);
+    assert!(weights_audit_rows(&pool, "ws").await.is_empty());
+
+    let _ = std::fs::remove_file(&config_path);
+}
+
+/// End-to-end "save as defaults -> patched config -> next scan reflects
+/// new weights" (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` decision 13):
+/// loading the patched file back through the real `config::load_config`
+/// + `refresh::resolve_effort_weights` path -- exactly what the next
+/// process start (or a restarted dashboard) would do -- must resolve to
+/// the saved weights, not whatever `EffortWeights::default()` was before.
+#[tokio::test]
+async fn post_save_weights_then_loading_the_config_reflects_the_new_weights() {
+    let config_path = temp_config_path("end_to_end_reflects");
+    std::fs::write(&config_path, "workspace: ws\nrepos:\n  - eve\nusers: []\n").unwrap();
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state_with_config_path(pool.clone(), "ws", "http://127.0.0.1:1", &config_path).await;
+    let app = build_router(state);
+
+    let mut weights = serde_json::to_value(EffortWeights::default()).unwrap();
+    weights["content"]["factor_comment"] = serde_json::json!(3.25);
+    let response = app
+        .oneshot(save_weights_request(&weights, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let reloaded_config = crate::config::load_config(&config_path).unwrap();
+    let effective = refresh::resolve_effort_weights(&reloaded_config);
+    assert_eq!(effective.content.factor_comment, 3.25);
+
+    let _ = std::fs::remove_file(&config_path);
+}
+
 #[tokio::test]
 async fn api_trends_loc_xlsx_returns_a_downloadable_workbook() {
     let app = seeded_app().await;

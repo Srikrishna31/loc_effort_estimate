@@ -655,6 +655,161 @@ async fn loc_trends_buckets_by_iso_week_when_requested() {
     assert_eq!(buckets, vec!["2026-W02", "2026-W03"]);
 }
 
+/// Phase 7 Tier 2: `update_weighted_loc_json` overwrites only the one
+/// targeted row's `weighted_loc_json`, leaving every other column
+/// (and every other row) untouched -- unlike `replace_prs`, which
+/// truncates+reinserts a whole workspace's `prs` rows wholesale.
+#[tokio::test]
+async fn update_weighted_loc_json_overwrites_only_the_targeted_row() {
+    let pool = test_pool().await;
+    replace_prs(
+        &pool,
+        "aevainc",
+        &[
+            record("eve", 1, "Alice", "merged", 20),
+            record("eve", 2, "Bob", "merged", 5),
+        ],
+    )
+    .await
+    .unwrap();
+
+    update_weighted_loc_json(
+        &pool,
+        "aevainc",
+        "eve",
+        1,
+        Some(r#"{"status":"complete","points_added":9.0}"#),
+    )
+    .await
+    .unwrap();
+
+    let row1 = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+    assert_eq!(
+        row1.scan.weighted_loc_json.as_deref(),
+        Some(r#"{"status":"complete","points_added":9.0}"#)
+    );
+    // Untouched sibling row, and the targeted row's other fields.
+    let row2 = get_pr(&pool, "aevainc", "eve", 2).await.unwrap().unwrap();
+    assert!(row2.scan.weighted_loc_json.is_none());
+    assert_eq!(row1.identity.user_name, "Alice");
+    assert_eq!(row1.scan.lines_added, 20);
+}
+
+/// `None` clears a previously-set `weighted_loc_json` back to
+/// "unscored" -- see the function's own doc comment for why this path
+/// is kept symmetrical even though no production caller exercises it
+/// today.
+#[tokio::test]
+async fn update_weighted_loc_json_with_none_clears_the_column() {
+    let pool = test_pool().await;
+    let mut pr = record("eve", 1, "Alice", "merged", 20);
+    pr.scan.weighted_loc_json = Some(r#"{"status":"complete"}"#.to_string());
+    replace_prs(&pool, "aevainc", &[pr]).await.unwrap();
+
+    update_weighted_loc_json(&pool, "aevainc", "eve", 1, None)
+        .await
+        .unwrap();
+
+    let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+    assert!(row.scan.weighted_loc_json.is_none());
+}
+
+/// A targeted `(workspace, repo, pr_id)` that doesn't exist is simply a
+/// no-op `UPDATE` matching zero rows -- not an error -- mirroring
+/// `sqlx`'s own semantics for an `UPDATE` whose `WHERE` clause matches
+/// nothing.
+#[tokio::test]
+async fn update_weighted_loc_json_on_an_unknown_pr_is_a_harmless_no_op() {
+    let pool = test_pool().await;
+    update_weighted_loc_json(&pool, "aevainc", "eve", 999, Some("{}"))
+        .await
+        .unwrap();
+    assert!(
+        get_pr(&pool, "aevainc", "eve", 999)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Phase 7 Tier 2 ("save as defaults"): `insert_weights_audit` appends
+/// one append-only row per call -- repeated saves for the same
+/// workspace accumulate rather than overwrite, so "who changed this and
+/// when" stays fully reconstructable (`0006_add_weights_audit.sql`'s own
+/// doc comment).
+#[tokio::test]
+async fn insert_weights_audit_appends_one_row_per_call() {
+    let pool = test_pool().await;
+    insert_weights_audit(
+        &pool,
+        "aevainc",
+        "alice",
+        "2026-01-03T00:00:00Z",
+        r#"{"buckets":{"bucket_low":0.2}}"#,
+    )
+    .await
+    .unwrap();
+    insert_weights_audit(
+        &pool,
+        "aevainc",
+        "bob",
+        "2026-01-04T00:00:00Z",
+        r#"{"buckets":{"bucket_low":0.3}}"#,
+    )
+    .await
+    .unwrap();
+
+    #[derive(sqlx::FromRow)]
+    struct AuditRow {
+        updated_by: String,
+        updated_at: String,
+        weights_json: String,
+    }
+    let rows: Vec<AuditRow> = sqlx::query_as(
+        "SELECT updated_by, updated_at, weights_json FROM weights_audit \
+         WHERE workspace = ? ORDER BY updated_at",
+    )
+    .bind("aevainc")
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].updated_by, "alice");
+    assert_eq!(rows[0].updated_at, "2026-01-03T00:00:00Z");
+    assert_eq!(rows[0].weights_json, r#"{"buckets":{"bucket_low":0.2}}"#);
+    assert_eq!(rows[1].updated_by, "bob");
+    assert_eq!(rows[1].updated_at, "2026-01-04T00:00:00Z");
+    assert_eq!(rows[1].weights_json, r#"{"buckets":{"bucket_low":0.3}}"#);
+}
+
+/// Audit rows are scoped per `workspace`, same posture as every other
+/// table here (`replace_prs_does_not_touch_other_workspaces`) -- a save
+/// in one workspace must never show up when querying another's trail.
+#[tokio::test]
+async fn weights_audit_scopes_to_one_workspace() {
+    let pool = test_pool().await;
+    insert_weights_audit(&pool, "ws-a", "alice", "2026-01-03T00:00:00Z", "{}")
+        .await
+        .unwrap();
+
+    let rows_b: Vec<(String,)> =
+        sqlx::query_as("SELECT updated_by FROM weights_audit WHERE workspace = ?")
+            .bind("ws-b")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(rows_b.is_empty());
+
+    let rows_a: Vec<(String,)> =
+        sqlx::query_as("SELECT updated_by FROM weights_audit WHERE workspace = ?")
+            .bind("ws-a")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rows_a.len(), 1);
+}
+
 #[tokio::test]
 async fn loc_trends_scopes_to_one_workspace() {
     let pool = test_pool().await;

@@ -211,14 +211,13 @@ fn html_has_no_server_rendered_tables_or_legacy_table_controls_script() {
     let body = &text[text.find("<body>").unwrap()..];
     assert_eq!(body.matches("<table").count(), 0);
     // `TableControlsScript` (Phase 5's legacy vanilla-JS sort/filter/
-    // sticky-column enhancer) must never be emitted here any more: every
-    // `table.data-table` in this document is one of `Table.elm`'s own
-    // Elm-rendered tables now, and that script's direct DOM mutation of
-    // a table's `<thead>` would fight Elm's virtual-DOM diffing of the
-    // exact same elements (see `render_html`'s own doc comment). The
-    // dashboard (`src/dashboard/server.rs`) still emits this script for
-    // its own not-yet-migrated legacy tables -- this assertion is scoped
-    // to the static report only.
+    // sticky-column enhancer) is gone from the crate entirely now (see
+    // `render_html`'s own doc comment): every `table.data-table` in this
+    // document is one of `Table.elm`'s own Elm-rendered tables, and that
+    // script's direct DOM mutation of a table's `<thead>` would have
+    // fought Elm's virtual-DOM diffing of the exact same elements. This
+    // substring check still guards that its characteristic call never
+    // reappears here.
     assert_eq!(text.matches("querySelectorAll('table.data-table')").count(), 0);
 }
 

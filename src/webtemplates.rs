@@ -1,6 +1,6 @@
 //! Shared Askama templates for the "page chrome" (head/style, theme
-//! toggle, table sort/filter controls) common to both the CLI HTML
-//! report (`emit::html`) and the dashboard (`dashboard::server`).
+//! toggle) common to both the CLI HTML report (`emit::html`) and the
+//! dashboard (`dashboard::server`).
 //!
 //! This module is unconditionally compiled (not gated behind the
 //! `dashboard` feature) since `emit::html` always needs it; `emit`
@@ -59,17 +59,6 @@ pub(crate) struct ThemeToggleButton;
 #[derive(Template)]
 #[template(path = "shared/theme_toggle_script.js", escape = "none")]
 pub(crate) struct ThemeToggleScript;
-
-/// Click-to-sort column headers plus per-column value-checklist filters
-/// for every `table.data-table` on the page, including the
-/// `recomputeGrandTotals`/`isGrandTotalRow`/`isSummaryRow` machinery that
-/// keeps a GRAND TOTAL row live under an active filter. A page with no
-/// `table.data-table` (none at all) or no GRAND TOTAL row (every
-/// dashboard table) simply never exercises that machinery -- safe to
-/// share as-is rather than maintaining a trimmed dashboard-only variant.
-#[derive(Template)]
-#[template(path = "shared/table_controls_script.js", escape = "none")]
-pub(crate) struct TableControlsScript;
 
 /// The compiled `frontend/elm/src/Main.elm` output (see
 /// `scripts/build-elm-assets.sh`/`build.rs`), checked in the same way
@@ -165,18 +154,6 @@ impl ThemeToggleScript {
     }
 }
 
-impl TableControlsScript {
-    // Guaranteed Ok: no template variables/filters at all, pure static JS.
-    #[allow(clippy::expect_used)]
-    #[allow(dead_code)] // superseded by DashboardMain.elm's own client-side filtering (Phase 6 Slices 6a/6b/6c moved every dashboard route off hand-rolled HTML); retained as the simplest template this module's own tests exercise directly
-    pub(crate) fn render_static() -> String {
-        format!(
-            "<script>\n{}</script>\n",
-            TableControlsScript.render().expect("static template")
-        )
-    }
-}
-
 impl ElmAppScript {
     // Guaranteed Ok: no template variables/filters at all, pure static JS.
     #[allow(clippy::expect_used)]
@@ -262,15 +239,6 @@ mod tests {
         assert!(js.starts_with("<script>\n"));
         assert!(js.contains("getElementById('theme-toggle')"));
         assert!(js.contains("bb_loc_report_theme"));
-        assert!(js.trim_end().ends_with("</script>"));
-    }
-
-    #[test]
-    fn table_controls_script_renders() {
-        let js = TableControlsScript::render_static();
-        assert!(js.starts_with("<script>\n"));
-        assert!(js.contains("querySelectorAll('table.data-table')"));
-        assert!(js.contains("recomputeGrandTotals"));
         assert!(js.trim_end().ends_with("</script>"));
     }
 

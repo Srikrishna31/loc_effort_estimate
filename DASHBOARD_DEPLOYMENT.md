@@ -217,14 +217,45 @@ is wanted, schedule it externally (cron/systemd timer) hitting
 progress" guard (`409 Conflict` on a concurrent attempt) makes this safe
 to call on a timer without extra locking.
 
+`POST /api/rescan` (Phase 7's weights panel "Re-score this PR" button)
+re-scores a single already-scanned PR under a reviewer's live-edited
+`EffortWeights`, body `{"repo": "...", "pr_id": 123, "weights": {...}}`.
+Unlike `POST /api/scan`, this is synchronous and scoped to one PR: it
+reuses `raw_hunk_cache` when the PR's commit hashes haven't moved since
+the last scan/rescan (no extra Bitbucket call), else fetches fresh diff
+data and refreshes that cache, then persists the new score and returns
+the updated PR row. Concurrent rescans of *different* PRs run
+independently; a `404` means the PR was never scanned (run
+`POST /api/scan` first). Not gated by `DASHBOARD_API_TOKEN`, same
+posture as every route except `GET /api/prs`.
+
+`POST /api/weights/save` ("Save as defaults" in the same weights panel)
+writes a reviewer's adjusted `EffortWeights` back into the server's own
+`--config` file, body `{"weights": {...}}`. It surgically patches just
+the `effort_weights:` block (the rest of the YAML file is untouched) and
+records an append-only audit row (who/when/what, trusting
+`X-Forwarded-User` the same way `PATCH` does, `"unknown"` otherwise) —
+there's no endpoint to read that audit trail back yet, query the DB's
+`weights_audit` table directly if you need history. This changes the
+report-default weights for every PR scanned or rescanned *from now on*;
+it does **not** retroactively rescore any already-stored PR — pair it
+with `POST /api/rescan` (or a full `POST /api/scan`) if you want
+existing rows to reflect the new defaults immediately. Invalid weights
+(same validation as `POST /api/rescan`) are rejected with `400` before
+either the config file or the audit trail is touched.
+
 ## 8. Health/monitoring
 
 There is no dedicated `/healthz`. For a liveness check, `GET /` (200
 expected) or `GET /api/scan/status` (always 200 when the server is up,
-regardless of whether a scan is running) both work. `GET /api/prs` is
-the Grafana/BI on-ramp (`DASHBOARD_DESIGN.md` §9) — point a JSON
-API/Infinity datasource plugin at it directly; pass
+regardless of whether a scan is running) both work. `GET /api/version`
+returns `{"version": "<crate version>"}` — handy to confirm which build
+is actually deployed after a rollout, without needing a shell on the
+host. `GET /api/prs` is the Grafana/BI on-ramp (`DASHBOARD_DESIGN.md`
+§9) — point a JSON API/Infinity datasource plugin at it directly; pass
 `Authorization: Bearer $DASHBOARD_API_TOKEN` if that variable is set.
+Neither `GET /api/version` nor `POST /api/rescan`/`POST /api/weights/save`
+is token-gated — same posture as every route except `GET /api/prs` (§2).
 
 ## 9. Upgrading
 

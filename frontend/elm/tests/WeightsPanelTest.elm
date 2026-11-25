@@ -41,6 +41,16 @@ reportDefaultTraceabilityWeight =
     1.0
 
 
+reportDefaultMoveMatchThreshold : Float
+reportDefaultMoveMatchThreshold =
+    0.5
+
+
+reportDefaultCopyMatchThreshold : Float
+reportDefaultCopyMatchThreshold =
+    0.5
+
+
 reportDefaultComplexity : ComplexityWeights
 reportDefaultComplexity =
     { complexityPlain = 1.0
@@ -101,7 +111,7 @@ contentRowIndex =
 
 simulateSliderInput : WeightsPanel.State -> Int -> String -> Result String WeightsPanel.Msg
 simulateSliderInput state rowIndex value =
-    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight True state
+    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight reportDefaultMoveMatchThreshold reportDefaultCopyMatchThreshold True True state
         |> Query.fromHtml
         |> Query.findAll [ tag "div", class "weights-panel-row" ]
         |> Query.index rowIndex
@@ -112,7 +122,7 @@ simulateSliderInput state rowIndex value =
 
 simulateResetClick : WeightsPanel.State -> Result String WeightsPanel.Msg
 simulateResetClick state =
-    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight True state
+    WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight reportDefaultMoveMatchThreshold reportDefaultCopyMatchThreshold True True state
         |> Query.fromHtml
         |> Query.find [ tag "button" ]
         |> Event.simulate Event.click

@@ -288,34 +288,43 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
     }
 }
 
+/// Builds the `WeightedLocInfo` wire/row shape from an already-scored
+/// `WeightedLocSummary` -- `None` means "unavailable" (never scored, or
+/// scoring failed and was dropped, see `fetch_weighted_loc`'s doc
+/// comment). Factored out of `pr_row` so `dashboard::rescan`'s `POST
+/// /api/rescan` (Phase 7 Tier 2) can build the exact same response shape
+/// for a freshly-recomputed summary without duplicating the `"ok"`/
+/// `"partial"`/`"unavailable"` status classification.
+pub(crate) fn weighted_loc_info_from_summary(wl: Option<&WeightedLocSummary>) -> WeightedLocInfo {
+    let status = match wl {
+        None => "unavailable".to_string(),
+        Some(s) => {
+            if s.metadata.completeness.fetch_failed
+                || s.metadata.completeness.diff_truncated
+                || !s
+                    .metadata
+                    .completeness
+                    .snapshot_fetch_failed_paths
+                    .is_empty()
+            {
+                "partial".to_string()
+            } else {
+                "ok".to_string()
+            }
+        }
+    };
+    WeightedLocInfo {
+        status,
+        points_added: wl.map(|s| s.result.added_points),
+        points_removed: wl.map(|s| s.result.removed_points),
+        breakdown: wl.map(weighted_loc_breakdown),
+    }
+}
+
 pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_requested: bool) -> Row {
     let ls = pr.line_stats;
     let wl = pr.weighted_loc.as_ref();
-    let weighted_loc = weighted_loc_requested.then(|| {
-        let status = match wl {
-            None => "unavailable".to_string(),
-            Some(s) => {
-                if s.metadata.completeness.fetch_failed
-                    || s.metadata.completeness.diff_truncated
-                    || !s
-                        .metadata
-                        .completeness
-                        .snapshot_fetch_failed_paths
-                        .is_empty()
-                {
-                    "partial".to_string()
-                } else {
-                    "ok".to_string()
-                }
-            }
-        };
-        WeightedLocInfo {
-            status,
-            points_added: wl.map(|s| s.result.added_points),
-            points_removed: wl.map(|s| s.result.removed_points),
-            breakdown: wl.map(weighted_loc_breakdown),
-        }
-    });
+    let weighted_loc = weighted_loc_requested.then(|| weighted_loc_info_from_summary(wl));
     Row {
         identity: PrIdentity {
             row_type: RowType::Pr,
@@ -327,6 +336,8 @@ pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_request
             merged_on: Some(pr.merged_on.clone()),
             pr_state: Some(pr.state.as_str().to_string()),
             pr_url: Some(pr.url.clone()),
+            dest_commit_hash: Some(pr.dest_commit_hash.clone()),
+            source_commit_hash: Some(pr.source_commit_hash.clone()),
             prs: None,
         },
         counts: RowLineCounts {
@@ -379,6 +390,8 @@ pub(crate) fn file_row(
             merged_on: None,
             pr_state: Some(pr_state.as_str().to_string()),
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts {
@@ -454,6 +467,8 @@ pub(crate) fn open_summary_row(row_type: RowType, name: &str, repo: &str, stats:
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: Some(stats.prs),
         },
         counts: RowLineCounts {
@@ -507,6 +522,8 @@ pub(crate) fn summary_row(
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: Some(effort_prs),
         },
         counts: RowLineCounts {
@@ -583,6 +600,8 @@ pub(crate) fn module_row(
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts {
@@ -638,6 +657,8 @@ pub(crate) fn module_row_no_activity(module: &str) -> Row {
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts::default(),
@@ -676,6 +697,8 @@ pub(crate) fn monthly_trend_row(month: &str, opened_prs: u64, merged_prs: u64) -
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts::default(),
@@ -720,6 +743,8 @@ pub(crate) fn loc_velocity_row(
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts::default(),
@@ -809,6 +834,7 @@ mod tests {
             created_on: "2024-01-01".to_string(),
             state: PrState::Merged,
             dest_commit_hash: "def456".to_string(),
+            source_commit_hash: "abc123".to_string(),
             url: "https://example.test/pr/1".to_string(),
             total: crate::stats::LineDelta::default(),
             new: crate::stats::LineDelta::default(),

@@ -35,6 +35,8 @@ fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
                     user_name: r.identity.user.clone(),
                     title: r.identity.title.clone().unwrap_or_default(),
                     pr_url: r.identity.pr_url.clone().unwrap_or_default(),
+                    source_commit_hash: r.identity.source_commit_hash.clone().unwrap_or_default(),
+                    dest_commit_hash: r.identity.dest_commit_hash.clone().unwrap_or_default(),
                 },
                 lifecycle: PrLifecycle {
                     created_on: r.identity.created_on.clone().unwrap_or_default(),
@@ -130,6 +132,7 @@ mod tests {
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state,
             dest_commit_hash: String::new(),
+            source_commit_hash: String::new(),
             url: format!("https://bitbucket.org/ws/eve/pull-requests/{id}"),
             total: LineDelta { added, removed },
             new: LineDelta { added, removed: 0 },

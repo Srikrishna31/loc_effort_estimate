@@ -389,6 +389,7 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         &args.bind,
         &database_url,
         config,
+        &args.config,
         client,
         api_token,
     ))

@@ -226,6 +226,33 @@ type alias Weights =
     Remote GT.EffortWeights
 
 
+{-| `POST /api/rescan`'s own progress, one per PR currently loaded on
+this page -- `ClickedApplyWeights` fires one request per row of
+`model.rows` at once (Phase 7 task 4's "allow concurrent rescans, no
+single-flight queue" decision), so this tracks completions/failures
+against the one `total` that batch started with rather than per-row
+state. `RescanDone` is a terminal "last batch's outcome" banner, cleared
+back to `RescanIdle` by the next `ClickedApplyWeights`, not auto-cleared
+on a timer.
+-}
+type RescanState
+    = RescanIdle
+    | RescanRunning { total : Int, completed : Int, failed : Int }
+    | RescanDone { total : Int, failed : Int }
+
+
+{-| `POST /api/weights/save`'s own state -- `ClickedSaveWeights` only
+opens `model.saveWeightsConfirm`'s confirmation step (Phase 7 task 5a:
+"require an explicit confirmation step... not a single click");
+`ConfirmSaveWeights` is the one `Msg` that actually fires the request.
+-}
+type SaveWeightsState
+    = SaveIdle
+    | SaveSaving
+    | SaveSucceeded { updatedBy : String, updatedAt : String }
+    | SaveFailed String
+
+
 type alias Model =
     { workspace : String
     , startupVersion : String
@@ -243,6 +270,9 @@ type alias Model =
     , scan : ScanState
     , patchError : Maybe String
     , staleServer : Bool
+    , rescanState : RescanState
+    , saveWeightsConfirm : Bool
+    , saveWeightsState : SaveWeightsState
     }
 
 
@@ -278,6 +308,9 @@ init flags =
       , scan = ScanIdle
       , patchError = Nothing
       , staleServer = False
+      , rescanState = RescanIdle
+      , saveWeightsConfirm = False
+      , saveWeightsState = SaveIdle
       }
     , initialCmd
     )
@@ -300,6 +333,12 @@ type Msg
     | MonthlyTrendsMsg MonthlyTrends.Msg
     | GotWeights (Result Http.Error GT.EffortWeights)
     | WeightsPanelMsg WeightsPanel.Msg
+    | ClickedApplyWeights
+    | GotRescanResult (Result Http.Error GT.DashboardPrRow)
+    | ClickedSaveWeights
+    | ConfirmSaveWeights
+    | CancelSaveWeights
+    | GotSaveWeightsResult (Result Http.Error SaveWeightsResponse)
 
 
 {-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
@@ -351,6 +390,108 @@ fetchWeights =
     Http.get
         { url = "/api/weights"
         , expect = Http.expectJson GotWeights GT.effortWeightsDecoder
+        }
+
+
+{-| `POST /api/weights/save`'s response body (Phase 7 Tier 2): hand-written
+rather than routed through `elm_codegen.rs`, same "plain flattened record,
+not worth a codegen round trip" precedent as `LocTrendRow`/
+`scanStatusDecoder` -- this is a 2-field ad hoc shape (`server.rs`'s own
+`post_save_weights`), not a type shared with any Rust struct.
+-}
+type alias SaveWeightsResponse =
+    { updatedBy : String
+    , updatedAt : String
+    }
+
+
+saveWeightsResponseDecoder : Decode.Decoder SaveWeightsResponse
+saveWeightsResponseDecoder =
+    Decode.map2 SaveWeightsResponse
+        (Decode.field "updated_by" Decode.string)
+        (Decode.field "updated_at" Decode.string)
+
+
+{-| The full, adjusted `EffortWeights` every Tier-2 write (`POST
+/api/rescan`, `POST /api/weights/save`) submits -- both endpoints
+validate/score from a *complete* `EffortWeights`, not a diff against the
+report default (see `RescanRequest`'s own doc comment in `server.rs`),
+so this merges every `WeightsPanel.State` field the panel actually
+exposes (Tier-1's buckets/traceability/complexity/content, Tier-2's
+three threshold fields and two match thresholds) onto the report
+default `w` for everything the panel has no slider for at all
+(`crossPrMove`, the non-threshold `moveDetect`/`copyDetect` tuning
+knobs, `content.factorProduction`/`factorTest`) -- those stay exactly
+what the server already resolved them to.
+-}
+effectiveEffortWeights : GT.EffortWeights -> WeightsPanel.State -> GT.EffortWeights
+effectiveEffortWeights w panel =
+    { w
+        | buckets = WeightsPanel.effectiveBuckets w.buckets panel
+        , complexity = WeightsPanel.effectiveComplexity w.complexity panel
+        , content = WeightsPanel.effectiveContentFactors w.content panel
+        , traceability =
+            let
+                traceability : GT.TraceabilityConfig
+                traceability =
+                    w.traceability
+            in
+            { traceability
+                | traceabilityWeight = WeightsPanel.effectiveTraceabilityWeight traceability.traceabilityWeight panel
+            }
+        , moveDetect =
+            let
+                moveDetect : GT.MoveDetectParams
+                moveDetect =
+                    w.moveDetect
+            in
+            { moveDetect
+                | moveMatchThreshold = WeightsPanel.effectiveMoveMatchThreshold moveDetect.moveMatchThreshold panel
+            }
+        , copyDetect =
+            let
+                copyDetect : GT.CopyDetectParams
+                copyDetect =
+                    w.copyDetect
+            in
+            { copyDetect
+                | copyDetectMatchThreshold = WeightsPanel.effectiveCopyMatchThreshold copyDetect.copyDetectMatchThreshold panel
+            }
+    }
+
+
+{-| `POST /api/rescan` (Phase 7 Tier 2): one call per PR -- `effective`
+is already the whole submitted `EffortWeights` (see
+`effectiveEffortWeights`), computed once per `ClickedApplyWeights` batch
+and reused across every row's own request rather than recomputed per
+row.
+-}
+postRescan : String -> Int -> GT.EffortWeights -> Cmd Msg
+postRescan repo prId effective =
+    Http.post
+        { url = "/api/rescan"
+        , body =
+            Http.jsonBody
+                (Encode.object
+                    [ ( "repo", Encode.string repo )
+                    , ( "pr_id", Encode.int prId )
+                    , ( "weights", GT.effortWeightsEncoder effective )
+                    ]
+                )
+        , expect = Http.expectJson GotRescanResult GT.dashboardPrRowDecoder
+        }
+
+
+{-| `POST /api/weights/save` (Phase 7 Tier 2): only ever fired by
+`ConfirmSaveWeights`, after the blast-radius confirmation step
+(`viewSaveWeightsControls`) has actually been accepted.
+-}
+postSaveWeights : GT.EffortWeights -> Cmd Msg
+postSaveWeights effective =
+    Http.post
+        { url = "/api/weights/save"
+        , body = Http.jsonBody (Encode.object [ ( "weights", GT.effortWeightsEncoder effective ) ])
+        , expect = Http.expectJson GotSaveWeightsResult saveWeightsResponseDecoder
         }
 
 
@@ -628,6 +769,91 @@ update msg model =
         WeightsPanelMsg panelMsg ->
             ( { model | weightsPanel = WeightsPanel.update panelMsg model.weightsPanel }, Cmd.none )
 
+        ClickedApplyWeights ->
+            case ( model.weights, model.rows ) of
+                ( Loaded w, Loaded rows ) ->
+                    let
+                        total : Int
+                        total =
+                            List.length rows
+                    in
+                    if total == 0 then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            effective : GT.EffortWeights
+                            effective =
+                                effectiveEffortWeights w model.weightsPanel
+                        in
+                        ( { model | rescanState = RescanRunning { total = total, completed = 0, failed = 0 } }
+                        , Cmd.batch (List.map (\r -> postRescan r.identity.repo r.identity.prId effective) rows)
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotRescanResult result ->
+            case model.rescanState of
+                RescanRunning progress ->
+                    let
+                        ( rowsNext, failedNext ) =
+                            case result of
+                                Ok row ->
+                                    ( replaceRow row model.rows, progress.failed )
+
+                                Err _ ->
+                                    ( model.rows, progress.failed + 1 )
+
+                        completedNext : Int
+                        completedNext =
+                            progress.completed + 1
+
+                        stateNext : RescanState
+                        stateNext =
+                            if completedNext >= progress.total then
+                                RescanDone { total = progress.total, failed = failedNext }
+
+                            else
+                                RescanRunning { progress | completed = completedNext, failed = failedNext }
+                    in
+                    ( { model | rows = rowsNext, rescanState = stateNext }, Cmd.none )
+
+                _ ->
+                    -- A straggler response arriving after `RescanDone`/
+                    -- `RescanIdle` already settled (e.g. this batch's
+                    -- very last two responses raced) -- still worth
+                    -- applying the row update, just with no progress
+                    -- counter left to advance.
+                    case result of
+                        Ok row ->
+                            ( { model | rows = replaceRow row model.rows }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+        ClickedSaveWeights ->
+            ( { model | saveWeightsConfirm = True }, Cmd.none )
+
+        CancelSaveWeights ->
+            ( { model | saveWeightsConfirm = False }, Cmd.none )
+
+        ConfirmSaveWeights ->
+            case model.weights of
+                Loaded w ->
+                    ( { model | saveWeightsConfirm = False, saveWeightsState = SaveSaving }
+                    , postSaveWeights (effectiveEffortWeights w model.weightsPanel)
+                    )
+
+                _ ->
+                    ( { model | saveWeightsConfirm = False }, Cmd.none )
+
+        GotSaveWeightsResult (Ok resp) ->
+            ( { model | saveWeightsState = SaveSucceeded { updatedBy = resp.updatedBy, updatedAt = resp.updatedAt } }, Cmd.none )
+
+        GotSaveWeightsResult (Err e) ->
+            ( { model | saveWeightsState = SaveFailed (httpErrorToString e) }, Cmd.none )
+
 
 httpErrorToString : Http.Error -> String
 httpErrorToString err =
@@ -827,13 +1053,124 @@ viewWeightsPanel model rows =
                         w.complexity
                         w.content
                         w.traceability.traceabilityWeight
+                        w.moveDetect.moveMatchThreshold
+                        w.copyDetect.copyDetectMatchThreshold
                         showCopy
+                        True
                         model.weightsPanel
                     )
+                , viewApplyWeightsControls model (List.length rows)
+                , viewSaveWeightsControls model
                 ]
 
         _ ->
             Html.text ""
+
+
+{-| "Apply" (Phase 7 task 3/5): rescans every PR currently loaded on
+this page under the panel's live weights, via `ClickedApplyWeights`
+(disabled mid-batch, same `HA.disabled`-while-in-flight convention as
+`viewRefreshControls`'s own Refresh button). `rowCount` is only used to
+label the button ("Apply (rescan N PRs)") -- the batch itself always
+rescans whatever `model.rows` holds at the moment it's clicked, not this
+stale count.
+-}
+viewApplyWeightsControls : Model -> Int -> Html Msg
+viewApplyWeightsControls model rowCount =
+    let
+        running : Bool
+        running =
+            case model.rescanState of
+                RescanRunning _ ->
+                    True
+
+                _ ->
+                    False
+
+        statusText : String
+        statusText =
+            case model.rescanState of
+                RescanIdle ->
+                    ""
+
+                RescanRunning progress ->
+                    "Rescanning... " ++ String.fromInt progress.completed ++ " / " ++ String.fromInt progress.total
+
+                RescanDone done ->
+                    if done.failed == 0 then
+                        "Rescanned " ++ String.fromInt done.total ++ " PR(s) under the new weights."
+
+                    else
+                        "Rescanned "
+                            ++ String.fromInt (done.total - done.failed)
+                            ++ " / "
+                            ++ String.fromInt done.total
+                            ++ " PR(s); "
+                            ++ String.fromInt done.failed
+                            ++ " failed -- see the browser console/network tab for details."
+    in
+    Html.p []
+        [ Html.button
+            [ HA.type_ "button"
+            , HA.disabled running
+            , HE.onClick ClickedApplyWeights
+            ]
+            [ Html.text ("Apply (rescan " ++ String.fromInt rowCount ++ " PR(s))") ]
+        , Html.text (" " ++ statusText)
+        ]
+
+
+{-| "Save as defaults" (Phase 7 task 5): a two-step action, never a
+single click -- `ClickedSaveWeights` only opens the confirmation text
+below (`model.saveWeightsConfirm`); `ConfirmSaveWeights` is the one `Msg`
+that actually calls `POST /api/weights/save`. Unlike "Apply", this
+changes config shared by every future scan/report that reads this
+server's own config file, not just the rows currently on screen -- the
+confirmation text says so explicitly rather than leaving that implicit
+in a button label.
+-}
+viewSaveWeightsControls : Model -> Html Msg
+viewSaveWeightsControls model =
+    let
+        saving : Bool
+        saving =
+            model.saveWeightsState == SaveSaving
+
+        resultText : Html Msg
+        resultText =
+            case model.saveWeightsState of
+                SaveIdle ->
+                    Html.text ""
+
+                SaveSaving ->
+                    Html.text " Saving..."
+
+                SaveSucceeded saved ->
+                    Html.text
+                        (" Saved as the new report defaults (by " ++ saved.updatedBy ++ " at " ++ saved.updatedAt ++ ").")
+
+                SaveFailed e ->
+                    Html.text (" Failed to save: " ++ e)
+    in
+    if model.saveWeightsConfirm then
+        Html.p [ HA.class "dashboard-patch-error" ]
+            [ Html.text "This changes the weight defaults for every future scan/report that reads this server's own config file, not just the PRs on this page. Continue?"
+            , Html.text " "
+            , Html.button [ HA.type_ "button", HE.onClick ConfirmSaveWeights ] [ Html.text "Yes, save as defaults" ]
+            , Html.text " "
+            , Html.button [ HA.type_ "button", HE.onClick CancelSaveWeights ] [ Html.text "Cancel" ]
+            ]
+
+    else
+        Html.p []
+            [ Html.button
+                [ HA.type_ "button"
+                , HA.disabled saving
+                , HE.onClick ClickedSaveWeights
+                ]
+                [ Html.text "Save as defaults" ]
+            , resultText
+            ]
 
 
 {-| Same ten columns on both pages (board and history rows are the same

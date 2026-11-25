@@ -160,6 +160,7 @@ mod tests {
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state,
             dest_commit_hash: String::new(),
+            source_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             total: LineDelta {
                 added: files.iter().map(|f| f.lines_added).sum(),

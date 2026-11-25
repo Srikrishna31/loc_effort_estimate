@@ -25,6 +25,8 @@ pub(super) fn base_row(row_type: RowType, user: &str) -> Row {
             merged_on: None,
             pr_state: None,
             pr_url: None,
+            dest_commit_hash: None,
+            source_commit_hash: None,
             prs: None,
         },
         counts: RowLineCounts::default(),

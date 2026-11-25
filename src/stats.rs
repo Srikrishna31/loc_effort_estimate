@@ -56,6 +56,13 @@ pub(crate) struct PrDetail {
     /// the pre-PR ref `churn_stats`/raw-content fetch resolves each
     /// changed file's "before" size against.
     pub(crate) dest_commit_hash: String,
+    /// See `MatchedPr::source_commit_hash` -- carried through unchanged;
+    /// persisted (alongside `dest_commit_hash`) into the dashboard's
+    /// `prs` table so Phase 7 Tier 2's raw-hunk cache
+    /// (`dashboard::raw_hunk_cache`) has a commit-hash pair to compare a
+    /// cached entry against without an extra Bitbucket call -- see that
+    /// module's doc comment.
+    pub(crate) source_commit_hash: String,
     pub(crate) url: String,
     /// Total added/removed lines across the whole PR.
     pub(crate) total: LineDelta,
@@ -161,6 +168,7 @@ pub(crate) fn apply_diffstat(
             created_on: mp.meta.created_on.clone(),
             state: mp.meta.state,
             dest_commit_hash: mp.commits.dest_commit_hash.clone(),
+            source_commit_hash: mp.commits.source_commit_hash.clone(),
             url: pr_url(workspace, repo, mp.meta.pr_id),
             total: summary.total,
             new: summary.new,

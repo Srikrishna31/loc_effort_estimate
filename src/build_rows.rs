@@ -204,6 +204,7 @@ mod tests {
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state: PrState::Merged,
             dest_commit_hash: String::new(),
+            source_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             total: LineDelta { added, removed },
             new: LineDelta { added, removed: 0 },

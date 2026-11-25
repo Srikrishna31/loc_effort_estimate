@@ -107,6 +107,15 @@ pub struct PrIdentity {
     /// Bitbucket Cloud's web (not API) URL for the PR, set only on `Pr`
     /// rows, so a reader can click straight through from the report.
     pub pr_url: Option<String>,
+    /// `MatchedPr::dest_commit_hash`/`source_commit_hash` (via
+    /// `PrDetail`), set only on `Pr`/`OpenPr` rows -- `None` everywhere
+    /// else, same pattern as `pr_url` above. Threaded through to
+    /// `dashboard::sync::rows_to_pr_records` so Phase 7 Tier 2's
+    /// raw-hunk cache (`dashboard::raw_hunk_cache`) has a commit-hash
+    /// pair to validate a cached entry against, without the dashboard
+    /// server making its own Bitbucket call just to check.
+    pub dest_commit_hash: Option<String>,
+    pub source_commit_hash: Option<String>,
     pub prs: Option<u64>,
 }
 

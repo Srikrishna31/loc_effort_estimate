@@ -38,11 +38,15 @@ use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::raw_hunk_cache;
 use super::refresh::{self, ScanHandle};
+use super::rescan;
 use super::store::{self, Bucket, OverridePatch};
+use super::weights_patch;
 use super::xlsx_export::write_loc_trends_xlsx;
 use crate::bitbucket::BitbucketClient;
 use crate::config::Config;
+use crate::weighted_loc::EffortWeights;
 
 /// `GET /api/prs`'s default page size and the hard cap on `?limit=`
 /// (DASHBOARD_DESIGN.md §9) -- generous enough that a small/medium
@@ -63,10 +67,17 @@ struct DbContext {
 /// What `POST /api/scan` needs to re-run the scan pipeline and report
 /// its outcome: the already-built `client` (see `serve`'s doc comment
 /// for why it can't be built here), the `config` to scan with, and the
-/// `ScanHandle` guarding against a second concurrent scan.
+/// `ScanHandle` guarding against a second concurrent scan. `config_path`
+/// (Phase 7 Tier 2) is the on-disk file `config` was loaded from --
+/// `POST /api/weights/save`'s only use for it, to surgically patch that
+/// same file's `effort_weights:` block (`weights_patch`) rather than
+/// serializing `config` back out whole, which would clobber every
+/// comment/section this app never parsed into `Config` in the first
+/// place.
 #[derive(Clone)]
 struct ScanContext {
     config: Config,
+    config_path: String,
     client: BitbucketClient,
     scan: ScanHandle,
 }
@@ -107,6 +118,7 @@ pub(crate) async fn serve(
     bind: &str,
     database_url: &str,
     config: Config,
+    config_path: &str,
     client: BitbucketClient,
     api_token: Option<String>,
 ) -> Result<()> {
@@ -118,6 +130,7 @@ pub(crate) async fn serve(
         db: DbContext { pool, workspace },
         scan_ctx: ScanContext {
             config,
+            config_path: config_path.to_string(),
             client,
             scan: ScanHandle::new(),
         },
@@ -147,6 +160,8 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
         .route("/api/scan/status", get(get_scan_status))
+        .route("/api/rescan", post(post_rescan))
+        .route("/api/weights/save", post(post_save_weights))
         .route("/trends", get(trends_html))
         .route("/api/trends/monthly", get(get_monthly_trends))
         .route("/api/trends/loc", get(get_loc_trends))
@@ -429,6 +444,231 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
 /// `refresh::ScanHandle` state `POST /api/scan` guards/updates.
 async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
     Json(state.scan_ctx.scan.snapshot()).into_response()
+}
+
+/// `POST /api/rescan` body (Phase 7 Tier 2): identifies the PR to
+/// re-score, carrying the reviewer's full, live-edited `EffortWeights`
+/// (not a diff against the report default -- `dashboard::rescan` scores
+/// from scratch every time, there's nothing to merge).
+#[derive(Debug, serde::Deserialize)]
+struct RescanRequest {
+    repo: String,
+    pr_id: i64,
+    weights: EffortWeights,
+}
+
+/// `POST /api/rescan` (Phase 7 Tier 2, `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
+/// Phase 7 task 3): re-scores one PR under the reviewer's adjusted
+/// weights -- reusing `raw_hunk_cache` when this PR's commit hashes
+/// haven't moved since the last rescan/scan, else fetching fresh from
+/// Bitbucket and populating it (`rescan::rescan_blocking`'s doc comment).
+/// On success, persists the new score into `prs.weighted_loc_json`
+/// (`store::update_weighted_loc_json`) -- this is a live re-score of the
+/// stored row, not a client-side-only preview -- and returns the updated
+/// `DashboardPrRow` so the caller can re-render from one response
+/// without a second fetch. Not token-gated, same posture as every route
+/// except `/api/prs`.
+async fn post_rescan(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<RescanRequest>,
+) -> Response {
+    if let Err(e) = body.weights.validate() {
+        return (StatusCode::BAD_REQUEST, format!("invalid weights: {e}")).into_response();
+    }
+
+    let workspace = state.db.workspace.clone();
+    let identity = match store::get_pr(&state.db.pool, &workspace, &body.repo, body.pr_id).await {
+        Ok(Some(row)) => row.identity,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                format!(
+                    "no such PR: {workspace}/{}/{} (has it been scanned yet?)",
+                    body.repo, body.pr_id
+                ),
+            )
+                .into_response();
+        }
+        Err(e) => return internal_error("error looking up PR", e),
+    };
+
+    let cached = match raw_hunk_cache::get_cached(
+        &state.db.pool,
+        &workspace,
+        &body.repo,
+        body.pr_id,
+        &identity.source_commit_hash,
+        &identity.dest_commit_hash,
+    )
+    .await
+    {
+        Ok(cached) => cached,
+        Err(e) => return internal_error("error reading raw hunk cache", e),
+    };
+
+    let client = state.scan_ctx.client.clone();
+    let config = state.scan_ctx.config.clone();
+    let repo = body.repo.clone();
+    let pr_id = body.pr_id;
+    let source_commit_hash = identity.source_commit_hash.clone();
+    let dest_commit_hash = identity.dest_commit_hash.clone();
+    let weights = body.weights.clone();
+    let workspace_for_blocking = workspace.clone();
+    let rescan_result = tokio::task::spawn_blocking(move || {
+        rescan::rescan_blocking(
+            &client,
+            &config,
+            &workspace_for_blocking,
+            &repo,
+            pr_id as u64,
+            &source_commit_hash,
+            &dest_commit_hash,
+            cached,
+            weights,
+        )
+    })
+    .await;
+
+    let (summary, fresh_hunk) = match rescan_result {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(e)) => return internal_error("error rescanning PR", e),
+        Err(join_err) => {
+            return internal_error(
+                "rescan task panicked",
+                anyhow::anyhow!("{join_err}"),
+            );
+        }
+    };
+
+    if let Some(hunk) = &fresh_hunk {
+        if let Err(e) = raw_hunk_cache::store(
+            &state.db.pool,
+            &workspace,
+            &body.repo,
+            body.pr_id,
+            &identity.source_commit_hash,
+            &identity.dest_commit_hash,
+            hunk,
+        )
+        .await
+        {
+            return internal_error("error writing raw hunk cache", e);
+        }
+    }
+
+    let weighted_loc_info =
+        crate::row_builders::weighted_loc_info_from_summary(Some(&summary));
+    let weighted_loc_json = match serde_json::to_string(&weighted_loc_info) {
+        Ok(json) => json,
+        Err(e) => return internal_error("error serializing rescan result", anyhow::Error::from(e)),
+    };
+    if let Err(e) = store::update_weighted_loc_json(
+        &state.db.pool,
+        &workspace,
+        &body.repo,
+        body.pr_id,
+        Some(&weighted_loc_json),
+    )
+    .await
+    {
+        return internal_error("error saving rescan result", e);
+    }
+
+    match store::get_pr(&state.db.pool, &workspace, &body.repo, body.pr_id).await {
+        Ok(Some(row)) => Json(row).into_response(),
+        Ok(None) => internal_error(
+            "PR vanished immediately after its own rescan",
+            anyhow::anyhow!("impossible: just updated"),
+        ),
+        Err(e) => internal_error("error re-fetching PR after rescan", e),
+    }
+}
+
+/// `POST /api/weights/save` body (Phase 7 Tier 2, "save as defaults"):
+/// the reviewer's full, adjusted `EffortWeights` to write back into the
+/// server's own config file (`ScanContext::config_path`), becoming the
+/// report default for every PR scanned/rescanned from now on.
+#[derive(Debug, serde::Deserialize)]
+struct SaveWeightsRequest {
+    weights: EffortWeights,
+}
+
+/// `POST /api/weights/save` (Phase 7 Tier 2): surgically patches
+/// `ScanContext::config_path`'s `effort_weights:` block
+/// (`weights_patch::patch_effort_weights_block`) to the reviewer's
+/// submitted weights, then records an audit-trail row
+/// (`store::insert_weights_audit`) -- append-only, never updated/deleted,
+/// so "who changed the defaults, and when, and to what" is always
+/// reconstructable even though the config file itself only ever holds
+/// the current value. Trusts `X-Forwarded-User` for `updated_by`, same
+/// as `patch_pr`; "unknown" otherwise. Does not touch any already-scanned
+/// PR's `weighted_loc_json` -- that only happens via `POST /api/rescan`,
+/// deliberately a separate action from "save as defaults".
+async fn post_save_weights(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<SaveWeightsRequest>,
+) -> Response {
+    if let Err(e) = body.weights.validate() {
+        return (StatusCode::BAD_REQUEST, format!("invalid weights: {e}")).into_response();
+    }
+
+    let config_path = state.scan_ctx.config_path.clone();
+    let weights = body.weights.clone();
+    let patch_result = tokio::task::spawn_blocking(move || -> Result<()> {
+        let existing = std::fs::read_to_string(&config_path)
+            .with_context(|| format!("reading config file {config_path}"))?;
+        let patched = weights_patch::patch_effort_weights_block(&existing, &weights)?;
+        std::fs::write(&config_path, patched)
+            .with_context(|| format!("writing config file {config_path}"))?;
+        Ok(())
+    })
+    .await;
+
+    match patch_result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return internal_error("error saving weights to config file", e),
+        Err(join_err) => {
+            return internal_error(
+                "save-weights task panicked",
+                anyhow::anyhow!("{join_err}"),
+            );
+        }
+    }
+
+    let updated_by = headers
+        .get("x-forwarded-user")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .unwrap_or_else(|| "unknown".to_string());
+    let updated_at = chrono::Utc::now().to_rfc3339();
+    let weights_json = match serde_json::to_string(&body.weights) {
+        Ok(json) => json,
+        Err(e) => {
+            return internal_error(
+                "error serializing weights for audit trail",
+                anyhow::Error::from(e),
+            );
+        }
+    };
+    if let Err(e) = store::insert_weights_audit(
+        &state.db.pool,
+        &state.db.workspace,
+        &updated_by,
+        &updated_at,
+        &weights_json,
+    )
+    .await
+    {
+        return internal_error("error recording weights audit entry", e);
+    }
+
+    Json(serde_json::json!({
+        "status": "saved",
+        "updated_by": updated_by,
+        "updated_at": updated_at,
+    }))
+    .into_response()
 }
 
 /// `GET /api/trends/monthly` (phase 9, `DASHBOARD_DESIGN.md` §10): plain

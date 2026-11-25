@@ -65,6 +65,18 @@ import WeightedBreakdown
 import WeightsPanel
 
 
+{-| This module serves only the static single-file report (`Main.elm`),
+which has no server to rescan against -- `WeightsPanel.view`'s Tier-2
+classification sliders are always rendered `disabled` here. The
+dashboard's own `DashboardMain.elm` calls `WeightsPanel.view` directly
+with `True` instead, since it owns the `POST /api/rescan`/`POST
+/api/weights/save` round-trips this module has no `Cmd` to make.
+-}
+staticReportCanRescan : Bool
+staticReportCanRescan =
+    False
+
+
 {-| The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
 folded this section's own chart gallery (`WeightedBreakdown.elm`) into
 this module's own `State` as a nested TEA child -- see `chartsMount`'s
@@ -446,7 +458,10 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                             w.complexity
                             w.content
                             w.traceability.traceabilityWeight
+                            w.moveDetect.moveMatchThreshold
+                            w.copyDetect.copyDetectMatchThreshold
                             showCopySlider
+                            staticReportCanRescan
                             state.panel
                         )
 

@@ -4,6 +4,8 @@ module WeightsPanel exposing
     , effectiveBuckets
     , effectiveComplexity
     , effectiveContentFactors
+    , effectiveCopyMatchThreshold
+    , effectiveMoveMatchThreshold
     , effectiveTraceabilityWeight
     , init
     , liveComplexity
@@ -23,9 +25,29 @@ defaults on reload or on an explicit `Reset`. Only the eight
 nested/cap`, and `factor_comment/factor_doc` are exposed, not the full
 `EffortWeights` -- `factor_production`/`factor_test` stay out (dead
 config since `ALGORITHM_VERSION` 4, see `version.rs`), and
-`move_detect`/`cross_pr_move`/`copy_detect` stay out because they govern
-detection, not scoring, so there is nothing for a live recompute to do
-with them.
+`cross_pr_move`/the non-threshold `move_detect`/`copy_detect` tuning
+knobs (shingle size, LSH bands/rows, min tokens, candidate budgets, max
+days) stay out as expert-only structural tuning, not reviewer-facing
+dials.
+
+Tier-2 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 7 task 3) adds three
+more fields that *do* govern detection/classification rather than pure
+scoring: `BucketWeights`'s own `threshold_low/medium_low/medium_high`
+(bucket cutoffs), `move_detect.move_match_threshold`, and
+`copy_detect.copy_detect_match_threshold` -- these change which bucket a
+line lands in, or whether a block counts as moved/copied at all, so a
+client-side `Score.applyLiveWeights` recompute cannot reflect a change to
+them (that function only re-weights lines already bucketed under the
+report's last real scan). `view`'s `canRescan` flag renders their
+sliders `disabled` with a tooltip when `False` (the static single-file
+report, which has no server to re-run the real scorer against) and live
+when `True` (the dashboard, which owns the Apply/"save as defaults"
+server round-trips entirely itself -- see `DashboardMain.elm`'s own
+`viewWeightsPanel`/`effectiveServerWeights`, not this module, since
+rescanning needs the full row list and a server call this module has no
+`Cmd` to make). Moving these sliders here is otherwise inert for the
+visible table/chart until the dashboard's own Apply sends the resulting
+`EffortWeights` to `POST /api/rescan`.
 
 `SetBuckets`/`SetComplexity`/`SetContentFactors` each carry the *whole
 next record*, not a single field's new value, so `update` stays a
@@ -42,13 +64,18 @@ report's defaults" -- see its own doc comment for why that distinction
 protects `redistributeContent`'s approximation from ever firing before
 the user actually drags a Content-type slider.
 
-Every slider (bucket weights, Traceability, Complexity, Content-type)
-shares the same `0-5` range for visual uniformity, even though bucket
-weights are `[0, 1]`-validated server-side and the others only require
-`>= 0` -- these sliders are a session-only "what-if" sandbox that never
-writes back to the report's config, so they were never bound by the
-server's own validation range to begin with (the bucket sliders already
-went to `2`, above the server's own `1.0` ceiling, before this change).
+Every slider (bucket weights, Traceability, Complexity, Content-type,
+the three bucket thresholds) shares the same `0-5` range for visual
+uniformity, even though bucket weights are `[0, 1]`-validated
+server-side and the others only require `>= 0` -- these sliders are a
+session-only "what-if" sandbox that never writes back to the report's
+config, so they were never bound by the server's own validation range to
+begin with (the bucket sliders already went to `2`, above the server's
+own `1.0` ceiling, before this change). The two Tier-2 match-threshold
+sliders (move/copy) are the one exception -- `[0, 1]` is a hard
+server-side `validate()` bound for those two specifically (an actual
+similarity score, not a size-in-lines cutoff), so their own slider stays
+`0-1`/step `0.01` rather than the usual `0-5`.
 -}
 
 import Html exposing (Html, button, div, input, label, p, span, text)
@@ -63,6 +90,8 @@ type alias State =
     , liveTraceabilityWeight : Maybe Float
     , liveComplexity_ : Maybe ComplexityWeights
     , liveContentFactors_ : Maybe ContentFactors
+    , liveMoveMatchThreshold : Maybe Float
+    , liveCopyMatchThreshold : Maybe Float
     }
 
 
@@ -72,6 +101,8 @@ init =
     , liveTraceabilityWeight = Nothing
     , liveComplexity_ = Nothing
     , liveContentFactors_ = Nothing
+    , liveMoveMatchThreshold = Nothing
+    , liveCopyMatchThreshold = Nothing
     }
 
 
@@ -80,6 +111,8 @@ type Msg
     | SetTraceabilityWeight Float
     | SetComplexity ComplexityWeights
     | SetContentFactors ContentFactors
+    | SetMoveMatchThreshold Float
+    | SetCopyMatchThreshold Float
     | Reset
 
 
@@ -98,12 +131,20 @@ update msg state =
         SetContentFactors f ->
             { state | liveContentFactors_ = Just f }
 
+        SetMoveMatchThreshold t ->
+            { state | liveMoveMatchThreshold = Just t }
+
+        SetCopyMatchThreshold t ->
+            { state | liveCopyMatchThreshold = Just t }
+
         Reset ->
             { state
                 | liveBuckets = Nothing
                 , liveTraceabilityWeight = Nothing
                 , liveComplexity_ = Nothing
                 , liveContentFactors_ = Nothing
+                , liveMoveMatchThreshold = Nothing
+                , liveCopyMatchThreshold = Nothing
             }
 
 
@@ -163,6 +204,27 @@ asks for it.
 liveContentFactors : State -> Maybe ContentFactors
 liveContentFactors state =
     state.liveContentFactors_
+
+
+{-| The move-detect match threshold every consumer should actually
+rescan with -- the `effectiveBuckets` analog for the Tier-2 move-match
+slider. Unlike `effectiveBuckets`/`effectiveComplexity`/
+`effectiveContentFactors`, this has no client-side scoring consumer:
+`Score.applyLiveWeights` cannot reflect a changed match threshold
+without a real rescan, so this is read only by `DashboardMain`'s own
+Apply action and by `view`'s slider itself.
+-}
+effectiveMoveMatchThreshold : Float -> State -> Float
+effectiveMoveMatchThreshold reportDefault state =
+    Maybe.withDefault reportDefault state.liveMoveMatchThreshold
+
+
+{-| The copy-detect match threshold every consumer should actually
+rescan with -- `effectiveMoveMatchThreshold`'s copy-detect analog.
+-}
+effectiveCopyMatchThreshold : Float -> State -> Float
+effectiveCopyMatchThreshold reportDefault state =
+    Maybe.withDefault reportDefault state.liveCopyMatchThreshold
 
 
 sliderMax : String
@@ -242,14 +304,85 @@ contentSliderRow current label_ value setter =
         ]
 
 
+{-| This report has no server to rescan against -- Tier-2's sliders are
+rendered but `disabled`, with a tooltip explaining why, rather than
+hidden outright (so a reviewer can still see the dashboard's current
+classification settings here).
+-}
+classificationDisabledTooltip : String
+classificationDisabledTooltip =
+    "Changes which bucket a line lands in, or whether a block counts as moved/copied -- this needs a real rescan, which only the dashboard (not this static report) can do. Open this PR from the dashboard to use it."
+
+
+disabledTitleAttrs : Bool -> List (Html.Attribute msg)
+disabledTitleAttrs canRescan =
+    if canRescan then
+        []
+
+    else
+        [ HA.title classificationDisabledTooltip ]
+
+
+{-| `sliderRow`'s Tier-2 analog for the three `BucketWeights` threshold
+fields -- same `0-5` range as every other bucket slider (see this
+module's own doc comment on why), but `disabled` when `canRescan` is
+`False`.
+-}
+thresholdSliderRow : Bool -> BucketWeights -> String -> Float -> (BucketWeights -> Float -> BucketWeights) -> Html Msg
+thresholdSliderRow canRescan current label_ value setter =
+    div [ HA.class "weights-panel-row" ]
+        [ label [] [ text label_ ]
+        , input
+            ([ HA.type_ "range"
+             , HA.min "0"
+             , HA.max sliderMax
+             , HA.step "0.05"
+             , HA.value (String.fromFloat value)
+             , HA.disabled (not canRescan)
+             , onInput
+                (\s -> SetBuckets (setter current (Maybe.withDefault value (String.toFloat s))))
+             ]
+                ++ disabledTitleAttrs canRescan
+            )
+            []
+        , span [ HA.class "weights-panel-value" ] [ text (Round.round 2 value) ]
+        ]
+
+
+{-| The two match-threshold sliders (`move_match_threshold`,
+`copy_detect_match_threshold`) -- `0-1`/step `0.01` rather than the
+usual `0-5`, since both are hard `[0, 1]`-validated similarity scores
+server-side (see this module's own doc comment), plus the same
+`canRescan`-gated `disabled`/tooltip treatment as `thresholdSliderRow`.
+-}
+matchThresholdSliderRow : Bool -> String -> Float -> (Float -> Msg) -> Html Msg
+matchThresholdSliderRow canRescan label_ value toMsg =
+    div [ HA.class "weights-panel-row" ]
+        [ label [] [ text label_ ]
+        , input
+            ([ HA.type_ "range"
+             , HA.min "0"
+             , HA.max "1"
+             , HA.step "0.01"
+             , HA.value (String.fromFloat value)
+             , HA.disabled (not canRescan)
+             , onInput (\s -> toMsg (Maybe.withDefault value (String.toFloat s)))
+             ]
+                ++ disabledTitleAttrs canRescan
+            )
+            []
+        , span [ HA.class "weights-panel-value" ] [ text (Round.round 2 value) ]
+        ]
+
+
 {-| `showCopy` mirrors `Coefficients.noveltyBucketWeightsTable`'s own
 opt-in convention for `bucketCopy` -- only worth a slider when this
 report actually has copy-detect data to react to it (`WeightedBreakdownTable.view`'s
 own call site decides that, from the same rows this panel's edits will
 rescore).
 -}
-view : BucketWeights -> ComplexityWeights -> ContentFactors -> Float -> Bool -> State -> Html Msg
-view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight showCopy state =
+view : BucketWeights -> ComplexityWeights -> ContentFactors -> Float -> Float -> Float -> Bool -> Bool -> State -> Html Msg
+view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight reportDefaultMoveMatchThreshold reportDefaultCopyMatchThreshold showCopy canRescan state =
     let
         current : BucketWeights
         current =
@@ -267,6 +400,14 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
         currentTraceabilityWeight =
             effectiveTraceabilityWeight reportDefaultTraceabilityWeight state
 
+        currentMoveMatchThreshold : Float
+        currentMoveMatchThreshold =
+            effectiveMoveMatchThreshold reportDefaultMoveMatchThreshold state
+
+        currentCopyMatchThreshold : Float
+        currentCopyMatchThreshold =
+            effectiveCopyMatchThreshold reportDefaultCopyMatchThreshold state
+
         adjusted : Bool
         adjusted =
             state.liveBuckets
@@ -276,6 +417,10 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
                 || state.liveComplexity_
                 /= Nothing
                 || state.liveContentFactors_
+                /= Nothing
+                || state.liveMoveMatchThreshold
+                /= Nothing
+                || state.liveCopyMatchThreshold
                 /= Nothing
 
         rows : List (Html Msg)
@@ -308,6 +453,15 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
             [ contentSliderRow currentContentFactors "Comment" currentContentFactors.factorComment (\c v -> { c | factorComment = v })
             , contentSliderRow currentContentFactors "Doc" currentContentFactors.factorDoc (\c v -> { c | factorDoc = v })
             ]
+
+        classificationRows : List (Html Msg)
+        classificationRows =
+            [ thresholdSliderRow canRescan current "Low / Medium-Low cutoff" current.thresholdLow (\c v -> { c | thresholdLow = v })
+            , thresholdSliderRow canRescan current "Medium-Low / Medium-High cutoff" current.thresholdMediumLow (\c v -> { c | thresholdMediumLow = v })
+            , thresholdSliderRow canRescan current "Medium-High / High cutoff" current.thresholdMediumHigh (\c v -> { c | thresholdMediumHigh = v })
+            , matchThresholdSliderRow canRescan "Move match threshold" currentMoveMatchThreshold SetMoveMatchThreshold
+            , matchThresholdSliderRow canRescan "Copy match threshold" currentCopyMatchThreshold SetCopyMatchThreshold
+            ]
     in
     div [ HA.class "weights-panel" ]
         (h3_
@@ -318,6 +472,7 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
             ++ (traceabilityH3_ :: traceabilitySliderRow currentTraceabilityWeight :: [])
             ++ (complexityH3_ :: complexityRows)
             ++ (contentH3_ :: contentRows)
+            ++ (classificationH3_ canRescan :: classificationRows)
             ++ [ button
                     [ HA.type_ "button", HA.disabled (not adjusted), onClick Reset ]
                     [ text "Reset to report defaults" ]
@@ -343,3 +498,21 @@ complexityH3_ =
 contentH3_ : Html msg
 contentH3_ =
     Html.h3 [] [ text "Adjust Content-Type Factors" ]
+
+
+{-| Unlike the other section headers, this one's own label changes with
+`canRescan` -- "(dashboard only)" is dropped once a server to rescan
+against actually exists, rather than always showing a caveat that only
+applies to the static report.
+-}
+classificationH3_ : Bool -> Html msg
+classificationH3_ canRescan =
+    Html.h3 []
+        [ text
+            (if canRescan then
+                "Adjust Classification Thresholds"
+
+             else
+                "Adjust Classification Thresholds (dashboard only)"
+            )
+        ]

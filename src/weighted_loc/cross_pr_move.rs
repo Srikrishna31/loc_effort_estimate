@@ -578,6 +578,7 @@ mod tests {
             created_on: merged_on.to_string(),
             state: PrState::Merged,
             dest_commit_hash: "dst".into(),
+            source_commit_hash: "src".into(),
             url: format!("https://example.invalid/pr/{id}"),
             total: Default::default(),
             new: Default::default(),

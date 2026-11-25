@@ -29,6 +29,15 @@ pub struct PrIdentity {
     pub user_name: String,
     pub title: String,
     pub pr_url: String,
+    /// `rows::PrIdentity::source_commit_hash`/`dest_commit_hash` (via
+    /// `sync::rows_to_pr_records`) -- empty string (never `NULL`, see
+    /// `0004_add_commit_hashes.sql`) for any row written before this
+    /// column existed, or scanned from a `Row` built before `rows::
+    /// PrIdentity` carried these fields. `dashboard::raw_hunk_cache`
+    /// treats an empty-string hash the same as any other mismatch: a
+    /// plain cache miss, not a special case.
+    pub source_commit_hash: String,
+    pub dest_commit_hash: String,
 }
 
 /// A PR's state/timeline -- shared verbatim between `PrRecord` and
@@ -205,8 +214,9 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
     for r in records {
         sqlx::query(
             "INSERT INTO prs (workspace, repo, pr_id, user_name, title, created_on, pr_state, \
-             updated_on, pr_url, lines_added, lines_removed, scanned_at, weighted_loc_json) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             updated_on, pr_url, lines_added, lines_removed, scanned_at, weighted_loc_json, \
+             source_commit_hash, dest_commit_hash) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(workspace)
         .bind(&r.identity.repo)
@@ -221,6 +231,8 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
         .bind(r.scan.lines_removed)
         .bind(&r.scan.scanned_at)
         .bind(&r.scan.weighted_loc_json)
+        .bind(&r.identity.source_commit_hash)
+        .bind(&r.identity.dest_commit_hash)
         .execute(&mut *tx)
         .await
         .with_context(|| {
@@ -273,6 +285,62 @@ pub async fn upsert_override(
     Ok(())
 }
 
+/// Phase 7 Tier 2: overwrites one PR's `weighted_loc_json` in place after
+/// a `POST /api/rescan` recomputes it under a reviewer-adjusted
+/// `EffortWeights` -- unlike `replace_prs` (which truncates+reinserts
+/// every `prs` row for a whole workspace on a fresh scan), this only
+/// ever touches the one row a rescan targeted, and never touches
+/// `pr_overrides`. `None` clears the column back to "unscored" (never
+/// produced by `dashboard::rescan` today, but kept symmetrical with
+/// `PrScanStats::weighted_loc_json` itself being an `Option`).
+pub async fn update_weighted_loc_json(
+    pool: &SqlitePool,
+    workspace: &str,
+    repo: &str,
+    pr_id: i64,
+    weighted_loc_json: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE prs SET weighted_loc_json = ? \
+         WHERE workspace = ? AND repo = ? AND pr_id = ?",
+    )
+    .bind(weighted_loc_json)
+    .bind(workspace)
+    .bind(repo)
+    .bind(pr_id)
+    .execute(pool)
+    .await
+    .with_context(|| format!("updating weighted_loc_json for {workspace}/{repo}/{pr_id}"))?;
+    Ok(())
+}
+
+/// Phase 7 Tier 2 ("save as defaults", `0006_add_weights_audit.sql`):
+/// appends one row to the audit trail every time a reviewer's edited
+/// `EffortWeights` gets written back into the project's config file via
+/// `dashboard::weights_patch`. Never updated/deleted -- one call, one
+/// new row; `weights_json` is the full (already-serialized) weights
+/// payload actually applied, not just a diff.
+pub async fn insert_weights_audit(
+    pool: &SqlitePool,
+    workspace: &str,
+    updated_by: &str,
+    updated_at: &str,
+    weights_json: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO weights_audit (workspace, updated_by, updated_at, weights_json) \
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(workspace)
+    .bind(updated_by)
+    .bind(updated_at)
+    .bind(weights_json)
+    .execute(pool)
+    .await
+    .with_context(|| format!("recording weights audit entry for {workspace}"))?;
+    Ok(())
+}
+
 /// The joined read (§4/§6): every `prs` row for `workspace`, left-joined
 /// with its override if one exists, optionally restricted to one
 /// `pr_state` (`"open"`/`"merged"`/`"closed"`). Newest-updated first.
@@ -285,7 +353,7 @@ pub async fn list_prs(
     let rows = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
-                p.weighted_loc_json, \
+                p.weighted_loc_json, p.source_commit_hash, p.dest_commit_hash, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \
@@ -324,7 +392,7 @@ pub async fn list_prs_page(
     let rows = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
-                p.weighted_loc_json, \
+                p.weighted_loc_json, p.source_commit_hash, p.dest_commit_hash, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \
@@ -371,7 +439,7 @@ pub async fn get_pr(
     let row = sqlx::query_as::<_, DashboardPrRow>(
         "SELECT p.workspace, p.repo, p.pr_id, p.user_name, p.title, p.created_on, p.pr_state, \
                 p.updated_on, p.pr_url, p.lines_added, p.lines_removed, p.scanned_at, \
-                p.weighted_loc_json, \
+                p.weighted_loc_json, p.source_commit_hash, p.dest_commit_hash, \
                 o.status_text, o.status_color, o.remarks, \
                 o.updated_by AS override_updated_by, o.updated_at AS override_updated_at \
          FROM prs p \

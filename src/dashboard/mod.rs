@@ -32,9 +32,19 @@
 //! counts and per-user weekly/monthly LOC velocity, the latter also
 //! downloadable as a pivot-shaped `.xlsx` (`xlsx_export::
 //! write_loc_trends_xlsx`).
+//!
+//! Phase 7 Tier 2 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`): `raw_hunk_cache`
+//! caches each PR's already-fetched diff text/pre-PR snapshots so a `POST
+//! /api/rescan` (`rescan`) can re-run the real Rust scorer under a
+//! reviewer-adjusted `EffortWeights` without re-fetching from Bitbucket on
+//! every weight tweak -- only on the first rescan for a PR, or after its
+//! commits change.
 
+pub(crate) mod raw_hunk_cache;
 pub mod refresh;
+pub(crate) mod rescan;
 pub mod server;
 pub mod store;
 pub mod sync;
+pub(crate) mod weights_patch;
 pub mod xlsx_export;

@@ -62,6 +62,7 @@ async fn test_state_with_token(
         },
         scan_ctx: ScanContext {
             config: test_config(&workspace),
+            config_path: "report_settings.yaml".to_string(),
             client,
             scan: ScanHandle::new(),
         },
@@ -85,6 +86,8 @@ async fn seeded_app() -> Router {
                     user_name: "Alice".to_string(),
                     title: "Add widget".to_string(),
                     pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+                    source_commit_hash: String::new(),
+                    dest_commit_hash: String::new(),
                 },
                 lifecycle: PrLifecycle {
                     created_on: "2026-01-01T00:00:00Z".to_string(),
@@ -105,6 +108,8 @@ async fn seeded_app() -> Router {
                     user_name: "Bob".to_string(),
                     title: "Fix bug".to_string(),
                     pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+                    source_commit_hash: String::new(),
+                    dest_commit_hash: String::new(),
                 },
                 lifecycle: PrLifecycle {
                     created_on: "2026-01-03T00:00:00Z".to_string(),
@@ -352,6 +357,8 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 user_name: "Alice".to_string(),
                 title: "SentinelOpenPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/1".to_string(),
+                source_commit_hash: String::new(),
+                dest_commit_hash: String::new(),
             },
             lifecycle: PrLifecycle {
                 created_on: "2026-01-01T00:00:00Z".to_string(),
@@ -372,6 +379,8 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 user_name: "Bob".to_string(),
                 title: "SentinelMergedPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/2".to_string(),
+                source_commit_hash: String::new(),
+                dest_commit_hash: String::new(),
             },
             lifecycle: PrLifecycle {
                 created_on: "2026-01-01T00:00:00Z".to_string(),
@@ -392,6 +401,8 @@ fn three_state_pr_records() -> Vec<PrRecord> {
                 user_name: "Carol".to_string(),
                 title: "SentinelClosedPrRow".to_string(),
                 pr_url: "https://bitbucket.org/aevainc/eve/pull-requests/3".to_string(),
+                source_commit_hash: String::new(),
+                dest_commit_hash: String::new(),
             },
             lifecycle: PrLifecycle {
                 created_on: "2026-01-01T00:00:00Z".to_string(),

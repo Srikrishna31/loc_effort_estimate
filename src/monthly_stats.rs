@@ -135,6 +135,7 @@ mod tests {
             created_on: created_on.to_string(),
             state,
             dest_commit_hash: String::new(),
+            source_commit_hash: String::new(),
             url: "https://example.com".to_string(),
             total: LineDelta::default(),
             new: LineDelta::default(),

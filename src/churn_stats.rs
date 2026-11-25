@@ -125,6 +125,7 @@ mod tests {
             created_on: "2026-01-01T00:00:00Z".to_string(),
             state,
             dest_commit_hash: "abc123".to_string(),
+            source_commit_hash: "src123".to_string(),
             url: format!("https://bitbucket.org/aevainc/eve/pull-requests/{id}"),
             total: LineDelta {
                 added: files.iter().map(|f| f.lines_added).sum(),

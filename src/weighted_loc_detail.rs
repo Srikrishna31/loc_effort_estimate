@@ -118,6 +118,7 @@ mod tests {
             created_on: "2024-01-01".to_string(),
             state: crate::pr_state::PrState::Merged,
             dest_commit_hash: "abc123".to_string(),
+            source_commit_hash: "src123".to_string(),
             url: format!("https://example.test/pr/{id}"),
             total: crate::stats::LineDelta::default(),
             new: crate::stats::LineDelta::default(),

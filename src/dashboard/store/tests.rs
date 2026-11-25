@@ -15,6 +15,8 @@ fn record(repo: &str, pr_id: i64, user: &str, state: &str, added: i64) -> PrReco
             user_name: user.to_string(),
             title: format!("PR {pr_id}"),
             pr_url: format!("https://bitbucket.org/ws/{repo}/pull-requests/{pr_id}"),
+            source_commit_hash: String::new(),
+            dest_commit_hash: String::new(),
         },
         lifecycle: PrLifecycle {
             created_on: "2026-01-01T00:00:00Z".to_string(),

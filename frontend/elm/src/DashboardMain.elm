@@ -417,12 +417,13 @@ saveWeightsResponseDecoder =
 validate/score from a *complete* `EffortWeights`, not a diff against the
 report default (see `RescanRequest`'s own doc comment in `server.rs`),
 so this merges every `WeightsPanel.State` field the panel actually
-exposes (Tier-1's buckets/traceability/complexity/content, Tier-2's
-three threshold fields and two match thresholds) onto the report
-default `w` for everything the panel has no slider for at all
-(`crossPrMove`, the non-threshold `moveDetect`/`copyDetect` tuning
-knobs, `content.factorProduction`/`factorTest`) -- those stay exactly
-what the server already resolved them to.
+exposes (Tier-1's buckets/traceability/complexity/content -- including
+`content.factorProduction`/`factorTest` now that the panel has sliders
+for them too, see `WeightsPanel.elm`'s own doc -- and Tier-2's three
+threshold fields and two match thresholds) onto the report default `w`
+for everything the panel has no slider for at all (`crossPrMove`, the
+non-threshold `moveDetect`/`copyDetect` tuning knobs) -- those stay
+exactly what the server already resolved them to.
 -}
 effectiveEffortWeights : GT.EffortWeights -> WeightsPanel.State -> GT.EffortWeights
 effectiveEffortWeights w panel =
@@ -953,9 +954,11 @@ applyLiveWeightsToRows :
     -> Maybe GT.ComplexityWeights
     -> Maybe GT.ContentFactors
     -> Float
+    -> Float
+    -> Float
     -> List GT.DashboardPrRow
     -> List GT.DashboardPrRow
-applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceabilityWeight rows =
+applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveFactorProduction liveFactorTest liveTraceabilityWeight rows =
     List.map
         (\row ->
             case row.scan.weightedLoc of
@@ -985,6 +988,8 @@ applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceab
                                                                 liveBuckets
                                                                 liveComplexity
                                                                 liveContentFactors
+                                                                liveFactorProduction
+                                                                liveFactorTest
                                                                 liveTraceabilityWeight
                                                                 b
                                                             )
@@ -1004,10 +1009,17 @@ scoredRowsFor : Weights -> WeightsPanel.State -> List GT.DashboardPrRow -> List 
 scoredRowsFor weights panel rows =
     case weights of
         Loaded w ->
+            let
+                effectiveContent : GT.ContentFactors
+                effectiveContent =
+                    WeightsPanel.effectiveContentFactors w.content panel
+            in
             applyLiveWeightsToRows
                 (WeightsPanel.effectiveBuckets w.buckets panel)
                 (WeightsPanel.liveComplexity panel)
                 (WeightsPanel.liveContentFactors panel)
+                effectiveContent.factorProduction
+                effectiveContent.factorTest
                 (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight panel)
                 rows
 

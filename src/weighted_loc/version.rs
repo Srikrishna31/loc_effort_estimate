@@ -92,4 +92,19 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// server-baked totals are genuinely non-zero. The version bump forces
 /// a pre-8 entry to be rescored instead of leaving the new sliders
 /// inert for it.
-pub(crate) const ALGORITHM_VERSION: u32 = 8;
+/// Bumped to 9: `factor_production`/`factor_test` (`ContentFactors`) are
+/// reinstated as a live multiplier, reversing their version-4 "dead
+/// config" status -- `apply_content_split` now scales Production Pts/Test
+/// Pts by these two weights *after* Comment/Doc are carved out of a
+/// block's routed points, instead of ignoring them. At the `1.0` default
+/// this is a no-op and every pre-9 score stays numerically identical, but
+/// a config with a non-default `factor_production`/`factor_test` now
+/// produces a different (and, by design, no longer
+/// `Production + Test + Comment + Doc == added_points`-exact) score than
+/// a pre-9 entry computed under the same config silently ignored them
+/// under. The version bump forces such an entry to be rescored instead of
+/// reusing a stale score that never actually applied the configured
+/// factor. See `ContentFactors`'s own doc and
+/// `summary/stages/content.rs`'s `apply_content_split` doc for the exact
+/// mechanics.
+pub(crate) const ALGORITHM_VERSION: u32 = 9;

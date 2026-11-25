@@ -933,6 +933,93 @@ fn production_test_comment_doc_pts_sum_to_added_points() {
     assert!(summary.result.by_artifact.test > 0.0);
 }
 
+/// `ALGORITHM_VERSION` 9's reinstated live multiplier (see
+/// `apply_content_split`'s own doc comment): away from the shared `1.0`
+/// default, `factor_production`/`factor_test` deliberately break
+/// `production_test_comment_doc_pts_sum_to_added_points`'s own
+/// invariant -- Production/Test Pts scale by the tuned factor while
+/// Added Points (and Comment/Doc Pts) do not, so the four no longer sum
+/// back to Added Points. That is this feature's whole point, not a
+/// regression of the test just above.
+#[test]
+fn production_test_factor_away_from_default_breaks_the_sum_to_added_points_invariant() {
+    let (cs, cx, tags, excl_m) = (
+        CommentStyleTable::built_in(),
+        ComplexityStyleTable::built_in(),
+        CompiledTagPatterns::new(&[]).unwrap(),
+        ExcludeMatcher::new(&[]).unwrap(),
+    );
+    let test_m = ExcludeMatcher::new(&["*_test.*".to_string()]).unwrap();
+    let mut weights = EffortWeights::default();
+    weights.content.factor_production = 2.0;
+    weights.content.factor_test = 0.5;
+
+    let d = diff(&[
+        "diff --git a/src/calc.c b/src/calc.c",
+        "--- a/src/calc.c",
+        "+++ b/src/calc.c",
+        "@@ -1,2 +1,3 @@",
+        "-int x = 1;",
+        "+// what this does\n+int x = 222222222;",
+        " int unrelated_anchor_one;",
+        "diff --git a/src/calc_test.c b/src/calc_test.c",
+        "--- a/src/calc_test.c",
+        "+++ b/src/calc_test.c",
+        "@@ -1,1 +1,2 @@",
+        " int y = 5;",
+        "+int z = 9;",
+        "diff --git a/src/new_file.c b/src/new_file.c",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/new_file.c",
+        "@@ -0,0 +1,2 @@",
+        "+/// Doc comment.",
+        "+int brand_new = 1;",
+    ]);
+
+    let baseline = score_pr_diff(
+        &input(&d),
+        &cs,
+        &cx,
+        &tags,
+        &test_m,
+        &excl_m,
+        &EffortWeights::default(),
+    )
+    .unwrap();
+    let scaled = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+
+    // Added Points (and the underlying bucket/content routing that
+    // produces it) never sees the multiplier -- only the two by_artifact
+    // fields it is applied to post hoc do.
+    assert!((scaled.result.added_points - baseline.result.added_points).abs() < 1e-9);
+    assert!(
+        (scaled.result.by_artifact.production - baseline.result.by_artifact.production * 2.0)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (scaled.result.by_artifact.test - baseline.result.by_artifact.test * 0.5).abs() < 1e-9
+    );
+
+    let by_artifact_total = scaled.result.by_artifact.production
+        + scaled.result.by_artifact.test
+        + scaled.result.by_artifact.comment
+        + scaled.result.by_artifact.doc;
+    assert!(
+        (by_artifact_total - scaled.result.added_points).abs() > 1e-6,
+        "Production {} + Test {} + Comment {} + Doc {} = {} must NOT equal Added Points {} \
+         once factor_production/factor_test are tuned away from 1.0 -- that is the deliberate \
+         effect of ALGORITHM_VERSION 9's live multiplier, not a reconciliation bug",
+        scaled.result.by_artifact.production,
+        scaled.result.by_artifact.test,
+        scaled.result.by_artifact.comment,
+        scaled.result.by_artifact.doc,
+        by_artifact_total,
+        scaled.result.added_points,
+    );
+}
+
 /// The original motivating complaint: a moved production/test file's
 /// content used to score Production/Test Pts at full price (flat
 /// `factor_production`/`factor_test`, no bucket/complexity discount)

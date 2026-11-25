@@ -1,5 +1,6 @@
 module ScoreTest exposing
-    ( applyLiveWeightsSuite
+    ( applyLiveWeightsProductionTestFactorSuite
+    , applyLiveWeightsSuite
     , applyShapeComplexitySuite
     , liveComplexityAndContentChainSuite
     , redistributeContentSuite
@@ -454,7 +455,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .formattingPoints >> Expect.within (Expect.Absolute 1.0e-9) 1111
@@ -472,7 +473,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .productionPoints >> Expect.within (Expect.Absolute 1.0e-9) 36
@@ -486,7 +487,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.within (Expect.Absolute 1.0e-9) 39996 result.addedPoints
         , test "Added Points matches Score.points for the same (grid, bucket weights)" <|
@@ -498,7 +499,7 @@ applyLiveWeightsSuite =
 
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.within (Expect.Absolute 1.0e-9)
                     (Score.points weights (Model.rawScoringGrid liveWeightsFixtureBreakdown))
@@ -508,7 +509,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 -- traceabilityAddedRemovedCount (2) * liveTraceabilityWeightFixture (10)
                 --   + traceabilityRelocatedCount (3) * liveWeightsFixtureBuckets.bucketMove (6)
@@ -519,7 +520,7 @@ applyLiveWeightsSuite =
                 let
                     result : WeightedLocBreakdown
                     result =
-                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
                 in
                 Expect.all
                     [ .removedPoints >> Expect.within (Expect.Absolute 1.0e-9) 42.5
@@ -527,6 +528,45 @@ applyLiveWeightsSuite =
                     , .movedLinesCrossPr >> Expect.equal 12
                     , .copiedLines >> Expect.equal 13
                     , .prTouchedLines >> Expect.equal 14
+                    ]
+                    result
+        ]
+
+
+{-| `ALGORITHM_VERSION` 9's reinstated live multiplier (see
+`apply_content_split`'s own Rust-side doc comment and
+`WeightsPanel.elm`'s module doc comment): at the shared `1.0` default
+`applyLiveWeights` still reproduces `applyLiveWeightsSuite`'s own
+"Added Points equals both the bucket-total sum and the content-type-total
+sum" invariant exactly, same as before this slice existed; away from
+`1.0` it deliberately does not, which is this whole feature's point, not
+a regression.
+-}
+applyLiveWeightsProductionTestFactorSuite : Test
+applyLiveWeightsProductionTestFactorSuite =
+    describe "Score.applyLiveWeights (factorProduction/factorTest live multiplier)"
+        [ test "at the 1.0/1.0 default, Production + Test + Comment + Doc Pts still sum to Added Points exactly" <|
+            \_ ->
+                let
+                    result : WeightedLocBreakdown
+                    result =
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 1.0 1.0 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                in
+                Expect.within (Expect.Absolute 1.0e-9)
+                    result.addedPoints
+                    (result.productionPoints + result.testPoints + result.commentPoints + result.docPoints)
+        , test "away from 1.0, Production/Test Pts scale by the live factor and no longer sum to Added Points" <|
+            \_ ->
+                let
+                    result : WeightedLocBreakdown
+                    result =
+                        Score.applyLiveWeights liveWeightsFixtureBuckets Nothing Nothing 2.0 0.5 liveTraceabilityWeightFixture liveWeightsFixtureBreakdown
+                in
+                Expect.all
+                    [ .productionPoints >> Expect.within (Expect.Absolute 1.0e-9) 72
+                    , .testPoints >> Expect.within (Expect.Absolute 1.0e-9) 180
+                    , .addedPoints >> Expect.within (Expect.Absolute 1.0e-9) 39996
+                    , \r -> Expect.notWithin (Expect.Absolute 1.0e-9) r.addedPoints (r.productionPoints + r.testPoints + r.commentPoints + r.docPoints)
                     ]
                     result
         ]
@@ -798,6 +838,8 @@ liveComplexityAndContentChainSuite =
                             chainBucketWeightsFixture
                             (Just identityComplexityWeightsFixture)
                             (Just contentFactorsFixture)
+                            contentFactorsFixture.factorProduction
+                            contentFactorsFixture.factorTest
                             0.0
                             chainFixtureBreakdown
                 in

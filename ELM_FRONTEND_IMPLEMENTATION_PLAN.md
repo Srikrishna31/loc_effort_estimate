@@ -429,9 +429,15 @@ Exit criteria:
 ## Phase 7 — Weights panel (Tier 1 + Tier 2), built directly in Elm
 
 Status: **Done** (Tier 1 + Tier 2). `WeightsPanel.elm` covers both tiers;
-sliders capped per the agreed ranges (0-5 general, `factor_production`/
-`factor_test` excluded; 0-1 step 0.01 for Tier-2 move/copy-match
-thresholds).
+sliders capped per the agreed ranges (0-5 general, 0-1 step 0.01 for
+Tier-2 move/copy-match thresholds). `factor_production`/`factor_test`
+were originally excluded as dead config (`ALGORITHM_VERSION` 4-8); the
+dynamic-weight-adjustment follow-up reinstated them as a real live
+multiplier (`ALGORITHM_VERSION` 9, see `apply_content_split`'s own doc
+comment), so they now have sliders here too, alongside a warning in the
+panel (and the Coefficients legend) that Production + Test Pts no
+longer sum to Added Points once either is tuned away from its `1.0`
+default.
 
 All four open questions from `ELM_FRONTEND_PLAN.md` that gated this phase
 are now resolved (§7 of that document) — Tasks below reflect the actual

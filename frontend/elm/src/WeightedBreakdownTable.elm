@@ -143,15 +143,18 @@ breakdownOf row =
 {-| Rescales every row's breakdown under `liveBuckets` (`WeightsPanel`'s
 effective weights), `liveComplexity`/`liveContentFactors` (`WeightsPanel`'s
 raw `Maybe`, *not* resolved to report defaults -- see `Score.applyLiveWeights`'s
-own doc comment for why that distinction matters), before anything in
+own doc comment for why that distinction matters), and `liveFactorProduction`/
+`liveFactorTest` (unlike `liveContentFactors`, these two *are* resolved
+effective values -- see `Score.applyLiveWeights`'s own doc on why that
+distinction matters for exactly these two fields), before anything in
 this module reads it -- both tables, their GRAND TOTAL rows, and the
 chart gallery (`WeightedBreakdown.elm`) all read `.weightedLoc.breakdown`
 fields directly, so transforming the `Row` list once here is the only
 change any of them need. Rows without a scored breakdown pass through
 unchanged.
 -}
-applyLiveWeightsToRows : Model.BucketWeights -> Maybe Model.ComplexityWeights -> Maybe Model.ContentFactors -> Float -> List Row -> List Row
-applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceabilityWeight rows =
+applyLiveWeightsToRows : Model.BucketWeights -> Maybe Model.ComplexityWeights -> Maybe Model.ContentFactors -> Float -> Float -> Float -> List Row -> List Row
+applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveFactorProduction liveFactorTest liveTraceabilityWeight rows =
     List.map
         (\row ->
             case row.weightedLoc of
@@ -174,6 +177,8 @@ applyLiveWeightsToRows liveBuckets liveComplexity liveContentFactors liveTraceab
                                                         liveBuckets
                                                         liveComplexity
                                                         liveContentFactors
+                                                        liveFactorProduction
+                                                        liveFactorTest
                                                         liveTraceabilityWeight
                                                         b
                                                     )
@@ -411,10 +416,17 @@ view state legendColumns orientationLines weights chartsEnabled rows =
         scoredRows =
             case weights of
                 Ok w ->
+                    let
+                        effectiveContent : Model.ContentFactors
+                        effectiveContent =
+                            WeightsPanel.effectiveContentFactors w.content state.panel
+                    in
                     applyLiveWeightsToRows
                         (WeightsPanel.effectiveBuckets w.buckets state.panel)
                         (WeightsPanel.liveComplexity state.panel)
                         (WeightsPanel.liveContentFactors state.panel)
+                        effectiveContent.factorProduction
+                        effectiveContent.factorTest
                         (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
                         rows
 

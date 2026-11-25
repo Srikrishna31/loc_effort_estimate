@@ -24,11 +24,16 @@
 //!    independent of step 4, though (ALGORITHM_VERSION 4 onward): each
 //!    block routes its own already-computed bucket-weighted points
 //!    (step 4's contribution to `added_points`) across these four
-//!    totals, so `Production + Test + Comment + Doc == added_points`
-//!    by construction -- see `score_content_factors`'s doc comment and
+//!    totals -- see `score_content_factors`'s doc comment and
 //!    `docs/ideation_production_test_from_added_points.md`'s "Resolved
-//!    direction". `removed_points` is never split this way (Option A):
-//!    it stays one flat, undifferentiated scalar.
+//!    direction". At `ContentFactors`'s default weights,
+//!    `Production + Test + Comment + Doc == added_points` by
+//!    construction; `factor_production`/`factor_test` (ALGORITHM_VERSION
+//!    9 onward, see `version.rs`'s bump note) are a live multiplier on
+//!    top of that routing, so away from the `1.0` default the sum no
+//!    longer holds exactly -- a deliberate, user-opted-into tradeoff, not
+//!    a bug. `removed_points` is never split this way (Option A): it
+//!    stays one flat, undifferentiated scalar.
 //! 6. Fold everything into `WeightedLocSummary`, including a
 //!    `config_fingerprint` hash of the effective `EffortWeights`.
 //!
@@ -78,8 +83,12 @@
 //!   `size_units`'s own tokens-per-unit convention. `factor_comment`/
 //!   `factor_doc` are *relative* split-weights over the block's own
 //!   bucket-weighted points (not an absolute per-line score); Production/
-//!   Test lines get an implicit weight of `1.0` with no independent
-//!   `factor_production`/`factor_test` multiplier any more.
+//!   Test lines' own share is then scaled by `factor_production`/
+//!   `factor_test` (`ALGORITHM_VERSION` 9 onward -- a live multiplier,
+//!   `1.0` by default, see `version.rs`'s bump note and
+//!   `apply_content_split`'s own doc), so they are no longer guaranteed
+//!   to sum back to `added_points` alongside Comment/Doc away from that
+//!   default.
 //! - **Traceability/comment double-charge** (plan: "carve the tag span
 //!   out of the comment's score before it's scored"): this module's V1
 //!   is line-granularity, not byte-span: a physical line carrying a

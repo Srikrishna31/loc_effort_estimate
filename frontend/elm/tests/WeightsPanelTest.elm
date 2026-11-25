@@ -100,13 +100,31 @@ complexityRowIndex =
     9
 
 
-{-| The Content-type "Comment" row's own index: eight bucket rows, the
-Traceability row, four Complexity rows, then this one is the first of
-the two Content-type rows (Comment, Doc).
+{-| The Content-type "Production" row's own index: eight bucket rows,
+the Traceability row, four Complexity rows, then this one is the first
+of the four Content-type rows (Production, Test, Comment, Doc -- see
+`WeightsPanel.elm`'s `contentRows`).
+-}
+productionRowIndex : Int
+productionRowIndex =
+    13
+
+
+{-| The Content-type "Test" row's own index -- immediately after
+`productionRowIndex`.
+-}
+testRowIndex : Int
+testRowIndex =
+    14
+
+
+{-| The Content-type "Comment" row's own index -- after the Production/Test
+rows now that `ALGORITHM_VERSION` 9 gave them sliders too (see
+`WeightsPanel.elm`'s module doc comment).
 -}
 contentRowIndex : Int
 contentRowIndex =
-    13
+    15
 
 
 simulateSliderInput : WeightsPanel.State -> Int -> String -> Result String WeightsPanel.Msg
@@ -323,4 +341,39 @@ suite =
                                     , \_ -> Expect.equal Nothing (WeightsPanel.liveContentFactors afterReset)
                                     ]
                                     ()
+        , test "dragging the Content-type Production slider updates only factorProduction, leaving factorTest/Comment/Doc at their report defaults" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init productionRowIndex "3.0" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        Expect.equal { reportDefaultContentFactors | factorProduction = 3.0 }
+                            (WeightsPanel.effectiveContentFactors reportDefaultContentFactors (WeightsPanel.update msg WeightsPanel.init))
+        , test "dragging the Content-type Test slider updates only factorTest, leaving factorProduction/Comment/Doc at their report defaults" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init testRowIndex "3.0" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        Expect.equal { reportDefaultContentFactors | factorTest = 3.0 }
+                            (WeightsPanel.effectiveContentFactors reportDefaultContentFactors (WeightsPanel.update msg WeightsPanel.init))
+        , test "no sum-to-Added-Points warning is rendered while factorProduction/factorTest sit at their 1.0 report defaults" <|
+            \_ ->
+                WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight reportDefaultMoveMatchThreshold reportDefaultCopyMatchThreshold True True WeightsPanel.init
+                    |> Query.fromHtml
+                    |> Query.findAll [ class "weights-panel-warning" ]
+                    |> Query.count (Expect.equal 0)
+        , test "dragging the Content-type Production slider away from 1.0 renders the sum-to-Added-Points warning" <|
+            \_ ->
+                case simulateSliderInput WeightsPanel.init productionRowIndex "3.0" of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok msg ->
+                        WeightsPanel.view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDefaultTraceabilityWeight reportDefaultMoveMatchThreshold reportDefaultCopyMatchThreshold True True (WeightsPanel.update msg WeightsPanel.init)
+                            |> Query.fromHtml
+                            |> Query.findAll [ class "weights-panel-warning" ]
+                            |> Query.count (Expect.equal 1)
         ]

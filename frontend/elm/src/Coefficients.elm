@@ -122,14 +122,22 @@ complexityMultiplierTable adjusted c =
         ]
 
 
+{-| `f` is the *effective* `ContentFactors` (report default, or the
+panel's live override when the user has touched any of its four
+sliders) -- every row here reads from `f`, not `w.content`, including
+Production/Test now that `ALGORITHM_VERSION` 9 made them a real live
+multiplier rather than dead config (see `Score.applyLiveWeights`'s own
+doc comment); only `Blank` (no slider at all, see `WeightsPanel.elm`'s
+`contentRows`' own doc) still reads the static report default `w`.
+-}
 contentTypeFactorsTable : Bool -> EffortWeights -> ContentFactors -> Html msg
 contentTypeFactorsTable adjusted w f =
     subTable
         "Content-Type Factors"
         (Just
-            ("Stacks alongside the bucket weight and complexity multiplier (Production/Test/Comment/Doc/Traceability Pts)."
+            ("Stacks alongside the bucket weight and complexity multiplier (Production/Test/Comment/Doc/Traceability Pts). Production/Test away from 1.0 breaks the usual guarantee that Production + Test + Comment + Doc Pts sum to Added Points exactly -- a deliberate tradeoff, not a bug."
                 ++ (if adjusted then
-                        " Comment/Doc adjusted from the report's own defaults via the panel above."
+                        " Adjusted from the report's own defaults via the panel above."
 
                     else
                         ""
@@ -137,8 +145,8 @@ contentTypeFactorsTable adjusted w f =
             )
         )
         [ "Factor", "Weight" ]
-        [ [ "Production", f2 w.content.factorProduction ]
-        , [ "Test", f2 w.content.factorTest ]
+        [ [ "Production", f2 f.factorProduction ]
+        , [ "Test", f2 f.factorTest ]
         , [ "Comment", f2 f.factorComment ]
         , [ "Doc", f2 f.factorDoc ]
         , [ "Blank", f2 w.content.factorBlank ]

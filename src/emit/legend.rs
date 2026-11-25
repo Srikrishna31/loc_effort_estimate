@@ -464,7 +464,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
         "Copy Pts = content matched to a file ELSEWHERE in the repo that nobody touched this run (the optional --copy-detect pass) instead of being charged as brand-new work -- e.g. a boilerplate block copy-pasted in from an untouched module.".to_string(),
         "Copied Lines sits next to Copy Pts and shows the same matches at RAW (unweighted) size, same relationship Moved Lines has to Move Pts.".to_string(),
-        "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points -- they sum to Added Points exactly (barring float rounding), the same guarantee the eight bucket columns above already give.".to_string(),
+        "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points. Comment/Doc Pts are always an exact carve-out of it; Production/Test Pts are too at the default factor_production/factor_test (1.0), the same guarantee the eight bucket columns above give -- but if your config tunes factor_production/factor_test away from 1.0, Production + Test + Comment + Doc no longer sums to Added Points exactly (see Coefficients below).".to_string(),
         "Traceability Pts is the one column on this table that stays independent: it counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
         "Formatting Pts and Traceability Pts read 0.00 on most reports -- expected by design (see Coefficients below), not a bug.".to_string(),
         "Full column definitions and this run's actual coefficients follow below the tables.".to_string(),
@@ -487,9 +487,12 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
 /// opposite, when these were still priced on a flat, independent
 /// per-category weight): each block now routes its own share of its
 /// already-computed bucket-weighted points -- the same points folded
-/// into Added Points -- across these four categories, so they sum back
-/// to Added Points exactly (barring float rounding), the same guarantee
-/// the eight bucket columns already give. Traceability Pts is the one
+/// into Added Points -- across these four categories. Comment/Doc Pts
+/// always carve out an exact share of it. Production/Test Pts do too at
+/// `factor_production`/`factor_test`'s `1.0` default (the same guarantee
+/// the eight bucket columns already give); away from that default
+/// (`ALGORITHM_VERSION` 9 onward, a live multiplier -- see `version.rs`'s
+/// bump note) they no longer do, by design. Traceability Pts is the one
 /// remaining genuinely independent column: a parallel add-on never
 /// folded into Added/Removed. See `weighted_loc::summary`'s module doc
 /// and `types.rs`'s `ArtifactTotals` doc for the exact routing.
@@ -501,7 +504,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Production / Test Pts",
-            "which part of the codebase the change touched, by content type -- each change unit's share of its own Added Points (the same bucket/complexity-weighted figure, routed here instead of a separate flat weight), split by whether its file matched a test-path pattern. A moved file's Production/Test Pts are discounted the same way its Added Points are (bucket_move), rather than being priced at full weight. Zero, never blank, when a category had no matching content.",
+            "which part of the codebase the change touched, by content type -- each change unit's share of its own Added Points (the same bucket/complexity-weighted figure, routed here instead of a separate flat weight), split by whether its file matched a test-path pattern, then scaled by factor_production/factor_test (1.0 by default -- see Coefficients below). A moved file's Production/Test Pts are discounted the same way its Added Points are (bucket_move), rather than being priced at full weight. Zero, never blank, when a category had no matching content. At a non-default factor_production/factor_test this column no longer sums to Added Points alongside Comment/Doc Pts -- that is the deliberate effect of tuning it, not a reconciliation bug.",
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / Copy / New Pts",
@@ -670,7 +673,9 @@ pub(super) fn weighted_loc_coefficients_tables(
             "Content-Type Factors",
             Some(
                 "Stacks alongside the bucket weight and complexity multiplier (Production/Test/\
-                 Comment/Doc/Traceability Pts)."
+                 Comment/Doc/Traceability Pts). Production/Test away from 1.0 breaks the usual \
+                 guarantee that Production + Test + Comment + Doc Pts sum to Added Points \
+                 exactly -- a deliberate tradeoff, not a bug."
                     .to_string(),
             ),
             &["Factor", "Weight"],

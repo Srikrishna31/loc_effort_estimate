@@ -22,13 +22,20 @@ every `live*` field lives only in this `State`, never written back to
 the report's own `#page-data`, and reset to the report's own run-time
 defaults on reload or on an explicit `Reset`. Only the eight
 `BucketWeights` fields, `traceability_weight`, `complexity_plain/branch/
-nested/cap`, and `factor_comment/factor_doc` are exposed, not the full
-`EffortWeights` -- `factor_production`/`factor_test` stay out (dead
-config since `ALGORITHM_VERSION` 4, see `version.rs`), and
-`cross_pr_move`/the non-threshold `move_detect`/`copy_detect` tuning
-knobs (shingle size, LSH bands/rows, min tokens, candidate budgets, max
-days) stay out as expert-only structural tuning, not reviewer-facing
-dials.
+nested/cap`, and all five `ContentFactors` fields (`factor_comment`/
+`factor_doc`/`factor_production`/`factor_test`; `factor_blank` has no
+slider, see `contentRows`'s own doc) are exposed, not the full
+`EffortWeights` -- `factor_production`/`factor_test` were dead config
+(`ALGORITHM_VERSION` 4-8) but are a real, user-tunable live multiplier
+from `ALGORITHM_VERSION` 9 onward (see `version.rs`'s bump note and
+`src/weighted_loc/summary/stages/content.rs`'s `apply_content_split`),
+so they get sliders here like every other factor now -- away from their
+`1.0` default, Production Pts/Test Pts no longer sum to Added Points
+alongside Comment/Doc Pts the way every other column here still does;
+`contentRows`' trailing warning paragraph says so. `cross_pr_move`/the
+non-threshold `move_detect`/`copy_detect` tuning knobs (shingle size,
+LSH bands/rows, min tokens, candidate budgets, max days) stay out as
+expert-only structural tuning, not reviewer-facing dials.
 
 Tier-2 (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 7 task 3) adds three
 more fields that *do* govern detection/classification rather than pure
@@ -304,6 +311,26 @@ contentSliderRow current label_ value setter =
         ]
 
 
+{-| Shown under the Content-type sliders only while `factorProduction`/
+`factorTest` sit away from their shared `1.0` default -- at `1.0` the
+usual guarantee (`Production Pts + Test Pts + Comment Pts + Doc Pts ==
+Added Points`) holds exactly, same as every other slider in this panel,
+so there is nothing to warn about yet. Away from `1.0` it deliberately
+does not -- see `Score.applyLiveWeights`'s own doc comment and
+`ALGORITHM_VERSION`'s Rust-side bump note for why that is this feature's
+whole point, not a bug.
+-}
+contentFactorWarning : ContentFactors -> List (Html msg)
+contentFactorWarning factors =
+    if factors.factorProduction /= 1.0 || factors.factorTest /= 1.0 then
+        [ p [ HA.class "weights-panel-warning" ]
+            [ text "Production and Test Pts are scaled by these two factors and no longer sum to Added Points alongside Comment/Doc Pts -- that is the deliberate effect of tuning them away from 1.0, not a reconciliation bug." ]
+        ]
+
+    else
+        []
+
+
 {-| This report has no server to rescan against -- Tier-2's sliders are
 rendered but `disabled`, with a tooltip explaining why, rather than
 hidden outright (so a reviewer can still see the dashboard's current
@@ -450,9 +477,12 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
 
         contentRows : List (Html Msg)
         contentRows =
-            [ contentSliderRow currentContentFactors "Comment" currentContentFactors.factorComment (\c v -> { c | factorComment = v })
+            [ contentSliderRow currentContentFactors "Production" currentContentFactors.factorProduction (\c v -> { c | factorProduction = v })
+            , contentSliderRow currentContentFactors "Test" currentContentFactors.factorTest (\c v -> { c | factorTest = v })
+            , contentSliderRow currentContentFactors "Comment" currentContentFactors.factorComment (\c v -> { c | factorComment = v })
             , contentSliderRow currentContentFactors "Doc" currentContentFactors.factorDoc (\c v -> { c | factorDoc = v })
             ]
+                ++ contentFactorWarning currentContentFactors
 
         classificationRows : List (Html Msg)
         classificationRows =

@@ -122,10 +122,13 @@ effort_weights:
   # Substantive tokens per one "size unit".
   tokens_per_unit: 10.0
 
-  # Content-type factors. factor_production/factor_test are currently
-  # dead config (kept for schema compatibility, no effect on scoring);
-  # factor_comment/factor_doc act as relative split-weights over a
-  # block's bucket-weighted points.
+  # Content-type factors. factor_comment/factor_doc act as relative
+  # split-weights over a block's bucket-weighted points.
+  # factor_production/factor_test are a live multiplier (ALGORITHM_VERSION
+  # 9+) applied on top of that same routing: at the 1.0 default,
+  # Production + Test + Comment + Doc Pts still sum to Added Points
+  # exactly; away from 1.0 they deliberately no longer do (see the
+  # report's Coefficients legend for the same caveat).
   factor_production: 1.0
   factor_test: 1.0
   factor_comment: 1.0

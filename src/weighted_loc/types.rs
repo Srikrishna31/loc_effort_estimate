@@ -424,14 +424,21 @@ impl ComplexityWeights {
 }
 
 /// Content-type factors (Phase 7). As of `ALGORITHM_VERSION` 4,
-/// Production/Test Pts are routed from a block's already-computed
-/// bucket-weighted points (see `summary.rs`'s `score_content_factors` doc
-/// comment), not multiplied by a separate factor, so
-/// `factor_production`/`factor_test` are currently **dead config**: still
-/// accepted/serialized for config-schema compatibility, but have no effect
-/// on any score. `factor_comment`/`factor_doc` remain live -- they now act
-/// as *relative* split-weights over a block's bucket-weighted points
-/// rather than an absolute per-line score.
+/// Production/Test/Comment/Doc Pts are all routed from a block's
+/// already-computed bucket-weighted points (see `summary.rs`'s
+/// `score_content_factors` doc comment), not priced as an independent
+/// `factor * line_units` measurement. `factor_comment`/`factor_doc` act
+/// as *relative* split-weights over that routing: they change how much of
+/// the block's points Comment/Doc carve out, but Comment + Doc always
+/// stays an exact share of it. `factor_production`/`factor_test`
+/// (`ALGORITHM_VERSION` 9 onward -- dead config from 4 through 8, see
+/// `version.rs`'s bump note) are different: a live multiplier applied
+/// *after* Comment/Doc are carved out, scaling Production Pts/Test Pts up
+/// or down from their routed share. `1.0` (the default) is a no-op, so
+/// `Production + Test + Comment + Doc == added_points` still holds
+/// exactly at the default -- away from `1.0` it deliberately does not,
+/// trading that invariant for a tunable Production/Test weighting (see
+/// `apply_content_split`'s own doc in `summary/stages/content.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "elm_codegen",
@@ -1192,11 +1199,15 @@ pub(crate) struct CategoryTotals {
 /// independent add-on, not folded into `added_points`/`removed_points`.
 /// `production`/`test`/`comment`/`doc` are **not** independent of the
 /// `Bucket`/complexity breakdown above (`ALGORITHM_VERSION` 4 onward):
-/// each strictly partitions the same block's already-computed
-/// bucket-weighted points, so they sum back to `added_points` exactly
-/// (modulo float epsilon) -- see `summary.rs`'s `score_content_factors`
+/// each routes its own share of the same block's already-computed
+/// bucket-weighted points -- see `summary.rs`'s `score_content_factors`
 /// doc comment and `docs/ideation_production_test_from_added_points.md`'s
-/// "Resolved direction".
+/// "Resolved direction". At `ContentFactors`'s default weights (`factor_production
+/// = factor_test = 1.0`) the four still sum back to `added_points` exactly
+/// (modulo float epsilon); away from that default `factor_production`/
+/// `factor_test` scale `production`/`test` independently of that share
+/// (`ALGORITHM_VERSION` 9 onward, see `version.rs`'s bump note), so the
+/// sum no longer holds in general -- see `ContentFactors`'s own doc.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct ArtifactTotals {
     pub production: f64,

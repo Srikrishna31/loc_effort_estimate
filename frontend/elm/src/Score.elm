@@ -505,9 +505,30 @@ back out, bit-for-bit -- same as before this slice existed.
 for *any* `ComplexityWeights`, see its own doc), so a `Just` there never
 costs any precision either way; it is still `Maybe` purely so the two
 sliders share one consistent calling convention.
+
+`liveFactorProduction`/`liveFactorTest` are deliberately plain `Float`,
+not `Maybe`, mirroring `liveTraceabilityWeight`'s own convention, not
+`liveContentFactors`'s: unlike Comment/Doc's bucket-pooled split,
+`grid`'s Production/Test cells (`raw_grid` on the wire) are never
+factor-weighted in the first place (see
+`src/weighted_loc/summary/stages/content.rs`'s `apply_content_split_raw`
+-- it has no `factor_production`/`factor_test` multiply, unlike
+`apply_content_split`'s own), so there is no approximation risk in
+applying *some* factor unconditionally -- the caller must always resolve
+these from `WeightsPanel.effectiveContentFactors`, never from
+`WeightsPanel.liveContentFactors`'s raw `Maybe`, or an untouched slider
+would wrongly drop the report's own baked `factor_production`/
+`factor_test` default the moment *any* other slider (e.g. a bucket
+weight) triggers a recompute. At the `1.0` default this multiply is a
+no-op and `Production Pts + Test Pts + Comment Pts + Doc Pts ==
+addedPoints` still holds exactly, same invariant `breakdownPoints`
+always gave; away from `1.0` it deliberately does not -- see
+`ALGORITHM_VERSION`'s Rust-side bump note and the report's own
+Coefficients legend for the same caveat restated for a reader of the
+static report.
 -}
-applyLiveWeights : BucketWeights -> Maybe ComplexityWeights -> Maybe ContentFactors -> Float -> WeightedLocBreakdown -> WeightedLocBreakdown
-applyLiveWeights liveBuckets liveComplexity liveContentFactors liveTraceabilityWeight breakdown =
+applyLiveWeights : BucketWeights -> Maybe ComplexityWeights -> Maybe ContentFactors -> Float -> Float -> Float -> WeightedLocBreakdown -> WeightedLocBreakdown
+applyLiveWeights liveBuckets liveComplexity liveContentFactors liveFactorProduction liveFactorTest liveTraceabilityWeight breakdown =
     let
         complexityAdjusted : RawScoringGrid
         complexityAdjusted =
@@ -532,8 +553,8 @@ applyLiveWeights liveBuckets liveComplexity liveContentFactors liveTraceabilityW
             breakdownPoints liveBuckets grid
     in
     { breakdown
-        | productionPoints = p.productionPoints
-        , testPoints = p.testPoints
+        | productionPoints = p.productionPoints * liveFactorProduction
+        , testPoints = p.testPoints * liveFactorTest
         , commentPoints = p.commentPoints
         , docPoints = p.docPoints
         , formattingPoints = p.formattingPoints

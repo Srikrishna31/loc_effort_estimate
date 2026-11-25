@@ -21,10 +21,14 @@ use super::{
 /// the four content-type totals). Production/Test/Comment/Doc are
 /// *not* independent, though: each block routes its own share of
 /// `block_added_points` (Steps A/B/D/D2's already-computed
-/// bucket-weighted points) into these four totals, so they strictly
-/// partition `added_points` -- see `score_content_factors`'s doc
-/// comment and the grandparent module doc's "Content-factor line
-/// scoring" and "Traceability/comment double-charge" notes.
+/// bucket-weighted points) into these four totals -- Comment/Doc land
+/// exactly (so Comment + Doc always stays an exact carve-out of that
+/// share), but Production/Test are then further scaled by
+/// `weights.content.factor_production`/`factor_test` (a live multiplier,
+/// `1.0` by default), so the four totals only strictly partition
+/// `added_points` at that default -- see `apply_content_split`'s own doc
+/// and the grandparent module doc's "Content-factor line scoring" and
+/// "Traceability/comment double-charge" notes.
 // Params are the pipeline's shared read-only config tables/matchers
 // plus the one mutable accumulator -- a struct wrapper would just
 // relocate the count, not remove it.
@@ -139,7 +143,7 @@ pub(crate) fn score_content_type_and_traceability(
         if !block.new_text.is_empty() {
             if block_points != 0.0 || raw_entries.is_some() {
                 let ratio = content_ratio(&block.new_text, lang, &style, weights, &new_excluded_lines);
-                apply_content_split(&ratio, is_test, block_points, &mut acc.artifact.by_artifact);
+                apply_content_split(&ratio, is_test, block_points, weights, &mut acc.artifact.by_artifact);
                 if let Some(entries) = raw_entries {
                     for &(bucket, units) in entries {
                         apply_content_split_raw(
@@ -194,7 +198,7 @@ pub(crate) fn score_content_type_and_traceability(
             // below) rather than special-cased away.
             if block_points != 0.0 || raw_entries.is_some() {
                 let ratio = content_ratio(&block.old_text, lang, &style, weights, &old_excluded_lines);
-                apply_content_split(&ratio, is_test, block_points, &mut acc.artifact.by_artifact);
+                apply_content_split(&ratio, is_test, block_points, weights, &mut acc.artifact.by_artifact);
                 if let Some(entries) = raw_entries {
                     for &(bucket, units) in entries {
                         apply_content_split_raw(
@@ -303,7 +307,7 @@ pub(crate) fn score_pure_renames(
             .cloned()
             .unwrap_or_else(empty_comment_style);
         let ratio = content_ratio(text, lang, &style, weights, &HashSet::new());
-        apply_content_split(&ratio, is_test, move_points, &mut acc.artifact.by_artifact);
+        apply_content_split(&ratio, is_test, move_points, weights, &mut acc.artifact.by_artifact);
         apply_content_split_raw(
             &ratio,
             is_test,
@@ -451,7 +455,7 @@ pub(crate) fn score_renamed_with_edits(
             .cloned()
             .unwrap_or_else(empty_comment_style);
         let ratio = content_ratio(&untouched_text, lang, &style, weights, &HashSet::new());
-        apply_content_split(&ratio, is_test, move_points, &mut acc.artifact.by_artifact);
+        apply_content_split(&ratio, is_test, move_points, weights, &mut acc.artifact.by_artifact);
         apply_content_split_raw(
             &ratio,
             is_test,
@@ -616,18 +620,32 @@ impl ContentRatio {
 /// Added Points, from `block_added_points` -- see the grandparent module
 /// doc's "Resolved direction" in
 /// `docs/ideation_production_test_from_added_points.md`) across
-/// `by_artifact`'s four categories, using `ratio`. By construction this
-/// guarantees `Production Pts + Test Pts + Comment Pts + Doc Pts ==
-/// block_points` for every block (modulo float epsilon), hence `==
-/// Added Points` in aggregate.
-fn apply_content_split(ratio: &ContentRatio, is_test: bool, amount: f64, by_artifact: &mut ArtifactTotals) {
+/// `by_artifact`'s four categories, using `ratio`. Comment Pts/Doc Pts are
+/// `ratio`'s exact partition of `amount`, same as ever. Production Pts/
+/// Test Pts are **not** anymore: `code_points` (the remainder after
+/// Comment/Doc are carved out) is scaled by `weights.content
+/// .factor_production`/`factor_test` -- a live, user-tunable multiplier
+/// reinstated from its `ALGORITHM_VERSION` 4-8 dead-config state (see
+/// `ContentFactors`'s own doc) -- *before* landing in `by_artifact`. At
+/// the `1.0` default this is a no-op and `Production Pts + Test Pts +
+/// Comment Pts + Doc Pts == block_points` still holds exactly, same as
+/// before this change; away from `1.0` it deliberately does not anymore
+/// -- the whole point of a multiplier over a partition. See
+/// `ALGORITHM_VERSION`'s own bump note for the full rationale.
+fn apply_content_split(
+    ratio: &ContentRatio,
+    is_test: bool,
+    amount: f64,
+    weights: &EffortWeights,
+    by_artifact: &mut ArtifactTotals,
+) {
     let (comment_points, doc_points, code_points) = ratio.split(amount);
     by_artifact.comment += comment_points;
     by_artifact.doc += doc_points;
     if is_test {
-        by_artifact.test += code_points;
+        by_artifact.test += code_points * weights.content.factor_test;
     } else {
-        by_artifact.production += code_points;
+        by_artifact.production += code_points * weights.content.factor_production;
     }
 }
 

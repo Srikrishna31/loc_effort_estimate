@@ -371,6 +371,35 @@ async fn weighted_loc_json_round_trips_as_a_nested_object_not_a_string() {
     assert_eq!(weighted_loc["points_added"], 12.5);
 }
 
+/// A `weighted_loc_json` blob cached before `per_file` existed on
+/// `rows::WeightedLocInfo` (`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase B) must
+/// still decode on the Elm side: `GT.weightedLocInfoDecoder` requires the
+/// key, so the serving boundary patches it in as `[]` rather than
+/// forwarding the legacy blob verbatim (`serialize_raw_json_opt`).
+#[tokio::test]
+async fn weighted_loc_json_missing_per_file_is_backfilled_as_empty_on_read() {
+    let pool = test_pool().await;
+    let mut pr = record("eve", 1, "Alice", "merged", 20);
+    pr.scan.weighted_loc_json =
+        Some(r#"{"status":"complete","points_added":12.5,"points_removed":1.0}"#.to_string());
+    replace_prs(&pool, "aevainc", &[pr]).await.unwrap();
+
+    let row = get_pr(&pool, "aevainc", "eve", 1).await.unwrap().unwrap();
+    // The DB column itself is untouched -- only the HTTP-facing
+    // serialization patches it.
+    assert!(!row
+        .scan
+        .weighted_loc_json
+        .as_deref()
+        .unwrap()
+        .contains("per_file"));
+
+    let json = serde_json::to_value(&row).unwrap();
+    let weighted_loc = &json["scan"]["weighted_loc"];
+    assert_eq!(weighted_loc["per_file"], serde_json::json!([]));
+    assert_eq!(weighted_loc["status"], "complete");
+}
+
 /// A PR scanned without `--weighted-loc`-equivalent scoring (the common
 /// case for most rows) must serialize `scan.weighted_loc` as JSON `null`,
 /// not an absent field or an empty string.

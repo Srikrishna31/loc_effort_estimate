@@ -1489,6 +1489,36 @@ pub(crate) struct ComparisonIdentity {
     pub mode: ComparisonMode,
 }
 
+/// One file's scoring totals -- the file-keyed analog of `ScoringResult`'s
+/// bucket/artifact/raw-grid axes plus `ScoringMetadata`'s move/copy/
+/// touched-line counters, flattened into one struct (unlike the PR-level
+/// `ScoringResult`/`ScoringMetadata` split) since there's no equivalent
+/// "composability" reason to keep them apart at file granularity -- one
+/// file row wants one breakdown. Populated at exactly the same call
+/// sites that already fold into `ScoringResult`/`ScoringMetadata`'s own
+/// PR-wide totals (`summary/stages/edits.rs`, `summary/stages/content.rs`),
+/// using the same already-computed amounts, so every merged PR's
+/// `ScoringResult::per_file` sums back to that PR's own totals, bit-for-
+/// bit, field for field (see `PR_FILE_LEVEL_CHARTS_PLAN.md` Phase B's
+/// regression-test requirement). The two later global correction passes
+/// (`cross_pr_move.rs::apply_cross_pr_corrections`,
+/// `copy_detect.rs::apply_copy_detect_corrections`) also keep this map in
+/// sync wherever they adjust the PR-level totals.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct FileScoringTotals {
+    pub added_points: f64,
+    pub removed_points: f64,
+    pub by_category: HashMap<Bucket, CategoryTotals>,
+    pub by_artifact: ArtifactTotals,
+    pub raw_grid: HashMap<Bucket, RawContentSplit>,
+    pub raw_grid_by_shape: HashMap<Bucket, ByShapeRawSplit>,
+    pub neutral_content_grid: HashMap<Bucket, NeutralContentSplit>,
+    pub moved_lines: u64,
+    pub moved_lines_cross_pr: u64,
+    pub copied_lines: u64,
+    pub pr_touched_lines: u64,
+}
+
 /// Compatibility rollups + category/artifact breakdowns -- the headline
 /// scoring numbers a caller sums/compares across PRs (`stats.rs`,
 /// `row_builders.rs`).
@@ -1522,6 +1552,17 @@ pub(crate) struct ScoringResult {
     /// has it.
     #[serde(default)]
     pub neutral_content_grid: HashMap<Bucket, NeutralContentSplit>,
+    /// Every scored file's own breakdown, keyed by path -- always
+    /// computed, for every merged PR unconditionally (`PR_FILE_LEVEL_CHARTS_PLAN.md`
+    /// §1's "when to compute" decision: simplest mental model, no flag).
+    /// `#[serde(default)]` so a cache entry written before this field
+    /// existed still deserializes (as an empty map) rather than becoming
+    /// unreadable; such a PR simply shows no per-file breakdown until it
+    /// is naturally rescanned (no forced `ALGORITHM_VERSION` bump -- see
+    /// the plan's Phase B task 4 "open call", resolved as a lazy
+    /// backfill).
+    #[serde(default)]
+    pub per_file: HashMap<String, FileScoringTotals>,
 }
 
 /// Retained per-change evidence + the comparison/model identity a

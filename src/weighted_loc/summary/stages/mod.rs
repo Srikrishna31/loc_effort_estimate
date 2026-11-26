@@ -12,12 +12,12 @@ use std::collections::{HashMap, HashSet};
 pub(super) use super::super::{
     ArtifactCategory, ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals,
     ChangeEvidence, CompiledTagPatterns, ComplexityShape, ComplexityStyleTable, DiffAnalysisInput,
-    EffortWeights, ExcludedCounts, FileBaseline, Lang, LeftoverSpan, MoveConfidence, MovePairing,
-    NeutralContentSplit, PureRenameFile, RawContentRatio, RawContentSplit, RawCounts, ReplaceBlock,
-    ScoredFileBlock, SpanOrigin, SpanOutcome, Token, TokenKind, TraceabilityAction, UnresolvedSpan,
-    classify_span, collect_leftover_spans, content_factor, detect_moves, diff_tag_occurrences,
-    lang_for_path, parse_replace_blocks, resolve_relocated, score_block, score_complexity,
-    tokenize,
+    EffortWeights, ExcludedCounts, FileBaseline, FileScoringTotals, Lang, LeftoverSpan,
+    MoveConfidence, MovePairing, NeutralContentSplit, PureRenameFile, RawContentRatio,
+    RawContentSplit, RawCounts, ReplaceBlock, ScoredFileBlock, SpanOrigin, SpanOutcome, Token,
+    TokenKind, TraceabilityAction, UnresolvedSpan, classify_span, collect_leftover_spans,
+    content_factor, detect_moves, diff_tag_occurrences, lang_for_path, parse_replace_blocks,
+    resolve_relocated, score_block, score_complexity, tokenize,
 };
 pub(super) use crate::comments::{CommentStyle, CommentStyleTable};
 pub(super) use crate::filters::ExcludeMatcher;
@@ -263,6 +263,41 @@ pub(super) struct ScoringAccumulator {
     pub(super) totals: ScoreTotals,
     pub(super) artifact: ArtifactAccumulator,
     pub(super) diag: MoveAndDiagAccumulator,
+    /// File-keyed mirror of `totals`/`artifact`/`diag`'s PR-wide totals
+    /// -- see `FileScoringTotals`'s own doc. Credited at every call site
+    /// that already folds into one of those three fields, via the
+    /// `credit_file_*` helpers below, so it is cross-cutting rather than
+    /// nested under any one of them.
+    pub(super) per_file: HashMap<String, FileScoringTotals>,
+}
+
+/// Credit `path`'s added-points/category entry the same `points`/
+/// `bucket` a call site just folded into `acc.totals.added_points`/
+/// `acc.totals.by_category` -- Steps A/B (new/mixed/residual content).
+pub(super) fn credit_file_added_points(
+    per_file: &mut HashMap<String, FileScoringTotals>,
+    path: &str,
+    bucket: Bucket,
+    points: f64,
+) {
+    let file = per_file.entry(path.to_string()).or_default();
+    file.added_points += points;
+    let totals = file.by_category.entry(bucket).or_default();
+    totals.points += points;
+    totals.unit_count += 1;
+}
+
+/// Credit `path`'s removed-points entry the same `points` a call site
+/// just folded into `acc.totals.removed_points` -- Step B's
+/// independently-removed (`SpanOrigin::Old`) spans only; unlike
+/// `credit_file_added_points`, there is no matching bucket (see
+/// `ScoringResult::removed_points`'s own doc: no `Bucket::Removed`).
+pub(super) fn credit_file_removed_points(
+    per_file: &mut HashMap<String, FileScoringTotals>,
+    path: &str,
+    points: f64,
+) {
+    per_file.entry(path.to_string()).or_default().removed_points += points;
 }
 
 /// Substantive (non-`Structural`) token count -- mirrors

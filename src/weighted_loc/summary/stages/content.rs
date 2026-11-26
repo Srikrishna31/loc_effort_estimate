@@ -11,8 +11,8 @@ use super::{
     DiffAnalysisInput, EffortWeights, ExcludeMatcher, FileBaseline, Lang, MoveConfidence,
     MovePairing, NeutralContentSplit, PureRenameFile, RawContentRatio, RawContentSplit,
     ReplaceBlock, ScoringAccumulator, TraceabilityAction, classify_span, content_factor,
-    diff_tag_occurrences, lang_for_path, resolve_relocated, score_complexity, substantive_count,
-    tokenize,
+    credit_file_added_points, diff_tag_occurrences, lang_for_path, resolve_relocated,
+    score_complexity, substantive_count, tokenize,
 };
 
 /// Step C: content-type (by_artifact) and traceability, over the same
@@ -85,23 +85,30 @@ pub(crate) fn score_content_type_and_traceability(
                                 .is_some_and(|v| old_text.contains(v))
                         });
                 let occ = resolve_relocated(occ, moved_with_unchanged_value);
+                let file = acc.per_file.entry(block.file_path.clone()).or_default();
                 match occ.action {
                     TraceabilityAction::Added | TraceabilityAction::Updated => {
                         new_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability +=
                             weights.traceability.traceability_weight;
                         acc.artifact.by_artifact.traceability_added_removed_count += 1.0;
+                        file.by_artifact.traceability += weights.traceability.traceability_weight;
+                        file.by_artifact.traceability_added_removed_count += 1.0;
                     }
                     TraceabilityAction::Removed => {
                         old_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability +=
                             weights.traceability.traceability_weight;
                         acc.artifact.by_artifact.traceability_added_removed_count += 1.0;
+                        file.by_artifact.traceability += weights.traceability.traceability_weight;
+                        file.by_artifact.traceability_added_removed_count += 1.0;
                     }
                     TraceabilityAction::Relocated => {
                         new_excluded_lines.insert(occ.line);
                         acc.artifact.by_artifact.traceability += weights.buckets.bucket_move;
                         acc.artifact.by_artifact.traceability_relocated_count += 1.0;
+                        file.by_artifact.traceability += weights.buckets.bucket_move;
+                        file.by_artifact.traceability_relocated_count += 1.0;
                     }
                 }
             }
@@ -144,6 +151,8 @@ pub(crate) fn score_content_type_and_traceability(
             if block_points != 0.0 || raw_entries.is_some() {
                 let ratio = content_ratio(&block.new_text, lang, &style, weights, &new_excluded_lines);
                 apply_content_split(&ratio, is_test, block_points, weights, &mut acc.artifact.by_artifact);
+                let file = acc.per_file.entry(block.file_path.clone()).or_default();
+                apply_content_split(&ratio, is_test, block_points, weights, &mut file.by_artifact);
                 if let Some(entries) = raw_entries {
                     for &(bucket, units) in entries {
                         apply_content_split_raw(
@@ -163,6 +172,25 @@ pub(crate) fn score_content_type_and_traceability(
                             &ratio,
                             units,
                             acc.artifact.neutral_content_grid.entry(bucket).or_default(),
+                        );
+                        let file = acc.per_file.entry(block.file_path.clone()).or_default();
+                        apply_content_split_raw(
+                            &ratio,
+                            is_test,
+                            units,
+                            file.raw_grid.entry(bucket).or_default(),
+                        );
+                        apply_content_split_raw_shape(
+                            &ratio,
+                            is_test,
+                            units,
+                            shape,
+                            file.raw_grid_by_shape.entry(bucket).or_default(),
+                        );
+                        apply_neutral_content_split(
+                            &ratio,
+                            units,
+                            file.neutral_content_grid.entry(bucket).or_default(),
                         );
                     }
                 }
@@ -188,6 +216,10 @@ pub(crate) fn score_content_type_and_traceability(
                 });
             }
             acc.diag.pr_touched_lines += block.new_text.lines().count() as u64;
+            acc.per_file
+                .entry(block.file_path.clone())
+                .or_default()
+                .pr_touched_lines += block.new_text.lines().count() as u64;
         } else if !block.old_text.is_empty() {
             // Old-origin content never populates `block_added_points` or
             // `block_bucket_raw_units` (Option A, see
@@ -199,6 +231,8 @@ pub(crate) fn score_content_type_and_traceability(
             if block_points != 0.0 || raw_entries.is_some() {
                 let ratio = content_ratio(&block.old_text, lang, &style, weights, &old_excluded_lines);
                 apply_content_split(&ratio, is_test, block_points, weights, &mut acc.artifact.by_artifact);
+                let file = acc.per_file.entry(block.file_path.clone()).or_default();
+                apply_content_split(&ratio, is_test, block_points, weights, &mut file.by_artifact);
                 if let Some(entries) = raw_entries {
                     for &(bucket, units) in entries {
                         apply_content_split_raw(
@@ -219,10 +253,33 @@ pub(crate) fn score_content_type_and_traceability(
                             units,
                             acc.artifact.neutral_content_grid.entry(bucket).or_default(),
                         );
+                        let file = acc.per_file.entry(block.file_path.clone()).or_default();
+                        apply_content_split_raw(
+                            &ratio,
+                            is_test,
+                            units,
+                            file.raw_grid.entry(bucket).or_default(),
+                        );
+                        apply_content_split_raw_shape(
+                            &ratio,
+                            is_test,
+                            units,
+                            shape,
+                            file.raw_grid_by_shape.entry(bucket).or_default(),
+                        );
+                        apply_neutral_content_split(
+                            &ratio,
+                            units,
+                            file.neutral_content_grid.entry(bucket).or_default(),
+                        );
                     }
                 }
             }
             acc.diag.pr_touched_lines += block.old_text.lines().count() as u64;
+            acc.per_file
+                .entry(block.file_path.clone())
+                .or_default()
+                .pr_touched_lines += block.old_text.lines().count() as u64;
         }
     }
 }
@@ -274,9 +331,15 @@ pub(crate) fn score_pure_renames(
             totals.points += move_points;
             totals.unit_count += 1;
         }
+        credit_file_added_points(&mut acc.per_file, &rename.new_path, Bucket::Move, move_points);
         let rename_lines = text.lines().count() as u64;
         acc.diag.moved_lines += rename_lines;
         acc.diag.pr_touched_lines += rename_lines;
+        {
+            let file = acc.per_file.entry(rename.new_path.clone()).or_default();
+            file.moved_lines += rename_lines;
+            file.pr_touched_lines += rename_lines;
+        }
         acc.totals.evidence.push(ChangeEvidence {
             path: rename.new_path.clone(),
             line_range: (1, text.lines().count() as u64),
@@ -326,6 +389,28 @@ pub(crate) fn score_pure_renames(
             size_units,
             acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
         );
+        {
+            let file = acc.per_file.entry(rename.new_path.clone()).or_default();
+            apply_content_split(&ratio, is_test, move_points, weights, &mut file.by_artifact);
+            apply_content_split_raw(
+                &ratio,
+                is_test,
+                size_units,
+                file.raw_grid.entry(Bucket::Move).or_default(),
+            );
+            apply_content_split_raw_shape(
+                &ratio,
+                is_test,
+                size_units,
+                complexity.shape,
+                file.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+            );
+            apply_neutral_content_split(
+                &ratio,
+                size_units,
+                file.neutral_content_grid.entry(Bucket::Move).or_default(),
+            );
+        }
     }
 }
 
@@ -428,9 +513,15 @@ pub(crate) fn score_renamed_with_edits(
             totals.points += move_points;
             totals.unit_count += 1;
         }
+        credit_file_added_points(&mut acc.per_file, &file.path, Bucket::Move, move_points);
         let untouched_lines = untouched_text.lines().count() as u64;
         acc.diag.moved_lines += untouched_lines;
         acc.diag.pr_touched_lines += untouched_lines;
+        {
+            let file_totals = acc.per_file.entry(file.path.clone()).or_default();
+            file_totals.moved_lines += untouched_lines;
+            file_totals.pr_touched_lines += untouched_lines;
+        }
         acc.totals.evidence.push(ChangeEvidence {
             path: file.path.clone(),
             line_range: (1, old_lines.len() as u64),
@@ -474,6 +565,28 @@ pub(crate) fn score_renamed_with_edits(
             size_units,
             acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
         );
+        {
+            let file_totals = acc.per_file.entry(file.path.clone()).or_default();
+            apply_content_split(&ratio, is_test, move_points, weights, &mut file_totals.by_artifact);
+            apply_content_split_raw(
+                &ratio,
+                is_test,
+                size_units,
+                file_totals.raw_grid.entry(Bucket::Move).or_default(),
+            );
+            apply_content_split_raw_shape(
+                &ratio,
+                is_test,
+                size_units,
+                complexity.shape,
+                file_totals.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+            );
+            apply_neutral_content_split(
+                &ratio,
+                size_units,
+                file_totals.neutral_content_grid.entry(Bucket::Move).or_default(),
+            );
+        }
     }
 }
 

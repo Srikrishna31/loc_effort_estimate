@@ -7,8 +7,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     Bucket, CategoryTotals, ChangeEvidence, ComplexityShape, ComplexityStyleTable, EffortWeights,
-    LeftoverSpan, MovePairing, ReplaceBlock, ScoredFileBlock, ScoringAccumulator, SpanOrigin,
-    SpanOutcome, Token, UnresolvedSpan, lang_for_path, score_complexity, substantive_count,
+    FileScoringTotals, LeftoverSpan, MovePairing, ReplaceBlock, ScoredFileBlock,
+    ScoringAccumulator, SpanOrigin, SpanOutcome, Token, UnresolvedSpan, credit_file_added_points,
+    credit_file_removed_points, lang_for_path, score_complexity, substantive_count,
 };
 
 /// Step A: mixed (in-place edit) blocks -- Stage 1 already produced a
@@ -54,6 +55,7 @@ pub(crate) fn score_mixed_blocks(
             totals.points += points;
             totals.unit_count += 1;
         }
+        credit_file_added_points(&mut acc.per_file, &block.file_path, bucket, points);
         acc.totals.evidence.push(ChangeEvidence {
             path: block.file_path.clone(),
             line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
@@ -140,6 +142,7 @@ pub(crate) fn score_pure_block_spans(
                         &mut acc.totals.block_shape,
                         &mut acc.totals.evidence,
                         &mut acc.totals.unresolved_spans,
+                        &mut acc.per_file,
                     );
                     continue;
                 }
@@ -180,6 +183,12 @@ pub(crate) fn score_pure_block_spans(
                     totals.points += move_points;
                     totals.unit_count += 1;
                 }
+                credit_file_added_points(
+                    &mut acc.per_file,
+                    &new_block.file_path,
+                    Bucket::Move,
+                    move_points,
+                );
                 {
                     // `span` (the New-origin side) covers reused +
                     // residual together; prorate its raw line count by
@@ -196,6 +205,10 @@ pub(crate) fn score_pure_block_spans(
                         span_lines
                     };
                     acc.diag.moved_lines += reused_lines.round() as u64;
+                    acc.per_file
+                        .entry(new_block.file_path.clone())
+                        .or_default()
+                        .moved_lines += reused_lines.round() as u64;
                 }
                 acc.totals.evidence.push(ChangeEvidence {
                     path: new_block.file_path.clone(),
@@ -233,6 +246,12 @@ pub(crate) fn score_pure_block_spans(
                         totals.points += residual_points;
                         totals.unit_count += 1;
                     }
+                    credit_file_added_points(
+                        &mut acc.per_file,
+                        &new_block.file_path,
+                        residual_bucket,
+                        residual_points,
+                    );
                     acc.totals.evidence.push(ChangeEvidence {
                         path: new_block.file_path.clone(),
                         line_range: (
@@ -266,6 +285,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.block_shape,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
+                    &mut acc.per_file,
                 );
             }
             SpanOutcome::MatchingLimited => {
@@ -283,6 +303,7 @@ pub(crate) fn score_pure_block_spans(
                     &mut acc.totals.block_shape,
                     &mut acc.totals.evidence,
                     &mut acc.totals.unresolved_spans,
+                    &mut acc.per_file,
                 );
             }
         }
@@ -303,7 +324,7 @@ pub(crate) fn score_pure_block_spans(
 /// standalone rollup, and (Option A) it never feeds `block_added_points`
 /// either, so this content routes 0.0 to Production/Test just as it
 /// already contributes 0.0 to Added Points.
-// The 8 trailing `&mut` outputs are individual `ScoringAccumulator`
+// The 9 trailing `&mut` outputs are individual `ScoringAccumulator`
 // fields rather than the whole accumulator, keeping this leaf scorer's
 // effect on each field explicit at its one call site -- not accidental
 // parameter bloat.
@@ -321,6 +342,7 @@ fn score_unmatched_pure_span(
     block_shape: &mut HashMap<usize, ComplexityShape>,
     evidence: &mut Vec<ChangeEvidence>,
     unresolved_spans: &mut Vec<UnresolvedSpan>,
+    per_file: &mut HashMap<String, FileScoringTotals>,
 ) {
     let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
     let lang = lang_for_path(&block.file_path);
@@ -348,6 +370,7 @@ fn score_unmatched_pure_span(
                 totals.points += points;
                 totals.unit_count += 1;
             }
+            credit_file_added_points(per_file, &block.file_path, Bucket::New, points);
             evidence.push(ChangeEvidence {
                 path: block.file_path.clone(),
                 line_range: (u64::from(block.new_range.0), u64::from(block.new_range.1)),
@@ -378,6 +401,7 @@ fn score_unmatched_pure_span(
             let points =
                 size_units * weights.content.removed_content_weight * complexity.multiplier;
             *removed_points += points;
+            credit_file_removed_points(per_file, &block.file_path, points);
             unresolved_spans.push(UnresolvedSpan {
                 file_path: block.file_path.clone(),
                 line_range: (u64::from(block.old_range.0), u64::from(block.old_range.1)),

@@ -932,6 +932,7 @@ mod tests {
             points_added: Some(12.5),
             points_removed: Some(3.0),
             breakdown: None,
+            per_file: Vec::new(),
         });
         let (cells, _) = main_row_values(&pr, true, true, Some(1));
         assert_eq!(cells.len(), 28);
@@ -950,6 +951,7 @@ mod tests {
             points_added: None,
             points_removed: None,
             breakdown: None,
+            per_file: Vec::new(),
         });
         let (cells, _) = main_row_values(&pr, true, true, Some(1));
         assert_eq!(cells[cells.len() - 4], "N/A");
@@ -1102,6 +1104,7 @@ mod tests {
                     copied_lines: 0,
                     pr_touched_lines: 10,
                 }),
+                per_file: Vec::new(),
             }),
             ..base_row(RowType::Pr, "A")
         };
@@ -1129,6 +1132,7 @@ mod tests {
                     copied_lines: 0,
                     pr_touched_lines: 5,
                 }),
+                per_file: Vec::new(),
             }),
             ..base_row(RowType::Pr, "B")
         };

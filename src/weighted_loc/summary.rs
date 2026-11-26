@@ -250,6 +250,7 @@ pub(crate) fn score_pr_diff(
             raw_grid: acc.artifact.raw_grid,
             raw_grid_by_shape: acc.artifact.raw_grid_by_shape,
             neutral_content_grid: acc.artifact.neutral_content_grid,
+            per_file: acc.per_file,
         },
         provenance: ScoringProvenance {
             evidence: acc.totals.evidence,
@@ -295,6 +296,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
             raw_grid: HashMap::new(),
             raw_grid_by_shape: HashMap::new(),
             neutral_content_grid: HashMap::new(),
+            per_file: HashMap::new(),
         },
         provenance: ScoringProvenance {
             evidence: Vec::new(),

@@ -326,6 +326,33 @@ pub struct WeightedLocInfo {
     pub points_added: Option<f64>,
     pub points_removed: Option<f64>,
     pub breakdown: Option<WeightedLocBreakdown>,
+    /// Every scored file's own breakdown within this PR, sorted by path
+    /// for deterministic output -- see `weighted_loc::FileScoringTotals`'s
+    /// own doc for why each entry sums back to `breakdown` above, bit-for-
+    /// bit, field for field. Always empty (never `None`) on a row whose
+    /// `breakdown` is itself `None` (`status == "unavailable"`), same
+    /// "empty means nothing to show, not an error" convention the rest of
+    /// this struct's `Option`s use for absence instead. Set only on a
+    /// `Pr`/`OpenPr` row (`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase B scope);
+    /// `RowType::File`'s own `weighted_loc` stays `None` until Phase C
+    /// wires it to the matching entry here.
+    pub per_file: Vec<PerFileBreakdown>,
+}
+
+/// One file's weighted breakdown within a PR's `WeightedLocInfo::per_file`
+/// list -- `path` plus every field `WeightedLocBreakdown` already carries,
+/// flattened the same way `WeightedLocBreakdown` itself flattens its own
+/// sub-structs (see that struct's own doc). Reuses `WeightedLocBreakdown`
+/// verbatim rather than a parallel per-file struct: `weighted_loc::
+/// FileScoringTotals` carries exactly the fields `WeightedLocBreakdown`
+/// mirrors (bucket/artifact/raw-grid axes, move/copy/touched-line
+/// counters), so there's no shape difference between a PR's own breakdown
+/// and one of its files' breakdowns, only which totals fed it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PerFileBreakdown {
+    pub path: String,
+    #[serde(flatten)]
+    pub breakdown: WeightedLocBreakdown,
 }
 
 /// A single output row: one matched PR, optionally one changed file within

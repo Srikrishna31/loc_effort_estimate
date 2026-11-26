@@ -264,6 +264,9 @@ fn correct_old_side(pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetai
         return;
     };
     summary.result.removed_points = (summary.result.removed_points - old.span.charged_points).max(0.0);
+    if let Some(file) = summary.result.per_file.get_mut(&old.span.file_path) {
+        file.removed_points = (file.removed_points - old.span.charged_points).max(0.0);
+    }
 }
 
 /// Subtract a resolved `New`-origin span's already-charged `New`-bucket
@@ -309,6 +312,12 @@ fn correct_new_side(
         totals.points = (totals.points - charged).max(0.0);
         totals.unit_count = totals.unit_count.saturating_sub(1);
     }
+    if let Some(file) = summary.result.per_file.get_mut(&new.span.file_path) {
+        file.added_points = (file.added_points - charged).max(0.0);
+        let totals = file.by_category.entry(Bucket::New).or_default();
+        totals.points = (totals.points - charged).max(0.0);
+        totals.unit_count = totals.unit_count.saturating_sub(1);
+    }
     if let Some(idx) = summary.provenance.evidence.iter().position(|e| {
         e.path == new.span.file_path && e.line_range == new.span.line_range && e.bucket == Bucket::New
     }) {
@@ -319,6 +328,17 @@ fn correct_new_side(
     summary.result.added_points += move_points;
     {
         let totals = summary.result.by_category.entry(Bucket::Move).or_default();
+        totals.points += move_points;
+        totals.unit_count += 1;
+    }
+    {
+        let file = summary
+            .result
+            .per_file
+            .entry(new.span.file_path.clone())
+            .or_default();
+        file.added_points += move_points;
+        let totals = file.by_category.entry(Bucket::Move).or_default();
         totals.points += move_points;
         totals.unit_count += 1;
     }

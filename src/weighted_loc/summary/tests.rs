@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::weighted_loc::{
-    Bucket, BucketWeights, ComparisonMode, MoveConfidence, MoveDetectParams, SpanOrigin,
+    ArtifactTotals, Bucket, BucketWeights, ByShapeRawSplit, CategoryTotals, ComparisonMode,
+    FileScoringTotals, MoveConfidence, MoveDetectParams, NeutralContentSplit, RawContentSplit,
+    SpanOrigin, WeightedLocSummary,
 };
 use std::collections::HashMap as StdHashMap;
 
@@ -1018,6 +1020,255 @@ fn production_test_factor_away_from_default_breaks_the_sum_to_added_points_invar
         by_artifact_total,
         scaled.result.added_points,
     );
+}
+
+/// `PR_FILE_LEVEL_CHARTS_PLAN.md` Phase B's regression-test requirement
+/// (same flavor as `production_test_factor_away_from_default_breaks_the_sum_to_added_points_invariant`
+/// just above): every entry in `ScoringResult::per_file` must sum back
+/// to that PR's own PR-level totals, bit-for-bit, field for field --
+/// `FileScoringTotals`'s own doc comment promises exactly this. Folds
+/// every file's `FileScoringTotals` into one aggregate using the same
+/// field shapes the PR-level totals use, then compares the aggregate
+/// against `ScoringResult`/`ScoringMetadata` directly instead of
+/// re-deriving expected numbers by hand, so this test can't drift from
+/// whatever `credit_file_added_points`/`credit_file_removed_points` (and
+/// the two correction passes) actually do.
+fn merge_category_totals(
+    acc: &mut StdHashMap<Bucket, CategoryTotals>,
+    other: &StdHashMap<Bucket, CategoryTotals>,
+) {
+    for (bucket, totals) in other {
+        let entry = acc.entry(*bucket).or_default();
+        entry.points += totals.points;
+        entry.unit_count += totals.unit_count;
+    }
+}
+
+fn merge_raw_content_split(a: &mut RawContentSplit, b: &RawContentSplit) {
+    a.production += b.production;
+    a.test += b.test;
+    a.comment += b.comment;
+    a.doc += b.doc;
+}
+
+fn merge_raw_grid(
+    acc: &mut StdHashMap<Bucket, RawContentSplit>,
+    other: &StdHashMap<Bucket, RawContentSplit>,
+) {
+    for (bucket, split) in other {
+        merge_raw_content_split(acc.entry(*bucket).or_default(), split);
+    }
+}
+
+fn merge_raw_grid_by_shape(
+    acc: &mut StdHashMap<Bucket, ByShapeRawSplit>,
+    other: &StdHashMap<Bucket, ByShapeRawSplit>,
+) {
+    for (bucket, shape) in other {
+        let entry = acc.entry(*bucket).or_default();
+        merge_raw_content_split(&mut entry.plain, &shape.plain);
+        merge_raw_content_split(&mut entry.branch, &shape.branch);
+        merge_raw_content_split(&mut entry.nested, &shape.nested);
+    }
+}
+
+fn merge_neutral_content_grid(
+    acc: &mut StdHashMap<Bucket, NeutralContentSplit>,
+    other: &StdHashMap<Bucket, NeutralContentSplit>,
+) {
+    for (bucket, split) in other {
+        let entry = acc.entry(*bucket).or_default();
+        entry.comment += split.comment;
+        entry.doc += split.doc;
+        entry.code += split.code;
+    }
+}
+
+fn merge_artifact_totals(acc: &mut ArtifactTotals, other: &ArtifactTotals) {
+    acc.production += other.production;
+    acc.test += other.test;
+    acc.comment += other.comment;
+    acc.doc += other.doc;
+    acc.traceability += other.traceability;
+    acc.traceability_added_removed_count += other.traceability_added_removed_count;
+    acc.traceability_relocated_count += other.traceability_relocated_count;
+}
+
+/// Asserts `summary.result.per_file` sums back to `summary.result`'s/
+/// `summary.metadata`'s own PR-level totals, field for field, within
+/// float epsilon (u64 counters compared exactly).
+fn assert_per_file_sums_reconcile(summary: &WeightedLocSummary) {
+    let result = &summary.result;
+    let metadata = &summary.metadata;
+
+    let mut agg = FileScoringTotals::default();
+    for totals in result.per_file.values() {
+        agg.added_points += totals.added_points;
+        agg.removed_points += totals.removed_points;
+        merge_category_totals(&mut agg.by_category, &totals.by_category);
+        merge_artifact_totals(&mut agg.by_artifact, &totals.by_artifact);
+        merge_raw_grid(&mut agg.raw_grid, &totals.raw_grid);
+        merge_raw_grid_by_shape(&mut agg.raw_grid_by_shape, &totals.raw_grid_by_shape);
+        merge_neutral_content_grid(&mut agg.neutral_content_grid, &totals.neutral_content_grid);
+        agg.moved_lines += totals.moved_lines;
+        agg.moved_lines_cross_pr += totals.moved_lines_cross_pr;
+        agg.copied_lines += totals.copied_lines;
+        agg.pr_touched_lines += totals.pr_touched_lines;
+    }
+
+    assert!((agg.added_points - result.added_points).abs() < 1e-9);
+    assert!((agg.removed_points - result.removed_points).abs() < 1e-9);
+    assert_eq!(agg.moved_lines, metadata.moved_lines);
+    assert_eq!(agg.moved_lines_cross_pr, metadata.moved_lines_cross_pr);
+    assert_eq!(agg.copied_lines, metadata.copied_lines);
+    assert_eq!(agg.pr_touched_lines, metadata.pr_touched_lines);
+
+    let buckets: std::collections::HashSet<Bucket> = result
+        .by_category
+        .keys()
+        .chain(agg.by_category.keys())
+        .copied()
+        .collect();
+    for bucket in buckets {
+        let whole = result.by_category.get(&bucket).copied().unwrap_or_default();
+        let summed = agg.by_category.get(&bucket).copied().unwrap_or_default();
+        assert!((whole.points - summed.points).abs() < 1e-9, "{bucket:?} points");
+        assert_eq!(whole.unit_count, summed.unit_count, "{bucket:?} unit_count");
+    }
+
+    assert!((result.by_artifact.production - agg.by_artifact.production).abs() < 1e-9);
+    assert!((result.by_artifact.test - agg.by_artifact.test).abs() < 1e-9);
+    assert!((result.by_artifact.comment - agg.by_artifact.comment).abs() < 1e-9);
+    assert!((result.by_artifact.doc - agg.by_artifact.doc).abs() < 1e-9);
+    assert!((result.by_artifact.traceability - agg.by_artifact.traceability).abs() < 1e-9);
+    assert!(
+        (result.by_artifact.traceability_added_removed_count
+            - agg.by_artifact.traceability_added_removed_count)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (result.by_artifact.traceability_relocated_count
+            - agg.by_artifact.traceability_relocated_count)
+            .abs()
+            < 1e-9
+    );
+}
+
+#[test]
+fn per_file_sums_reconcile_for_single_file_pr() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = diff(&[
+        "diff --git a/a.c b/a.c",
+        "--- a/a.c",
+        "+++ a/a.c",
+        "@@ -1,2 +1,2 @@",
+        "-int a = 1;",
+        "+int a = 222222222;",
+        " int unrelated_anchor_one;",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.result.per_file.len(), 1);
+    assert!(summary.result.per_file.contains_key("a.c"));
+    assert_per_file_sums_reconcile(&summary);
+}
+
+#[test]
+fn per_file_sums_reconcile_for_multi_file_pr() {
+    let (cs, cx, tags, excl_m, weights) = (
+        CommentStyleTable::built_in(),
+        ComplexityStyleTable::built_in(),
+        CompiledTagPatterns::new(&[]).unwrap(),
+        ExcludeMatcher::new(&[]).unwrap(),
+        EffortWeights::default(),
+    );
+    let test_m = ExcludeMatcher::new(&["*_test.*".to_string()]).unwrap();
+
+    let d = diff(&[
+        "diff --git a/src/calc.c b/src/calc.c",
+        "--- a/src/calc.c",
+        "+++ b/src/calc.c",
+        "@@ -1,2 +1,3 @@",
+        "-int x = 1;",
+        "+// what this does\n+int x = 222222222;",
+        " int unrelated_anchor_one;",
+        "diff --git a/src/calc_test.c b/src/calc_test.c",
+        "--- a/src/calc_test.c",
+        "+++ b/src/calc_test.c",
+        "@@ -1,1 +1,2 @@",
+        " int y = 5;",
+        "+int z = 9;",
+        "diff --git a/src/new_file.c b/src/new_file.c",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/new_file.c",
+        "@@ -0,0 +1,2 @@",
+        "+/// Doc comment.",
+        "+int brand_new = 1;",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.result.per_file.len(), 3);
+    assert_per_file_sums_reconcile(&summary);
+}
+
+#[test]
+fn per_file_sums_reconcile_for_pure_rename_pr() {
+    // Step D's whole-file-rename path.
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let d = diff(&[
+        "diff --git a/old.c b/new.c",
+        "similarity index 100%",
+        "rename from old.c",
+        "rename to new.c",
+    ]);
+    let mut in_ = input(&d);
+    in_.original_snapshots.insert(
+        "old.c".to_string(),
+        Some("int compute(int alpha, int beta) { return alpha + beta; }\n".to_string()),
+    );
+    let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.result.per_file.len(), 1);
+    assert!(summary.result.per_file.contains_key("new.c"));
+    assert_per_file_sums_reconcile(&summary);
+}
+
+#[test]
+fn per_file_sums_reconcile_for_rename_with_trivial_edit_pr() {
+    // Step D2's rename-with-edits untouched-majority path.
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let old_lines: Vec<String> = (1..=20)
+        .map(|i| {
+            if i == 1 {
+                "#include \"old/pkg/util.h\"".to_string()
+            } else {
+                format!("int line_{i};")
+            }
+        })
+        .collect();
+    let mut new_lines = old_lines.clone();
+    new_lines[0] = "#include \"new/pkg/util.h\"".to_string();
+    let original_text = format!("{}\n", old_lines.join("\n"));
+
+    let mut diff_lines = vec![
+        "diff --git a/old/pkg/mod.c b/new/pkg/mod.c".to_string(),
+        "rename from old/pkg/mod.c".to_string(),
+        "rename to new/pkg/mod.c".to_string(),
+        "--- a/old/pkg/mod.c".to_string(),
+        "+++ b/new/pkg/mod.c".to_string(),
+        "@@ -1,20 +1,20 @@".to_string(),
+        format!("-{}", old_lines[0]),
+        format!("+{}", new_lines[0]),
+    ];
+    diff_lines.extend(old_lines[1..].iter().map(|l| format!(" {l}")));
+    let d = diff(&diff_lines.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let mut in_ = input(&d);
+    in_.original_snapshots
+        .insert("old/pkg/mod.c".to_string(), Some(original_text));
+    let summary = score_pr_diff(&in_, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.result.per_file.len(), 1);
+    assert!(summary.result.per_file.contains_key("new/pkg/mod.c"));
+    assert_per_file_sums_reconcile(&summary);
 }
 
 /// The original motivating complaint: a moved production/test file's

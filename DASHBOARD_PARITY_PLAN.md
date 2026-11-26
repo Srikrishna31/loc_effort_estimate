@@ -62,6 +62,9 @@ for every phase below.
 |---|---|---|
 | Missing-section data strategy | **Lazy, compute-on-request** — new endpoints recompute from whatever's already stored/cached, nothing new persisted in SQLite | Matches the user's own framing ("offline needs more data to work independently, online can fetch whatever is needed at runtime"); no schema migration, no eager-compute cost paid by syncs that never get viewed |
 | Elm code reuse | **Share the same view modules** (`WeightedBreakdownTable`, `ModuleSummaryTable`, `Churn`, `LocVelocityTable`, `DeliveredSummaryTable`, `ReportTable`, `KpiStrip`, `Toc`) between `Main.elm` and `DashboardMain.elm` | One place to fix bugs/styling, guaranteed visual parity by construction, not by discipline |
+| Weighted Change Breakdown / Coefficients on Board (open PRs) | **History-only for Phase 1** — Board keeps its existing Tier-1 Weights panel, no scan-pipeline change | Phase 0 found `scan_all_open_repos` hardcodes `WeightedLocConfig::disabled()` (`src/scan.rs:644-648`); `weighted_loc_json` is structurally NULL for every open PR row, not just unfetched. Extending scoring to open PRs is a bigger Rust change plus recurring extra Bitbucket cost — deferred, not rejected |
+| Module Summary data source | **Live re-fetch per request** — no new SQLite table | Phase 0 found no per-file table in any migration and `sync.rs`/`refresh.rs` never persist `DiffstatFile`s (§3 audit). Re-fetching from Bitbucket per dashboard request keeps the schema untouched at the cost of per-request latency/API calls |
+| High-Churn Files | **Deferred — on-demand per-PR button later, not part of this round** | Needs `pre_pr_lines` via `fetch_churn_file_content`, the same bulk per-file-content fetch that rate-limited a live `--file-churn` CLI run this session (~1700 requests, 3 consecutive failures). A blanket per-refresh version of that is not acceptable; a future user-triggered single-PR action is the agreed path, out of scope for this plan's Phase 1/2 |
 
 If a specific section's on-request recompute proves too slow in
 practice once real data volumes are measured, revisit with the
@@ -137,6 +140,19 @@ Exit criteria:
   outcome and file:line evidence for every missing section — no "probably"s
   left before Phase 1 starts.
 
+**Done. Results:**
+
+| Report section | Outcome | Evidence | Notes |
+|---|---|---|---|
+| KPI strip | (b) cheap endpoint | `store.rs:385` already has `lines_added`/`lines_removed`/`pr_state`/`scanned_at` per PR | New SQL aggregate, no new columns |
+| Table of Contents | (a) Elm-only | TOC is a pure view concern driven by which sections are mounted | No backend involvement at all |
+| Delivered (Merged) Summary | (b) cheap endpoint | Same `prs` table columns as KPI strip support `DeliveredSummaryTable`'s groupBy-user aggregate | New SQL query only |
+| Module Summary | (c) → **resolved: live re-fetch per request** | `module_stats.rs:75-84` needs per-file path+lines; `sync.rs:26-57`/`refresh.rs:126-129` confirm this is never persisted; no per-file table in any migration | User decision: re-fetch from Bitbucket per request rather than add a SQLite table |
+| LOC Velocity small multiples | (b) cheap endpoint | `store.rs`'s existing `loc_trends` already aggregates by user+bucket; likely reusable as-is for the small-multiple gallery, same data shape as the existing trends endpoint | Mostly an Elm-side adapter/view-mounting gap |
+| High-Churn Files | (c) → **resolved: deferred** | `churn_stats.rs` needs `pre_pr_lines`, which requires the same bulk per-file-content fetch that rate-limited a live `--file-churn` CLI run this session | Out of scope for Phase 1/2; revisit as an on-demand per-PR action later |
+| Weighted Change Breakdown + Coefficients | (a) for History; blocked for Board → **resolved: History-only for Phase 1** | `store.rs:395` returns non-NULL `weighted_loc_json` for merged/closed PRs; `scan.rs:644-648` hardcodes it disabled for open PRs, so Board's copy is structurally always NULL, not just unfetched | Original plan assumption ("Tier-1 Weights panel implies Board already has weightedLoc") was wrong — panel renders but operates on `Nothing` |
+| Full PR Report Table | (a)/(b), column expansion only | `store.rs:395` already returns everything `DashboardPrRow` needs for the non-file-level columns | File-level sub-rows would be (c) (needs `PR_FILE_LEVEL_CHARTS_PLAN.md` wiring per §0 non-goals) — not attempted here |
+
 ---
 
 ## 4. Shared-view adapter layer (Elm)
@@ -168,25 +184,46 @@ classification per section is known. Each phase independently
 mergeable/testable, same convention as every other plan doc in this
 repo.
 
-### Phase 1 — Weighted Change Breakdown + Coefficients (likely (a), confirm in Phase 0)
+### Phase 1 — Weighted Change Breakdown + Coefficients (History-only, per §1 decision)
 
 Tasks:
 1. Build the `DashboardPrRow -> Row` adapter (§4) for whatever subset of
-   fields this section needs.
-2. Mount `WeightedBreakdownTable.view`/`Coefficients.view` on both the
-   Board page (open PRs) and History page (merged/closed), reusing data
-   already fetched by `GET /api/prs` if Phase 0 confirms `weightedLoc` is
-   already present — no new endpoint in that case.
-3. If Phase 0 instead found this needs recompute (e.g. History's
-   `weightedLoc` isn't actually stored for closed/merged PRs), add the
-   minimal lazy endpoint needed, computing from already-stored data only.
+   fields this section needs. **Done** — `DashboardMain.toReportRow`.
+2. ~~Mount on both Board and History~~ — superseded by §1's decision:
+   Board stays out of scope (`scan.rs:644-648` structurally disables
+   `weightedLoc` for open PRs, so every row would show "N/A" regardless);
+   mount on **History only**. Reuses data already fetched by
+   `GET /api/prs` (`DashboardPrScanStats.weightedLoc`) — no new endpoint.
+3. N/A — Phase 0 confirmed History's `weightedLoc` is already persisted
+   (`store.rs:395`), so no recompute/new endpoint was needed.
+4. **Done** — `WeightedBreakdownTable.elm` no longer owns its own
+   `WeightsPanel.State`; `view`/`update` now take the caller's panel
+   state as a plain argument (`State`'s own doc comment). `Main.elm`
+   keeps a local panel just for this section (unchanged static-report
+   behavior); `DashboardMain.elm`'s History page passes its existing
+   `model.weightsPanel`/`model.weights` — the same values already
+   driving the main table's Added/Removed Pts columns via
+   `scoredRowsFor` — so one slider move rescales both at once, never two
+   independent panels. Apply/Save weight controls, previously inside
+   `viewWeightsPanel`'s own `<details>`, now render directly below this
+   section's mount on History (`viewHistoryWeightedBreakdown`); Board is
+   untouched (`viewWeightsPanel` still renders there as before).
 
 Exit criteria:
-- Dashboard's Board and History pages show the same Weighted Change
-  Breakdown table/chart gallery/Coefficients legend as the static
-  report, including live Tier-1 weight slider recompute (reusing
-  `Score.elm`, already shared).
-- No new SQLite columns added if Phase 0 confirmed outcome (a).
+- Dashboard's History page shows the same Weighted Change Breakdown
+  table/chart gallery/Coefficients legend as the static report,
+  including live Tier-1 weight slider recompute (reusing `Score.elm`,
+  already shared). **Met** — verified via `elm make`/`elm-test`
+  (82/82 passing) on both `Main.elm` and `DashboardMain.elm`.
+- No new SQLite columns added. **Met** — no schema change.
+- Known gap, not blocking: the mount's Legend/"How to read this table"
+  text is empty (`[]`) for now — the dashboard has no server-side flag
+  carrying `legend.rs`'s `weighted_breakdown`/orientation content yet
+  (`Main.elm` gets it from `#page-data`; the dashboard has no such
+  payload). Both `Legend.view`/`Notices.bulletSection` degrade to
+  rendering nothing for an empty list, so this is a silent, documented
+  omission, not a bug — revisit if/when the dashboard grows an
+  equivalent static-content flag.
 
 ### Phase 2 — Module Summary, High-Churn Files (likely (b) or (c), confirm in Phase 0)
 

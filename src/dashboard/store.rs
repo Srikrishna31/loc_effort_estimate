@@ -406,7 +406,11 @@ pub async fn insert_weights_audit(
 /// The joined read (§4/§6): every `prs` row for `workspace`, left-joined
 /// with its override if one exists, optionally restricted to one
 /// `pr_state` (`"open"`/`"merged"`/`"closed"`). Newest-updated first.
-#[allow(dead_code)] // superseded in production by list_prs_page (Phase 6 Slices 6a/6b moved GET /, GET /history onto the paginated JSON API); retained as the simpler read store/sync tests exercise directly
+// Superseded in production by list_prs_page for GET /api/prs (Phase 6
+// Slices 6a/6b moved GET /, GET /history onto the paginated JSON API);
+// also used directly by `server::get_module_summary` (an unpaginated,
+// full-table read is exactly what it needs to find every merged/closed
+// PR to re-fetch) and exercised by store/sync tests.
 pub async fn list_prs(
     pool: &SqlitePool,
     workspace: &str,

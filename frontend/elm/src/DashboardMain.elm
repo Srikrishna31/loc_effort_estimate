@@ -48,6 +48,7 @@ import Modern.Shell as Shell
 import Modern.Theme as Theme exposing (Theme)
 import Modern.Ui as Ui
 import Modern.Viewer as Viewer
+import ModuleSummaryTable
 import ReportTable
 import Round
 import Score
@@ -252,6 +253,8 @@ type alias Model =
     , reportTable : ReportTable.State
     , locVelocityRows : LocVelocityRows
     , locVelocityTable : LocVelocityTable.State
+    , moduleSummary : Summary
+    , moduleSummaryTable : ModuleSummaryTable.State
     }
 
 
@@ -298,6 +301,8 @@ init flags =
       , reportTable = ReportTable.init
       , locVelocityRows = Loading
       , locVelocityTable = LocVelocityTable.init
+      , moduleSummary = Loading
+      , moduleSummaryTable = ModuleSummaryTable.init
       }
     , Cmd.batch
         [ loadPage page flags.stateFilter flags.bucket
@@ -339,6 +344,8 @@ type Msg
     | ReportTableMsg ReportTable.Msg
     | GotLocVelocity (Result Http.Error (List GT.Row))
     | LocVelocityTableMsg LocVelocityTable.Msg
+    | GotModuleSummary (Result Http.Error (List GT.Row))
+    | ModuleSummaryTableMsg ModuleSummaryTable.Msg
 
 
 {-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
@@ -419,6 +426,22 @@ fetchLocVelocity bucket =
     Http.get
         { url = "/api/trends/loc-velocity?bucket=" ++ bucket
         , expect = Http.expectJson GotLocVelocity (Decode.list GT.rowDecoder)
+        }
+
+
+{-| `GET /api/module-summary` (`DASHBOARD_PARITY_PLAN.md`'s Module
+Summary gap, History-only -- see `init`): live-refetched every request
+(no stored per-file data, see `server::get_module_summary`'s own doc),
+shaped as `RowType::Module` `GT.Row`s so `ModuleSummaryTable.elm`
+(shared with the CLI report) can mount it directly. Comes back `[]`
+(not loaded-but-empty-looking the same way) whenever `modules:` isn't
+configured, same as every other optional CLI-report section.
+-}
+fetchModuleSummary : Cmd Msg
+fetchModuleSummary =
+    Http.get
+        { url = "/api/module-summary"
+        , expect = Http.expectJson GotModuleSummary (Decode.list GT.rowDecoder)
         }
 
 
@@ -601,7 +624,7 @@ loadPage page stateFilter bucket =
             Cmd.none
 
         History ->
-            Cmd.batch [ fetchRowsFor page stateFilter, fetchSummary ]
+            Cmd.batch [ fetchRowsFor page stateFilter, fetchSummary, fetchModuleSummary ]
 
         Board ->
             fetchRowsFor page stateFilter
@@ -866,6 +889,19 @@ update msg model =
                     LocVelocityTable.update tableMsg model.locVelocityTable
             in
             ( { model | locVelocityTable = next }, Cmd.map LocVelocityTableMsg cmd )
+
+        GotModuleSummary (Ok rows) ->
+            ( { model | moduleSummary = Loaded rows }, Cmd.none )
+
+        GotModuleSummary (Err e) ->
+            ( { model | moduleSummary = LoadFailed e }, Cmd.none )
+
+        ModuleSummaryTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    ModuleSummaryTable.update tableMsg model.moduleSummaryTable
+            in
+            ( { model | moduleSummaryTable = next }, Cmd.map ModuleSummaryTableMsg cmd )
 
 
 httpErrorToString : Http.Error -> String
@@ -1307,20 +1343,45 @@ viewHistoryWeightedBreakdown model rows =
             []
 
 
-{-| History-only (`DASHBOARD_PARITY_PLAN.md`'s KPI Strip/Delivered
-Summary/Full PR Report Table/Table of Contents gap): mounts four more of
-the static report's shared view modules -- `Toc`/`KpiStrip`/
-`DeliveredSummaryTable`/`ReportTable` -- the same way
-`viewHistoryWeightedBreakdown` already mounts `WeightedBreakdownTable`.
+{-| `model.moduleSummary`'s `Module` rows (`GET /api/module-summary`), or
+`[]` while still loading/on error -- unlike `model.summary` (which gates
+`viewHistoryExtras`'s whole render), a slower/failed Module Summary
+fetch shouldn't hold back KPI Strip/Delivered Summary/Report Table, so
+this degrades silently to "no Module Summary section yet" rather than
+surfacing its own loading/error state, same as how an actual CLI report
+run with no `modules:` configured renders nothing for this section.
+-}
+moduleSummaryRowsOrEmpty : Model -> List GT.Row
+moduleSummaryRowsOrEmpty model =
+    case model.moduleSummary of
+        Loaded rows ->
+            rows
 
-`model.summary`'s `Total` rows (one per user, `GET /api/summary`) and
-`rows` mapped through `toReportRow` (`Pr` rows) are concatenated into one
-`allRows` list before being handed to `Toc.view`, the same "one combined
-`Row` list, every section reads only the `RowType` it cares about" shape
-`Main.elm`'s own `viewApp` hands every section -- `Toc.entries` calling
-`ModuleSummaryTable.tocLabel`/`Churn.tocLabel`/etc. against a list with no
-`Module`/`ChurnFile` rows in it just comes back `Nothing` for those,
-exactly like an actual CLI report run with those sections turned off.
+        _ ->
+            []
+
+
+{-| History-only (`DASHBOARD_PARITY_PLAN.md`'s KPI Strip/Delivered
+Summary/Module Summary/Full PR Report Table/Table of Contents gap):
+mounts five more of the static report's shared view modules --
+`Toc`/`KpiStrip`/`DeliveredSummaryTable`/`ModuleSummaryTable`/
+`ReportTable` -- the same way `viewHistoryWeightedBreakdown` already
+mounts `WeightedBreakdownTable`.
+
+`model.summary`'s `Total` rows (one per user, `GET /api/summary`),
+`rows` mapped through `toReportRow` (`Pr` rows), and
+`moduleSummaryRowsOrEmpty`'s `Module` rows (`GET /api/module-summary`)
+are concatenated into one list before being handed to `Toc.view`, the
+same "one combined `Row` list, every section reads only the `RowType` it
+cares about" shape `Main.elm`'s own `viewApp` hands every section --
+`Toc.entries` calling `Churn.tocLabel`/etc. against a list with no
+`ChurnFile` rows in it just comes back `Nothing` for that one, exactly
+like an actual CLI report run with that section turned off.
+`ModuleSummaryTable.view`/`tocLabel` themselves already handle an empty
+`Module`-row list the same way (see that module's own doc comment), so
+`moduleSummaryRowsOrEmpty`'s "not loaded yet" and "no `modules:`
+configured" cases render identically -- no separate loading state is
+worth the complexity here.
 
 Renders nothing until `model.summary` has loaded (same "Loading..."/
 error-text gate `viewLocTrendSection` already uses) -- `KpiStrip`/
@@ -1342,12 +1403,18 @@ viewHistoryExtras model rows =
                 reportRows : List GT.Row
                 reportRows =
                     List.map toReportRow rows
+
+                moduleRows : List GT.Row
+                moduleRows =
+                    moduleSummaryRowsOrEmpty model
             in
             Html.div []
                 [ KpiStrip.view summaryRows
-                , Toc.view (summaryRows ++ reportRows)
+                , Toc.view (summaryRows ++ reportRows ++ moduleRows)
                 , Html.map DeliveredSummaryTableMsg
                     (DeliveredSummaryTable.view model.deliveredSummaryTable [] True summaryRows)
+                , Html.map ModuleSummaryTableMsg
+                    (ModuleSummaryTable.view model.moduleSummaryTable [] moduleRows)
                 , Html.map ReportTableMsg
                     (ReportTable.view model.reportTable [] [] True reportRows)
                 ]

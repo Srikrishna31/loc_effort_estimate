@@ -40,6 +40,7 @@
 //! every weight tweak -- only on the first rescan for a PR, or after its
 //! commits change.
 
+pub(crate) mod module_summary;
 pub(crate) mod raw_hunk_cache;
 pub mod refresh;
 mod report_diff;

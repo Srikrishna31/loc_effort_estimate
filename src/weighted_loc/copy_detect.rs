@@ -603,6 +603,12 @@ fn correct_span_to_copy(
         totals.points = (totals.points - charged).max(0.0);
         totals.unit_count = totals.unit_count.saturating_sub(1);
     }
+    if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
+        file.added_points = (file.added_points - charged).max(0.0);
+        let totals = file.by_category.entry(Bucket::New).or_default();
+        totals.points = (totals.points - charged).max(0.0);
+        totals.unit_count = totals.unit_count.saturating_sub(1);
+    }
     if let Some(idx) = summary.provenance.evidence.iter().position(|e| {
         e.path == span.file_path && e.line_range == span.line_range && e.bucket == Bucket::New
     }) {
@@ -613,6 +619,13 @@ fn correct_span_to_copy(
     summary.result.added_points += copy_points;
     {
         let totals = summary.result.by_category.entry(Bucket::Copy).or_default();
+        totals.points += copy_points;
+        totals.unit_count += 1;
+    }
+    {
+        let file = summary.result.per_file.entry(span.file_path.clone()).or_default();
+        file.added_points += copy_points;
+        let totals = file.by_category.entry(Bucket::Copy).or_default();
         totals.points += copy_points;
         totals.unit_count += 1;
     }
@@ -643,9 +656,27 @@ fn correct_span_to_copy(
         copy_cell.doc += doc;
         copy_cell.production += production;
         copy_cell.test += test;
+
+        if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
+            let new_cell = file.raw_grid.entry(Bucket::New).or_default();
+            new_cell.comment = (new_cell.comment - comment).max(0.0);
+            new_cell.doc = (new_cell.doc - doc).max(0.0);
+            new_cell.production = (new_cell.production - production).max(0.0);
+            new_cell.test = (new_cell.test - test).max(0.0);
+
+            let copy_cell = file.raw_grid.entry(Bucket::Copy).or_default();
+            copy_cell.comment += comment;
+            copy_cell.doc += doc;
+            copy_cell.production += production;
+            copy_cell.test += test;
+        }
     }
 
-    summary.metadata.copied_lines += span_line_count(&span.tokens);
+    let copied_lines = span_line_count(&span.tokens);
+    summary.metadata.copied_lines += copied_lines;
+    if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
+        file.copied_lines += copied_lines;
+    }
 }
 
 /// Picks each scanned repo's tree-index commit: the `dest_commit_hash`

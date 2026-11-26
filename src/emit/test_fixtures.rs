@@ -588,6 +588,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                     copied_lines: 0,
                     pr_touched_lines: 40,
                 }),
+                per_file: Vec::new(),
             }),
             ..base_row(RowType::Pr, "Krishna Addepalli")
         },
@@ -608,6 +609,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                 points_added: None,
                 points_removed: None,
                 breakdown: None,
+                per_file: Vec::new(),
             }),
             ..base_row(RowType::Pr, "Bhargav Nammi")
         },
@@ -659,6 +661,7 @@ pub(super) fn sample_weighted_loc_breakdown_rows() -> Vec<Row> {
                     copied_lines: 0,
                     pr_touched_lines: 20,
                 }),
+                per_file: Vec::new(),
             }),
             ..base_row(RowType::Pr, "Krishna Addepalli")
         },

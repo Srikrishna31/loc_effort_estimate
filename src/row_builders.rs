@@ -6,13 +6,13 @@ use crate::pr_state::PrState;
 use crate::rows::{
     ArtifactBucketPoints, BreakdownCounts, ChurnInfo, EffortTotals, FileInfo, LineTotal,
     LocVelocityInfo, ModuleEffortTotals, ModuleInfo, MonthlyTrendInfo, NeutralContentGrid,
-    NoveltyBucketPoints, PrIdentity, RawScoringGrid, RawScoringGridByShape, Row, RowLineCounts,
-    RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
+    NoveltyBucketPoints, PerFileBreakdown, PrIdentity, RawScoringGrid, RawScoringGridByShape, Row,
+    RowLineCounts, RowType, SummaryTotals, WeightedLocBreakdown, WeightedLocInfo, WlbRollup,
 };
 use crate::stats::{PrDetail, Stats};
 use crate::weighted_loc::{
-    Bucket, ByShapeRawSplit, CategoryTotals, NeutralContentSplit, RawContentSplit,
-    WeightedLocSummary,
+    Bucket, ByShapeRawSplit, CategoryTotals, FileScoringTotals, NeutralContentSplit,
+    RawContentSplit, WeightedLocSummary,
 };
 use std::collections::HashMap;
 
@@ -288,6 +288,68 @@ fn weighted_loc_breakdown(summary: &WeightedLocSummary) -> WeightedLocBreakdown 
     }
 }
 
+/// Same shape as `weighted_loc_breakdown` above, fed by one file's
+/// `FileScoringTotals` instead of a whole PR's `WeightedLocSummary` --
+/// `FileScoringTotals` carries exactly the fields `WeightedLocBreakdown`
+/// mirrors (see `PerFileBreakdown`'s own doc), so this is a direct
+/// field-for-field translation, not a lossy approximation.
+fn weighted_loc_breakdown_for_file(totals: &FileScoringTotals) -> WeightedLocBreakdown {
+    WeightedLocBreakdown {
+        rollup: WlbRollup {
+            added_points: totals.added_points,
+            removed_points: totals.removed_points,
+        },
+        novelty: NoveltyBucketPoints {
+            formatting_points: category_points(&totals.by_category, Bucket::Formatting),
+            low_points: category_points(&totals.by_category, Bucket::Low),
+            medium_low_points: category_points(&totals.by_category, Bucket::MediumLow),
+            medium_high_points: category_points(&totals.by_category, Bucket::MediumHigh),
+            high_points: category_points(&totals.by_category, Bucket::High),
+            move_points: category_points(&totals.by_category, Bucket::Move),
+            copy_points: category_points(&totals.by_category, Bucket::Copy),
+            new_points: category_points(&totals.by_category, Bucket::New),
+        },
+        artifact: ArtifactBucketPoints {
+            production_points: totals.by_artifact.production,
+            test_points: totals.by_artifact.test,
+            comment_points: totals.by_artifact.comment,
+            doc_points: totals.by_artifact.doc,
+            traceability_points: totals.by_artifact.traceability,
+            traceability_added_removed_count: totals.by_artifact.traceability_added_removed_count,
+            traceability_relocated_count: totals.by_artifact.traceability_relocated_count,
+        },
+        raw_grid: raw_scoring_grid(&totals.raw_grid),
+        raw_grid_by_shape: raw_scoring_grid_by_shape(&totals.raw_grid_by_shape),
+        neutral_content_grid: neutral_content_grid(&totals.neutral_content_grid),
+        moved_lines: totals.moved_lines,
+        moved_lines_cross_pr: totals.moved_lines_cross_pr,
+        copied_lines: totals.copied_lines,
+        pr_touched_lines: totals.pr_touched_lines,
+    }
+}
+
+/// `WeightedLocInfo::per_file` for a scored summary -- every entry of
+/// `summary.result.per_file`, converted and sorted by path for
+/// deterministic JSON output (`HashMap` iteration order is otherwise
+/// unspecified). Empty for `None`/an unscored summary, same "empty means
+/// nothing to show" convention `PerFileBreakdown`'s own doc describes.
+fn per_file_breakdowns(wl: Option<&WeightedLocSummary>) -> Vec<PerFileBreakdown> {
+    let Some(summary) = wl else {
+        return Vec::new();
+    };
+    let mut entries: Vec<PerFileBreakdown> = summary
+        .result
+        .per_file
+        .iter()
+        .map(|(path, totals)| PerFileBreakdown {
+            path: path.clone(),
+            breakdown: weighted_loc_breakdown_for_file(totals),
+        })
+        .collect();
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    entries
+}
+
 /// Builds the `WeightedLocInfo` wire/row shape from an already-scored
 /// `WeightedLocSummary` -- `None` means "unavailable" (never scored, or
 /// scoring failed and was dropped, see `fetch_weighted_loc`'s doc
@@ -318,6 +380,7 @@ pub(crate) fn weighted_loc_info_from_summary(wl: Option<&WeightedLocSummary>) ->
         points_added: wl.map(|s| s.result.added_points),
         points_removed: wl.map(|s| s.result.removed_points),
         breakdown: wl.map(weighted_loc_breakdown),
+        per_file: per_file_breakdowns(wl),
     }
 }
 
@@ -563,6 +626,7 @@ pub(crate) fn summary_row(
             points_added: Some(merged.weighted_points.added),
             points_removed: Some(merged.weighted_points.removed),
             breakdown: None,
+            per_file: Vec::new(),
         }),
     }
 }

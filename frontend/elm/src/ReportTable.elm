@@ -34,6 +34,7 @@ subtotal/total/grand_total rows), matching `has_file_rows`/
 `has_weighted_loc_rows`'s own full-payload scan.
 -}
 
+import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
@@ -42,19 +43,33 @@ import Model exposing (Row)
 import Notices
 import ReportRow exposing (Entry)
 import Table
+import WeightedBreakdown
 
 
+{-| `expandedCharts` is `PR_FILE_LEVEL_CHARTS_PLAN.md` Phase C's per-file
+drill-down -- one independent `WeightedBreakdown.State` per currently-
+expanded `File` row, keyed by `rowKey`, same "`Dict`, not `Set`,
+drop-on-collapse" shape as `WeightedBreakdownTable.State.expandedCharts`
+(see that module's own doc comment for the full rationale). `Pr` rows in
+this table never get a chart toggle of their own -- that's
+`WeightedBreakdownTable.elm`'s job for merged/closed PRs -- so this is
+strictly narrower in scope than that module's `expandedCharts`.
+-}
 type alias State =
-    Table.State
+    { table : Table.State
+    , expandedCharts : Dict String WeightedBreakdown.State
+    }
 
 
 type Msg
     = TableMsg Table.Msg
+    | ToggleExpand String
+    | ExpandedChartMsg String WeightedBreakdown.Msg
 
 
 init : State
 init =
-    Table.init
+    { table = Table.init, expandedCharts = Dict.empty }
 
 
 update : Msg -> State -> ( State, Cmd Msg )
@@ -63,9 +78,31 @@ update msg state =
         TableMsg tableMsg ->
             let
                 ( next, cmd ) =
-                    Table.update tableMsg state
+                    Table.update tableMsg state.table
             in
-            ( next, Cmd.map TableMsg cmd )
+            ( { state | table = next }, Cmd.map TableMsg cmd )
+
+        ToggleExpand key ->
+            ( { state
+                | expandedCharts =
+                    if Dict.member key state.expandedCharts then
+                        Dict.remove key state.expandedCharts
+
+                    else
+                        Dict.insert key WeightedBreakdown.init state.expandedCharts
+              }
+            , Cmd.none
+            )
+
+        ExpandedChartMsg key chartMsg ->
+            case Dict.get key state.expandedCharts of
+                Just chartState ->
+                    ( { state | expandedCharts = Dict.insert key (WeightedBreakdown.update chartMsg chartState) state.expandedCharts }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( state, Cmd.none )
 
 
 {-| Every row type the Detailed LOC Report table shows -- mirrors
@@ -121,17 +158,71 @@ hasWeightedLocRows rows =
     List.any (\r -> (r.weightedLoc |> Maybe.andThen .pointsAdded) /= Nothing) rows
 
 
-config : Bool -> Bool -> Table.Config Entry Msg
-config includeFileStatus includeWeightedLoc =
+config : Bool -> Bool -> Bool -> Dict String WeightedBreakdown.State -> Table.Config Entry Msg
+config includeFileStatus includeWeightedLoc chartsEnabled expandedCharts =
     { id = "report-table"
-    , columns = ReportRow.columns { includeFileStatus = includeFileStatus, includeWeightedLoc = includeWeightedLoc }
+    , columns =
+        ReportRow.columns
+            { includeFileStatus = includeFileStatus
+            , includeWeightedLoc = includeWeightedLoc
+            , fileCharts =
+                if chartsEnabled then
+                    Just { expandedCharts = expandedCharts, toggle = ToggleExpand }
+
+                else
+                    Nothing
+            }
     , grandTotal = Nothing
     , rowClass = ReportRow.rowClass
     }
 
 
-view : State -> List Legend.Column -> List String -> List Row -> Html Msg
-view state legendColumns weightedLocNotices rows =
+{-| One expanded chart gallery per entry currently in `state.expandedCharts`
+(Phase C) -- mirrors `WeightedBreakdownTable.viewExpandedCharts`/
+`Churn.viewExpandedCharts` exactly, keyed/labeled by file path. Looks up
+each key against `entries` rather than iterating `expandedCharts`
+directly so a `File` row that drops out of view (e.g. a future filter)
+silently drops its expanded chart too.
+-}
+viewExpandedCharts : Dict String WeightedBreakdown.State -> List Entry -> Html Msg
+viewExpandedCharts expandedCharts entries =
+    if Dict.isEmpty expandedCharts then
+        Html.text ""
+
+    else
+        Html.div [ HA.class "expanded-pr-charts" ]
+            (entries
+                |> List.filterMap
+                    (\entry ->
+                        let
+                            key : String
+                            key =
+                                ReportRow.fileRowKey entry
+                        in
+                        Dict.get key expandedCharts
+                            |> Maybe.andThen
+                                (\chartState ->
+                                    ReportRow.fileBreakdownOf entry
+                                        |> Maybe.map
+                                            (\b ->
+                                                let
+                                                    label : String
+                                                    label =
+                                                        entry.row.file |> Maybe.map .path |> Maybe.withDefault ""
+                                                in
+                                                Html.div [ HA.class "expanded-pr-chart" ]
+                                                    [ Html.h4 [] [ Html.text label ]
+                                                    , Html.map (ExpandedChartMsg key)
+                                                        (WeightedBreakdown.viewFor chartState label WeightedBreakdown.LinearScale [ b ])
+                                                    ]
+                                            )
+                                )
+                    )
+            )
+
+
+view : State -> List Legend.Column -> List String -> Bool -> List Row -> Html Msg
+view state legendColumns weightedLocNotices chartsEnabled rows =
     let
         entries : List Entry
         entries =
@@ -147,7 +238,12 @@ view state legendColumns weightedLocNotices rows =
                 [ Html.text "Detailed LOC Report" ]
             ]
         , Html.a [ HA.id "report-table" ] []
-        , Table.view TableMsg (config (hasFileRows rows) includeWeightedLoc) state entries
+        , Table.view TableMsg (config (hasFileRows rows) includeWeightedLoc chartsEnabled state.expandedCharts) state.table entries
+        , if chartsEnabled then
+            viewExpandedCharts state.expandedCharts entries
+
+          else
+            Html.text ""
         , Legend.view legendColumns
         , if includeWeightedLoc then
             Notices.paragraphs weightedLocNotices

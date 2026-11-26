@@ -23,26 +23,40 @@ table it wraps" pattern `DeliveredSummaryTable.elm`'s own pilot
 established.
 -}
 
+import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
 import Html.Attributes as HA
+import Html.Events as HE
 import Legend
-import Model exposing (Row)
+import Model exposing (Row, WeightedLocBreakdown)
 import Notices
 import Table
+import WeightedBreakdown
 
 
+{-| `expandedCharts` is `PR_FILE_LEVEL_CHARTS_PLAN.md` Phase C's per-file
+drill-down (confirmed in scope for `ChurnFile` rows alongside
+`ReportTable.elm`'s `File` rows) -- one independent `WeightedBreakdown.State`
+per currently-expanded file, keyed by `rowKey`, same "`Dict`, not `Set`,
+drop-on-collapse" shape as `WeightedBreakdownTable.State.expandedCharts`
+(see that module's own doc comment for the full rationale).
+-}
 type alias State =
-    Table.State
+    { table : Table.State
+    , expandedCharts : Dict String WeightedBreakdown.State
+    }
 
 
 type Msg
     = TableMsg Table.Msg
+    | ToggleExpand String
+    | ExpandedChartMsg String WeightedBreakdown.Msg
 
 
 init : State
 init =
-    Table.init
+    { table = Table.init, expandedCharts = Dict.empty }
 
 
 {-| `Table.update` itself returns a `Cmd` (the filter panel's
@@ -58,9 +72,31 @@ update msg state =
         TableMsg tableMsg ->
             let
                 ( next, cmd ) =
-                    Table.update tableMsg state
+                    Table.update tableMsg state.table
             in
-            ( next, Cmd.map TableMsg cmd )
+            ( { state | table = next }, Cmd.map TableMsg cmd )
+
+        ToggleExpand key ->
+            ( { state
+                | expandedCharts =
+                    if Dict.member key state.expandedCharts then
+                        Dict.remove key state.expandedCharts
+
+                    else
+                        Dict.insert key WeightedBreakdown.init state.expandedCharts
+              }
+            , Cmd.none
+            )
+
+        ExpandedChartMsg key chartMsg ->
+            case Dict.get key state.expandedCharts of
+                Just chartState ->
+                    ( { state | expandedCharts = Dict.insert key (WeightedBreakdown.update chartMsg chartState) state.expandedCharts }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( state, Cmd.none )
 
 
 churnRows : List Row -> List Row
@@ -120,6 +156,25 @@ weightedStatusText row =
     row.weightedLoc |> Maybe.map .status |> Maybe.withDefault ""
 
 
+breakdownOf : Row -> Maybe WeightedLocBreakdown
+breakdownOf row =
+    row.weightedLoc |> Maybe.andThen .breakdown
+
+
+{-| A `ChurnFile` row's unique key within this table -- repo, parent PR
+number, and file path together (two different PRs can easily touch the
+same path) -- used to key `State.expandedCharts`, mirroring
+`WeightedBreakdownTable.rowKey`'s own rationale.
+-}
+rowKey : Row -> String
+rowKey row =
+    row.identity.repo
+        ++ "#"
+        ++ (row.identity.prId |> Maybe.map String.fromInt |> Maybe.withDefault "?")
+        ++ ":"
+        ++ filePathText row
+
+
 {-| Mirrors `push_weighted_loc`'s own gate in `emit/table.rs`: at least
 one `ChurnFile` row must carry a computed `points_added` before the
 Weighted Change Score columns (and the legend/notice that explain them)
@@ -162,14 +217,67 @@ formatFixed decimals v =
     String.fromInt whole ++ "." ++ fracDigits
 
 
+{-| The per-row "Show chart"/"Hide chart" button
+(`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase C's `ChurnFile` extension) -- mirrors
+`WeightedBreakdownTable.chartToggleColumn` exactly, except a row with no
+scored breakdown (parent PR never weighted-loc scored, or this exact path
+has no `per_file` entry) shows plain "N/A" text instead of a button, same
+"never offer an action a row can't back up" convention
+`weightedScoreText` already uses for this same row set.
+-}
+chartToggleColumn : Dict String WeightedBreakdown.State -> Table.Column Row Msg
+chartToggleColumn expandedCharts =
+    Table.editableColumn
+        { label = "Chart"
+        , sticky = False
+        , toText =
+            \row ->
+                case breakdownOf row of
+                    Nothing ->
+                        "N/A"
+
+                    Just _ ->
+                        if Dict.member (rowKey row) expandedCharts then
+                            "Expanded"
+
+                        else
+                            "Collapsed"
+        , render =
+            \row ->
+                case breakdownOf row of
+                    Nothing ->
+                        Html.text "N/A"
+
+                    Just _ ->
+                        let
+                            key : String
+                            key =
+                                rowKey row
+                        in
+                        Html.button
+                            [ HA.type_ "button", HE.onClick (ToggleExpand key) ]
+                            [ Html.text
+                                (if Dict.member key expandedCharts then
+                                    "Hide chart"
+
+                                 else
+                                    "Show chart"
+                                )
+                            ]
+        }
+
+
 {-| `includeWeightedLoc` appends the Weighted Change Score Added/Removed/
 Status columns, mirroring `ReportRow.columns`'s own
 `opts.includeWeightedLoc` branch -- `view` only ever passes `True` when
 `hasWeightedLocRows` says at least one `ChurnFile` row actually carries a
-computed score (see that function's own doc comment).
+computed score (see that function's own doc comment). `chartsEnabled`
+appends the trailing Chart toggle column (Phase C), same `--charts`-less
+report has no chart to expand into" gate `WeightedBreakdownTable.configFor`
+already applies.
 -}
-config : Bool -> Table.Config Row Msg
-config includeWeightedLoc =
+config : Bool -> Bool -> Dict String WeightedBreakdown.State -> Table.Config Row Msg
+config includeWeightedLoc chartsEnabled expandedCharts =
     { id = "churn-table"
     , columns =
         [ Table.linkColumn
@@ -197,9 +305,54 @@ config includeWeightedLoc =
                 else
                     []
                )
+            ++ (if chartsEnabled then
+                    [ chartToggleColumn expandedCharts ]
+
+                else
+                    []
+               )
     , grandTotal = Nothing
     , rowClass = always Nothing
     }
+
+
+{-| Renders one expanded chart gallery per entry currently in
+`expandedCharts` (Phase C's `ChurnFile` extension) -- mirrors
+`WeightedBreakdownTable.viewExpandedCharts` exactly, just keyed/labeled by
+file path instead of PR title; looks up each key against `rows` rather
+than iterating `expandedCharts` directly so a row that drops out of view
+(e.g. a future filter) silently drops its expanded chart too.
+-}
+viewExpandedCharts : Dict String WeightedBreakdown.State -> List Row -> Html Msg
+viewExpandedCharts expandedCharts rows =
+    if Dict.isEmpty expandedCharts then
+        Html.text ""
+
+    else
+        Html.div [ HA.class "expanded-pr-charts" ]
+            (rows
+                |> List.filterMap
+                    (\row ->
+                        let
+                            key : String
+                            key =
+                                rowKey row
+                        in
+                        Dict.get key expandedCharts
+                            |> Maybe.andThen
+                                (\chartState ->
+                                    breakdownOf row
+                                        |> Maybe.map
+                                            (\b ->
+                                                Html.div [ HA.class "expanded-pr-chart" ]
+                                                    [ Html.h4 [] [ Html.text (filePathText row) ]
+                                                    , Html.map (ExpandedChartMsg key)
+                                                        (WeightedBreakdown.viewFor chartState (filePathText row) WeightedBreakdown.LinearScale [ b ])
+                                                    ]
+                                            )
+                                )
+                    )
+            )
 
 
 {-| Mirrors `render_churn_html`'s own early return (`if churn_rows.is_empty()
@@ -214,8 +367,8 @@ too, under the same `hasWeightedLocRows` gate, since Phase C gave
 `emit/table.rs`'s own conditional `weighted_loc_legend()` append after
 `churn_legend()`).
 -}
-view : State -> List Legend.Column -> List String -> List Row -> Html Msg
-view state legendColumns weightedLocNotices rows =
+view : State -> List Legend.Column -> List String -> Bool -> List Row -> Html Msg
+view state legendColumns weightedLocNotices chartsEnabled rows =
     case churnRows rows of
         [] ->
             Html.text ""
@@ -232,7 +385,12 @@ view state legendColumns weightedLocNotices rows =
                         [ Html.text ("High-Churn Files (" ++ String.fromInt (List.length nonEmpty) ++ " files)") ]
                     ]
                 , Html.a [ HA.id "churn" ] []
-                , Table.view TableMsg (config includeWeightedLoc) state nonEmpty
+                , Table.view TableMsg (config includeWeightedLoc chartsEnabled state.expandedCharts) state.table nonEmpty
+                , if chartsEnabled then
+                    viewExpandedCharts state.expandedCharts nonEmpty
+
+                  else
+                    Html.text ""
                 , Legend.view legendColumns
                 , if includeWeightedLoc then
                     Notices.paragraphs weightedLocNotices

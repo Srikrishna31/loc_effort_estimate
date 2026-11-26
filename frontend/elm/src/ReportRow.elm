@@ -1,4 +1,4 @@
-module ReportRow exposing (Entry, columns, entriesFor, rowClass)
+module ReportRow exposing (Entry, FileChartsOpts, columns, entriesFor, fileBreakdownOf, fileRowKey, rowClass)
 
 {-| Shared column-building/row-filtering logic for the "Detailed LOC
 Report" and "Open/WIP PRs" sections (`ReportTable.elm`/`OpenPrsTable.elm`,
@@ -17,9 +17,14 @@ quirk-for-quirk replication stays correct, then filters down to just the
 calling table's own row types, same order.
 -}
 
+import Dict exposing (Dict)
 import Generated.Types as GT
-import Model exposing (Row)
+import Html
+import Html.Attributes as HA
+import Html.Events as HE
+import Model exposing (Row, WeightedLocBreakdown)
 import Table
+import WeightedBreakdown
 
 
 {-| One table row plus its pre-computed serial number (`Nothing` for
@@ -222,13 +227,115 @@ formatFixed decimals v =
     String.fromInt whole ++ "." ++ fracDigits
 
 
+{-| `File` row only, `Nothing` for every other row type (including
+`OpenFile` -- that row type never gets a weighted-loc score at all, see
+`OpenPrsTable.elm`'s own doc comment on why its table never passes
+`includeWeightedLoc = True`).
+-}
+fileBreakdownOf : Entry -> Maybe WeightedLocBreakdown
+fileBreakdownOf entry =
+    if entry.row.identity.rowType == GT.File then
+        entry.row.weightedLoc |> Maybe.andThen .breakdown
+
+    else
+        Nothing
+
+
+{-| A `File` row's unique key within `ReportTable.elm` -- repo, parent PR
+number, and file path together (two different PRs can easily touch the
+same path) -- used to key `ReportTable.State.expandedCharts`, mirroring
+`WeightedBreakdownTable.rowKey`'s/`Churn.rowKey`'s own rationale. Only
+ever called on `File` entries (`fileBreakdownOf entry /= Nothing`
+already guards every call site), but total over any `Entry` since a key
+function has no natural "doesn't apply" case to return instead.
+-}
+fileRowKey : Entry -> String
+fileRowKey entry =
+    entry.row.identity.repo
+        ++ "#"
+        ++ (entry.row.identity.prId |> Maybe.map String.fromInt |> Maybe.withDefault "?")
+        ++ ":"
+        ++ titleOrFileText entry
+
+
+{-| `ReportTable.elm`'s per-`File`-row "Show chart"/"Hide chart" toggle
+(`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase C's extension of Phase A's per-PR
+pattern) -- `Nothing` from `columns` entirely omits the column (the
+Open/WIP PRs table, which never scores weighted-loc, passes `Nothing`);
+`toggle` lets this shared, `msg`-polymorphic module raise `ReportTable`'s
+own concrete `ToggleExpand` constructor without depending on it.
+-}
+type alias FileChartsOpts msg =
+    { expandedCharts : Dict String WeightedBreakdown.State
+    , toggle : String -> msg
+    }
+
+
+{-| Blank for any non-`File` row (mirrors `breakdownCell`/`lineStatsCell`'s
+"not computed for this row type" convention), "N/A" for a `File` row
+with no scored breakdown (mirrors `weightedScoreText`'s own convention
+for that case), and an actual toggle button otherwise.
+-}
+chartToggleColumn : FileChartsOpts msg -> Table.Column Entry msg
+chartToggleColumn opts =
+    Table.editableColumn
+        { label = "Chart"
+        , sticky = False
+        , toText =
+            \entry ->
+                if entry.row.identity.rowType /= GT.File then
+                    ""
+
+                else
+                    case fileBreakdownOf entry of
+                        Nothing ->
+                            "N/A"
+
+                        Just _ ->
+                            if Dict.member (fileRowKey entry) opts.expandedCharts then
+                                "Expanded"
+
+                            else
+                                "Collapsed"
+        , render =
+            \entry ->
+                if entry.row.identity.rowType /= GT.File then
+                    Html.text ""
+
+                else
+                    case fileBreakdownOf entry of
+                        Nothing ->
+                            Html.text "N/A"
+
+                        Just _ ->
+                            let
+                                key : String
+                                key =
+                                    fileRowKey entry
+                            in
+                            Html.button
+                                [ HA.type_ "button", HE.onClick (opts.toggle key) ]
+                                [ Html.text
+                                    (if Dict.member key opts.expandedCharts then
+                                        "Hide chart"
+
+                                     else
+                                        "Show chart"
+                                    )
+                                ]
+        }
+
+
 {-| The full column set, in `main_table_headers`'s own order, minus the
 "File Status"/"Weighted Change Score *" columns when the caller says
 they don't apply (`ReportTable.elm`'s `includeWeightedLoc`; the Open/WIP
 PRs table never passes `includeWeightedLoc = True`, since it never
-scores weighted-loc at all, same as the Rust original).
+scores weighted-loc at all, same as the Rust original). `fileCharts`
+appends the trailing Chart toggle column (Phase C) when given `Just`;
+the Open/WIP PRs table always passes `Nothing`, since `OpenFile` rows
+never carry a weighted-loc score to chart in the first place.
 -}
-columns : { includeFileStatus : Bool, includeWeightedLoc : Bool } -> List (Table.Column Entry msg)
+columns : { includeFileStatus : Bool, includeWeightedLoc : Bool, fileCharts : Maybe (FileChartsOpts msg) } -> List (Table.Column Entry msg)
 columns opts =
     [ Table.numericColumn { label = "S.No", sticky = False, toText = serialText }
     , Table.textColumn { label = "User", sticky = False, toText = \e -> e.row.identity.user }
@@ -276,3 +383,10 @@ columns opts =
                 []
            )
         ++ [ Table.textColumn { label = "Repo", sticky = False, toText = \e -> e.row.identity.repo } ]
+        ++ (case opts.fileCharts of
+                Just fileChartsOpts ->
+                    [ chartToggleColumn fileChartsOpts ]
+
+                Nothing ->
+                    []
+           )

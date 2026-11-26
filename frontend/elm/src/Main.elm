@@ -290,7 +290,7 @@ viewApp model rows =
             (ModuleSummaryTable.view model.moduleSummaryTable (legendFor .module_) rows)
         , Html.map LocVelocityTableMsg
             (LocVelocityTable.view model.locVelocityTable (legendFor .locVelocity) model.charts rows)
-        , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) (noticesFor .weightedLoc) rows)
+        , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) (noticesFor .weightedLoc) model.charts rows)
         , Html.map WeightedBreakdownTableMsg
             (WeightedBreakdownTable.view model.weightedBreakdownTable
                 (legendFor .weightedBreakdown)
@@ -300,6 +300,6 @@ viewApp model rows =
                 rows
             )
         , Html.map ReportTableMsg
-            (ReportTable.view model.reportTable (legendFor .reportAndOpenPrs) (noticesFor .weightedLoc) rows)
+            (ReportTable.view model.reportTable (legendFor .reportAndOpenPrs) (noticesFor .weightedLoc) model.charts rows)
         , Html.map OpenPrsTableMsg (OpenPrsTable.view model.openPrsTable rows)
         ]

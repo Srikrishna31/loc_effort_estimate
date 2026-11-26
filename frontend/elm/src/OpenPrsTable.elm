@@ -94,7 +94,7 @@ check of their own.
 config : Bool -> Table.Config Entry Msg
 config includeFileStatus =
     { id = "open-prs-table"
-    , columns = ReportRow.columns { includeFileStatus = includeFileStatus, includeWeightedLoc = False }
+    , columns = ReportRow.columns { includeFileStatus = includeFileStatus, includeWeightedLoc = False, fileCharts = Nothing }
     , grandTotal = Nothing
     , rowClass = ReportRow.rowClass
     }

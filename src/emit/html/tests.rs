@@ -1005,3 +1005,67 @@ fn modern_html_escapes_script_close_in_payload() {
         "Fix </script><script>alert(1)</script>"
     );
 }
+
+/// Regression guard for a schema-drift bug a real end-to-end run caught
+/// that no prior test did: `src/elm_codegen.rs`'s hand-maintained
+/// `PerFileBreakdown` mirror still listed `RawScoringGridByShape`'s old
+/// two-way `shape_simple`/`shape_complex` field names (e.g.
+/// `formatting_shape_simple_production`) well after the real
+/// `rows::RawScoringGridByShape` struct (and the *sibling*
+/// `WeightedLocBreakdown` mirror right above it in that same file) moved
+/// to the current three-way `plain`/`branch`/`nested` split -- every
+/// existing test fixture (Rust and Elm) always set
+/// `weighted_loc.per_file` to an empty `Vec`, so nothing ever serialized
+/// a `PerFileBreakdown` for real and nothing ever caught the two mirrors
+/// disagreeing. The practical symptom: any real `--weighted-loc` run's
+/// HTML report showed the raw page-data JSON error text in the browser
+/// instead of the report, the moment a PR had `--file-details`' per-file
+/// breakdown data to decode. This test can't exercise the Elm decoder
+/// directly, so it instead pins down the *Rust* serialization's actual
+/// field names for a non-empty `per_file` entry -- if `rows.rs`'s own
+/// shape fields ever get renamed again, this fails loudly and is the
+/// reminder to update `elm_codegen.rs`'s mirror (and re-run
+/// `gen-elm-types`) in the same change, rather than silently drifting
+/// apart a second time.
+#[test]
+fn per_file_breakdown_serializes_current_shape_field_names() {
+    use crate::rows::PerFileBreakdown;
+    let mut rows = super::super::test_fixtures::sample_weighted_loc_breakdown_rows();
+    let breakdown = rows[0]
+        .weighted_loc
+        .as_ref()
+        .unwrap()
+        .breakdown
+        .clone()
+        .unwrap();
+    rows[0].weighted_loc.as_mut().unwrap().per_file = vec![PerFileBreakdown {
+        path: "src/foo.py".to_string(),
+        breakdown,
+    }];
+    let text = render_html(&rows, false, &crate::weighted_loc::EffortWeights::default());
+    let data = page_data(&text);
+    let per_file = &data["rows"][0]["weighted_loc"]["per_file"][0];
+
+    for key in [
+        "formatting_plain_production",
+        "formatting_branch_production",
+        "formatting_nested_production",
+        "copy_plain_doc",
+        "copy_branch_doc",
+        "copy_nested_doc",
+    ] {
+        assert!(
+            per_file.get(key).is_some(),
+            "expected per_file entry to carry {key:?} (current RawScoringGridByShape \
+             naming); got keys: {:?}",
+            per_file.as_object().map(|m| m.keys().collect::<Vec<_>>())
+        );
+    }
+    for stale_key in ["formatting_shape_simple_production", "formatting_shape_complex_production"] {
+        assert!(
+            per_file.get(stale_key).is_none(),
+            "per_file entry still carries stale two-way shape naming {stale_key:?}"
+        );
+    }
+}
+

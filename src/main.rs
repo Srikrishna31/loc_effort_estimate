@@ -384,6 +384,7 @@ fn run() -> Result<()> {
         rows.extend(churn_stats::build_churn_file_rows(
             &pr_details,
             &uuid_to_name,
+            args.features.weighted_loc,
         ));
     }
 

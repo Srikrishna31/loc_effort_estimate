@@ -95,7 +95,15 @@ fn push_pr_and_file_rows(
         rows.push(pr_row(name, repo, pr, weighted_loc));
         if file_details {
             for file in &pr.files {
-                rows.push(file_row(name, repo, pr.id, pr.state, file));
+                rows.push(file_row(
+                    name,
+                    repo,
+                    pr.id,
+                    pr.state,
+                    file,
+                    pr.weighted_loc.as_ref(),
+                    weighted_loc,
+                ));
             }
         }
     }

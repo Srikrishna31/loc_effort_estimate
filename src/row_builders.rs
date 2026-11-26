@@ -384,6 +384,60 @@ pub(crate) fn weighted_loc_info_from_summary(wl: Option<&WeightedLocSummary>) ->
     }
 }
 
+/// `WeightedLocInfo` with every figure absent -- the shared "nothing to
+/// show" value both a never-scored PR (`wl: None`) and a scored PR whose
+/// `per_file` has no entry for this exact path (e.g. a pure binary diff,
+/// or a rename with no content change -- see `credit_file_added_points`'s
+/// "only touched when there's something to credit" convention) fall back
+/// to.
+fn unavailable_weighted_loc_info() -> WeightedLocInfo {
+    WeightedLocInfo {
+        status: "unavailable".to_string(),
+        points_added: None,
+        points_removed: None,
+        breakdown: None,
+        per_file: Vec::new(),
+    }
+}
+
+/// This path's status within `summary`, same "ok"/"partial" classification
+/// `weighted_loc_info_from_summary` uses for a whole PR, but path-aware for
+/// `snapshot_fetch_failed_paths`: a file whose own content fetch failed
+/// still surfaces as `"partial"` even when every *other* file in the PR
+/// fetched fine, rather than inheriting a blanket PR-wide verdict.
+fn weighted_loc_status_for_file(summary: &WeightedLocSummary, path: &str) -> String {
+    let c = &summary.metadata.completeness;
+    if c.fetch_failed
+        || c.diff_truncated
+        || c.snapshot_fetch_failed_paths.iter().any(|p| p == path)
+    {
+        "partial".to_string()
+    } else {
+        "ok".to_string()
+    }
+}
+
+/// `WeightedLocInfo` for a single file within a PR (see `RowType::File`/
+/// `OpenFile`/`ChurnFile`), looked up from the PR's already-scored
+/// `WeightedLocSummary` by path. `per_file` is always empty here -- unlike
+/// a PR row's `WeightedLocInfo`, a file row's breakdown is already the
+/// most granular level there is, so there's no further nesting.
+fn weighted_loc_info_for_file(wl: Option<&WeightedLocSummary>, path: &str) -> WeightedLocInfo {
+    let Some(summary) = wl else {
+        return unavailable_weighted_loc_info();
+    };
+    let Some(totals) = summary.result.per_file.get(path) else {
+        return unavailable_weighted_loc_info();
+    };
+    WeightedLocInfo {
+        status: weighted_loc_status_for_file(summary, path),
+        points_added: Some(totals.added_points),
+        points_removed: Some(totals.removed_points),
+        breakdown: Some(weighted_loc_breakdown_for_file(totals)),
+        per_file: Vec::new(),
+    }
+}
+
 pub(crate) fn pr_row(name: &str, repo: &str, pr: &PrDetail, weighted_loc_requested: bool) -> Row {
     let ls = pr.line_stats;
     let wl = pr.weighted_loc.as_ref();
@@ -441,6 +495,8 @@ pub(crate) fn file_row(
     pr_id: u64,
     pr_state: PrState,
     file: &DiffstatFile,
+    wl: Option<&WeightedLocSummary>,
+    weighted_loc_requested: bool,
 ) -> Row {
     Row {
         identity: PrIdentity {
@@ -471,14 +527,17 @@ pub(crate) fn file_row(
         monthly_trend: None,
         loc_velocity: None,
         churn: None,
-        weighted_loc: None,
+        weighted_loc: weighted_loc_requested.then(|| weighted_loc_info_for_file(wl, &file.path)),
     }
 }
 
 /// Same as `file_row`, but for a file changed within an `OpenPr` row (see
 /// `open_pr_row`), tagged `RowType::OpenFile` instead of `RowType::File`.
+/// Open/WIP PRs never score weighted-loc (mirrors `open_pr_row`'s scope
+/// rule), so this always passes `None`/`false` through to `file_row`
+/// regardless of whether `--weighted-loc` was requested.
 pub(crate) fn open_file_row(name: &str, repo: &str, pr_id: u64, file: &DiffstatFile) -> Row {
-    let mut row = file_row(name, repo, pr_id, PrState::Open, file);
+    let mut row = file_row(name, repo, pr_id, PrState::Open, file, None, false);
     row.identity.row_type = RowType::OpenFile;
     row
 }
@@ -491,7 +550,13 @@ pub(crate) fn open_file_row(name: &str, repo: &str, pr_id: u64, file: &DiffstatF
 /// back to the PR that touched it, more than a nested per-PR file row
 /// does. `pre_pr_lines`/`churn_pct` are the caller's already-computed
 /// values (`None`/`None` on a failed fetch; `Some(0)`/`Some(0.0)` for a
-/// binary/untrackable-rename file -- see `RowType::ChurnFile`).
+/// binary/untrackable-rename file -- see `RowType::ChurnFile`). Unlike
+/// `open_file_row`, a churn file's parent PR can genuinely have scored
+/// weighted-loc (the merged+closed PRs `build_churn_file_rows` draws from
+/// are the same ones `pr_row` scores), so `wl`/`weighted_loc_requested`
+/// are threaded through to `file_row` exactly as `build_rows.rs` does for
+/// plain `File` rows.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn churn_file_row(
     name: &str,
     repo: &str,
@@ -501,8 +566,18 @@ pub(crate) fn churn_file_row(
     file: &DiffstatFile,
     pre_pr_lines: Option<i64>,
     churn_pct: Option<f64>,
+    wl: Option<&WeightedLocSummary>,
+    weighted_loc_requested: bool,
 ) -> Row {
-    let mut row = file_row(name, repo, pr_id, pr_state, file);
+    let mut row = file_row(
+        name,
+        repo,
+        pr_id,
+        pr_state,
+        file,
+        wl,
+        weighted_loc_requested,
+    );
     row.identity.row_type = RowType::ChurnFile;
     row.identity.pr_url = Some(pr_url.to_string());
     row.churn = Some(ChurnInfo {
@@ -947,5 +1022,168 @@ mod tests {
             "pr_row's novelty bucket points must not be all-zero for a real scored diff: {:?}",
             breakdown.novelty
         );
+    }
+
+    fn scored_single_file_summary() -> WeightedLocSummary {
+        let diff_text = [
+            "diff --git a/f.c b/f.c",
+            "--- a/f.c",
+            "+++ b/f.c",
+            "@@ -1,2 +1,2 @@",
+            "-int a = 1;",
+            "+int a = 222222222;",
+            " int b;",
+            "@@ -10,0 +11,3 @@",
+            "+int newvar = 5;",
+            "+// a new helper comment",
+            "+int othervar = 6;",
+            "",
+        ]
+        .join("\n");
+        let input = DiffAnalysisInput {
+            diff_text,
+            source_commit_hash: "abc123".to_string(),
+            dest_commit_hash: "def456".to_string(),
+            comparison_mode: crate::weighted_loc::ComparisonMode::DirectDiff,
+            original_snapshots: HashMap::new(),
+            completeness: InputCompleteness::default(),
+        };
+        score_pr_diff(
+            &input,
+            &CommentStyleTable::built_in(),
+            &ComplexityStyleTable::built_in(),
+            &CompiledTagPatterns::new(&[]).unwrap(),
+            &ExcludeMatcher::new(&[]).unwrap(),
+            &ExcludeMatcher::new(&[]).unwrap(),
+            &EffortWeights::default(),
+        )
+        .unwrap()
+    }
+
+    fn diffstat_file(path: &str) -> DiffstatFile {
+        DiffstatFile {
+            path: path.to_string(),
+            status: "modified".to_string(),
+            lines_added: 4,
+            lines_removed: 1,
+            old_path: None,
+            pre_pr_lines: Some(10),
+        }
+    }
+
+    // Regression test for Phase C: a `File`/`ChurnFile` row's `weighted_loc`
+    // must come from its own file's `per_file` entry, not the PR-level
+    // rollup -- asserted against `summary.result.per_file.get("f.c")`
+    // directly, not just "is non-zero", so a bug that accidentally wired
+    // the PR-level totals in instead (same non-zero shape, wrong numbers)
+    // would still be caught.
+    #[test]
+    fn file_row_weighted_loc_matches_its_own_per_file_entry() {
+        let summary = scored_single_file_summary();
+        let file_totals = summary
+            .result
+            .per_file
+            .get("f.c")
+            .expect("f.c must have scored content")
+            .clone();
+
+        let row = file_row(
+            "Jane",
+            "repo-a",
+            1,
+            PrState::Merged,
+            &diffstat_file("f.c"),
+            Some(&summary),
+            true,
+        );
+        let wl = row.weighted_loc.expect("weighted_loc requested");
+        assert_eq!(wl.status, "ok");
+        assert_eq!(wl.points_added, Some(file_totals.added_points));
+        assert_eq!(wl.points_removed, Some(file_totals.removed_points));
+        assert!(wl.breakdown.is_some());
+        assert!(
+            wl.per_file.is_empty(),
+            "a file row's own weighted_loc never nests a further per_file list"
+        );
+    }
+
+    // A path with no scored content (never touched by `credit_file_*`,
+    // e.g. a pure binary diff or a no-op rename) falls back to
+    // "unavailable", not a panic/zeroed-out breakdown.
+    #[test]
+    fn file_row_weighted_loc_is_unavailable_for_an_unscored_path() {
+        let summary = scored_single_file_summary();
+        let row = file_row(
+            "Jane",
+            "repo-a",
+            1,
+            PrState::Merged,
+            &diffstat_file("other.c"),
+            Some(&summary),
+            true,
+        );
+        let wl = row.weighted_loc.expect("weighted_loc requested");
+        assert_eq!(wl.status, "unavailable");
+        assert_eq!(wl.points_added, None);
+        assert_eq!(wl.points_removed, None);
+        assert!(wl.breakdown.is_none());
+    }
+
+    // When `--weighted-loc` wasn't requested at all, a file row carries no
+    // `weighted_loc` whatsoever (not even an "unavailable" placeholder),
+    // matching `pr_row`'s own `weighted_loc_requested.then(...)` convention.
+    #[test]
+    fn file_row_weighted_loc_is_none_when_not_requested() {
+        let summary = scored_single_file_summary();
+        let row = file_row(
+            "Jane",
+            "repo-a",
+            1,
+            PrState::Merged,
+            &diffstat_file("f.c"),
+            Some(&summary),
+            false,
+        );
+        assert!(row.weighted_loc.is_none());
+    }
+
+    // `churn_file_row` wraps `file_row`, so it must thread the same
+    // per-file lookup through -- a ranked "High-Churn Files" entry should
+    // show the same weighted change score a nested `File` row for the
+    // same PR/path would.
+    #[test]
+    fn churn_file_row_weighted_loc_matches_its_own_per_file_entry() {
+        let summary = scored_single_file_summary();
+        let file_totals = summary
+            .result
+            .per_file
+            .get("f.c")
+            .expect("f.c must have scored content")
+            .clone();
+
+        let row = churn_file_row(
+            "Jane",
+            "repo-a",
+            1,
+            PrState::Merged,
+            "https://example.test/pr/1",
+            &diffstat_file("f.c"),
+            Some(10),
+            Some(50.0),
+            Some(&summary),
+            true,
+        );
+        let wl = row.weighted_loc.expect("weighted_loc requested");
+        assert_eq!(wl.points_added, Some(file_totals.added_points));
+        assert_eq!(wl.points_removed, Some(file_totals.removed_points));
+    }
+
+    // `open_file_row` always passes `None`/`false` through regardless of
+    // the caller's own `--weighted-loc` setting, since Open/WIP PRs never
+    // score weighted-loc (see `open_pr_row`'s doc).
+    #[test]
+    fn open_file_row_never_carries_weighted_loc() {
+        let row = open_file_row("Jane", "repo-a", 1, &diffstat_file("f.c"));
+        assert!(row.weighted_loc.is_none());
     }
 }

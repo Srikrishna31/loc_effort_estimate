@@ -104,6 +104,7 @@ import ReportTable
 import ThemeToggle
 import Toc
 import WeightedBreakdownTable
+import WeightsPanel
 
 
 {-| Outgoing: the new theme ("light"/"dark", `ThemeToggle.themeString`)
@@ -141,6 +142,7 @@ type alias AppModel =
     , charts : Bool
     , churn : Churn.State
     , weightedBreakdownTable : WeightedBreakdownTable.State
+    , weightsPanel : WeightsPanel.State
     , reportTable : ReportTable.State
     , openPrsTable : OpenPrsTable.State
     , deliveredSummaryTable : DeliveredSummaryTable.State
@@ -159,6 +161,7 @@ init flags =
       , charts = flags.charts
       , churn = Churn.init
       , weightedBreakdownTable = WeightedBreakdownTable.init
+      , weightsPanel = WeightsPanel.init
       , reportTable = ReportTable.init
       , openPrsTable = OpenPrsTable.init
       , deliveredSummaryTable = DeliveredSummaryTable.init
@@ -193,10 +196,10 @@ update msg model =
 
         WeightedBreakdownTableMsg tableMsg ->
             let
-                ( next, cmd ) =
-                    WeightedBreakdownTable.update tableMsg model.weightedBreakdownTable
+                ( next, nextPanel, cmd ) =
+                    WeightedBreakdownTable.update model.weightsPanel tableMsg model.weightedBreakdownTable
             in
-            ( { model | weightedBreakdownTable = next }, Cmd.map WeightedBreakdownTableMsg cmd )
+            ( { model | weightedBreakdownTable = next, weightsPanel = nextPanel }, Cmd.map WeightedBreakdownTableMsg cmd )
 
         ReportTableMsg tableMsg ->
             let
@@ -293,10 +296,12 @@ viewApp model rows =
         , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) (noticesFor .weightedLoc) model.charts rows)
         , Html.map WeightedBreakdownTableMsg
             (WeightedBreakdownTable.view model.weightedBreakdownTable
+                model.weightsPanel
                 (legendFor .weightedBreakdown)
                 (noticesFor .weightedBreakdownOrientation)
                 model.weights
                 model.charts
+                {- canRescan: no server to rescan against -} False
                 rows
             )
         , Html.map ReportTableMsg

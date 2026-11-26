@@ -67,18 +67,6 @@ import WeightedBreakdown
 import WeightsPanel
 
 
-{-| This module serves only the static single-file report (`Main.elm`),
-which has no server to rescan against -- `WeightsPanel.view`'s Tier-2
-classification sliders are always rendered `disabled` here. The
-dashboard's own `DashboardMain.elm` calls `WeightsPanel.view` directly
-with `True` instead, since it owns the `POST /api/rescan`/`POST
-/api/weights/save` round-trips this module has no `Cmd` to make.
--}
-staticReportCanRescan : Bool
-staticReportCanRescan =
-    False
-
-
 {-| The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
 folded this section's own chart gallery (`WeightedBreakdown.elm`) into
 this module's own `State` as a nested TEA child -- see `chartsMount`'s
@@ -96,12 +84,26 @@ Collapsing a row (`ToggleExpand`) drops its entry entirely rather than
 hiding it, so re-expanding the same PR later starts from a fresh
 `WeightedBreakdown.init` -- cheap, and avoids keeping stale hover state
 around indefinitely for a row the user is no longer looking at.
+
+Unlike the chart/table sub-states above, this module no longer owns a
+`WeightsPanel.State` of its own (`DASHBOARD_PARITY_PLAN.md` Phase 1):
+`Main.elm` originally had no other section reading live weights, so this
+module keeping a private panel cost nothing; the dashboard's History
+page already keeps its own top-level `WeightsPanel.State` driving its
+main table's Added/Removed Pts columns (`DashboardMain.elm`'s
+`scoredRowsFor`), and mounting this module with a *second*, independent
+panel would desync the two -- moving one slider would rescore this
+section's tables but not the row list above them, or vice versa. `view`/
+`update` below take the caller's own `WeightsPanel.State` as a plain
+argument instead (threaded through exactly like `Main.elm`'s `weights`
+flag already was), so both the static report (which now keeps its own
+top-level panel purely for this section) and the dashboard (which
+reuses its pre-existing one) each have exactly one panel, never two.
 -}
 type alias State =
     { merged : Table.State
     , closed : Table.State
     , chart : WeightedBreakdown.State
-    , panel : WeightsPanel.State
     , expandedCharts : Dict String WeightedBreakdown.State
     }
 
@@ -111,7 +113,6 @@ init =
     { merged = Table.init
     , closed = Table.init
     , chart = WeightedBreakdown.init
-    , panel = WeightsPanel.init
     , expandedCharts = Dict.empty
     }
 
@@ -130,29 +131,36 @@ type Msg
 flow back out through its own `Cmd.map`. `WeightedBreakdown.update` is
 plain (no `Cmd` of its own, just hover-state tracking), so that branch
 needs no `Cmd.map`.
+
+`panel` is the caller's own externally-owned `WeightsPanel.State` (see
+`State`'s own doc comment) -- every branch but `PanelMsg` passes it
+through unchanged in the returned triple; `PanelMsg` is the one case
+that actually advances it, via the same `WeightsPanel.update` this
+module always called, just no longer writing the result back into its
+own `State`.
 -}
-update : Msg -> State -> ( State, Cmd Msg )
-update msg state =
+update : WeightsPanel.State -> Msg -> State -> ( State, WeightsPanel.State, Cmd Msg )
+update panel msg state =
     case msg of
         MergedMsg tableMsg ->
             let
                 ( next, cmd ) =
                     Table.update tableMsg state.merged
             in
-            ( { state | merged = next }, Cmd.map MergedMsg cmd )
+            ( { state | merged = next }, panel, Cmd.map MergedMsg cmd )
 
         ClosedMsg tableMsg ->
             let
                 ( next, cmd ) =
                     Table.update tableMsg state.closed
             in
-            ( { state | closed = next }, Cmd.map ClosedMsg cmd )
+            ( { state | closed = next }, panel, Cmd.map ClosedMsg cmd )
 
         ChartMsg chartMsg ->
-            ( { state | chart = WeightedBreakdown.update chartMsg state.chart }, Cmd.none )
+            ( { state | chart = WeightedBreakdown.update chartMsg state.chart }, panel, Cmd.none )
 
         PanelMsg panelMsg ->
-            ( { state | panel = WeightsPanel.update panelMsg state.panel }, Cmd.none )
+            ( state, WeightsPanel.update panelMsg panel, Cmd.none )
 
         ToggleExpand key ->
             ( { state
@@ -163,6 +171,7 @@ update msg state =
                     else
                         Dict.insert key WeightedBreakdown.init state.expandedCharts
               }
+            , panel
             , Cmd.none
             )
 
@@ -170,11 +179,12 @@ update msg state =
             case Dict.get key state.expandedCharts of
                 Just chartState ->
                     ( { state | expandedCharts = Dict.insert key (WeightedBreakdown.update chartMsg chartState) state.expandedCharts }
+                    , panel
                     , Cmd.none
                     )
 
                 Nothing ->
-                    ( state, Cmd.none )
+                    ( state, panel, Cmd.none )
 
 
 breakdownOf : Row -> Maybe WeightedLocBreakdown
@@ -527,9 +537,18 @@ independent `Elm.Main.init()` mount (`#coefficients-root`) that decoded
 these flags itself; the mount-collapsing phase folds that decode-once,
 render-everywhere value straight into this call instead, same as every
 other now-single-root section reads shared flags straight off `model`.
+
+`panel` is the caller's own externally-owned `WeightsPanel.State` (see
+`State`'s own doc comment) -- `Main.elm` keeps one just for this section
+(nothing else there reads live weights); `DashboardMain.elm` passes its
+pre-existing top-level one through instead, so the panel rendered here
+and the one already driving its main table's Added/Removed Pts columns
+are the same value. `canRescan` gates `WeightsPanel.view`'s Tier-2
+classification sliders' `disabled` state -- `False` for the static
+report (no server to rescan against); the dashboard passes `True`.
 -}
-view : State -> List Legend.Column -> List String -> Result Json.Decode.Error EffortWeights -> Bool -> List Row -> Html Msg
-view state legendColumns orientationLines weights chartsEnabled rows =
+view : State -> WeightsPanel.State -> List Legend.Column -> List String -> Result Json.Decode.Error EffortWeights -> Bool -> Bool -> List Row -> Html Msg
+view state panel legendColumns orientationLines weights chartsEnabled canRescan rows =
     let
         scoredRows : List Row
         scoredRows =
@@ -538,15 +557,15 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                     let
                         effectiveContent : Model.ContentFactors
                         effectiveContent =
-                            WeightsPanel.effectiveContentFactors w.content state.panel
+                            WeightsPanel.effectiveContentFactors w.content panel
                     in
                     applyLiveWeightsToRows
-                        (WeightsPanel.effectiveBuckets w.buckets state.panel)
-                        (WeightsPanel.liveComplexity state.panel)
-                        (WeightsPanel.liveContentFactors state.panel)
+                        (WeightsPanel.effectiveBuckets w.buckets panel)
+                        (WeightsPanel.liveComplexity panel)
+                        (WeightsPanel.liveContentFactors panel)
                         effectiveContent.factorProduction
                         effectiveContent.factorTest
-                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
+                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight panel)
                         rows
 
                 Err _ ->
@@ -592,8 +611,8 @@ view state legendColumns orientationLines weights chartsEnabled rows =
                             w.moveDetect.moveMatchThreshold
                             w.copyDetect.copyDetectMatchThreshold
                             showCopySlider
-                            staticReportCanRescan
-                            state.panel
+                            canRescan
+                            panel
                         )
 
                 Err _ ->
@@ -610,10 +629,10 @@ view state legendColumns orientationLines weights chartsEnabled rows =
             , case weights of
                 Ok w ->
                     Coefficients.view
-                        (WeightsPanel.effectiveBuckets w.buckets state.panel)
-                        (WeightsPanel.effectiveComplexity w.complexity state.panel)
-                        (WeightsPanel.effectiveContentFactors w.content state.panel)
-                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight state.panel)
+                        (WeightsPanel.effectiveBuckets w.buckets panel)
+                        (WeightsPanel.effectiveComplexity w.complexity panel)
+                        (WeightsPanel.effectiveContentFactors w.content panel)
+                        (WeightsPanel.effectiveTraceabilityWeight w.traceability.traceabilityWeight panel)
                         w
 
                 Err err ->

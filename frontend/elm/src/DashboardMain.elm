@@ -48,6 +48,7 @@ import Score
 import Table
 import Time
 import Url
+import WeightedBreakdownTable
 import WeightsPanel
 
 
@@ -209,6 +210,7 @@ type alias Model =
     , rows : Rows
     , weights : Weights
     , weightsPanel : WeightsPanel.State
+    , weightedBreakdownTable : WeightedBreakdownTable.State
     , monthlyTrend : MonthlyTrendRows
     , locTrend : LocTrendRows
     , report : Report.State
@@ -249,6 +251,7 @@ init flags =
       , rows = Loading
       , weights = Loading
       , weightsPanel = WeightsPanel.init
+      , weightedBreakdownTable = WeightedBreakdownTable.init
       , monthlyTrend = Loading
       , locTrend = Loading
       , report = report
@@ -290,6 +293,7 @@ type Msg
     | GotLocTrend (Result Http.Error (List LocTrendRow))
     | GotWeights (Result Http.Error GT.EffortWeights)
     | WeightsPanelMsg WeightsPanel.Msg
+    | WeightedBreakdownTableMsg WeightedBreakdownTable.Msg
     | ClickedApplyWeights
     | GotRescanResult (Result Http.Error GT.DashboardPrRow)
     | ClickedSaveWeights
@@ -666,6 +670,13 @@ update msg model =
 
         WeightsPanelMsg panelMsg ->
             ( { model | weightsPanel = WeightsPanel.update panelMsg model.weightsPanel }, Cmd.none )
+
+        WeightedBreakdownTableMsg tableMsg ->
+            let
+                ( next, nextPanel, cmd ) =
+                    WeightedBreakdownTable.update model.weightsPanel tableMsg model.weightedBreakdownTable
+            in
+            ( { model | weightedBreakdownTable = next, weightsPanel = nextPanel }, Cmd.map WeightedBreakdownTableMsg cmd )
 
         ClickedApplyWeights ->
             case ( model.weights, model.rows ) of
@@ -1091,6 +1102,107 @@ viewSaveWeightsControls model =
             ]
 
 
+{-| `GT.DashboardPrRow` -> `GT.Row`, the one shape `WeightedBreakdownTable.view`
+(shared with `Main.elm`) actually accepts -- only the fields that module's
+`rowsForState`/`breakdownOf`/`applyLiveWeightsToRows` read are filled in
+(`identity.rowType`/`prState`, `scan.weightedLoc`); every other `Row`
+field this page has no dashboard-side source for (`summary`, `file`,
+`moduleInfo`, `monthlyTrend`, `locVelocity`, `churn`, `counts.breakdown`,
+`counts.lineStats`, `identity.mergedOn`/`destCommitHash`/
+`sourceCommitHash`/`prs`) is `Nothing` -- harmless, since none of those
+sections are what this page mounts `WeightedBreakdownTable` for.
+`counts.total` is filled in anyway (cheap, and keeps this a faithful
+`Row` rather than a half-populated one) even though the breakdown
+section itself never reads it.
+-}
+toReportRow : GT.DashboardPrRow -> GT.Row
+toReportRow row =
+    { identity =
+        { rowType = GT.Pr
+        , user = row.identity.userName
+        , repo = row.identity.repo
+        , prId = Just row.identity.prId
+        , title = Just row.identity.title
+        , createdOn = Just row.lifecycle.createdOn
+        , mergedOn = Nothing
+        , prState = Just row.lifecycle.prState
+        , prUrl = Just row.identity.prUrl
+        , destCommitHash = Nothing
+        , sourceCommitHash = Nothing
+        , prs = Nothing
+        }
+    , counts =
+        { total =
+            { added = row.scan.linesAdded
+            , removed = row.scan.linesRemoved
+            , net = row.scan.linesAdded - row.scan.linesRemoved
+            , totalChange = row.scan.linesAdded + row.scan.linesRemoved
+            }
+        , breakdown = Nothing
+        , lineStats = Nothing
+        }
+    , summary = Nothing
+    , file = Nothing
+    , moduleInfo = Nothing
+    , monthlyTrend = Nothing
+    , locVelocity = Nothing
+    , churn = Nothing
+    , weightedLoc = row.scan.weightedLoc
+    }
+
+
+{-| History's own "Weighted Change Breakdown" section (`DASHBOARD_PARITY_PLAN.md`
+Phase 1) -- the static report's `WeightedBreakdownTable.elm`, mounted
+here instead of a second, independent copy of `viewWeightsPanel`'s own
+panel: `panel`/`weights` are the same values already driving the main
+table's Added/Removed Pts columns above (`scoredRowsFor`), so a slider
+moved in here rescales both at once rather than only one of them. This
+replaces `viewWeightsPanel`'s call on History specifically (`viewRows`'s
+own page-mode branch) -- its "Adjust Weighted LOC Weights" `<details>` is
+functionally subsumed by this section's own panel now, and the Apply/
+Save controls that used to live inside it are reattached right below
+this mount instead, so neither goes missing. Board keeps calling
+`viewWeightsPanel` unchanged (no `WeightedBreakdownTable` mount there --
+Board's weighted-loc is structurally disabled, `scan.rs:644-648`, so
+every row would show "N/A" regardless).
+
+`legendColumns`/`orientationLines` are `[]` for now -- `Legend.view`/
+`Notices.bulletSection` both render nothing at all for an empty list
+(see their own doc comments), so this degrades to "no Legend/How-to-read
+text" rather than a crash or a misleading empty heading. Wiring the
+dashboard up to the same legend/orientation content `Main.elm` gets from
+`#page-data` needs a new server-side flag this phase doesn't add yet
+(`DASHBOARD_PARITY_PLAN.md`'s still-open gap, tracked separately from
+this panel-sharing refactor).
+
+Renders nothing until `model.weights` has loaded, same gate
+`viewWeightsPanel` already used -- a `WeightedBreakdownTable.view` call
+needs a real `EffortWeights` to compute "effective" values against, same
+as `Coefficients.view` does.
+-}
+viewHistoryWeightedBreakdown : Model -> List GT.DashboardPrRow -> List (Html Msg)
+viewHistoryWeightedBreakdown model rows =
+    case model.weights of
+        Loaded w ->
+            [ Html.map WeightedBreakdownTableMsg
+                (WeightedBreakdownTable.view
+                    model.weightedBreakdownTable
+                    model.weightsPanel
+                    []
+                    []
+                    (Ok w)
+                    True
+                    True
+                    (List.map toReportRow rows)
+                )
+            , viewApplyWeightsControls model (List.length rows)
+            , viewSaveWeightsControls model
+            ]
+
+        _ ->
+            []
+
+
 {-| Same ten columns on both pages (board and history rows are the same
 `GT.DashboardPrRow` shape) -- what used to be `render_table`'s/
 `render_history_html`'s shared `<thead>`, Status/Remarks now
@@ -1194,9 +1306,14 @@ viewRows model =
             Html.p [ HA.class "callout warn", HA.attribute "role" "alert" ] [ Html.text ("Failed to load PRs: " ++ httpErrorToString e) ]
 
         Loaded rows ->
-            Html.div [ HA.class "grid dashboard-rows" ]
-                [ viewWeightsPanel model rows
-                , if List.isEmpty rows then
+            Html.div [ HA.class "grid dashboard-rows" ] <|
+                (if model.page == History then
+                    viewHistoryWeightedBreakdown model rows
+
+                 else
+                    [ viewWeightsPanel model rows ]
+                )
+                    ++ [ if List.isEmpty rows then
                     messageCard
                         (if model.page == Board then
                             "No open pull requests to show."
@@ -1208,7 +1325,7 @@ viewRows model =
                   else
                     Html.div [ HA.class "card flush dashboard-table" ]
                         [ Table.viewModern "Pull requests" TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows) ]
-                ]
+                       ]
 
 
 filterLinks : String -> selected -> List ( String, String, selected ) -> Html msg

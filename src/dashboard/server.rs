@@ -168,6 +168,8 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/trends/monthly", get(get_monthly_trends))
         .route("/api/trends/loc", get(get_loc_trends))
         .route("/api/trends/loc.xlsx", get(get_loc_trends_xlsx))
+        .route("/api/trends/loc-velocity", get(get_loc_velocity))
+        .route("/api/summary", get(get_summary))
         .with_state(state)
 }
 
@@ -916,6 +918,38 @@ async fn get_loc_trends_xlsx(
             .unwrap_or_else(|_| HeaderValue::from_static("attachment")),
     );
     (headers, bytes).into_response()
+}
+
+/// `GET /api/summary` (`DASHBOARD_PARITY_PLAN.md`'s "KPI Strip"/
+/// "Delivered (Merged) Summary" gap): plain JSON, not token-gated, same
+/// posture as `get_monthly_trends`/`get_loc_trends` -- computed fresh on
+/// every request (see `store::delivered_summary_rows`'s own doc
+/// comment). Shaped as `RowType::Total` `Row`s so the shared
+/// `KpiStrip.elm`/`DeliveredSummaryTable.elm` views -- not a
+/// dashboard-only widget -- can mount it directly.
+async fn get_summary(State(state): State<Arc<AppState>>) -> Response {
+    match store::delivered_summary_rows(&state.db.pool, &state.db.workspace).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => internal_error("error computing delivered summary", e),
+    }
+}
+
+/// `GET /api/trends/loc-velocity?bucket=week|month` (`DASHBOARD_PARITY_PLAN.md`'s
+/// "LOC Velocity by User" gap): the same per-`(bucket, user)` pivot as
+/// `get_loc_trends`, but shaped as `RowType::LocVelocity` `Row`s (with
+/// opened/merged PR counts alongside merged-only lines) so the shared
+/// `LocVelocityTable.elm` view can mount it directly -- a separate route
+/// from `/api/trends/loc` rather than changing that one's own wire shape
+/// (see `store::loc_velocity_rows`'s own doc comment).
+async fn get_loc_velocity(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let bucket = parse_bucket(&params);
+    match store::loc_velocity_rows(&state.db.pool, &state.db.workspace, bucket).await {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => internal_error("error computing loc velocity", e),
+    }
 }
 
 /// `GET /trends?bucket=week|month` (phase 9 + §1.2, Phase 6 Slice 6c): the

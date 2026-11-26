@@ -85,15 +85,36 @@ pub struct PrScanStats {
 /// Emits `v`'s already-serialized JSON text as a real embedded object/
 /// `null`, not a JSON string -- see `PrScanStats::weighted_loc_json`'s
 /// own doc comment for why this exists.
+///
+/// `rows::WeightedLocInfo::per_file` (`PR_FILE_LEVEL_CHARTS_PLAN.md` Phase
+/// B) was added after many dashboards' `prs.weighted_loc_json` rows were
+/// already written by an older binary -- those cached blobs have no
+/// `per_file` key at all, which fails `Generated.Types.
+/// weightedLocInfoDecoder`'s strict `Json.Decode.field "per_file"` on the
+/// Elm side for every such row, not just a scattered few, until each PR
+/// happens to get rescanned. Patched here, once, at the serving boundary
+/// (not worth a bulk rescan/resync purely to backfill one field, and
+/// resyncing costs Bitbucket API calls this project already treats as
+/// rate-limit-sensitive) rather than requiring one. The common case (a
+/// blob that already has `per_file`, or no cached blob at all) keeps the
+/// original zero-copy `RawValue` passthrough; only a legacy blob pays the
+/// parse-and-patch cost, and only until it's naturally rewritten by a
+/// future scan.
 fn serialize_raw_json_opt<S: serde::Serializer>(
     v: &Option<String>,
     s: S,
 ) -> Result<S::Ok, S::Error> {
     use serde::Serialize;
     match v {
-        Some(raw) => serde_json::value::RawValue::from_string(raw.clone())
-            .map_err(serde::ser::Error::custom)?
-            .serialize(s),
+        Some(raw) => match serde_json::from_str::<serde_json::Value>(raw) {
+            Ok(serde_json::Value::Object(mut obj)) if !obj.contains_key("per_file") => {
+                obj.insert("per_file".to_string(), serde_json::Value::Array(Vec::new()));
+                serde_json::Value::Object(obj).serialize(s)
+            }
+            _ => serde_json::value::RawValue::from_string(raw.clone())
+                .map_err(serde::ser::Error::custom)?
+                .serialize(s),
+        },
         None => s.serialize_none(),
     }
 }

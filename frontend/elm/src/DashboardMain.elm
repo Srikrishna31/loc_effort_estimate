@@ -2,11 +2,13 @@ port module DashboardMain exposing
     ( Flags
     , LocTrendRow
     , LocTrendRows
+    , LocVelocityRows
     , Model
     , MonthlyTrendRows
     , Msg
     , Page
     , Rows
+    , Summary
     , Weights
     , main
     )
@@ -28,6 +30,7 @@ data after success. A separate version poll detects a stale client.
 import Browser
 import Dashboard.Report as Report
 import Dashboard.Scan as Scan
+import DeliveredSummaryTable
 import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
@@ -36,6 +39,8 @@ import Html.Events as HE
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
+import KpiStrip
+import LocVelocityTable
 import Modern.Chart as Chart
 import Modern.Format as Format
 import Modern.Icon as Icon
@@ -43,10 +48,12 @@ import Modern.Shell as Shell
 import Modern.Theme as Theme exposing (Theme)
 import Modern.Ui as Ui
 import Modern.Viewer as Viewer
+import ReportTable
 import Round
 import Score
 import Table
 import Time
+import Toc
 import Url
 import WeightedBreakdownTable
 import WeightsPanel
@@ -174,6 +181,23 @@ type alias Weights =
     Remote GT.EffortWeights
 
 
+{-| `GET /api/summary` (History-only, see `init`): per-user merged/closed
+totals shaped as `RowType::Total` `GT.Row`s -- a `Remote` like `Rows`,
+fetched independently of `/api/prs` for the same reason `Weights` is.
+-}
+type alias Summary =
+    Remote (List GT.Row)
+
+
+{-| `GET /api/trends/loc-velocity?bucket=` (Trends-only, see `init`):
+per-`(bucket, user)` `RowType::LocVelocity` `GT.Row`s, fetched alongside
+(not instead of) `LocTrendRows` -- see `viewLocVelocitySection`'s own
+doc comment for why both exist.
+-}
+type alias LocVelocityRows =
+    Remote (List GT.Row)
+
+
 {-| `POST /api/rescan`'s own progress, one per PR currently loaded on
 this page -- `ClickedApplyWeights` fires one request per row of
 `model.rows` at once (Phase 7 task 4's "allow concurrent rescans, no
@@ -223,6 +247,11 @@ type alias Model =
     , rescanState : RescanState
     , saveWeightsConfirm : Bool
     , saveWeightsState : SaveWeightsState
+    , summary : Summary
+    , deliveredSummaryTable : DeliveredSummaryTable.State
+    , reportTable : ReportTable.State
+    , locVelocityRows : LocVelocityRows
+    , locVelocityTable : LocVelocityTable.State
     }
 
 
@@ -264,6 +293,11 @@ init flags =
       , rescanState = RescanIdle
       , saveWeightsConfirm = False
       , saveWeightsState = SaveIdle
+      , summary = Loading
+      , deliveredSummaryTable = DeliveredSummaryTable.init
+      , reportTable = ReportTable.init
+      , locVelocityRows = Loading
+      , locVelocityTable = LocVelocityTable.init
       }
     , Cmd.batch
         [ loadPage page flags.stateFilter flags.bucket
@@ -300,6 +334,11 @@ type Msg
     | ConfirmSaveWeights
     | CancelSaveWeights
     | GotSaveWeightsResult (Result Http.Error SaveWeightsResponse)
+    | GotSummary (Result Http.Error (List GT.Row))
+    | DeliveredSummaryTableMsg DeliveredSummaryTable.Msg
+    | ReportTableMsg ReportTable.Msg
+    | GotLocVelocity (Result Http.Error (List GT.Row))
+    | LocVelocityTableMsg LocVelocityTable.Msg
 
 
 {-| `GET /api/prs`, scoped by page: the board always asks `?state=open`;
@@ -351,6 +390,35 @@ fetchWeights =
     Http.get
         { url = "/api/weights"
         , expect = Http.expectJson GotWeights GT.effortWeightsDecoder
+        }
+
+
+{-| `GET /api/summary` (`DASHBOARD_PARITY_PLAN.md`'s KPI Strip/Delivered
+Summary gap, History-only -- see `init`): per-user merged/closed totals
+shaped as `RowType::Total` `GT.Row`s, the same wire shape `GT.rowDecoder`
+already decodes for every other `Row`-shaped payload this program has no
+other source for.
+-}
+fetchSummary : Cmd Msg
+fetchSummary =
+    Http.get
+        { url = "/api/summary"
+        , expect = Http.expectJson GotSummary (Decode.list GT.rowDecoder)
+        }
+
+
+{-| `GET /api/trends/loc-velocity?bucket=week|month` (`DASHBOARD_PARITY_PLAN.md`'s
+LOC Velocity by User gap, Trends-only -- see `init`): the same
+per-`(bucket, user)` pivot as `fetchLocTrend`, but shaped as
+`RowType::LocVelocity` `GT.Row`s so `LocVelocityTable.elm` (shared with
+the CLI report) can mount it directly, instead of this page's own
+hand-rolled `viewLocTrendTable`.
+-}
+fetchLocVelocity : String -> Cmd Msg
+fetchLocVelocity bucket =
+    Http.get
+        { url = "/api/trends/loc-velocity?bucket=" ++ bucket
+        , expect = Http.expectJson GotLocVelocity (Decode.list GT.rowDecoder)
         }
 
 
@@ -527,12 +595,15 @@ loadPage : Page -> Maybe String -> String -> Cmd Msg
 loadPage page stateFilter bucket =
     case page of
         Trends ->
-            Cmd.batch [ fetchMonthlyTrend, fetchLocTrend bucket ]
+            Cmd.batch [ fetchMonthlyTrend, fetchLocTrend bucket, fetchLocVelocity bucket ]
 
         ReportPage ->
             Cmd.none
 
-        _ ->
+        History ->
+            Cmd.batch [ fetchRowsFor page stateFilter, fetchSummary ]
+
+        Board ->
             fetchRowsFor page stateFilter
 
 
@@ -762,6 +833,39 @@ update msg model =
 
         GotSaveWeightsResult (Err e) ->
             ( { model | saveWeightsState = SaveFailed (httpErrorToString e) }, Cmd.none )
+
+        GotSummary (Ok rows) ->
+            ( { model | summary = Loaded rows }, Cmd.none )
+
+        GotSummary (Err e) ->
+            ( { model | summary = LoadFailed e }, Cmd.none )
+
+        DeliveredSummaryTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    DeliveredSummaryTable.update tableMsg model.deliveredSummaryTable
+            in
+            ( { model | deliveredSummaryTable = next }, Cmd.map DeliveredSummaryTableMsg cmd )
+
+        ReportTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    ReportTable.update tableMsg model.reportTable
+            in
+            ( { model | reportTable = next }, Cmd.map ReportTableMsg cmd )
+
+        GotLocVelocity (Ok rows) ->
+            ( { model | locVelocityRows = Loaded rows }, Cmd.none )
+
+        GotLocVelocity (Err e) ->
+            ( { model | locVelocityRows = LoadFailed e }, Cmd.none )
+
+        LocVelocityTableMsg tableMsg ->
+            let
+                ( next, cmd ) =
+                    LocVelocityTable.update tableMsg model.locVelocityTable
+            in
+            ( { model | locVelocityTable = next }, Cmd.map LocVelocityTableMsg cmd )
 
 
 httpErrorToString : Http.Error -> String
@@ -1203,6 +1307,52 @@ viewHistoryWeightedBreakdown model rows =
             []
 
 
+{-| History-only (`DASHBOARD_PARITY_PLAN.md`'s KPI Strip/Delivered
+Summary/Full PR Report Table/Table of Contents gap): mounts four more of
+the static report's shared view modules -- `Toc`/`KpiStrip`/
+`DeliveredSummaryTable`/`ReportTable` -- the same way
+`viewHistoryWeightedBreakdown` already mounts `WeightedBreakdownTable`.
+
+`model.summary`'s `Total` rows (one per user, `GET /api/summary`) and
+`rows` mapped through `toReportRow` (`Pr` rows) are concatenated into one
+`allRows` list before being handed to `Toc.view`, the same "one combined
+`Row` list, every section reads only the `RowType` it cares about" shape
+`Main.elm`'s own `viewApp` hands every section -- `Toc.entries` calling
+`ModuleSummaryTable.tocLabel`/`Churn.tocLabel`/etc. against a list with no
+`Module`/`ChurnFile` rows in it just comes back `Nothing` for those,
+exactly like an actual CLI report run with those sections turned off.
+
+Renders nothing until `model.summary` has loaded (same "Loading..."/
+error-text gate `viewLocTrendSection` already uses) -- `KpiStrip`/
+`DeliveredSummaryTable` both already degrade to nothing on an empty
+`Total`-row list on their own, but `Loading`/`LoadFailed` need their own
+state surfaced rather than silently rendering as "no contributors yet".
+-}
+viewHistoryExtras : Model -> List GT.DashboardPrRow -> Html Msg
+viewHistoryExtras model rows =
+    case model.summary of
+        Loading ->
+            Html.p [] [ Html.text "Loading..." ]
+
+        LoadFailed e ->
+            Html.p [] [ Html.text ("Failed to load summary: " ++ httpErrorToString e) ]
+
+        Loaded summaryRows ->
+            let
+                reportRows : List GT.Row
+                reportRows =
+                    List.map toReportRow rows
+            in
+            Html.div []
+                [ KpiStrip.view summaryRows
+                , Toc.view (summaryRows ++ reportRows)
+                , Html.map DeliveredSummaryTableMsg
+                    (DeliveredSummaryTable.view model.deliveredSummaryTable [] True summaryRows)
+                , Html.map ReportTableMsg
+                    (ReportTable.view model.reportTable [] [] True reportRows)
+                ]
+
+
 {-| Same ten columns on both pages (board and history rows are the same
 `GT.DashboardPrRow` shape) -- what used to be `render_table`'s/
 `render_history_html`'s shared `<thead>`, Status/Remarks now
@@ -1308,23 +1458,23 @@ viewRows model =
         Loaded rows ->
             Html.div [ HA.class "grid dashboard-rows" ] <|
                 (if model.page == History then
-                    viewHistoryWeightedBreakdown model rows
+                    viewHistoryWeightedBreakdown model rows ++ [ viewHistoryExtras model rows ]
 
                  else
                     [ viewWeightsPanel model rows ]
                 )
                     ++ [ if List.isEmpty rows then
-                    messageCard
-                        (if model.page == Board then
-                            "No open pull requests to show."
+                            messageCard
+                                (if model.page == Board then
+                                    "No open pull requests to show."
+
+                                 else
+                                    "No pull requests to show for this history filter."
+                                )
 
                          else
-                            "No pull requests to show for this history filter."
-                        )
-
-                  else
-                    Html.div [ HA.class "card flush dashboard-table" ]
-                        [ Table.viewModern "Pull requests" TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows) ]
+                            Html.div [ HA.class "card flush dashboard-table" ]
+                                [ Table.viewModern "Pull requests" TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows) ]
                        ]
 
 
@@ -1531,11 +1681,32 @@ viewLocTrendSection model =
             viewLocTrendTable rows
 
 
+{-| `LocVelocityTable.elm`'s own `(bucket, user)` pivot over `GET
+/api/trends/loc-velocity`'s `RowType::LocVelocity` `Row`s -- shares the
+shared view module with the static report, same precedent as
+`viewHistoryExtras`'s `ReportTable`/`DeliveredSummaryTable` mounts.
+Mounted alongside, not instead of, `viewLocTrendSection`'s existing
+bespoke pivot table: swapping the latter out is a follow-up once this
+has been visually compared against it.
+-}
+viewLocVelocitySection : Model -> Html Msg
+viewLocVelocitySection model =
+    case model.locVelocityRows of
+        Loading ->
+            Html.p [] [ Html.text "Loading..." ]
+
+        LoadFailed e ->
+            Html.p [] [ Html.text ("Failed to load LOC velocity: " ++ httpErrorToString e) ]
+
+        Loaded rows ->
+            Html.map LocVelocityTableMsg (LocVelocityTable.view model.locVelocityTable [] True rows)
+
+
 viewTrends : Model -> Html Msg
 viewTrends model =
     Ui.grid
         [ Ui.card 12 "Opened vs. merged PRs by month" "Opened by creation month; merged by completion month." [ viewMonthlyTrendChart model ]
-        , Ui.card 12 "LOC velocity by user" "Added and removed lines from merged pull requests." [ viewBucketFilter model, viewLocTrendSection model ]
+        , Ui.card 12 "LOC velocity by user" "Added and removed lines from merged pull requests." [ viewBucketFilter model, viewLocTrendSection model, viewLocVelocitySection model ]
         ]
 
 

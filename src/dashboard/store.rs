@@ -782,5 +782,160 @@ pub async fn loc_trends(
     Ok(out)
 }
 
+/// Per-user merged/closed PR totals, shaped as `RowType::Total` rows --
+/// the dashboard's "KPI Strip"/"Delivered (Merged) Summary" data source
+/// (`DASHBOARD_PARITY_PLAN.md`'s gap table), computed fresh on every
+/// request straight from `prs` rather than cached: a plain `GROUP BY`
+/// over the whole table is cheap even at a few thousand rows, same
+/// "lazy, no new SQLite schema" choice as `loc_trends`/`monthly_trends`.
+///
+/// Only `identity.user`, `identity.prs`, `counts.total`, and
+/// `summary.{delivered,closed}` are filled in -- the dashboard's `prs`
+/// table carries no new/modified/test/production file-type split, no
+/// `--line-stats` detail, and no per-user weighted-loc rollup, so this
+/// explicitly clears `counts.breakdown` (`row_builders::summary_row`
+/// always sets it) back to `None` rather than showing a fabricated zero:
+/// `None` is the honest "not tracked here" value, `Some(all-zero)` would
+/// read as "genuinely no test/production lines", which isn't true.
+pub async fn delivered_summary_rows(pool: &SqlitePool, workspace: &str) -> Result<Vec<crate::rows::Row>> {
+    let agg: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT user_name, pr_state, COUNT(*), COALESCE(SUM(lines_added), 0), \
+         COALESCE(SUM(lines_removed), 0) FROM prs \
+         WHERE workspace = ? AND pr_state IN ('merged', 'closed') \
+         GROUP BY user_name, pr_state",
+    )
+    .bind(workspace)
+    .fetch_all(pool)
+    .await
+    .context("reading per-user merged/closed totals")?;
+
+    #[derive(Default, Clone, Copy)]
+    struct UserTotals {
+        merged: crate::stats::Stats,
+        closed: crate::stats::Stats,
+    }
+
+    let mut by_user: std::collections::BTreeMap<String, UserTotals> = std::collections::BTreeMap::new();
+    for (user, state, count, added, removed) in agg {
+        let entry = by_user.entry(user).or_default();
+        let bucket = if state == "merged" {
+            &mut entry.merged
+        } else {
+            &mut entry.closed
+        };
+        bucket.prs = count.max(0) as u64;
+        bucket.total = crate::stats::LineDelta { added, removed };
+    }
+
+    Ok(by_user
+        .into_iter()
+        .map(|(user, t)| {
+            let mut row = crate::row_builders::summary_row(
+                crate::rows::RowType::Total,
+                &user,
+                "",
+                &t.merged,
+                &t.closed,
+                false,
+                false,
+            );
+            row.counts.breakdown = None;
+            row
+        })
+        .collect())
+}
+
+/// Per-`(bucket, user)` PR-opened/PR-merged counts plus merged-only LOC,
+/// shaped as `RowType::LocVelocity` rows -- the dashboard's "LOC Velocity
+/// by User" data source, reusing `loc_trends`'s own bucketing but kept as
+/// a separate function/endpoint rather than changing `loc_trends`'s own
+/// wire shape (that one already backs `GET /api/trends/loc.xlsx` and this
+/// page's own `viewLocTrendTable`, neither of which needs the PR counts
+/// this adds). "Opened" is bucketed by `created_on` across every PR state
+/// (a PR opened this bucket, whatever later happened to it); "merged" is
+/// bucketed by `updated_on` on `pr_state = 'merged'` rows only, the same
+/// merge-time proxy `loc_trends`/`monthly_trends` already use.
+pub async fn loc_velocity_rows(
+    pool: &SqlitePool,
+    workspace: &str,
+    bucket: Bucket,
+) -> Result<Vec<crate::rows::Row>> {
+    let merged: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT user_name, updated_on, lines_added, lines_removed FROM prs \
+         WHERE workspace = ? AND pr_state = 'merged' AND updated_on != ''",
+    )
+    .bind(workspace)
+    .fetch_all(pool)
+    .await
+    .context("reading merged prs for loc velocity")?;
+
+    let opened: Vec<(String, String)> = sqlx::query_as(
+        "SELECT user_name, created_on FROM prs WHERE workspace = ? AND created_on != ''",
+    )
+    .bind(workspace)
+    .fetch_all(pool)
+    .await
+    .context("reading prs for loc velocity opened counts")?;
+
+    #[derive(Default, Clone, Copy)]
+    struct Cell {
+        lines_added: i64,
+        lines_removed: i64,
+        prs_merged: i64,
+        prs_opened: i64,
+    }
+
+    let mut cells: std::collections::HashMap<(String, String), Cell> = std::collections::HashMap::new();
+    for (user, updated_on, added, removed) in merged {
+        let Some(key) = bucket_key(bucket, &updated_on) else {
+            continue;
+        };
+        let cell = cells.entry((key, user)).or_default();
+        cell.lines_added += added;
+        cell.lines_removed += removed;
+        cell.prs_merged += 1;
+    }
+    for (user, created_on) in opened {
+        let Some(key) = bucket_key(bucket, &created_on) else {
+            continue;
+        };
+        cells.entry((key, user)).or_default().prs_opened += 1;
+    }
+
+    if cells.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut buckets: Vec<&str> = cells.keys().map(|(b, _)| b.as_str()).collect();
+    buckets.sort_unstable();
+    buckets.dedup();
+    let mut users: Vec<&str> = cells.keys().map(|(_, u)| u.as_str()).collect();
+    users.sort_unstable();
+    users.dedup();
+
+    let (Some(first), Some(last)) = (buckets.first(), buckets.last()) else {
+        return Ok(Vec::new());
+    };
+
+    let mut out = Vec::new();
+    for b in bucket_range(bucket, first, last) {
+        for &user in &users {
+            let cell = cells
+                .get(&(b.clone(), user.to_string()))
+                .copied()
+                .unwrap_or_default();
+            out.push(crate::row_builders::loc_velocity_row(
+                &b,
+                user,
+                cell.prs_opened,
+                cell.prs_merged,
+                cell.lines_added,
+                cell.lines_removed,
+            ));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests;

@@ -35,6 +35,7 @@ use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::module_summary;
 use super::raw_hunk_cache;
 use super::refresh::{self, ScanHandle};
 use super::rescan;
@@ -170,6 +171,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/trends/loc.xlsx", get(get_loc_trends_xlsx))
         .route("/api/trends/loc-velocity", get(get_loc_velocity))
         .route("/api/summary", get(get_summary))
+        .route("/api/module-summary", get(get_module_summary))
         .with_state(state)
 }
 
@@ -949,6 +951,64 @@ async fn get_loc_velocity(
     match store::loc_velocity_rows(&state.db.pool, &state.db.workspace, bucket).await {
         Ok(rows) => Json(rows).into_response(),
         Err(e) => internal_error("error computing loc velocity", e),
+    }
+}
+
+/// `GET /api/module-summary` (`DASHBOARD_PARITY_PLAN.md`'s Module Summary
+/// gap, resolved as "live re-fetch per request", see
+/// `module_summary`'s own module doc): not token-gated, same posture as
+/// `get_summary`/`get_loc_velocity`. First reads every merged/closed PR's
+/// identity from the store (no Bitbucket call), then re-fetches each
+/// one's diffstat live and classifies it into `modules:` groups
+/// (`module_summary::fetch_module_summary_rows_blocking`, run on
+/// `spawn_blocking` since it's `reqwest::blocking` underneath). Shaped as
+/// `RowType::Module` `Row`s so the shared `ModuleSummaryTable.elm` view
+/// can mount it directly -- same "reuse the existing `Row` wire shape"
+/// choice `get_summary`/`get_loc_velocity` made. Returns `[]` (not an
+/// error) when `modules:` isn't configured at all, matching
+/// `build_module_rows`'s own "fully opt-in" behavior.
+async fn get_module_summary(State(state): State<Arc<AppState>>) -> Response {
+    let workspace = state.db.workspace.clone();
+    let pr_rows = match store::list_prs(&state.db.pool, &workspace, None).await {
+        Ok(rows) => rows,
+        Err(e) => return internal_error("error listing PRs for module summary", e),
+    };
+
+    let prs: Vec<module_summary::PrRef> = pr_rows
+        .into_iter()
+        .filter_map(|r| {
+            let pr_state = match r.lifecycle.pr_state.as_str() {
+                "merged" => crate::pr_state::PrState::Merged,
+                "closed" => crate::pr_state::PrState::Closed,
+                _ => return None,
+            };
+            Some(module_summary::PrRef {
+                repo: r.identity.repo,
+                pr_id: r.identity.pr_id as u64,
+                state: pr_state,
+            })
+        })
+        .collect();
+
+    let client = state.scan_ctx.client.clone();
+    let modules = state.scan_ctx.config.output.modules.clone();
+    let workspace_for_blocking = workspace.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        module_summary::fetch_module_summary_rows_blocking(
+            &client,
+            &workspace_for_blocking,
+            modules.as_deref(),
+            &prs,
+        )
+    })
+    .await;
+
+    match result {
+        Ok(Ok(rows)) => Json(rows).into_response(),
+        Ok(Err(e)) => internal_error("error computing module summary", e),
+        Err(join_err) => {
+            internal_error("module summary task panicked", anyhow::anyhow!("{join_err}"))
+        }
     }
 }
 

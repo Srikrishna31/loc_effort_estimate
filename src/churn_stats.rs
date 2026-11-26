@@ -58,6 +58,7 @@ fn churn_for_file(file: &DiffstatFile) -> (Option<i64>, Option<f64>) {
 pub(crate) fn build_churn_file_rows(
     pr_details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
     uuid_to_name: &HashMap<String, String>,
+    weighted_loc: bool,
 ) -> Vec<Row> {
     let mut out = Vec::new();
     for (uuid, per_repo) in pr_details {
@@ -78,6 +79,8 @@ pub(crate) fn build_churn_file_rows(
                         file,
                         pre_pr_lines,
                         churn_pct,
+                        pr.weighted_loc.as_ref(),
+                        weighted_loc,
                     ));
                 }
             }
@@ -144,7 +147,7 @@ mod tests {
     #[test]
     fn no_prs_yields_no_rows() {
         let pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
-        assert!(build_churn_file_rows(&pr_details, &HashMap::new()).is_empty());
+        assert!(build_churn_file_rows(&pr_details, &HashMap::new(), false).is_empty());
     }
 
     #[test]
@@ -164,7 +167,7 @@ mod tests {
         let mut uuid_to_name = HashMap::new();
         uuid_to_name.insert("u1".to_string(), "Krishna Addepalli".to_string());
 
-        let rows = build_churn_file_rows(&pr_details, &uuid_to_name);
+        let rows = build_churn_file_rows(&pr_details, &uuid_to_name, false);
         assert_eq!(rows.len(), 2);
         assert!(
             rows.iter()
@@ -206,7 +209,7 @@ mod tests {
                 vec![file("assets/logo.png", "modified", 0, 0, None)],
             )],
         );
-        let rows = build_churn_file_rows(&pr_details, &HashMap::new());
+        let rows = build_churn_file_rows(&pr_details, &HashMap::new(), false);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), Some(0));
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), Some(0.0));
@@ -223,7 +226,7 @@ mod tests {
                 vec![file("src/new_module.py", "added", 50, 0, Some(0))],
             )],
         );
-        let rows = build_churn_file_rows(&pr_details, &HashMap::new());
+        let rows = build_churn_file_rows(&pr_details, &HashMap::new(), false);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), Some(0));
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), Some(100.0));
@@ -240,7 +243,7 @@ mod tests {
                 vec![file("src/never_fetched.py", "modified", 5, 1, None)],
             )],
         );
-        let rows = build_churn_file_rows(&pr_details, &HashMap::new());
+        let rows = build_churn_file_rows(&pr_details, &HashMap::new(), false);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.pre_pr_lines), None);
         assert_eq!(rows[0].churn.as_ref().and_then(|c| c.churn_pct), None);
@@ -260,7 +263,7 @@ mod tests {
                 ],
             )],
         );
-        let rows = build_churn_file_rows(&pr_details, &HashMap::new());
+        let rows = build_churn_file_rows(&pr_details, &HashMap::new(), false);
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0].file.as_ref().map(|f| f.path.as_str()),

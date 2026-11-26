@@ -27,6 +27,8 @@ rowJson info =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -65,6 +67,8 @@ nonTrendRowJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {

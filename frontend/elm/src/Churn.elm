@@ -28,6 +28,7 @@ import Html exposing (Html)
 import Html.Attributes as HA
 import Legend
 import Model exposing (Row)
+import Notices
 import Table
 
 
@@ -98,6 +99,39 @@ filePathText row =
     row.file |> Maybe.map .path |> Maybe.withDefault ""
 
 
+{-| Mirrors `ReportRow.weightedScoreText`/`shared::weighted_score_cell`:
+`{:.2}`-formatted when present, literal "N/A" for `None` (a scored PR
+whose `per_file` has no entry for this exact path, e.g. a pure binary
+diff, still renders "N/A" here rather than 0 -- same "never fabricate a
+zero" rule the Rust original enforces).
+-}
+weightedScoreText : (GT.WeightedLocInfo -> Maybe Float) -> Row -> String
+weightedScoreText accessor row =
+    case row.weightedLoc |> Maybe.andThen accessor of
+        Just v ->
+            formatFixed 2 v
+
+        Nothing ->
+            "N/A"
+
+
+weightedStatusText : Row -> String
+weightedStatusText row =
+    row.weightedLoc |> Maybe.map .status |> Maybe.withDefault ""
+
+
+{-| Mirrors `push_weighted_loc`'s own gate in `emit/table.rs`: at least
+one `ChurnFile` row must carry a computed `points_added` before the
+Weighted Change Score columns (and the legend/notice that explain them)
+are worth showing at all -- a row whose parent PR was never scored still
+carries a `weighted_loc` of `status: "unavailable"`, `points_added:
+Nothing`, which must not trigger this.
+-}
+hasWeightedLocRows : List Row -> Bool
+hasWeightedLocRows rows =
+    List.any (\r -> (r.weightedLoc |> Maybe.andThen .pointsAdded) /= Nothing) rows
+
+
 {-| Zero-padded fixed-point formatting assuming a non-negative input --
 churn % is always in `[0, 100]` -- same duplicated-per-module convention
 as `WeightedBreakdown.formatValue`/`LocVelocity.formatValue`/
@@ -128,8 +162,14 @@ formatFixed decimals v =
     String.fromInt whole ++ "." ++ fracDigits
 
 
-config : Table.Config Row Msg
-config =
+{-| `includeWeightedLoc` appends the Weighted Change Score Added/Removed/
+Status columns, mirroring `ReportRow.columns`'s own
+`opts.includeWeightedLoc` branch -- `view` only ever passes `True` when
+`hasWeightedLocRows` says at least one `ChurnFile` row actually carries a
+computed score (see that function's own doc comment).
+-}
+config : Bool -> Table.Config Row Msg
+config includeWeightedLoc =
     { id = "churn-table"
     , columns =
         [ Table.linkColumn
@@ -148,6 +188,15 @@ config =
         , Table.textColumn { label = "User", sticky = False, toText = \r -> r.identity.user }
         , Table.textColumn { label = "Repo", sticky = False, toText = \r -> r.identity.repo }
         ]
+            ++ (if includeWeightedLoc then
+                    [ Table.numericColumn { label = "Weighted Change Score Added", sticky = False, toText = weightedScoreText .pointsAdded }
+                    , Table.numericColumn { label = "Weighted Change Score Removed", sticky = False, toText = weightedScoreText .pointsRemoved }
+                    , Table.textColumn { label = "Weighted Change Score Status", sticky = False, toText = weightedStatusText }
+                    ]
+
+                else
+                    []
+               )
     , grandTotal = Nothing
     , rowClass = always Nothing
     }
@@ -158,23 +207,38 @@ config =
 a mount given only other sections' rows (e.g. this `Elm.Main` instance
 happened to receive monthly-trend data, never `ChurnFile` rows) renders
 nothing at all, not an empty `<details>` shell with a heading and legend
-but no table.
+but no table. `weightedLocNotices` is the same `notices.weighted_loc`
+free-text block `ReportTable.elm` shows under its own table -- shown here
+too, under the same `hasWeightedLocRows` gate, since Phase C gave
+`ChurnFile` rows a real weighted-loc score of their own (mirrors
+`emit/table.rs`'s own conditional `weighted_loc_legend()` append after
+`churn_legend()`).
 -}
-view : State -> List Legend.Column -> List Row -> Html Msg
-view state legendColumns rows =
+view : State -> List Legend.Column -> List String -> List Row -> Html Msg
+view state legendColumns weightedLocNotices rows =
     case churnRows rows of
         [] ->
             Html.text ""
 
         nonEmpty ->
+            let
+                includeWeightedLoc : Bool
+                includeWeightedLoc =
+                    hasWeightedLocRows nonEmpty
+            in
             Html.details []
                 [ Html.summary []
                     [ Html.h2 [ HA.style "display" "inline" ]
                         [ Html.text ("High-Churn Files (" ++ String.fromInt (List.length nonEmpty) ++ " files)") ]
                     ]
                 , Html.a [ HA.id "churn" ] []
-                , Table.view TableMsg config state nonEmpty
+                , Table.view TableMsg (config includeWeightedLoc) state nonEmpty
                 , Legend.view legendColumns
+                , if includeWeightedLoc then
+                    Notices.paragraphs weightedLocNotices
+
+                  else
+                    Html.text ""
                 ]
 
 

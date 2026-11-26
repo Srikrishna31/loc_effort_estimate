@@ -290,7 +290,7 @@ viewApp model rows =
             (ModuleSummaryTable.view model.moduleSummaryTable (legendFor .module_) rows)
         , Html.map LocVelocityTableMsg
             (LocVelocityTable.view model.locVelocityTable (legendFor .locVelocity) model.charts rows)
-        , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) rows)
+        , Html.map ChurnMsg (Churn.view model.churn (legendFor .churn) (noticesFor .weightedLoc) rows)
         , Html.map WeightedBreakdownTableMsg
             (WeightedBreakdownTable.view model.weightedBreakdownTable
                 (legendFor .weightedBreakdown)

@@ -55,6 +55,8 @@ monthlyTrendRowJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -92,6 +94,8 @@ mergedBreakdownRowJson =
             "merged_on": "2026-08-01",
             "pr_state": "merged",
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -283,7 +287,8 @@ mergedBreakdownRowJson =
                 "moved_lines_cross_pr": 4,
                 "copied_lines": 0,
                 "pr_touched_lines": 50
-            }
+            },
+            "per_file": []
         }
     }
     """
@@ -308,6 +313,8 @@ totalRowJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -352,6 +359,8 @@ moduleRowJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -398,6 +407,8 @@ locVelocityRowsJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -424,6 +435,8 @@ locVelocityRowsJson =
             "merged_on": null,
             "pr_state": null,
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -460,6 +473,8 @@ churnFileRowJson =
             "merged_on": null,
             "pr_state": "merged",
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -474,6 +489,87 @@ churnFileRowJson =
         "loc_velocity": null,
         "churn": { "pre_pr_lines": 100, "churn_pct": 100.0 },
         "weighted_loc": null
+    }
+    """
+
+
+{-| One `RowType.File` row with a real, scored `weighted_loc` of its own
+(Phase C: `row_builders::file_row` now looks the file's path up in its
+parent PR's `per_file` breakdown, rather than always carrying `None`) --
+used to prove `ReportTable`'s Weighted Change Score columns render this
+row's own figures, not just its parent `Pr` row's.
+-}
+scoredFileRowJson : String
+scoredFileRowJson =
+    """
+    {
+        "identity": {
+            "row_type": "file",
+            "user": "Alice",
+            "repo": "eve",
+            "pr_id": 101,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": "merged",
+            "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 12, "removed": 3, "net": 9, "total_change": 15 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": { "path": "src/scored_file.py", "status": "modified" },
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": null,
+        "weighted_loc": { "status": "ok", "points_added": 4.25, "points_removed": 0.75, "breakdown": null, "per_file": [] }
+    }
+    """
+
+
+{-| Same `ChurnFile` row as `churnFileRowJson`, but with a real, scored
+`weighted_loc` (Phase C gave `ChurnFile` rows their own weighted-loc
+score, see `Churn.hasWeightedLocRows`) -- used to prove the Weighted
+Change Score column/notice actually appear when at least one `ChurnFile`
+row carries a computed `points_added`, not merely a present-but-
+`"unavailable"` `weighted_loc`.
+-}
+churnFileRowWithWeightedLocJson : String
+churnFileRowWithWeightedLocJson =
+    """
+    {
+        "identity": {
+            "row_type": "churn_file",
+            "user": "Alice",
+            "repo": "eve",
+            "pr_id": 102,
+            "title": null,
+            "created_on": null,
+            "merged_on": null,
+            "pr_state": "merged",
+            "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
+            "prs": null
+        },
+        "counts": {
+            "total": { "added": 40, "removed": 5, "net": 35, "total_change": 45 },
+            "breakdown": null,
+            "line_stats": null
+        },
+        "summary": null,
+        "file": { "path": "src/scored.py", "status": "modified" },
+        "module": null,
+        "monthly_trend": null,
+        "loc_velocity": null,
+        "churn": { "pre_pr_lines": 200, "churn_pct": 22.5 },
+        "weighted_loc": { "status": "ok", "points_added": 9.5, "points_removed": 1.0, "breakdown": null, "per_file": [] }
     }
     """
 
@@ -496,6 +592,8 @@ openPrRowJson =
             "merged_on": null,
             "pr_state": "open",
             "pr_url": null,
+            "dest_commit_hash": null,
+            "source_commit_hash": null,
             "prs": null
         },
         "counts": {
@@ -768,6 +866,61 @@ suite =
                     , \_ -> weightedBreakdown |> Query.has [ text "Merged PRs (1)" ]
                     , \_ -> weightedBreakdown |> Query.has [ text "Failed to load coefficients:" ]
                     , \_ -> weightedBreakdown |> Query.hasNot [ text "Coefficients (Weighted Change Score)" ]
+                    ]
+                    ()
+        , test "High-Churn Files omits the Weighted Change Score column when no ChurnFile row carries a scored weighted_loc" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init (flagsWith { rows = "[" ++ churnFileRowJson ++ "]", weights = "{}", charts = False })
+                in
+                view model
+                    |> Query.fromHtml
+                    |> Query.hasNot [ text "Weighted Change Score Added" ]
+        , test "High-Churn Files renders the Weighted Change Score column once a ChurnFile row carries a scored weighted_loc" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init
+                            (flagsWith
+                                { rows = "[" ++ churnFileRowWithWeightedLocJson ++ "]"
+                                , weights = "{}"
+                                , charts = False
+                                }
+                            )
+
+                    rendered : Query.Single Msg
+                    rendered =
+                        Query.fromHtml (view model)
+                in
+                Expect.all
+                    [ \_ -> rendered |> Query.has [ text "Weighted Change Score Added" ]
+                    , \_ -> rendered |> Query.has [ text "Weighted Change Score Removed" ]
+                    , \_ -> rendered |> Query.has [ text "Weighted Change Score Status" ]
+                    , \_ -> rendered |> Query.has [ text "9.50" ]
+                    , \_ -> rendered |> Query.has [ text "1.00" ]
+                    ]
+                    ()
+        , test "Detailed LOC Report renders a File row's own Weighted Change Score instead of N/A" <|
+            \_ ->
+                let
+                    ( model, _ ) =
+                        init
+                            (flagsWith
+                                { rows = "[" ++ scoredFileRowJson ++ "]"
+                                , weights = "{}"
+                                , charts = False
+                                }
+                            )
+
+                    rendered : Query.Single Msg
+                    rendered =
+                        Query.fromHtml (view model)
+                in
+                Expect.all
+                    [ \_ -> rendered |> Query.has [ text "4.25" ]
+                    , \_ -> rendered |> Query.has [ text "0.75" ]
+                    , \_ -> rendered |> Query.hasNot [ text "N/A" ]
                     ]
                     ()
         ]

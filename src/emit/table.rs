@@ -142,6 +142,7 @@ fn push_file_row(lines: &mut Vec<String>, r: &Row) {
         r.counts.total.removed,
         file.map(|f| f.path.as_str()).unwrap_or("")
     ));
+    push_weighted_loc(lines, "            ", r);
 }
 
 fn push_subtotal_row(lines: &mut Vec<String>, r: &Row) {
@@ -435,10 +436,18 @@ fn push_churn_section(lines: &mut Vec<String>, rows: &[Row]) {
             r.identity.user,
             r.identity.repo,
         ));
+        push_weighted_loc(lines, "        ", r);
     }
 
     lines.push(String::new());
     lines.extend(churn_legend());
+    if churn_rows
+        .iter()
+        .any(|r| r.weighted_loc.as_ref().is_some_and(|w| w.points_added.is_some()))
+    {
+        lines.push(String::new());
+        lines.extend(weighted_loc_legend());
+    }
 }
 
 fn push_total_row(lines: &mut Vec<String>, r: &Row) {
@@ -977,5 +986,56 @@ mod tests {
 
         let churn_legend_idx = text.find("Legend (High-Churn Files):").unwrap();
         assert!(churn_legend_idx > churn_idx);
+    }
+
+    // Phase C regression: a `File` row's own weighted change score (not
+    // just its parent PR's) must render, now that `row_builders::file_row`
+    // populates it from the PR's `per_file` breakdown.
+    #[test]
+    fn table_renders_weighted_change_score_for_file_row() {
+        use super::super::test_fixtures::base_row;
+        use crate::rows::{FileInfo, WeightedLocInfo};
+        let mut rows = sample_rows();
+        let mut f = base_row(RowType::File, "Krishna Addepalli");
+        f.identity.pr_id = Some(101);
+        f.file = Some(FileInfo {
+            path: "src/new_file.py".to_string(),
+            status: "added".to_string(),
+        });
+        f.weighted_loc = Some(WeightedLocInfo {
+            status: "ok".to_string(),
+            points_added: Some(3.5),
+            points_removed: Some(0.0),
+            breakdown: None,
+            per_file: Vec::new(),
+        });
+        rows.push(f);
+
+        let text = render_table(&rows);
+        assert!(text.contains("weighted change score: +3.50 -0.00 (ok)"));
+    }
+
+    // Phase C regression: a `ChurnFile` row's weighted change score must
+    // render too (user-confirmed scope extension beyond plain `File`
+    // rows), and its presence pulls in the Weighted Change Score legend
+    // alongside the High-Churn Files one.
+    #[test]
+    fn table_renders_weighted_change_score_for_churn_file_row_and_its_legend() {
+        use super::super::test_fixtures::sample_churn_file_rows;
+        use crate::rows::WeightedLocInfo;
+        let mut rows = sample_rows();
+        let mut churn_rows = sample_churn_file_rows();
+        churn_rows[0].weighted_loc = Some(WeightedLocInfo {
+            status: "ok".to_string(),
+            points_added: Some(7.25),
+            points_removed: Some(1.0),
+            breakdown: None,
+            per_file: Vec::new(),
+        });
+        rows.extend(churn_rows);
+
+        let text = render_table(&rows);
+        assert!(text.contains("weighted change score: +7.25 -1.00 (ok)"));
+        assert!(text.contains("Legend (Weighted Change Score):"));
     }
 }

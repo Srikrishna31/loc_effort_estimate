@@ -404,10 +404,13 @@ pub(crate) fn fetch_weighted_loc_snapshots(
 /// count unknown (`BaselineScope::files_with_unknown_original`) instead
 /// of silently dropping the PR from weighted-loc output entirely.
 ///
-/// A PR whose diff fails to parse or score (`WeightedLocError`) is
-/// logged and left with `PrDetail::weighted_loc == None` -- never a
-/// silent `Some(score: 0)` -- so this one PR's failure never aborts the
-/// whole repo scan.
+/// A PR whose diff fails to parse or score (`WeightedLocError`), or
+/// whose diff/snapshot *fetch* itself fails (network error, or Bitbucket
+/// retry exhaustion -- `bitbucket::retry::MAX_RETRIES`), is logged and
+/// left with `PrDetail::weighted_loc == None` -- never a silent
+/// `Some(score: 0)` -- so this one PR's failure never aborts the whole
+/// repo scan (and, critically for `dashboard::refresh`'s full-repo-set
+/// scan, never aborts every other PR still waiting to be scored).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_weighted_loc(
     client: &BitbucketClient,
@@ -466,7 +469,20 @@ pub(crate) fn fetch_weighted_loc(
 
     let mut done_count = 0usize;
     for (mp, result, elapsed) in rx {
-        let diff_text = result?;
+        let diff_text = match result {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!(
+                    "  [{repo}] PR {} weighted-loc diff fetch failed, skipping this PR: {err}",
+                    mp.meta.pr_id
+                );
+                done_count += 1;
+                progress(&format!(
+                    "  [{repo}] weighted-loc scored: {done_count}/{total}"
+                ));
+                continue;
+            }
+        };
         verbose(&format!(
             "  [{repo}] PR {} weighted-loc diff fetched in {elapsed:.2}s",
             mp.meta.pr_id
@@ -480,14 +496,27 @@ pub(crate) fn fetch_weighted_loc(
             .unwrap_or_default();
 
         let snapshot_start = Instant::now();
-        let original_snapshots = fetch_weighted_loc_snapshots(
+        let original_snapshots = match fetch_weighted_loc_snapshots(
             client,
             workspace,
             repo,
             &mp.commits.dest_commit_hash,
             &files,
             pool,
-        )?;
+        ) {
+            Ok(snapshots) => snapshots,
+            Err(err) => {
+                eprintln!(
+                    "  [{repo}] PR {} weighted-loc snapshot fetch failed, skipping this PR: {err}",
+                    mp.meta.pr_id
+                );
+                done_count += 1;
+                progress(&format!(
+                    "  [{repo}] weighted-loc scored: {done_count}/{total}"
+                ));
+                continue;
+            }
+        };
         verbose(&format!(
             "  [{repo}] PR {} weighted-loc snapshots fetched in {:.2}s",
             mp.meta.pr_id,
@@ -632,5 +661,121 @@ mod tests {
         let snapshots =
             fetch_weighted_loc_snapshots(&client, "ws", "repo", "deadbeef", &files, &pool).unwrap();
         assert!(snapshots.is_empty());
+    }
+
+    fn matched_pr(pr_id: u64) -> crate::pr_state::MatchedPr {
+        crate::pr_state::MatchedPr {
+            meta: crate::pr_state::PrMeta {
+                author_uuid: "{author}".to_string(),
+                pr_id,
+                title: format!("PR {pr_id}"),
+                merged_on: "2024-01-01T00:00:00+00:00".to_string(),
+                created_on: "2024-01-01T00:00:00+00:00".to_string(),
+                state: crate::pr_state::PrState::Merged,
+            },
+            commits: crate::pr_state::CommitRefs {
+                dest_commit_hash: "deadbeef".to_string(),
+                source_commit_hash: "cafef00d".to_string(),
+            },
+        }
+    }
+
+    fn pr_detail(pr_id: u64, files: Vec<DiffstatFile>) -> PrDetail {
+        PrDetail {
+            id: pr_id,
+            title: format!("PR {pr_id}"),
+            merged_on: "2024-01-01T00:00:00+00:00".to_string(),
+            created_on: "2024-01-01T00:00:00+00:00".to_string(),
+            state: crate::pr_state::PrState::Merged,
+            dest_commit_hash: "deadbeef".to_string(),
+            source_commit_hash: "cafef00d".to_string(),
+            url: String::new(),
+            total: Default::default(),
+            new: Default::default(),
+            modified: Default::default(),
+            test: Default::default(),
+            production: Default::default(),
+            files,
+            line_stats: None,
+            weighted_loc: None,
+        }
+    }
+
+    /// Reproduces the real-world incident this test guards against: PR 1's
+    /// diff fetch persistently fails (retries exhausted, surfaced here as a
+    /// fast, non-retried 403 so the test doesn't actually sleep through
+    /// `retry::MAX_RETRIES`' backoff) while PR 2 fetches and scores fine.
+    /// Before this fix, `result?`/`fetch_weighted_loc_snapshots(..)?` would
+    /// propagate PR 1's error straight out of `fetch_weighted_loc`, losing
+    /// PR 2's otherwise-successful score too -- exactly the all-or-nothing
+    /// failure `dashboard::refresh`'s full scan hit in practice.
+    #[test]
+    fn one_prs_persistent_fetch_failure_does_not_lose_another_prs_score() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repositories/ws/repo/pullrequests/1/diff")
+            .with_status(403)
+            .with_body(r#"{"error": {"message": "forbidden"}}"#)
+            .create();
+        server
+            .mock("GET", "/repositories/ws/repo/pullrequests/2/diff")
+            .with_status(200)
+            .with_header("content-type", "text/plain")
+            .with_body(
+                "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,1 +1,2 @@\n one\n+two\n",
+            )
+            .create();
+        server
+            .mock("GET", "/repositories/ws/repo/src/deadbeef/src/a.py")
+            .with_status(200)
+            .with_header("content-type", "text/plain")
+            .with_body("one\n")
+            .create();
+
+        let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+        let matched_prs = vec![matched_pr(1), matched_pr(2)];
+        let files = vec![file("src/a.py", "modified", None)];
+        let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        pr_details.insert(
+            "{author}".to_string(),
+            HashMap::from([(
+                "repo".to_string(),
+                vec![pr_detail(1, files.clone()), pr_detail(2, files)],
+            )]),
+        );
+        let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+        let mut cache = Cache::new();
+        let exclude = ExcludeMatcher::new(&[]).unwrap();
+        let config = WeightedLocConfig::new(true, crate::weighted_loc::EffortWeights::default())
+            .unwrap();
+        let pool = ThreadPool::new(2);
+
+        fetch_weighted_loc(
+            &client,
+            "ws",
+            "repo",
+            &matched_prs,
+            &exclude,
+            &exclude,
+            &CommentStyleTable::built_in(),
+            &config,
+            &mut cache,
+            &mut results,
+            &mut pr_details,
+            &pool,
+        )
+        .expect("one PR's persistent fetch failure must not abort the whole batch");
+
+        let details = &pr_details["{author}"]["repo"];
+        let pr1 = details.iter().find(|p| p.id == 1).unwrap();
+        let pr2 = details.iter().find(|p| p.id == 2).unwrap();
+        assert!(
+            pr1.weighted_loc.is_none(),
+            "PR 1's persistent fetch failure must leave it unscored, not aborted-but-cached"
+        );
+        assert!(
+            pr2.weighted_loc.is_some(),
+            "PR 2 must still be scored despite PR 1's fetch failure"
+        );
     }
 }

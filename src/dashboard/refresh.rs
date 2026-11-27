@@ -166,7 +166,7 @@ pub(super) fn run_scan_with_client(
     );
     rows.extend(build_module_rows(&pr_details, &module_matchers));
     if options.file_churn {
-        rows.extend(build_churn_file_rows(&pr_details, &uuid_to_name));
+        rows.extend(build_churn_file_rows(&pr_details, &uuid_to_name, true));
     }
 
     let mut ranges = evidence::collect(&pr_details, &weighted_loc.weights, options.embed_source);
@@ -259,6 +259,7 @@ pub(crate) struct ScanRunState {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ScanLastResult {
     pub(crate) finished_at: Option<String>,
+    pub(crate) finished_at_unix: Option<i64>,
     /// `"ok"` or `"error"` once a scan has completed at least once;
     /// `None` until then.
     pub(crate) last_result: Option<String>,
@@ -267,8 +268,8 @@ pub(crate) struct ScanLastResult {
 }
 
 /// A snapshot of the in-process refresh state, as served by
-/// `GET /api/scan/status` (§6). Both sub-structs are `#[serde(flatten)]`ed
-/// to preserve the original flat status fields. `progress` is populated
+/// `GET /api/scan/status` (§6). Preserve the original flat status fields.
+/// `progress` is populated
 /// only while the current scan is running.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ScanStatus {
@@ -276,6 +277,7 @@ pub(crate) struct ScanStatus {
     pub(crate) run: ScanRunState,
     #[serde(flatten)]
     pub(crate) last: ScanLastResult,
+    pub(crate) next_scan_at_unix: Option<i64>,
 }
 
 /// Shared handle around one `Mutex<ScanStatus>` -- cheap to `Clone` (an
@@ -298,6 +300,10 @@ impl ScanHandle {
 
     pub(crate) fn snapshot(&self) -> ScanStatus {
         self.lock().clone()
+    }
+
+    pub(crate) fn set_next_scan(&self, next_scan_at_unix: i64) {
+        self.lock().next_scan_at_unix = Some(next_scan_at_unix);
     }
 
     /// The §5 in-progress guard: atomically flips `running` from `false`
@@ -337,7 +343,9 @@ impl ScanHandle {
         let mut status = self.lock();
         status.run.running = false;
         status.run.progress = None;
-        status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        let now = chrono::Utc::now();
+        status.last.finished_at = Some(now.to_rfc3339());
+        status.last.finished_at_unix = Some(now.timestamp());
         status.last.last_result = Some("ok".to_string());
         status.last.last_pr_count = Some(pr_count);
         status.last.last_error = None;
@@ -347,8 +355,11 @@ impl ScanHandle {
         let mut status = self.lock();
         status.run.running = false;
         status.run.progress = None;
-        status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
+        let now = chrono::Utc::now();
+        status.last.finished_at = Some(now.to_rfc3339());
+        status.last.finished_at_unix = Some(now.timestamp());
         status.last.last_result = Some("error".to_string());
+        status.last.last_pr_count = None;
         status.last.last_error = Some(error.to_string());
     }
 }

@@ -1,4 +1,4 @@
-module Dashboard.Scan exposing (Msg(..), State, init, statusDecoder, update, view)
+module Dashboard.Scan exposing (Msg(..), State, init, statusDecoder, subscriptions, update, view)
 
 {-| The dashboard observes the server's scan on every page, even if the
 scan was started in another tab. Only the Board can request a new one.
@@ -12,12 +12,16 @@ import Json.Decode as D
 import Modern.Format as Format
 import Process
 import Task
+import Time
 
 
 type alias State =
     { phase : Phase
     , generation : Int
     , finishedAt : Maybe String
+    , finishedAtUnix : Maybe Int
+    , nextScanAtUnix : Maybe Int
+    , now : Maybe Int
     , startError : Maybe String
     , disconnected : Bool
     }
@@ -46,6 +50,8 @@ type alias Status =
     , lastResult : Maybe String
     , lastPrCount : Maybe Int
     , lastError : Maybe String
+    , finishedAtUnix : Maybe Int
+    , nextScanAtUnix : Maybe Int
     }
 
 
@@ -54,18 +60,27 @@ type Msg
     | Started (Result String ())
     | Poll Int
     | StatusReceived Int (Result Http.Error Status)
+    | Tick Time.Posix
 
 
 init : ( State, Cmd Msg )
 init =
-    ( { phase = Checking, generation = 0, finishedAt = Nothing, startError = Nothing, disconnected = False }
+    ( { phase = Checking
+      , generation = 0
+      , finishedAt = Nothing
+      , finishedAtUnix = Nothing
+      , nextScanAtUnix = Nothing
+      , now = Nothing
+      , startError = Nothing
+      , disconnected = False
+      }
     , requestStatus 0
     )
 
 
 statusDecoder : D.Decoder Status
 statusDecoder =
-    D.map6 Status
+    D.map8 Status
         (D.field "running" D.bool)
         (D.maybe
             (D.field "progress"
@@ -80,6 +95,8 @@ statusDecoder =
         (D.field "last_result" (D.nullable D.string))
         (D.field "last_pr_count" (D.nullable D.int))
         (D.field "last_error" (D.nullable D.string))
+        (D.maybe (D.field "finished_at_unix" D.int))
+        (D.maybe (D.field "next_scan_at_unix" D.int))
 
 
 requestStatus : Int -> Cmd Msg
@@ -163,6 +180,9 @@ overlap. Starting a scan invalidates any idle poll already in flight.
 update : Msg -> State -> ( State, Cmd Msg, Bool )
 update msg state =
     case msg of
+        Tick instant ->
+            ( { state | now = Just (Time.posixToMillis instant // 1000) }, Cmd.none, False )
+
         Start ->
             if isActive state.phase then
                 ( state, Cmd.none, False )
@@ -222,6 +242,8 @@ update msg state =
                                 { state
                                     | phase = phaseFromStatus status
                                     , finishedAt = status.finishedAt
+                                    , finishedAtUnix = status.finishedAtUnix
+                                    , nextScanAtUnix = status.nextScanAtUnix
                                     , disconnected = False
                                     , startError =
                                         if status.running || status.finishedAt /= state.finishedAt then
@@ -259,16 +281,48 @@ phaseFromStatus status =
                 Idle
 
 
+subscriptions : Sub Msg
+subscriptions =
+    Time.every 1000 Tick
+
+
+duration : Int -> String
+duration seconds =
+    if seconds < 60 then
+        String.fromInt seconds ++ "s"
+
+    else if seconds < 3600 then
+        String.fromInt (seconds // 60) ++ "m " ++ String.fromInt (modBy 60 seconds) ++ "s"
+
+    else
+        String.fromInt (seconds // 3600) ++ "h " ++ String.fromInt (modBy 60 (seconds // 60)) ++ "m"
+
+
 view : Bool -> State -> Html Msg
 view canStart state =
-    Html.div [ A.class "dashboard-scan no-print" ]
+    let
+        ago =
+            Maybe.map2 (\now finished -> " · " ++ duration (max 0 (now - finished)) ++ " ago") state.now state.finishedAtUnix
+                |> Maybe.withDefault ""
+
+        next =
+            Maybe.map2 (\now scheduled -> "Next scheduled scan in " ++ duration (max 0 (scheduled - now))) state.now state.nextScanAtUnix
+    in
+    Html.div [ A.class "dashboard-scan no-print", A.attribute "aria-label" "Scan status", A.attribute "role" "region" ]
         ((if canStart then
             [ Html.button [ A.type_ "button", A.class "btn primary", A.disabled (isActive state.phase || state.phase == Checking), onClick Start ] [ Html.text "Refresh" ] ]
 
           else
             []
          )
-            ++ viewPhase state.phase
+            ++ viewPhase ago state.phase
+            ++ (case next of
+                    Just countdown ->
+                        [ Html.p [ A.class "muted" ] [ Html.text countdown ] ]
+
+                    Nothing ->
+                        []
+               )
             ++ (if state.disconnected then
                     [ Html.p [ A.class "muted", A.attribute "role" "status" ] [ Html.text "Scan status unavailable. Retrying…" ] ]
 
@@ -285,14 +339,14 @@ view canStart state =
         )
 
 
-viewPhase : Phase -> List (Html Msg)
-viewPhase phase =
+viewPhase : String -> Phase -> List (Html Msg)
+viewPhase ago phase =
     case phase of
         Checking ->
-            []
+            [ Html.p [] [ Html.text "Checking scan status…" ] ]
 
         Idle ->
-            []
+            [ Html.p [] [ Html.text "No scans completed yet." ] ]
 
         Starting ->
             [ viewProgress "Starting scan…" Nothing ]
@@ -324,20 +378,23 @@ viewPhase phase =
             ]
 
         Succeeded count ->
-            [ Html.p [ A.attribute "role" "status" ]
-                [ Html.text
-                    (case count of
+            let
+                description =
+                    case count of
                         Just n ->
                             "Scan complete. " ++ Format.int n ++ " pull requests saved."
 
                         Nothing ->
                             "Scan complete."
-                    )
-                ]
+            in
+            [ Html.p []
+                [ Html.span [ A.attribute "role" "status" ] [ Html.text description ], Html.text ago ]
             ]
 
         Failed error ->
-            [ Html.p [ A.class "callout warn", A.attribute "role" "alert" ] [ Html.text ("Last scan failed: " ++ error) ] ]
+            [ Html.p [ A.class "callout warn" ]
+                [ Html.span [ A.attribute "role" "alert" ] [ Html.text ("Last scan failed: " ++ error) ], Html.text ago ]
+            ]
 
 
 viewProgress : String -> Maybe Progress -> Html Msg

@@ -47,8 +47,8 @@ modules report =
         ]
 
 
-churn : Stats.Filters -> Data.Report -> Html msg
-churn filters report =
+churn : (Data.ChurnFile -> Html msg) -> (List Data.ChurnFile -> Html msg) -> Stats.Filters -> Data.Report -> Html msg
+churn chartButton chartPanel filters report =
     let
         keys : Set.Set ( String, Int )
         keys =
@@ -61,8 +61,22 @@ churn filters report =
         row : Data.ChurnFile -> List (Html msg)
         row c =
             List.map text [ c.path, c.repo, Maybe.map String.fromInt c.prId |> Maybe.withDefault "—", c.user, Maybe.map (\p -> F.decimal 1 p ++ "%") c.churnPct |> Maybe.withDefault "N/A", Maybe.map F.int c.prePrLines |> Maybe.withDefault "N/A", F.int c.added, F.int c.removed ]
+                ++ (if hasScores then [ chartButton c ] else [])
+
+        hasScores =
+            List.any (\c -> c.breakdown /= Nothing) ranked
     in
-    div [] [ Ui.heading "High-churn files" "Changed lines relative to file size before the PR. N/A means no usable baseline.", Ui.card 12 "Files by churn" "Highest churn first" [ Ui.listTable [ "File", "Repository", "PR", "Contributor", "Churn", "Pre-PR lines", "Added", "Removed" ] (List.map row ranked) ] ]
+    div []
+        [ Ui.heading "High-churn files" "Changed lines relative to file size before the PR. N/A means no usable baseline."
+        , Ui.card 12 "Files by churn" "Highest churn first"
+            [ chartPanel ranked
+            , Ui.listTable
+                ([ "File", "Repository", "PR", "Contributor", "Churn", "Pre-PR lines", "Added", "Removed" ]
+                    ++ (if hasScores then [ "Score breakdown" ] else [])
+                )
+                (List.map row ranked)
+            ]
+        ]
 
 
 glossary : String -> (String -> msg) -> PageData -> Html msg

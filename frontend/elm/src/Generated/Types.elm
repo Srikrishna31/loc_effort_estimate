@@ -1398,12 +1398,22 @@ type alias WeightedLocInfo =
 
 weightedLocInfoDecoder : Json.Decode.Decoder WeightedLocInfo
 weightedLocInfoDecoder =
-    Json.Decode.succeed WeightedLocInfo
-        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "status" (Json.Decode.string)))
-        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "points_added" (Json.Decode.nullable (Json.Decode.float))))
-        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "points_removed" (Json.Decode.nullable (Json.Decode.float))))
-        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "breakdown" (Json.Decode.nullable (weightedLocBreakdownDecoder))))
-        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "per_file" (Json.Decode.list (perFileBreakdownDecoder))))
+    Json.Decode.map5 WeightedLocInfo
+        (Json.Decode.field "status" Json.Decode.string)
+        (Json.Decode.field "points_added" (Json.Decode.nullable Json.Decode.float))
+        (Json.Decode.field "points_removed" (Json.Decode.nullable Json.Decode.float))
+        (Json.Decode.field "breakdown" (Json.Decode.nullable weightedLocBreakdownDecoder))
+        (Json.Decode.maybe (Json.Decode.field "per_file" Json.Decode.value)
+            |> Json.Decode.andThen
+                (\raw ->
+                    case raw of
+                        Nothing ->
+                            Json.Decode.succeed []
+
+                        Just _ ->
+                            Json.Decode.field "per_file" (Json.Decode.list perFileBreakdownDecoder)
+                )
+        )
 
 
 type alias Row =

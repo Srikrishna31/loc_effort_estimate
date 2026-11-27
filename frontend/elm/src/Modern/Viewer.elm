@@ -26,6 +26,7 @@ import Modern.Stats as Stats
 import Modern.Ui as Ui
 import Set
 import Task
+import WeightedBreakdown
 import WeightsPanel
 
 
@@ -47,6 +48,7 @@ type alias Model =
     , saved : Maybe WeightsPanel.State
     , storageNote : String
     , scored : List Data.Pr
+    , charts : Maybe ( ChartKey, WeightedBreakdown.State )
     }
 
 
@@ -78,6 +80,7 @@ init savedWeights data =
     , saved = saved
     , storageNote = ""
     , scored = Scoring.score data.weights panel data.report.prs
+    , charts = Nothing
     }
 
 
@@ -115,6 +118,7 @@ replaceData data model =
             , filters = Stats.allFilters data.report
             , history = []
             , review = Nothing
+            , charts = Nothing
             , saved = Maybe.andThen rebase model.saved
         }
 
@@ -134,6 +138,8 @@ type Msg
     | CloseReview
     | ToggleScoredLines
     | ShowMoreSource
+    | ToggleCharts ChartKey
+    | ChartHover WeightedBreakdown.Msg
     | HideWeights
     | ToggleWeights
     | FocusSearch
@@ -151,6 +157,11 @@ type alias Review =
     , file : Maybe String
     , search : String
     }
+
+
+type ChartKey
+    = ReviewCharts String Int (Maybe String)
+    | ChurnCharts String (Maybe Int) String
 
 
 keyboard : Model -> Sub Msg
@@ -279,6 +290,21 @@ update persist msg model =
 
         ShowMoreSource ->
             ( { model | sourceLimit = model.sourceLimit + 250 }, Cmd.none )
+
+        ToggleCharts key ->
+            ( { model
+                | charts =
+                    if Maybe.map Tuple.first model.charts == Just key then
+                        Nothing
+
+                    else
+                        Just ( key, WeightedBreakdown.init )
+              }
+            , Cmd.none
+            )
+
+        ChartHover hover ->
+            ( { model | charts = Maybe.map (Tuple.mapSecond (WeightedBreakdown.update hover)) model.charts }, Cmd.none )
 
         WhatIf ->
             ( { model | weightsOpen = True }, Cmd.none )
@@ -587,7 +613,7 @@ viewReview lift fileStatus hosted model review =
             , Html.section [ HA.id "pr-review-detail", HA.class "pr-review-detail", HA.attribute "aria-label" "PR review detail" ]
                 (case review.file of
                     Nothing ->
-                        List.map (Html.map lift) (PR.overview pr)
+                        List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing)
 
                     Just path ->
                         let
@@ -605,9 +631,70 @@ viewReview lift fileStatus hosted model review =
                           else
                             div [] [ fileStatus, FileEvidence.view model.data.fileEvidence ( pr.repo, pr.id ) path ]
                         ]
+                            ++ List.map (Html.map lift) (reviewCharts model pr (Just path))
                 )
             ]
         ]
+
+
+reviewCharts : Model -> Data.Pr -> Maybe String -> List (Html Msg)
+reviewCharts model pr path =
+    let
+        breakdown =
+            case path of
+                Nothing ->
+                    Data.breakdownOf pr
+
+                Just file ->
+                    pr.files
+                        |> List.filter (\entry -> entry.path == file)
+                        |> List.head
+                        |> Maybe.andThen .breakdown
+                        |> Maybe.map (filePreview model)
+
+        key =
+            ReviewCharts pr.repo pr.id path
+    in
+    case breakdown of
+        Nothing ->
+            []
+
+        Just value ->
+            [ chartButton model key, chartGallery model key (Maybe.withDefault ("PR #" ++ String.fromInt pr.id) path) value ]
+
+
+filePreview : Model -> ScoreModel.WeightedLocBreakdown -> ScoreModel.WeightedLocBreakdown
+filePreview model breakdown =
+    if Scoring.isCustom model.data.weights model.panel then
+        Scoring.previewBreakdown model.data.weights model.panel breakdown |> Tuple.first
+
+    else
+        breakdown
+
+
+chartButton : Model -> ChartKey -> Html Msg
+chartButton model key =
+    let
+        expanded =
+            Maybe.map Tuple.first model.charts == Just key
+    in
+    button [ HA.class "btn", HA.type_ "button", HA.attribute "aria-expanded" (boolText expanded), onClick (ToggleCharts key) ]
+        [ text (if expanded then "Hide score charts" else "Show score charts") ]
+
+
+chartGallery : Model -> ChartKey -> String -> ScoreModel.WeightedLocBreakdown -> Html Msg
+chartGallery model key label breakdown =
+    case model.charts of
+        Just ( active, state ) ->
+            if active == key then
+                div [ HA.class "score-gallery card" ]
+                    [ Html.map ChartHover (WeightedBreakdown.viewFor state label WeightedBreakdown.LinearScale [ breakdown ]) ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
 
 
 boolText : Bool -> String
@@ -780,7 +867,31 @@ viewPage openBoard model data =
             Reference.glossary model.search SetSearch data
 
         Churn ->
-            Reference.churn model.filters report
+            let
+                key file =
+                    ChurnCharts file.repo file.prId file.path
+
+                chartCell file =
+                    case file.breakdown of
+                        Just _ ->
+                            chartButton model (key file)
+
+                        Nothing ->
+                            text "—"
+
+                chartPanel files =
+                    case model.charts of
+                        Just ( (ChurnCharts _ _ _) as active, _ ) ->
+                            files
+                                |> List.filter (\file -> key file == active)
+                                |> List.head
+                                |> Maybe.andThen (\file -> Maybe.map (filePreview model >> chartGallery model active file.path) file.breakdown)
+                                |> Maybe.withDefault (text "")
+
+                        _ ->
+                            text ""
+            in
+            Reference.churn chartCell chartPanel model.filters report
 
         Effort ->
             EffortPage.view data.weights model.panel WhatIf Inspect (Stats.scoped model.filters original.prs) (Stats.scoped model.filters report.prs)

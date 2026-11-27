@@ -463,7 +463,8 @@ pub(crate) fn fetch_weighted_loc(
             config.config_fingerprint,
             &mp.commits.source_commit_hash,
             &mp.commits.dest_commit_hash,
-        ) && (!config.require_diff_fingerprint || summary.provenance.diff_fingerprint.is_some()) {
+        ) && (!config.require_diff_fingerprint || summary.provenance.diff_fingerprint.is_some())
+        {
             apply_weighted_loc(
                 results,
                 pr_details,

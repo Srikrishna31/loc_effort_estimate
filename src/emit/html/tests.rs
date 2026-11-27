@@ -1042,7 +1042,13 @@ fn per_file_breakdown_serializes_current_shape_field_names() {
         path: "src/foo.py".to_string(),
         breakdown,
     }];
-    let text = render_html(&rows, false, &crate::weighted_loc::EffortWeights::default());
+    let text = render_html(
+        &rows,
+        false,
+        crate::cli::HtmlUi::Legacy,
+        &crate::weighted_loc::EffortWeights::default(),
+        None,
+    );
     let data = page_data(&text);
     let per_file = &data["rows"][0]["weighted_loc"]["per_file"][0];
 
@@ -1061,11 +1067,13 @@ fn per_file_breakdown_serializes_current_shape_field_names() {
             per_file.as_object().map(|m| m.keys().collect::<Vec<_>>())
         );
     }
-    for stale_key in ["formatting_shape_simple_production", "formatting_shape_complex_production"] {
+    for stale_key in [
+        "formatting_shape_simple_production",
+        "formatting_shape_complex_production",
+    ] {
         assert!(
             per_file.get(stale_key).is_none(),
             "per_file entry still carries stale two-way shape naming {stale_key:?}"
         );
     }
 }
-

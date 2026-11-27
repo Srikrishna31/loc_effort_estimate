@@ -10,7 +10,7 @@ import Test exposing (Test, describe, test)
 row : String -> GT.RowType -> GT.Row
 row repo kind =
     { identity =
-        { rowType = kind, repo = repo, prId = Just 1, user = "Reviewer", title = Just "Example", createdOn = Just "2025-12-31", mergedOn = Just "2026-01-02", prState = Just "merged", prUrl = Nothing, prs = Nothing }
+        { rowType = kind, repo = repo, prId = Just 1, user = "Reviewer", title = Just "Example", createdOn = Just "2025-12-31", mergedOn = Just "2026-01-02", prState = Just "merged", prUrl = Nothing, prs = Nothing, sourceCommitHash = Nothing, destCommitHash = Nothing }
     , counts = { total = { added = 50, removed = 3, net = 47, totalChange = 53 }, breakdown = Nothing, lineStats = Nothing }
     , file =
         if kind == GT.File then

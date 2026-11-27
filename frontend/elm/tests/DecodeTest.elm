@@ -9,6 +9,8 @@ a deliberately malformed payload.
 
 import Decode exposing (decodeRows, modelFromRowsJson)
 import Expect
+import Generated.Types as GT
+import Json.Decode as D
 import Model exposing (Model(..))
 import Test exposing (Test, describe, test)
 
@@ -58,6 +60,21 @@ suite =
 
                     Err error ->
                         Expect.fail (Debug.toString error)
+        , test "a saved score without per-file data still decodes" <|
+            \_ ->
+                D.decodeString GT.weightedLocInfoDecoder
+                    """{"status":"ok","points_added":10,"points_removed":null,"breakdown":null}"""
+                    |> Result.map .perFile
+                    |> Expect.equal (Ok [])
+        , test "present but invalid per-file data is not treated as an older snapshot" <|
+            \_ ->
+                case D.decodeString GT.weightedLocInfoDecoder
+                    """{"status":"ok","points_added":10,"points_removed":null,"breakdown":null,"per_file":false}""" of
+                    Ok _ ->
+                        Expect.fail "expected invalid per-file data to fail decoding"
+
+                    Err _ ->
+                        Expect.pass
         , test "modelFromRowsJson on valid JSON yields Loaded with the right row count" <|
             \_ ->
                 case modelFromRowsJson ("[" ++ minimalRowJson ++ ", " ++ minimalRowJson ++ "]") of

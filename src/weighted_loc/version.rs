@@ -107,4 +107,6 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// factor. See `ContentFactors`'s own doc and
 /// `summary/stages/content.rs`'s `apply_content_split` doc for the exact
 /// mechanics.
-pub(crate) const ALGORITHM_VERSION: u32 = 9;
+/// Bumped to 10: cached scores must include the new per-file breakdown
+/// even if their PR-level totals are still valid.
+pub(crate) const ALGORITHM_VERSION: u32 = 10;

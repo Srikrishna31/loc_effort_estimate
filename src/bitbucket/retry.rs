@@ -9,6 +9,10 @@ use serde_json::Value;
 use std::thread;
 use std::time::Duration;
 
+// Cold-cache re-scoring can hit sustained rate limits even with bounded
+// concurrency. Give throttling more attempts without extending 5xx or
+// timeout retries, and honor Bitbucket's Retry-After when supplied.
+const MAX_RATE_LIMIT_ATTEMPTS: u32 = 10;
 const MAX_RETRIES: u32 = 5;
 
 impl BitbucketClient {
@@ -16,7 +20,7 @@ impl BitbucketClient {
     /// Returns the response body as raw bytes (fully read within the retry
     /// loop) so callers can decode either JSON or text; see `get`/`get_text`.
     fn request(&self, url: &str, params: &[(&str, String)]) -> Result<Vec<u8>> {
-        for attempt in 1..=MAX_RETRIES {
+        for attempt in 1..=MAX_RATE_LIMIT_ATTEMPTS {
             let resp: Response = match self.client.get(url).query(&params.to_vec()).send() {
                 Ok(resp) => resp,
                 // A timed-out send() never reaches the status checks below,
@@ -24,6 +28,9 @@ impl BitbucketClient {
                 // diffstat) would fail the whole scan on the spot instead of
                 // being retried like a 429/5xx.
                 Err(e) if e.is_timeout() => {
+                    if attempt >= MAX_RETRIES {
+                        break;
+                    }
                     retry_after_timeout(attempt);
                     continue;
                 }
@@ -32,17 +39,23 @@ impl BitbucketClient {
             let status = resp.status();
 
             if status.as_u16() == 429 {
+                if attempt == MAX_RATE_LIMIT_ATTEMPTS {
+                    return Err(anyhow!("Bitbucket rate limit (HTTP 429) persisted after {attempt} attempts"));
+                }
                 let wait = resp
                     .headers()
                     .get("Retry-After")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or_else(|| 2u64.pow(attempt));
+                    .unwrap_or_else(|| 2u64.pow(attempt.min(5)));
                 eprintln!("  rate limited, waiting {wait}s...");
                 thread::sleep(Duration::from_secs(wait));
                 continue;
             }
             if status.as_u16() >= 500 {
+                if attempt >= MAX_RETRIES {
+                    break;
+                }
                 let wait = 2u64.pow(attempt);
                 eprintln!("  server error {status}, retrying in {wait}s...");
                 thread::sleep(Duration::from_secs(wait));
@@ -58,6 +71,9 @@ impl BitbucketClient {
             match resp.bytes() {
                 Ok(bytes) => return Ok(bytes.to_vec()),
                 Err(e) if e.is_timeout() => {
+                    if attempt >= MAX_RETRIES {
+                        break;
+                    }
                     retry_after_timeout(attempt);
                     continue;
                 }

@@ -8,6 +8,7 @@ import Html.Attributes as A
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import ModelTest exposing (sampleBreakdown)
 import Modern.Viewer as Viewer
 import ScoreTest exposing (baseWeights)
 import Test exposing (Test, describe, test)
@@ -114,6 +115,57 @@ suite =
                     , \_ -> Expect.equal (Just ( ( "example", 1 ), "second.rs" )) (Maybe.andThen Viewer.selectedFile state.viewer)
                     ]
                     ()
+        , test "the modern viewer expands the selected file's charts without replacing source review" <|
+            \_ ->
+                let
+                    initial =
+                        review reviewSnapshot
+
+                    attachScore viewer =
+                        { viewer
+                            | scored =
+                                List.map
+                                    (\pr ->
+                                        { pr
+                                            | files =
+                                                List.map
+                                                    (\file ->
+                                                        if file.path == "first.rs" then
+                                                            { file | breakdown = Just sampleBreakdown }
+
+                                                        else
+                                                            file
+                                                    )
+                                                    pr.files
+                                        }
+                                    )
+                                    viewer.scored
+                        }
+
+                    first =
+                        { initial | viewer = Maybe.map attachScore initial.viewer }
+                            |> send (Viewer.SelectFile (Just "first.rs"))
+
+                    click =
+                        renderReview first
+                            |> Query.find [ tag "button", attribute (A.attribute "aria-expanded" "false") ]
+                            |> Event.simulate Event.click
+                            |> Event.toResult
+                in
+                case click of
+                    Err message ->
+                        Expect.fail message
+
+                    Ok msg ->
+                        let
+                            opened =
+                                Report.update (\_ -> Cmd.none) msg first |> Tuple.first
+                        in
+                        Expect.all
+                            [ \_ -> renderReview opened |> Query.has [ class "score-gallery", class "file-evidence-title", text "Hide score charts" ]
+                            , \_ -> send (Viewer.SelectFile (Just "second.rs")) opened |> renderReview |> Query.hasNot [ class "score-gallery" ]
+                            ]
+                            ()
         ]
 
 
@@ -161,7 +213,8 @@ reviewSnapshot =
     let
         file path =
             """{"identity":{"row_type":"file","user":"Alice","repo":"example","pr_id":1,
-                "title":null,"created_on":null,"merged_on":null,"pr_state":"merged","pr_url":null,"prs":null},
+                "title":null,"created_on":null,"merged_on":null,"pr_state":"merged","pr_url":null,
+                "source_commit_hash":null,"dest_commit_hash":null,"prs":null},
                 "counts":{"total":{"added":4,"removed":0,"net":4,"total_change":4},"breakdown":null,"line_stats":null},
                 "summary":null,"file":{"path":"""
                 ++ E.encode 0 (E.string path)
@@ -178,7 +231,7 @@ oldPrSnapshot =
     String.replace "\"rows\":[]"
         """ "rows":[{"identity":{"row_type":"pr","user":"Alice","repo":"example","pr_id":1,
             "title":"Example","created_on":"2026-01-01","merged_on":"2026-01-02","pr_state":"merged",
-            "pr_url":null,"prs":null},
+            "pr_url":null,"source_commit_hash":null,"dest_commit_hash":null,"prs":null},
             "counts":{"total":{"added":4,"removed":0,"net":4,"total_change":4},"breakdown":null,"line_stats":null},
             "summary":null,"file":null,"module":null,"monthly_trend":null,"loc_velocity":null,
             "churn":null,"weighted_loc":null}]"""

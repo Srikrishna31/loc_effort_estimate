@@ -423,13 +423,46 @@ struct PerFileBreakdown {
 /// Mirror of `rows::WeightedLocInfo`, redirecting `breakdown` at
 /// `WeightedLocBreakdown` above; every other field matches
 /// `rows::WeightedLocInfo` exactly.
-#[derive(Elm, ElmDecode, Serialize)]
+#[derive(Elm, Serialize)]
 struct WeightedLocInfo {
     status: String,
     points_added: Option<f64>,
     points_removed: Option<f64>,
     breakdown: Option<WeightedLocBreakdown>,
     per_file: Vec<PerFileBreakdown>,
+}
+
+// Existing hosted report snapshots predate `per_file`. Keep those reports
+// readable without mutating their stored JSON or accepting invalid file data.
+impl ElmDecode for WeightedLocInfo {
+    fn decoder_type() -> String {
+        "weightedLocInfoDecoder".into()
+    }
+
+    fn decoder_definition() -> Option<String> {
+        Some(
+            r#"weightedLocInfoDecoder : Json.Decode.Decoder WeightedLocInfo
+weightedLocInfoDecoder =
+    Json.Decode.map5 WeightedLocInfo
+        (Json.Decode.field "status" Json.Decode.string)
+        (Json.Decode.field "points_added" (Json.Decode.nullable Json.Decode.float))
+        (Json.Decode.field "points_removed" (Json.Decode.nullable Json.Decode.float))
+        (Json.Decode.field "breakdown" (Json.Decode.nullable weightedLocBreakdownDecoder))
+        (Json.Decode.maybe (Json.Decode.field "per_file" Json.Decode.value)
+            |> Json.Decode.andThen
+                (\raw ->
+                    case raw of
+                        Nothing ->
+                            Json.Decode.succeed []
+
+                        Just _ ->
+                            Json.Decode.field "per_file" (Json.Decode.list perFileBreakdownDecoder)
+                )
+        )
+"#
+            .into(),
+        )
+    }
 }
 
 /// Mirror of `rows::ModuleInfo` -- see this module's doc comment. `module`

@@ -40,7 +40,7 @@ savedKey =
 
 score : EffortWeights -> WeightsPanel.State -> List Pr -> List Pr
 score weights panel prs =
-    if panel == WeightsPanel.init then
+    if not (isCustom weights panel) then
         prs
 
     else

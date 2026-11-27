@@ -1,4 +1,4 @@
-module Modern.Ui exposing (action, card, grid, heading, kpis, listTable, metric, search)
+module Modern.Ui exposing (action, card, grid, heading, kpis, listTable, metric, search, searchField)
 
 import Html exposing (Html, button, div, h2, h3, p, span, text)
 import Html.Attributes as A
@@ -46,8 +46,13 @@ kpis =
 
 
 search : String -> String -> (String -> msg) -> Html msg
-search label value change =
-    Html.input [ A.id "report-search", A.class "search", A.type_ "search", A.placeholder label, A.attribute "aria-label" label, A.value value, onInput change ] []
+search =
+    searchField "report-search"
+
+
+searchField : String -> String -> String -> (String -> msg) -> Html msg
+searchField id label value change =
+    Html.input [ A.id id, A.class "search", A.type_ "search", A.placeholder label, A.attribute "aria-label" label, A.value value, onInput change ] []
 
 
 listTable : List String -> List (List (Html msg)) -> Html msg

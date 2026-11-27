@@ -186,6 +186,6 @@ drawer pr search change =
             text "No file rows supplied. Generate with --file-details for file-level changes."
 
           else
-            div [] [ Ui.search "Filter file paths" search change, Ui.listTable [ "Path", "Status", "Added", "Removed" ] (List.map (\f -> List.map text [ f.path, f.status, F.int f.added, F.int f.removed ]) files) ]
+            div [] [ Ui.searchField "drawer-search" "Filter file paths" search change, Ui.listTable [ "Path", "Status", "Added", "Removed" ] (List.map (\f -> List.map text [ f.path, f.status, F.int f.added, F.int f.removed ]) files) ]
         ]
     ]

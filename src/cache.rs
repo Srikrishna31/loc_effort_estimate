@@ -20,6 +20,19 @@ pub(crate) use sqlite::ScanCheckpoint;
 /// populated independently (only when --line-stats is used) and is absent
 /// from entries written by a run that didn't request it.
 ///
+/// `source_commit_hash`/`dest_commit_hash` record the PR's commit hashes
+/// as of when `files`/`line_stats` were fetched. A merged/closed PR's
+/// hashes never change once merged, so this never invalidates those; an
+/// *open* PR can get new commits between scans (a force-push, or just a
+/// fresh push) while keeping the same `pr_id`, which `files`/`line_stats`
+/// alone have no way to detect. `cached_files`/`cached_line_stats` treat
+/// a hash mismatch -- or an absent hash, i.e. an entry written before
+/// this field existed -- as a plain cache miss, never a silently-reused
+/// stale diffstat. `weighted_loc` doesn't need its own copy of these: its
+/// `WeightedLocCacheEntry::summary.provenance.comparison` already carries
+/// the exact hash pair it was scored against (`cached_weighted_loc`
+/// checks that directly).
+///
 /// `weighted_loc` is populated independently too (only when
 /// `--weighted-loc` is used), but unlike `files`/`line_stats` its
 /// presence alone is **not** sufficient for a cache hit: a stored
@@ -43,6 +56,10 @@ pub enum CacheEntry {
         line_stats: Option<Vec<LineStatsFile>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weighted_loc: Option<Box<WeightedLocCacheEntry>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_commit_hash: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dest_commit_hash: Option<String>,
     },
     /// Copy-detect's Step 4 index (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`),
     /// keyed separately from a PR's own `cache_key` -- see
@@ -128,23 +145,57 @@ pub(crate) fn load_legacy_cache(path: &Path) -> Result<Cache> {
 }
 
 /// Returns the raw per-file diffstat entries for `cache_key` if present in
-/// the current (v2) cache format, else `None` so the caller treats it as a
-/// cache miss and re-fetches (covers both an absent key and a legacy v1
-/// entry).
-pub fn cached_files(cache: &Cache, cache_key: &str) -> Option<Vec<DiffstatFile>> {
+/// the current (v2) cache format *and* still fresh against `pr`'s current
+/// `source_commit_hash`/`dest_commit_hash` -- a mismatch on either (or an
+/// entry from before these fields existed) is a cache miss, same as an
+/// absent key or a legacy v1 entry, so the caller re-fetches instead of
+/// serving a diffstat computed against different commits (see
+/// `CacheEntry`'s own doc comment).
+pub fn cached_files(
+    cache: &Cache,
+    cache_key: &str,
+    source_commit_hash: &str,
+    dest_commit_hash: &str,
+) -> Option<Vec<DiffstatFile>> {
     match cache.get(cache_key) {
-        Some(CacheEntry::V2 { v: 2, files, .. }) => Some(files.clone()),
+        Some(CacheEntry::V2 {
+            v: 2,
+            files,
+            source_commit_hash: Some(cached_source),
+            dest_commit_hash: Some(cached_dest),
+            ..
+        }) if cached_source == source_commit_hash && cached_dest == dest_commit_hash => {
+            Some(files.clone())
+        }
         _ => None,
     }
 }
 
-pub fn store_cache_files(cache: &mut Cache, cache_key: String, files: Vec<DiffstatFile>) {
+/// Stores `files` for `cache_key` against `source_commit_hash`/
+/// `dest_commit_hash`. An existing entry's `line_stats`/`weighted_loc`
+/// carry forward only if they were cached against the *same* commit pair
+/// -- a hash change (an open PR got new commits since it was last
+/// fetched) drops them instead of silently keeping data scored off a
+/// different diff.
+pub fn store_cache_files(
+    cache: &mut Cache,
+    cache_key: String,
+    files: Vec<DiffstatFile>,
+    source_commit_hash: String,
+    dest_commit_hash: String,
+) {
     let (line_stats, weighted_loc) = match cache.get(&cache_key) {
         Some(CacheEntry::V2 {
             line_stats,
             weighted_loc,
+            source_commit_hash: cached_source,
+            dest_commit_hash: cached_dest,
             ..
-        }) => (line_stats.clone(), weighted_loc.clone()),
+        }) if cached_source.as_deref() == Some(source_commit_hash.as_str())
+            && cached_dest.as_deref() == Some(dest_commit_hash.as_str()) =>
+        {
+            (line_stats.clone(), weighted_loc.clone())
+        }
         _ => (None, None),
     };
     cache.insert(
@@ -154,36 +205,60 @@ pub fn store_cache_files(cache: &mut Cache, cache_key: String, files: Vec<Diffst
             files,
             line_stats,
             weighted_loc,
+            source_commit_hash: Some(source_commit_hash),
+            dest_commit_hash: Some(dest_commit_hash),
         },
     );
 }
 
 /// Returns the cached per-file comment/source/blank line stats for
-/// `cache_key`, or `None` on a cache miss (key absent, present without a
-/// `line_stats` entry yet, or a legacy v1 entry).
-pub fn cached_line_stats(cache: &Cache, cache_key: &str) -> Option<Vec<LineStatsFile>> {
+/// `cache_key` if still fresh against `source_commit_hash`/
+/// `dest_commit_hash`, else `None` (key absent, present without a
+/// `line_stats` entry yet, a hash mismatch/missing hash, or a legacy v1
+/// entry) -- mirrors `cached_files`'s own invalidation rule.
+pub fn cached_line_stats(
+    cache: &Cache,
+    cache_key: &str,
+    source_commit_hash: &str,
+    dest_commit_hash: &str,
+) -> Option<Vec<LineStatsFile>> {
     match cache.get(cache_key) {
         Some(CacheEntry::V2 {
             v: 2,
             line_stats: Some(ls),
+            source_commit_hash: Some(cached_source),
+            dest_commit_hash: Some(cached_dest),
             ..
-        }) => Some(ls.clone()),
+        }) if cached_source == source_commit_hash && cached_dest == dest_commit_hash => {
+            Some(ls.clone())
+        }
         _ => None,
     }
 }
 
-/// Attach line_stats to an existing v2 cache entry for `cache_key`,
-/// creating a bare one first if diffstat hasn't been cached for it yet.
+/// Attach line_stats to an existing v2 cache entry for `cache_key`
+/// (creating a bare one first if diffstat hasn't been cached for it yet)
+/// -- only reuses the existing entry when its stored hashes already
+/// match `source_commit_hash`/`dest_commit_hash` (always true in
+/// practice: diffstat is always fetched/stored for a PR before its line
+/// stats are); a mismatch starts a fresh bare entry instead, same as a
+/// missing key.
 pub fn store_cache_line_stats(
     cache: &mut Cache,
     cache_key: String,
     line_stats: Vec<LineStatsFile>,
+    source_commit_hash: String,
+    dest_commit_hash: String,
 ) {
     match cache.get_mut(&cache_key) {
         Some(CacheEntry::V2 {
             line_stats: existing,
+            source_commit_hash: cached_source,
+            dest_commit_hash: cached_dest,
             ..
-        }) => {
+        }) if cached_source.as_deref() == Some(source_commit_hash.as_str())
+            && cached_dest.as_deref() == Some(dest_commit_hash.as_str()) =>
+        {
             *existing = Some(line_stats);
         }
         _ => {
@@ -194,6 +269,8 @@ pub fn store_cache_line_stats(
                     files: Vec::new(),
                     line_stats: Some(line_stats),
                     weighted_loc: None,
+                    source_commit_hash: Some(source_commit_hash),
+                    dest_commit_hash: Some(dest_commit_hash),
                 },
             );
         }
@@ -202,13 +279,21 @@ pub fn store_cache_line_stats(
 
 /// Returns the cached `--weighted-loc` summary for `cache_key` if present
 /// *and* still fresh against the current run's `config_fingerprint`/
-/// `ALGORITHM_VERSION` -- a mismatch on either (a config edit, an
-/// algorithm version bump, or a legacy/absent entry) is a cache miss, per
-/// `CacheEntry`'s own doc comment, never a silently-reused stale score.
+/// `ALGORITHM_VERSION` *and* `source_commit_hash`/`dest_commit_hash` -- a
+/// mismatch on any of the four (a config edit, an algorithm version
+/// bump, the PR's commits having moved since it was scored, or a legacy/
+/// absent entry) is a cache miss, per `CacheEntry`'s own doc comment,
+/// never a silently-reused stale score. The commit-hash pair is read off
+/// the cached summary's own `provenance.comparison` (already recorded by
+/// `score_pr_diff`) rather than a separate stored field -- see
+/// `CacheEntry`'s doc comment for why `weighted_loc` doesn't need its own
+/// copy.
 pub(crate) fn cached_weighted_loc(
     cache: &Cache,
     cache_key: &str,
     config_fingerprint: u64,
+    source_commit_hash: &str,
+    dest_commit_hash: &str,
 ) -> Option<WeightedLocSummary> {
     match cache.get(cache_key) {
         Some(CacheEntry::V2 {
@@ -216,7 +301,9 @@ pub(crate) fn cached_weighted_loc(
             weighted_loc: Some(entry),
             ..
         }) if entry.config_fingerprint == config_fingerprint
-            && entry.algorithm_version == crate::weighted_loc::ALGORITHM_VERSION =>
+            && entry.algorithm_version == crate::weighted_loc::ALGORITHM_VERSION
+            && entry.summary.provenance.comparison.source_commit_hash == source_commit_hash
+            && entry.summary.provenance.comparison.dest_commit_hash == dest_commit_hash =>
         {
             Some(entry.summary.clone())
         }
@@ -226,7 +313,11 @@ pub(crate) fn cached_weighted_loc(
 
 /// Attach a `--weighted-loc` summary to an existing v2 cache entry for
 /// `cache_key`, creating a bare one first if diffstat hasn't been cached
-/// for it yet -- mirrors `store_cache_line_stats`.
+/// for it yet -- mirrors `store_cache_line_stats`. The bare-entry path
+/// leaves `source_commit_hash`/`dest_commit_hash` unset: `weighted_loc`'s
+/// own freshness is gated independently via its summary's
+/// `provenance.comparison` (see `cached_weighted_loc`), not these two
+/// top-level fields, which only gate `files`/`line_stats`.
 pub(crate) fn store_cache_weighted_loc(
     cache: &mut Cache,
     cache_key: String,
@@ -250,6 +341,8 @@ pub(crate) fn store_cache_weighted_loc(
                     files: Vec::new(),
                     line_stats: None,
                     weighted_loc: Some(Box::new(entry)),
+                    source_commit_hash: None,
+                    dest_commit_hash: None,
                 },
             );
         }
@@ -306,6 +399,9 @@ mod tests {
         RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
     };
 
+    const SRC: &str = "src123";
+    const DST: &str = "dst456";
+
     fn sample_weighted_loc_summary(config_fingerprint: u64) -> WeightedLocSummary {
         WeightedLocSummary {
             result: ScoringResult {
@@ -322,8 +418,8 @@ mod tests {
                 evidence: Vec::new(),
                 diff_fingerprint: None,
                 comparison: ComparisonIdentity {
-                    source_commit_hash: "src123".to_string(),
-                    dest_commit_hash: "dst456".to_string(),
+                    source_commit_hash: SRC.to_string(),
+                    dest_commit_hash: DST.to_string(),
                     mode: ComparisonMode::DirectDiff,
                 },
                 algorithm_version: 1,
@@ -354,6 +450,10 @@ mod tests {
             old_path: None,
             pre_pr_lines: None,
         }
+    }
+
+    fn store_files(cache: &mut Cache, key: &str, files: Vec<DiffstatFile>) {
+        store_cache_files(cache, key.to_string(), files, SRC.to_string(), DST.to_string());
     }
 
     #[test]
@@ -402,8 +502,8 @@ mod tests {
             crate::database::migrate(&pool).await.unwrap();
             let (mut first, mut cache) = ScanCheckpoint::load(pool.clone(), "ws").await.unwrap();
             let (mut second, mut other) = ScanCheckpoint::load(pool.clone(), "ws").await.unwrap();
-            store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
-            store_cache_files(&mut other, "ws/repo/2".to_string(), vec![file("b.rs")]);
+            store_files(&mut cache, "ws/repo/1", vec![file("a.rs")]);
+            store_files(&mut other, "ws/repo/2", vec![file("b.rs")]);
             first.save(&cache).await.unwrap();
             second.save(&other).await.unwrap();
             store_repo_tree_index(&mut cache, "ws", "repo", "abc123", sample_repo_tree_index());
@@ -419,11 +519,11 @@ mod tests {
                 .unwrap();
             assert!(unrelated.is_empty());
             assert_eq!(
-                cached_files(&loaded, "ws/repo/1").unwrap(),
+                cached_files(&loaded, "ws/repo/1", SRC, DST).unwrap(),
                 vec![file("a.rs")]
             );
             assert_eq!(
-                cached_files(&loaded, "ws/repo/2").unwrap(),
+                cached_files(&loaded, "ws/repo/2", SRC, DST).unwrap(),
                 vec![file("b.rs")]
             );
             assert_eq!(
@@ -443,8 +543,8 @@ mod tests {
             std::process::id()
         ));
         let mut legacy = Cache::new();
-        store_cache_files(&mut legacy, "ws/repo/1".to_string(), vec![file("a.rs")]);
-        store_cache_files(&mut legacy, "ws2/repo/2".to_string(), vec![file("b.rs")]);
+        store_files(&mut legacy, "ws/repo/1", vec![file("a.rs")]);
+        store_files(&mut legacy, "ws2/repo/2", vec![file("b.rs")]);
         fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
 
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -460,7 +560,7 @@ mod tests {
                 .unwrap();
             assert_eq!(loaded.len(), 1);
             assert_eq!(
-                cached_files(&loaded, "ws/repo/1").unwrap(),
+                cached_files(&loaded, "ws/repo/1", SRC, DST).unwrap(),
                 vec![file("a.rs")]
             );
             assert!(path.exists());
@@ -473,7 +573,32 @@ mod tests {
     #[test]
     fn cached_files_is_none_for_missing_key() {
         let cache = Cache::new();
-        assert!(cached_files(&cache, "missing").is_none());
+        assert!(cached_files(&cache, "missing", SRC, DST).is_none());
+    }
+
+    #[test]
+    fn cached_files_is_none_on_commit_hash_mismatch() {
+        let mut cache = Cache::new();
+        store_files(&mut cache, "ws/repo/1", vec![file("a.rs")]);
+        assert!(
+            cached_files(&cache, "ws/repo/1", "different-src", DST).is_none(),
+            "an open PR whose source commit moved since caching must be a cache miss"
+        );
+        assert!(
+            cached_files(&cache, "ws/repo/1", SRC, "different-dst").is_none(),
+            "a dest commit mismatch must also be a cache miss"
+        );
+    }
+
+    #[test]
+    fn legacy_entry_with_no_stored_hash_is_treated_as_a_cache_miss() {
+        // Simulates an entry written before source_commit_hash/
+        // dest_commit_hash existed: both fields absent (serde `default`
+        // fills `None`), which must never be treated as "matches
+        // anything".
+        let text = r#"{"ws/repo/9": {"v": 2, "files": [{"path": "a.rs", "status": "modified", "lines_added": 1, "lines_removed": 0, "old_path": null, "pre_pr_lines": null}]}}"#;
+        let cache: Cache = serde_json::from_str(text).unwrap();
+        assert!(cached_files(&cache, "ws/repo/9", SRC, DST).is_none());
     }
 
     fn line_stats_file(path: &str) -> LineStatsFile {
@@ -490,30 +615,44 @@ mod tests {
         }
     }
 
+    fn store_line_stats(cache: &mut Cache, key: &str, line_stats: Vec<LineStatsFile>) {
+        store_cache_line_stats(
+            cache,
+            key.to_string(),
+            line_stats,
+            SRC.to_string(),
+            DST.to_string(),
+        );
+    }
+
     #[test]
     fn cached_line_stats_is_none_when_absent() {
         let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
-        assert!(cached_line_stats(&cache, "ws/repo/1").is_none());
+        store_files(&mut cache, "ws/repo/1", vec![file("a.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/1", SRC, DST).is_none());
+    }
+
+    #[test]
+    fn cached_line_stats_is_none_on_commit_hash_mismatch() {
+        let mut cache = Cache::new();
+        store_files(&mut cache, "ws/repo/1", vec![file("a.rs")]);
+        store_line_stats(&mut cache, "ws/repo/1", vec![line_stats_file("a.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/1", "different-src", DST).is_none());
     }
 
     #[test]
     fn store_then_read_line_stats_round_trips() {
         let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
-        store_cache_line_stats(
-            &mut cache,
-            "ws/repo/1".to_string(),
-            vec![line_stats_file("a.rs")],
-        );
+        store_files(&mut cache, "ws/repo/1", vec![file("a.rs")]);
+        store_line_stats(&mut cache, "ws/repo/1", vec![line_stats_file("a.rs")]);
 
-        let ls = cached_line_stats(&cache, "ws/repo/1").unwrap();
+        let ls = cached_line_stats(&cache, "ws/repo/1", SRC, DST).unwrap();
         assert_eq!(ls.len(), 1);
         assert_eq!(ls[0].path, "a.rs");
         assert_eq!(ls[0].counts.comment_added, 2);
 
         // diffstat files must still be intact after attaching line_stats
-        let files = cached_files(&cache, "ws/repo/1").unwrap();
+        let files = cached_files(&cache, "ws/repo/1", SRC, DST).unwrap();
         assert_eq!(files.len(), 1);
     }
 
@@ -530,27 +669,39 @@ mod tests {
     #[test]
     fn store_line_stats_before_diffstat_creates_bare_entry() {
         let mut cache = Cache::new();
-        store_cache_line_stats(
-            &mut cache,
-            "ws/repo/2".to_string(),
-            vec![line_stats_file("b.rs")],
-        );
-        let ls = cached_line_stats(&cache, "ws/repo/2").unwrap();
+        store_line_stats(&mut cache, "ws/repo/2", vec![line_stats_file("b.rs")]);
+        let ls = cached_line_stats(&cache, "ws/repo/2", SRC, DST).unwrap();
         assert_eq!(ls.len(), 1);
-        assert!(cached_files(&cache, "ws/repo/2").unwrap().is_empty());
+        assert!(cached_files(&cache, "ws/repo/2", SRC, DST).unwrap().is_empty());
     }
 
     #[test]
     fn store_cache_files_preserves_existing_line_stats() {
         let mut cache = Cache::new();
-        store_cache_line_stats(
+        store_line_stats(&mut cache, "ws/repo/3", vec![line_stats_file("c.rs")]);
+        store_files(&mut cache, "ws/repo/3", vec![file("c.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/3", SRC, DST).is_some());
+        assert_eq!(cached_files(&cache, "ws/repo/3", SRC, DST).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn store_cache_files_drops_line_stats_on_commit_hash_change() {
+        let mut cache = Cache::new();
+        store_files(&mut cache, "ws/repo/4", vec![file("d.rs")]);
+        store_line_stats(&mut cache, "ws/repo/4", vec![line_stats_file("d.rs")]);
+        assert!(cached_line_stats(&cache, "ws/repo/4", SRC, DST).is_some());
+
+        // A fresh diffstat fetch against new commits (an open PR that got
+        // a new push) must drop the old commits' line_stats rather than
+        // silently carrying it forward under the new hash.
+        store_cache_files(
             &mut cache,
-            "ws/repo/3".to_string(),
-            vec![line_stats_file("c.rs")],
+            "ws/repo/4".to_string(),
+            vec![file("d.rs")],
+            "new-src".to_string(),
+            "new-dst".to_string(),
         );
-        store_cache_files(&mut cache, "ws/repo/3".to_string(), vec![file("c.rs")]);
-        assert!(cached_line_stats(&cache, "ws/repo/3").is_some());
-        assert_eq!(cached_files(&cache, "ws/repo/3").unwrap().len(), 1);
+        assert!(cached_line_stats(&cache, "ws/repo/4", "new-src", "new-dst").is_none());
     }
 
     #[test]
@@ -558,7 +709,7 @@ mod tests {
         // Simulates a cache file written by the old [added, removed] format.
         let text = r#"{"aevainc/eve/55": [120, 40]}"#;
         let cache: Cache = serde_json::from_str(text).unwrap();
-        assert!(cached_files(&cache, "aevainc/eve/55").is_none());
+        assert!(cached_files(&cache, "aevainc/eve/55", SRC, DST).is_none());
     }
 
     #[test]
@@ -571,15 +722,30 @@ mod tests {
             42,
         );
         assert!(
-            cached_weighted_loc(&cache, "ws/repo/1", 43).is_none(),
+            cached_weighted_loc(&cache, "ws/repo/1", 43, SRC, DST).is_none(),
             "a config_fingerprint mismatch (weights edited since caching) must be a cache miss"
+        );
+    }
+
+    #[test]
+    fn cached_weighted_loc_misses_on_commit_hash_mismatch() {
+        let mut cache = Cache::new();
+        store_cache_weighted_loc(
+            &mut cache,
+            "ws/repo/1".to_string(),
+            sample_weighted_loc_summary(42),
+            42,
+        );
+        assert!(
+            cached_weighted_loc(&cache, "ws/repo/1", 42, "different-src", DST).is_none(),
+            "a PR whose commits moved since it was scored must be a cache miss"
         );
     }
 
     #[test]
     fn cached_weighted_loc_misses_on_algorithm_version_mismatch() {
         let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/2".to_string(), vec![file("a.rs")]);
+        store_files(&mut cache, "ws/repo/2", vec![file("a.rs")]);
         let stale_entry = WeightedLocCacheEntry {
             summary: sample_weighted_loc_summary(42),
             config_fingerprint: 42,
@@ -594,7 +760,7 @@ mod tests {
             }
         }
         assert!(
-            cached_weighted_loc(&cache, "ws/repo/2", 42).is_none(),
+            cached_weighted_loc(&cache, "ws/repo/2", 42, SRC, DST).is_none(),
             "an algorithm_version bump since caching must also be a cache miss, \
              even with a matching config_fingerprint"
         );
@@ -617,7 +783,7 @@ mod tests {
     #[test]
     fn cached_weighted_loc_misses_on_pre_raw_grid_entry_despite_matching_fingerprint() {
         let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/5".to_string(), vec![file("a.rs")]);
+        store_files(&mut cache, "ws/repo/5", vec![file("a.rs")]);
         let pre_raw_grid_entry = WeightedLocCacheEntry {
             // Mirrors a real pre-Tier-1 cache file: `raw_grid` is empty
             // (as `#[serde(default)]` would produce), `added_points`
@@ -636,14 +802,14 @@ mod tests {
             }
         }
         assert!(
-            cached_weighted_loc(&cache, "ws/repo/5", 42).is_none(),
+            cached_weighted_loc(&cache, "ws/repo/5", 42, SRC, DST).is_none(),
             "a pre-raw_grid (algorithm_version 5) cache entry must miss under the \
              current ALGORITHM_VERSION, not be silently reused with an empty raw_grid"
         );
     }
 
     #[test]
-    fn cached_weighted_loc_hits_on_matching_fingerprint_and_version() {
+    fn cached_weighted_loc_hits_on_matching_fingerprint_version_and_commits() {
         let mut cache = Cache::new();
         store_cache_weighted_loc(
             &mut cache,
@@ -651,7 +817,7 @@ mod tests {
             sample_weighted_loc_summary(42),
             42,
         );
-        let hit = cached_weighted_loc(&cache, "ws/repo/3", 42);
+        let hit = cached_weighted_loc(&cache, "ws/repo/3", 42, SRC, DST);
         assert!(hit.is_some());
         assert_eq!(hit.unwrap().provenance.config_fingerprint, 42);
     }
@@ -680,7 +846,7 @@ mod tests {
         live_summary.result.removed_points = 5.0;
         live_summary.metadata.moved_lines_cross_pr = 999;
 
-        let cached = cached_weighted_loc(&cache, "ws/repo/4", 42).unwrap();
+        let cached = cached_weighted_loc(&cache, "ws/repo/4", 42, SRC, DST).unwrap();
         assert_eq!(
             cached.result.removed_points, 0.0,
             "cache must keep the pre-correction removed_points, not the live mutation"
@@ -714,10 +880,10 @@ mod tests {
     #[test]
     fn repo_tree_index_cache_key_never_collides_with_a_pr_cache_key() {
         let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/123".to_string(), vec![file("a.rs")]);
+        store_files(&mut cache, "ws/repo/123", vec![file("a.rs")]);
         store_repo_tree_index(&mut cache, "ws", "repo", "123", sample_repo_tree_index());
 
-        assert!(cached_files(&cache, "ws/repo/123").is_some());
+        assert!(cached_files(&cache, "ws/repo/123", SRC, DST).is_some());
         assert!(cached_repo_tree_index(&cache, "ws", "repo", "123").is_some());
         assert_eq!(cache.len(), 2, "the two keys must land as distinct cache entries");
     }

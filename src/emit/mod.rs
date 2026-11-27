@@ -16,7 +16,7 @@ mod xlsx;
 mod xlsx_cells;
 mod xlsx_charts;
 
-use crate::cli::OutputFormat;
+use crate::cli::{HtmlUi, OutputFormat};
 use crate::progress::status;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
@@ -28,6 +28,7 @@ pub fn emit(
     fmt: OutputFormat,
     outfile: Option<&str>,
     charts: bool,
+    html_ui: HtmlUi,
     weights: &EffortWeights,
 ) -> Result<()> {
     match fmt {
@@ -58,7 +59,7 @@ pub fn emit(
             write_text(&text, outfile)?;
         }
         OutputFormat::Html => {
-            let text = html::render_html(rows, charts, weights);
+            let text = html::render_html(rows, charts, html_ui, weights);
             write_text(&text, outfile)?;
         }
     }

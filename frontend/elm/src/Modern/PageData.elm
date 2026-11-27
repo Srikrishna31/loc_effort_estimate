@@ -1,0 +1,62 @@
+module Modern.PageData exposing (PageData, decode)
+
+{-| Decodes the `#page-data` payload (`render_elm_page_data_script`) for
+the modern report UI -- the same JSON object the legacy UI reads, decoded
+with the same generated `Row`/`EffortWeights` decoders and the same
+`Legend`/`Notices` decoders. `report_mount.js` hands it over as the raw
+text, so there is no parse/re-stringify step in JavaScript.
+
+`legends` and `notices` are optional on the wire (older payloads, unit
+test fixtures): a missing field decodes to empty lists, never a failure.
+
+-}
+
+import Generated.Types as GT
+import Json.Decode as D exposing (Decoder)
+import Legend
+import Model exposing (EffortWeights, Row)
+import Notices
+
+
+type alias PageData =
+    { rows : List Row
+    , weights : EffortWeights
+    , legends : Legend.Legends
+    , notices : Notices.Notices
+    }
+
+
+decode : String -> Result String PageData
+decode text =
+    D.decodeString decoder text
+        |> Result.mapError D.errorToString
+
+
+decoder : Decoder PageData
+decoder =
+    D.map4 PageData
+        (D.field "rows" (D.list GT.rowDecoder))
+        (D.field "weights" GT.effortWeightsDecoder)
+        (optionalField "legends" Legend.decoder emptyLegends)
+        (optionalField "notices" Notices.decoder emptyNotices)
+
+
+optionalField : String -> Decoder a -> a -> Decoder a
+optionalField name inner fallback =
+    D.oneOf [ D.field name inner, D.succeed fallback ]
+
+
+emptyLegends : Legend.Legends
+emptyLegends =
+    { delivered = []
+    , module_ = []
+    , locVelocity = []
+    , churn = []
+    , weightedBreakdown = []
+    , reportAndOpenPrs = []
+    }
+
+
+emptyNotices : Notices.Notices
+emptyNotices =
+    { weightedLoc = [], weightedBreakdownOrientation = [] }

@@ -6,7 +6,9 @@
 //! the dashboard board page's own separate Elm program (`DashboardMain.elm`'s
 //! own module doc comment) -- same compiler, same `elm.json`/source tree,
 //! just a different entry module and output file, so both go through the
-//! same `compile_elm` call below.
+//! same `compile_elm` call below. The modern report UI (MODERN_HTML_UI_PLAN.md)
+//! adds a third: `frontend/elm/src/ReportApp.elm` ->
+//! `templates/shared/report_app.js`, the default `--html-ui modern` program.
 //!
 //! Only runs for `cargo build --features dashboard` -- both bundles are
 //! dashboard-only, so a plain `cargo build` stays free of any Elm
@@ -44,7 +46,8 @@ fn main() {
     let elm_bin = find_elm(&manifest_dir).unwrap_or_else(|| {
         panic!(
             "elm compiler not found, but the `dashboard` feature requires it to build \
-             templates/shared/app.js and templates/shared/dashboard_app.js from \
+             templates/shared/app.js, templates/shared/report_app.js and \
+             templates/shared/dashboard_app.js from \
              frontend/elm/src/.\n\
              Run `scripts/install-elm-toolchain.sh`, then either add its bin dir to PATH \
              or rely on the `.elm-toolchain/bin/elm` fallback this build script checks first.\n\
@@ -57,6 +60,12 @@ fn main() {
         &elm_dir,
         "src/Main.elm",
         &manifest_dir.join("templates/shared/app.js"),
+    );
+    compile_elm(
+        &elm_bin,
+        &elm_dir,
+        "src/ReportApp.elm",
+        &manifest_dir.join("templates/shared/report_app.js"),
     );
     compile_elm(
         &elm_bin,

@@ -45,6 +45,17 @@ impl fmt::Display for OutputFormat {
     }
 }
 
+/// Which user interface an `.html`/`.htm` outfile renders (see
+/// MODERN_HTML_UI_PLAN.md). `Modern` is the multi-page app-style report
+/// (`frontend/elm/src/ReportApp.elm`); `Legacy` is the original single-page
+/// report (`frontend/elm/src/Main.elm`), kept for comparison. Ignored for
+/// every other output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum HtmlUi {
+    Modern,
+    Legacy,
+}
+
 /// Resolve the output format from `--outfile`'s extension: no `--outfile`
 /// defaults to the plain-text table on stdout; a recognized extension picks
 /// that format; an unrecognized or missing extension is an error so a typo
@@ -204,6 +215,13 @@ pub struct OutputArgs {
     /// file size and generation time
     #[arg(long)]
     pub charts: bool,
+
+    /// which UI an .html outfile uses: "modern" (multi-page report with
+    /// sidebar navigation; always includes charts, so --charts has no
+    /// effect on it) or "legacy" (the original single-page report). Has
+    /// no effect on any other output format; defaults to "modern"
+    #[arg(long, value_enum, default_value = "modern")]
+    pub html_ui: HtmlUi,
 
     /// time-bucket granularity ("week" or "month") for the "LOC Velocity
     /// by User" pivot (see `loc_velocity_stats::build_loc_velocity_rows`)
@@ -550,6 +568,25 @@ mod tests {
     fn parses_charts_flag() {
         let args = Args::parse_from(["bb_loc_report", "--charts"]);
         assert!(args.output.charts);
+    }
+
+    #[test]
+    fn html_ui_defaults_to_modern() {
+        let args = Args::parse_from(["bb_loc_report"]);
+        assert_eq!(args.output.html_ui, HtmlUi::Modern);
+    }
+
+    #[test]
+    fn parses_html_ui_flag() {
+        let args = Args::parse_from(["bb_loc_report", "--html-ui", "legacy"]);
+        assert_eq!(args.output.html_ui, HtmlUi::Legacy);
+        let args = Args::parse_from(["bb_loc_report", "--html-ui=modern"]);
+        assert_eq!(args.output.html_ui, HtmlUi::Modern);
+    }
+
+    #[test]
+    fn rejects_unknown_html_ui() {
+        assert!(Args::try_parse_from(["bb_loc_report", "--html-ui", "fancy"]).is_err());
     }
 
     #[test]

@@ -340,6 +340,161 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
     assert!(!raw_uuid_idents.contains("{alice}"));
 }
 
+/// Regression test for the `mpsc`-channel rewrite of `run_repo_scans`'s
+/// concurrent path: a repo that finishes quickly must get its cache
+/// entry flushed as soon as *it* is done, without waiting for a slower
+/// sibling repo in the same `repo_concurrency` batch to also finish.
+/// Before that rewrite, every repo in a batch had to join (via
+/// `thread::scope`'s own block returning) before *any* of their cache
+/// entries were flushed, so a hard kill while a slow sibling was still
+/// running would have discarded a fast sibling's already-completed,
+/// already-paid-for-with-real-API-calls work too -- this pins the fix by
+/// proving `r1`'s flush can observably happen while `r2` is still
+/// mid-fetch, which was never possible under the old join-everything-
+/// first design.
+#[test]
+fn repo_concurrency_above_one_flushes_a_finished_repo_before_a_slower_sibling_completes() {
+    use std::io::Write;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let mut server = Server::new();
+
+    // r1 ("fast") answers every request immediately.
+    let _probe1 = server
+        .mock("GET", "/repositories/ws/r1/pullrequests")
+        .match_query(mockito::Matcher::UrlEncoded(
+            "q".into(),
+            "author.uuid=\"{alice}\"".into(),
+        ))
+        .with_status(400)
+        .with_body("BBQL not supported")
+        .create();
+    let _list1 = server
+        .mock("GET", "/repositories/ws/r1/pullrequests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"id": 1, "state": "MERGED", "title": "work",
+                 "updated_on": "2026-01-01T00:00:00Z",
+                 "author": {"uuid": "{alice}", "display_name": "Alice"},
+                 "destination": {"branch": {"name": "main"}}}
+            ]}"#,
+        )
+        .create();
+    let _diffstat1 = server
+        .mock("GET", "/repositories/ws/r1/pullrequests/1/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 3, "lines_removed": 0, "new": {"path": "a.py"}}
+            ]}"#,
+        )
+        .create();
+
+    // r2 ("slow") sleeps while answering its PR list, simulating a repo
+    // that's still mid-fetch well after r1 has finished.
+    let r2_still_working = Arc::new(AtomicBool::new(false));
+    let r2_still_working_writer = Arc::clone(&r2_still_working);
+    let _probe2 = server
+        .mock("GET", "/repositories/ws/r2/pullrequests")
+        .match_query(mockito::Matcher::UrlEncoded(
+            "q".into(),
+            "author.uuid=\"{alice}\"".into(),
+        ))
+        .with_status(400)
+        .with_body("BBQL not supported")
+        .create();
+    let _list2 = server
+        .mock("GET", "/repositories/ws/r2/pullrequests")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_chunked_body(move |w| {
+            r2_still_working_writer.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(300));
+            w.write_all(
+                br#"{"values": [
+                    {"id": 2, "state": "MERGED", "title": "work",
+                     "updated_on": "2026-01-01T00:00:00Z",
+                     "author": {"uuid": "{alice}", "display_name": "Alice"},
+                     "destination": {"branch": {"name": "main"}}}
+                ]}"#,
+            )?;
+            r2_still_working_writer.store(false, Ordering::SeqCst);
+            Ok(())
+        })
+        .create();
+    let _diffstat2 = server
+        .mock("GET", "/repositories/ws/r2/pullrequests/2/diffstat")
+        .match_query(mockito::Matcher::Any)
+        .with_status(200)
+        .with_body(
+            r#"{"values": [
+                {"status": "added", "lines_added": 5, "lines_removed": 0, "new": {"path": "b.py"}}
+            ]}"#,
+        )
+        .create();
+
+    let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+    let mut uuid_to_name = HashMap::new();
+    uuid_to_name.insert("{alice}".to_string(), "{alice}".to_string());
+    let mut raw_uuid_idents = HashSet::new();
+    raw_uuid_idents.insert("{alice}".to_string());
+    let matcher = ExcludeMatcher::new(&[]).unwrap();
+    let test_matcher = ExcludeMatcher::new(&[]).unwrap();
+    let styles = CommentStyleTable::built_in();
+    let mut cache: Cache = HashMap::new();
+    let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
+    let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+    let repos = vec!["r1".to_string(), "r2".to_string()];
+
+    let mut saw_r1_flushed_while_r2_still_running = false;
+
+    scan_all_repos(
+        &client,
+        "ws",
+        &repos,
+        &["{alice}".to_string()],
+        &mut uuid_to_name,
+        &mut raw_uuid_idents,
+        None,
+        None,
+        &matcher,
+        &test_matcher,
+        None,
+        &styles,
+        &mut cache,
+        &mut results,
+        &mut pr_details,
+        false,
+        false,
+        &WeightedLocConfig::disabled(),
+        &ThreadPool::new(4),
+        2,
+        |c| {
+            if c.contains_key("ws/r1/1") && r2_still_working.load(Ordering::SeqCst) {
+                saw_r1_flushed_while_r2_still_running = true;
+            }
+            Ok(())
+        },
+        || {},
+    )
+    .unwrap();
+
+    assert!(
+        saw_r1_flushed_while_r2_still_running,
+        "r1's cache entry must be flushed while r2 (a slower sibling in \
+         the same repo_concurrency batch) is still mid-fetch -- proving \
+         flush happens per-repo-as-it-finishes rather than only once \
+         every repo in the batch has joined"
+    );
+    assert!(cache.contains_key("ws/r1/1"));
+    assert!(cache.contains_key("ws/r2/2"));
+}
+
 /// `scan_all_open_repos` hardcodes `WeightedLocConfig::disabled()`
 /// internally (see its own doc comment) rather than accepting one
 /// from the caller, so there is no way to even pass it an enabled

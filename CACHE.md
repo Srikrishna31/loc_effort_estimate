@@ -122,8 +122,11 @@ required after a config change.
 **Flush timing:** Rust commits changed cache entries to SQLite
 **after every repo finishes scanning, success or
 failure** — not just once at the end of the whole multi-repo run
-(`src/scan.rs:224-259`, `ROADMAP.md` §4.3 "Retry/resume on partial
-failure"). The Python implementation does the equivalent with a
+(`run_repo_scans` in `src/scan.rs`). Concurrent scans checkpoint each
+finished repo without waiting for slower repos in the same batch.
+Rust reuses PR data only when the cached source and destination commits
+match the current comparison; older entries without that identity are
+re-fetched. The Python implementation does the equivalent flushing with a
 `try/finally` around each repo's scan in its main loop. So if a run is
 interrupted (Ctrl-C, a crash, or a repo that exhausts its retries),
 every repo that had already completed before that point is safely on

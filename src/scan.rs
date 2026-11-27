@@ -257,11 +257,15 @@ struct RepoScanOutcome {
 ///   uuid the same way is a harmless no-op race rather than a data race.
 ///
 /// One real behavior change above `repo_concurrency == 1`: every repo in
-/// a batch has already run by the time an error is noticed (there is no
-/// "stop before starting the next repo" once a batch is in flight), so an
-/// error is only guaranteed to stop the *next* batch from starting, not
-/// mid-batch. Every repo up to and including the failing one still gets
-/// its cache flushed.
+/// a batch has already *started* by the time an error is noticed (there
+/// is no "stop before starting the next repo" once a batch is in
+/// flight), so an error is only guaranteed to stop the *next* batch from
+/// starting, not mid-batch -- but the cache flush itself is not delayed
+/// that long: each repo in the batch reports back (and gets merged +
+/// flushed) as soon as *it* finishes, over a channel, rather than only
+/// once the slowest repo in the batch joins. So a hard kill mid-batch
+/// loses at most the repos still running at that instant, not every
+/// repo in the batch merely because one sibling was still in flight.
 #[allow(clippy::too_many_arguments)]
 fn run_repo_scans(
     scan_one: ScanRepoFn,
@@ -323,86 +327,96 @@ fn run_repo_scans(
         let before_names = uuid_to_name.clone();
         let before_raw = raw_uuid_idents.clone();
 
-        let outcomes: Vec<RepoScanOutcome> = std::thread::scope(|scope| {
-            let handles: Vec<_> = chunk
-                .iter()
-                .map(|repo| {
-                    let repo_prefix = format!("{workspace}/{repo}/");
-                    let mut local_cache: Cache = cache
-                        .iter()
-                        .filter(|(k, _)| k.starts_with(&repo_prefix))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect();
-                    let mut local_names = before_names.clone();
-                    let mut local_raw = before_raw.clone();
-                    scope.spawn(move || {
-                        let mut local_results = HashMap::new();
-                        let mut local_pr_details = HashMap::new();
-                        let result = scan_one(
-                            client,
-                            workspace,
-                            repo,
-                            tracked_uuids,
-                            &mut local_names,
-                            &mut local_raw,
-                            since,
-                            until,
-                            matcher,
-                            test_matcher,
-                            dest_branch_matcher,
-                            styles,
-                            &mut local_cache,
-                            &mut local_results,
-                            &mut local_pr_details,
-                            line_stats,
-                            file_churn,
-                            weighted_loc,
-                            pool,
-                        );
-                        RepoScanOutcome {
-                            cache: local_cache,
-                            names: local_names,
-                            raw: local_raw,
-                            results: local_results,
-                            pr_details: local_pr_details,
-                            result,
-                        }
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        });
+        // Each repo sends its `RepoScanOutcome` back over `tx` the moment
+        // its own `scan_one` returns, instead of only becoming visible
+        // once every repo in the chunk has joined -- so `flush_cache`
+        // below runs (and persists that repo's fetched PRs) as soon as
+        // the *first* repo in a concurrent chunk finishes, not only after
+        // the slowest one does. A thread that panics before sending is
+        // still caught: `thread::scope` re-panics (after joining every
+        // spawned thread) if any of them panicked, same as plain
+        // `thread::spawn` + `.join()` would.
+        std::thread::scope(|scope| -> Result<()> {
+            let (tx, rx) = std::sync::mpsc::channel::<RepoScanOutcome>();
+            for repo in chunk {
+                let repo_prefix = format!("{workspace}/{repo}/");
+                let mut local_cache: Cache = cache
+                    .iter()
+                    .filter(|(k, _)| k.starts_with(&repo_prefix))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                let mut local_names = before_names.clone();
+                let mut local_raw = before_raw.clone();
+                let tx = tx.clone();
+                scope.spawn(move || {
+                    let mut local_results = HashMap::new();
+                    let mut local_pr_details = HashMap::new();
+                    let result = scan_one(
+                        client,
+                        workspace,
+                        repo,
+                        tracked_uuids,
+                        &mut local_names,
+                        &mut local_raw,
+                        since,
+                        until,
+                        matcher,
+                        test_matcher,
+                        dest_branch_matcher,
+                        styles,
+                        &mut local_cache,
+                        &mut local_results,
+                        &mut local_pr_details,
+                        line_stats,
+                        file_churn,
+                        weighted_loc,
+                        pool,
+                    );
+                    // A send error only happens if `rx` (below, still
+                    // alive for the rest of this `scope` block) were
+                    // already dropped, which never happens before every
+                    // sender -- including this one -- is gone.
+                    let _ = tx.send(RepoScanOutcome {
+                        cache: local_cache,
+                        names: local_names,
+                        raw: local_raw,
+                        results: local_results,
+                        pr_details: local_pr_details,
+                        result,
+                    });
+                });
+            }
+            drop(tx);
 
-        let mut first_err = None;
-        for outcome in outcomes {
-            cache.extend(outcome.cache);
-            merge_user_resolution(
-                &before_names,
-                &before_raw,
-                outcome.names,
-                outcome.raw,
-                uuid_to_name,
-                raw_uuid_idents,
-            );
-            for (uuid, repo_map) in outcome.results {
-                results.entry(uuid).or_default().extend(repo_map);
+            let mut first_err = None;
+            for outcome in rx {
+                cache.extend(outcome.cache);
+                merge_user_resolution(
+                    &before_names,
+                    &before_raw,
+                    outcome.names,
+                    outcome.raw,
+                    uuid_to_name,
+                    raw_uuid_idents,
+                );
+                for (uuid, repo_map) in outcome.results {
+                    results.entry(uuid).or_default().extend(repo_map);
+                }
+                for (uuid, repo_map) in outcome.pr_details {
+                    pr_details.entry(uuid).or_default().extend(repo_map);
+                }
+                flush_cache(cache)?;
+                match outcome.result {
+                    Ok(()) => repo_completed(),
+                    Err(err) if first_err.is_none() => first_err = Some(err),
+                    Err(_) => {}
+                }
             }
-            for (uuid, repo_map) in outcome.pr_details {
-                pr_details.entry(uuid).or_default().extend(repo_map);
+            match first_err {
+                Some(err) => Err(err),
+                None => Ok(()),
             }
-            flush_cache(cache)?;
-            match outcome.result {
-                Ok(()) => repo_completed(),
-                Err(err) if first_err.is_none() => first_err = Some(err),
-                Err(_) => {}
-            }
-        }
-        if let Some(err) = first_err {
-            return Err(err);
-        }
+        })?;
     }
     Ok(())
 }

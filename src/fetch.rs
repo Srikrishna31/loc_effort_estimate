@@ -51,7 +51,12 @@ pub(crate) fn fetch_diffstats(
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
-        if let Some(files) = cache::cached_files(cache, &cache_key) {
+        if let Some(files) = cache::cached_files(
+            cache,
+            &cache_key,
+            &mp.commits.source_commit_hash,
+            &mp.commits.dest_commit_hash,
+        ) {
             let summary = summarize_diffstat(&files, matcher, test_matcher);
             apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         } else {
@@ -83,7 +88,13 @@ pub(crate) fn fetch_diffstats(
     for (mp, result, elapsed) in rx {
         let files = result?;
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
-        cache::store_cache_files(cache, cache_key, files.clone());
+        cache::store_cache_files(
+            cache,
+            cache_key,
+            files.clone(),
+            mp.commits.source_commit_hash.clone(),
+            mp.commits.dest_commit_hash.clone(),
+        );
         let summary = summarize_diffstat(&files, matcher, test_matcher);
         apply_diffstat(results, pr_details, workspace, repo, &mp, summary);
         done_count += 1;
@@ -120,7 +131,12 @@ pub(crate) fn fetch_line_stats(
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
-        if let Some(files) = cache::cached_line_stats(cache, &cache_key) {
+        if let Some(files) = cache::cached_line_stats(
+            cache,
+            &cache_key,
+            &mp.commits.source_commit_hash,
+            &mp.commits.dest_commit_hash,
+        ) {
             let summary = summarize_line_stats(&files, matcher);
             apply_line_stats(
                 results,
@@ -161,7 +177,13 @@ pub(crate) fn fetch_line_stats(
         let text = result?;
         let files = parse_unified_diff_line_stats(&text, styles);
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
-        cache::store_cache_line_stats(cache, cache_key, files.clone());
+        cache::store_cache_line_stats(
+            cache,
+            cache_key,
+            files.clone(),
+            mp.commits.source_commit_hash.clone(),
+            mp.commits.dest_commit_hash.clone(),
+        );
         let summary = summarize_line_stats(&files, matcher);
         apply_line_stats(
             results,
@@ -306,7 +328,13 @@ pub(crate) fn fetch_churn_file_content(
             && let Some(pr) = prs.iter().find(|p| p.id == pr_id)
         {
             let cache_key = format!("{workspace}/{repo}/{pr_id}");
-            cache::store_cache_files(cache, cache_key, pr.files.clone());
+            cache::store_cache_files(
+                cache,
+                cache_key,
+                pr.files.clone(),
+                pr.source_commit_hash.clone(),
+                pr.dest_commit_hash.clone(),
+            );
         }
     }
     Ok(())
@@ -429,10 +457,13 @@ pub(crate) fn fetch_weighted_loc(
     let mut to_fetch: Vec<MatchedPr> = Vec::new();
     for mp in matched_prs.iter().cloned() {
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
-        if let Some(summary) =
-            cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint)
-            && (!config.require_diff_fingerprint || summary.provenance.diff_fingerprint.is_some())
-        {
+        if let Some(summary) = cache::cached_weighted_loc(
+            cache,
+            &cache_key,
+            config.config_fingerprint,
+            &mp.commits.source_commit_hash,
+            &mp.commits.dest_commit_hash,
+        ) && (!config.require_diff_fingerprint || summary.provenance.diff_fingerprint.is_some()) {
             apply_weighted_loc(
                 results,
                 pr_details,

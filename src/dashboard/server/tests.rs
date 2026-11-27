@@ -1077,7 +1077,14 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     assert_eq!(written[0].scan.lines_added, 20);
     let (_, cached) = crate::cache::ScanCheckpoint::load(pool, "ws").await.unwrap();
     assert_eq!(
-        crate::cache::cached_files(&cached, "ws/eve/1").unwrap()[0].lines_added,
+        crate::cache::cached_files(
+            &cached,
+            "ws/eve/1",
+            &written[0].scan.source_commit_hash,
+            &written[0].scan.dest_commit_hash,
+        )
+        .unwrap()[0]
+            .lines_added,
         20
     );
 }

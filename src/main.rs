@@ -254,8 +254,11 @@ fn run() -> Result<()> {
     let mut resolved_by_cross_pr_move = HashSet::new();
     if args.features.cross_pr_move_detect {
         let spans = collect_cross_pr_spans(&pr_details);
-        let outcomes =
-            detect_cross_pr_moves(&spans, &weighted_loc.weights.cross_pr_move, &weighted_loc.weights);
+        let outcomes = detect_cross_pr_moves(
+            &spans,
+            &weighted_loc.weights.cross_pr_move,
+            &weighted_loc.weights,
+        );
         resolved_by_cross_pr_move = resolved_new_span_locators(&spans, &outcomes);
         apply_cross_pr_corrections(&mut pr_details, &spans, &outcomes, &weighted_loc.weights);
     }
@@ -503,5 +506,6 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         client,
         api_token,
         args.report,
+        args.scan_interval_mins,
     ))
 }

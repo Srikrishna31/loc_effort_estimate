@@ -949,7 +949,8 @@ There are two ways to populate the SQLite database:
 BB_API_TOKEN=xxxx bb_loc_report dashboard \
   --config report_settings.yaml \
   --bind 127.0.0.1:8080 \
-  --db dashboard.sqlite
+  --db dashboard.sqlite \
+  --scan-interval-mins 60
 ```
 
 - `--config` (default `report_settings.yaml`) — same file as a normal
@@ -963,8 +964,17 @@ BB_API_TOKEN=xxxx bb_loc_report dashboard \
   on the next refresh. `--embed-source` also puts matching diff source in
   the dashboard snapshot and download; leave it off unless every report
   reader can access that source.
+- `--scan-interval-mins` (default `60`) — re-runs the scan pipeline
+  automatically on this interval for as long as the server is up, so the
+  board stays fresh without anyone clicking "Refresh"; one scan fires
+  immediately on startup, then every N minutes after that. Shares the
+  same in-process guard as `POST /api/scan`, so a scheduled tick and a
+  manual click never run concurrently — whichever gets there first wins,
+  the other is skipped. Set to `0` to disable and fall back to
+  manual-refresh-only.
 - `BB_API_TOKEN` is **required at startup** (the server refuses to start
-  without it, since `POST /api/scan` needs it).
+  without it, since both `POST /api/scan` and the background scheduler
+  need it).
 
 ### Routes
 

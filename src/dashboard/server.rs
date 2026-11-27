@@ -23,7 +23,10 @@
 //! (`dashboard::refresh::run_scan_with_client`) on a `spawn_blocking`
 //! thread, guarded by `refresh::ScanHandle` so a second click mid-scan is
 //! rejected instead of racing the DB with two concurrent writers; `GET
-//! /api/scan/status` polls the same handle.
+//! /api/scan/status` polls the same handle. `run_background_scan_loop`
+//! drives the exact same guarded path (`try_trigger_scan`) on a timer
+//! (`--scan-interval-mins`, default 60, `0` disables it) so the board
+//! stays warm on its own between manual refreshes.
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -109,7 +112,8 @@ struct AppState {
 /// caller *before* entering the Tokio runtime -- `reqwest::blocking`
 /// panics (debug builds) if constructed from a thread that already has
 /// a runtime entered, so `serve` cannot build it itself. `api_token`
-/// gates `/api/prs` and `/api/report`.
+/// gates `/api/prs` and `/api/report`. Scheduled and manual scans share
+/// the same guard; a zero interval disables the scheduler.
 pub(crate) async fn serve(
     bind: &str,
     database_url: &str,
@@ -118,6 +122,7 @@ pub(crate) async fn serve(
     client: BitbucketClient,
     api_token: Option<String>,
     report_options: DashboardReportOptions,
+    scan_interval_mins: u32,
 ) -> Result<()> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
@@ -136,11 +141,13 @@ pub(crate) async fn serve(
         report_diffs: Arc::default(),
     });
 
-    let app = build_router(state);
-
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("binding dashboard server to {bind}"))?;
+    if scan_interval_mins > 0 {
+        tokio::spawn(run_background_scan_loop(state.clone(), scan_interval_mins));
+    }
+    let app = build_router(state);
     crate::progress::status(&format!(
         "Dashboard serving on http://{bind}/ (Ctrl-C to stop)"
     ));
@@ -398,7 +405,13 @@ async fn report_html(State(state): State<Arc<AppState>>) -> Response {
 /// all on this route, since `DashboardMain.elm` fetches its own rows from
 /// `GET /api/prs?state=open` once mounted (its own module doc comment).
 async fn dashboard_html(State(state): State<Arc<AppState>>) -> Response {
-    Html(render_dashboard_shell(&state.db.workspace, "board", None, None)).into_response()
+    Html(render_dashboard_shell(
+        &state.db.workspace,
+        "board",
+        None,
+        None,
+    ))
+    .into_response()
 }
 
 /// `GET /history` (§10 phase 7): merged + closed PRs, each still
@@ -526,25 +539,18 @@ async fn patch_pr(
     }
 }
 
-/// `POST /api/scan` (§5/§6): rejects with `409 Conflict` if a scan is
-/// already running (the in-progress guard), otherwise returns `202
-/// Accepted` immediately and runs the scan in the background -- the
-/// response doesn't wait for the scan to finish; poll `GET
-/// /api/scan/status` for that. The blocking scan pipeline itself runs on
-/// `spawn_blocking` (§5) so it never ties up an async worker thread;
-/// success or failure is written back into `state.scan_ctx.scan` and, on success,
-/// into the store via `sync::publish_scan`.
-async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
-    if !state
-        .scan_ctx
-        .scan
-        .try_start(state.scan_ctx.config.scope.repos.len())
-    {
-        return (
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({"error": "a scan is already in progress"})),
-        )
-            .into_response();
+/// The shared "start one scan+sync pass" body behind both `POST
+/// /api/scan` and `run_background_scan_loop`: guarded by
+/// `ScanHandle::try_start`, so a manual click and a scheduled tick can
+/// never run concurrently against each other (or against themselves) --
+/// whichever gets here first wins the lock, flips `running` to `true`,
+/// and spawns the actual scan+sync as a detached task; the other caller
+/// just gets `false` back and does nothing, same as a second manual
+/// click mid-scan does today. Returns `true` iff this call is the one
+/// that started a scan.
+fn try_trigger_scan(state: &Arc<AppState>) -> bool {
+    if !state.scan_ctx.scan.try_start(state.scan_ctx.config.scope.repos.len()) {
+        return false;
     }
 
     let client = state.scan_ctx.client.clone();
@@ -607,6 +613,49 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
             Err(e) => scan.finish_err(&e),
         }
     });
+
+    true
+}
+
+/// Keeps the dashboard warm without anyone clicking "Refresh": fires one
+/// scan immediately (`tokio::time::interval`'s first `tick()` completes
+/// right away, matching the "scan on startup" requirement) and then
+/// every `interval_mins` minutes after that, for as long as the server
+/// process is alive -- there's no graceful-shutdown path yet (see
+/// `serve`'s doc comment), so this detached task simply dies with the
+/// process like every other spawned task here. If a tick lands while a
+/// scan (scheduled or manual) is still running from before,
+/// `try_trigger_scan` just returns `false` and this skips that tick
+/// rather than queuing or stacking scans -- the next tick tries again.
+async fn run_background_scan_loop(state: Arc<AppState>, interval_mins: u32) {
+    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(u64::from(interval_mins) * 60));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticker.tick().await;
+        if !try_trigger_scan(&state) {
+            crate::progress::status("background scan: skipped (a previous scan is still running)");
+        }
+    }
+}
+
+/// `POST /api/scan` (§5/§6): rejects with `409 Conflict` if a scan is
+/// already running (the in-progress guard), otherwise returns `202
+/// Accepted` immediately and runs the scan in the background -- the
+/// response doesn't wait for the scan to finish; poll `GET
+/// /api/scan/status` for that. The blocking scan pipeline itself runs on
+/// `spawn_blocking` (§5) so it never ties up an async worker thread;
+/// success or failure is written back into `state.scan_ctx.scan` and, on success,
+/// into the store via `sync::publish_scan`. Shares its actual scan
+/// body with the background scheduler via `try_trigger_scan` -- see that
+/// function's doc comment.
+async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
+    if !try_trigger_scan(&state) {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error": "a scan is already in progress"})),
+        )
+            .into_response();
+    }
 
     (
         StatusCode::ACCEPTED,
@@ -712,10 +761,7 @@ async fn post_rescan(
         Ok(Ok(pair)) => pair,
         Ok(Err(e)) => return internal_error("error rescanning PR", e),
         Err(join_err) => {
-            return internal_error(
-                "rescan task panicked",
-                anyhow::anyhow!("{join_err}"),
-            );
+            return internal_error("rescan task panicked", anyhow::anyhow!("{join_err}"));
         }
     };
 
@@ -735,8 +781,7 @@ async fn post_rescan(
         }
     }
 
-    let weighted_loc_info =
-        crate::row_builders::weighted_loc_info_from_summary(Some(&summary));
+    let weighted_loc_info = crate::row_builders::weighted_loc_info_from_summary(Some(&summary));
     let weighted_loc_json = match serde_json::to_string(&weighted_loc_info) {
         Ok(json) => json,
         Err(e) => return internal_error("error serializing rescan result", anyhow::Error::from(e)),
@@ -808,10 +853,7 @@ async fn post_save_weights(
         Ok(Ok(())) => {}
         Ok(Err(e)) => return internal_error("error saving weights to config file", e),
         Err(join_err) => {
-            return internal_error(
-                "save-weights task panicked",
-                anyhow::anyhow!("{join_err}"),
-            );
+            return internal_error("save-weights task panicked", anyhow::anyhow!("{join_err}"));
         }
     }
 
@@ -1006,9 +1048,10 @@ async fn get_module_summary(State(state): State<Arc<AppState>>) -> Response {
     match result {
         Ok(Ok(rows)) => Json(rows).into_response(),
         Ok(Err(e)) => internal_error("error computing module summary", e),
-        Err(join_err) => {
-            internal_error("module summary task panicked", anyhow::anyhow!("{join_err}"))
-        }
+        Err(join_err) => internal_error(
+            "module summary task panicked",
+            anyhow::anyhow!("{join_err}"),
+        ),
     }
 }
 

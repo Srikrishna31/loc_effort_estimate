@@ -388,6 +388,10 @@ pub struct DashboardArgs {
     #[arg(long, default_value = "dashboard.sqlite")]
     pub db: String,
 
+    /// Scan on startup and every N minutes thereafter (0 for manual scans only).
+    #[arg(long, default_value_t = 60)]
+    pub scan_interval_mins: u32,
+
     #[command(flatten)]
     pub report: DashboardReportOptions,
 }
@@ -414,6 +418,19 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use clap::Parser;
+
+    #[cfg(feature = "dashboard")]
+    #[test]
+    fn dashboard_args_defaults() {
+        let args = Args::parse_from(["bb_loc_report", "dashboard"]);
+        let Some(Command::Dashboard(dashboard_args)) = args.command else {
+            panic!("expected the `dashboard` subcommand to parse");
+        };
+        assert_eq!(dashboard_args.config, "report_settings.yaml");
+        assert_eq!(dashboard_args.bind, "127.0.0.1:8080");
+        assert_eq!(dashboard_args.db, "dashboard.sqlite");
+        assert_eq!(dashboard_args.scan_interval_mins, 60);
+    }
 
     #[test]
     fn defaults_match_python_argparse_defaults() {

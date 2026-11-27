@@ -228,6 +228,21 @@ progress" flag so a second click mid-scan is rejected with a clear
 concurrent writers. Small-team scale makes a real job queue unnecessary
 for now (see §9 if that stops being true).
 
+**Background scheduling:** `run_background_scan_loop`
+(`src/dashboard/server.rs`) drives that exact same guarded path
+(`try_trigger_scan`) on a `tokio::time::interval` timer
+(`--scan-interval-mins`, default 60 minutes, `0` disables it), so the
+board stays warm on its own between manual refreshes instead of only
+updating when someone clicks "Refresh". It fires once immediately on
+startup, then every `N` minutes after that, for as long as the server
+process is up -- there's no graceful-shutdown path (see `serve`'s doc
+comment), so this detached task just dies with the process like every
+other spawned task here. Because it goes through the same `ScanHandle`
+guard as a manual click, a scheduled tick and a manual click can never
+run concurrently; whichever gets there first wins the lock and the
+other side is simply skipped (the background loop logs the skip and
+tries again next tick; a manual click gets the usual `409`).
+
 ---
 
 ## 6. API surface (v1)

@@ -206,8 +206,8 @@ both bundles and ignores CRLF-only differences (Windows `core.autocrlf`).
 ### Phase 3 — Data layer
 
 `Modern.Data`, `Modern.Format`, `Modern.Stats`, `Modern.Scoring` with unit
-tests; global people/period filters in the top bar.
-**Status: ⏳ Not started.**
+tests; global person/period filters in the top bar.
+**Status: implemented.** Tests cover repository-local PR identities, exclusion of file/total rows from delivered figures, and creation vs. completion months.
 
 ### Phase 4 — Chart kit, table and Overview
 

@@ -14,12 +14,13 @@ test fixtures): a missing field decodes to empty lists, never a failure.
 import Generated.Types as GT
 import Json.Decode as D exposing (Decoder)
 import Legend
-import Model exposing (EffortWeights, Row)
+import Model exposing (EffortWeights)
+import Modern.Data as Data
 import Notices
 
 
 type alias PageData =
-    { rows : List Row
+    { report : Data.Report
     , weights : EffortWeights
     , legends : Legend.Legends
     , notices : Notices.Notices
@@ -35,7 +36,7 @@ decode text =
 decoder : Decoder PageData
 decoder =
     D.map4 PageData
-        (D.field "rows" (D.list GT.rowDecoder))
+        (D.field "rows" (D.map Data.fromRows (D.list GT.rowDecoder)))
         (D.field "weights" GT.effortWeightsDecoder)
         (optionalField "legends" Legend.decoder emptyLegends)
         (optionalField "notices" Notices.decoder emptyNotices)

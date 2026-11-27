@@ -16,11 +16,15 @@ remembered theme, and later the saved what-if weights).
 import Browser
 import Html exposing (Html, button, div, h1, h2, header, main_, nav, p, span, text)
 import Html.Attributes as HA
-import Html.Events exposing (onClick)
+import Html.Events exposing (onClick, onInput)
+import Modern.Data as Data
+import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
 import Modern.PageData as PageData exposing (PageData)
 import Modern.Route as Route exposing (Route(..), Section(..))
+import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
+import Set
 
 
 {-| Writes (`Just`) or removes (`Nothing`) one `localStorage` entry --
@@ -57,16 +61,22 @@ type alias Model =
     , route : Route
     , history : List Route
     , sidebarCollapsed : Bool
+    , filters : Stats.Filters
     }
 
 
 init : Flags -> ( Model, Cmd Msg )
 init flags =
-    ( { data = PageData.decode flags.pageData
+    let
+        decoded =
+            PageData.decode flags.pageData
+    in
+    ( { data = decoded
       , theme = Theme.initial flags.savedTheme flags.systemDark
       , route = Overview
       , history = []
       , sidebarCollapsed = False
+      , filters = decoded |> Result.map (.report >> Stats.allFilters) |> Result.withDefault { users = Set.empty, from = "", to = "" }
       }
     , Cmd.none
     )
@@ -77,6 +87,7 @@ type Msg
     | Back
     | ToggleTheme
     | ToggleSidebar
+    | Filter Stats.Filters
 
 
 {-| How many routes Back can step through.
@@ -119,6 +130,9 @@ update msg model =
         ToggleSidebar ->
             ( { model | sidebarCollapsed = not model.sidebarCollapsed }, Cmd.none )
 
+        Filter filters ->
+            ( { model | filters = filters }, Cmd.none )
+
 
 
 -- VIEW
@@ -149,20 +163,20 @@ viewShell : Model -> PageData -> Html Msg
 viewShell model data =
     div
         [ HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ] ]
-        [ viewTopBar model
-        , viewSidebar model
+        [ viewTopBar model data.report
+        , viewSidebar model data.report
         , main_ [ HA.class "main" ] [ viewPage model data ]
         ]
 
 
-viewTopBar : Model -> Html Msg
-viewTopBar model =
+viewTopBar : Model -> Data.Report -> Html Msg
+viewTopBar model report =
     header [ HA.class "topbar" ]
         [ div [ HA.class "brand" ]
             [ div [ HA.class "brand-mark" ] []
-            , div [ HA.class "brand-text" ] [ h1 [] [ text "LOC Report" ] ]
+            , div [ HA.class "brand-text" ] [ h1 [] [ text "LOC Report" ], div [ HA.class "sub" ] [ text (String.join ", " report.repos) ] ]
             ]
-        , div [ HA.class "filters" ] []
+        , viewFilters model.filters report
         , div [ HA.class "top-actions" ]
             [ iconButton
                 (case model.theme of
@@ -175,6 +189,52 @@ viewTopBar model =
                 "Toggle light/dark theme"
                 ToggleTheme
             ]
+        ]
+
+
+viewFilters : Stats.Filters -> Data.Report -> Html Msg
+viewFilters filters report =
+    let
+        picker label current choices change =
+            Html.label [ HA.class "chip" ]
+                [ text label
+                , Html.select [ onInput change ]
+                    (List.map (\( key, name ) -> Html.option [ HA.value key, HA.selected (key == current) ] [ text name ]) choices)
+                ]
+
+        periods =
+            List.map (\m -> ( m, Format.monthLong m )) report.months
+
+        all =
+            Stats.allFilters report
+    in
+    div [ HA.class "filters" ]
+        [ picker "Person"
+            (if filters.users == all.users then
+                ""
+
+             else
+                Set.toList filters.users |> List.head |> Maybe.withDefault ""
+            )
+            (( "", "Everyone" ) :: List.map (\u -> ( u, u )) report.users)
+            (\u ->
+                Filter
+                    { filters
+                        | users =
+                            if u == "" then
+                                all.users
+
+                            else
+                                Set.singleton u
+                    }
+            )
+        , picker "From" filters.from periods (\m -> Filter { filters | from = m, to = max m filters.to })
+        , picker "To" filters.to periods (\m -> Filter { filters | to = m, from = min m filters.from })
+        , if filters /= all then
+            button [ HA.class "chip", onClick (Filter all) ] [ text "Clear filters" ]
+
+          else
+            text ""
         ]
 
 
@@ -194,8 +254,8 @@ navEntries =
     ]
 
 
-viewSidebar : Model -> Html Msg
-viewSidebar model =
+viewSidebar : Model -> Data.Report -> Html Msg
+viewSidebar model report =
     let
         current : Section
         current =
@@ -216,7 +276,7 @@ viewSidebar model =
     in
     nav [ HA.class "sidebar", HA.attribute "aria-label" "Report sections" ]
         (div [ HA.class "nav-section" ] [ text "Report" ]
-            :: List.map item navEntries
+            :: List.map item (List.filter (\( s, _, _ ) -> s /= ChurnSection || not (List.isEmpty report.churn)) navEntries)
             ++ [ div [ HA.class "nav-section" ] [ text "Reference" ]
                , item ( GlossarySection, Glossary, Icon.book )
                , div [ HA.class "spacer" ] []
@@ -233,7 +293,7 @@ viewPage model data =
         , div [ HA.class "page-head" ]
             [ div []
                 [ h2 [] [ text (Route.sectionTitle (Route.section model.route)) ]
-                , p [] [ text (String.fromInt (List.length data.rows) ++ " report rows loaded. This page is built in a later phase.") ]
+                , p [] [ text (String.fromInt (List.length (Stats.scoped model.filters data.report.prs)) ++ " pull requests in scope.") ]
                 ]
             ]
         ]

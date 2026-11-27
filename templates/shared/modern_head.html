@@ -340,5 +340,27 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
   .card { box-shadow: none; break-inside: avoid; }
   .table-wrap { max-height: none; overflow: visible; }
 }
+.rank {display:grid;grid-template-columns:minmax(95px,1fr) 2fr 5em;align-items:center;gap:12px;margin:10px 0}
+.rank .track {background:var(--surface-2);border-radius:4px}
+.rank .track div {height:10px;border-radius:4px}
+.months-plot {display:flex;overflow:auto;gap:4px;margin:14px 0}
+.month-group {flex:1;min-width:44px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px}
+.month-group:hover {background:var(--surface-2)}
+.month-bars {height:126px;display:flex;align-items:flex-end;justify-content:center;gap:2px;border-bottom:1px solid var(--axis);margin-bottom:6px}
+.month-bars span {width:22%;max-width:18px;border-radius:3px 3px 0 0}
+.stack + .legend {margin:10px 0}
+.heat-cell {width:100%;border:1px solid var(--border);border-radius:5px;padding:6px;cursor:pointer;color:var(--text)}
+.heat-cell:focus-visible {outline-offset:0}
+.drawer-body section {min-width:0}
+.data td {font-variant-numeric:tabular-nums}
+@media(max-width:700px) {
+ .shell {display:flex;flex-direction:column}
+ .topbar {position:static;height:auto;flex-wrap:wrap;padding:8px}
+ .brand {min-width:0}.brand-text {display:block}
+ .sidebar {position:static;height:auto;flex-direction:row;overflow-x:auto;padding:4px}
+ .sidebar .nav-item {width:auto}.sidebar .nav-item svg,.sidebar .spacer,.sidebar .nav-section,.sidebar .spacer + button {display:none}
+ .sidebar .nav-label {display:inline}.main {padding:10px}
+ .mini-kpis {grid-template-columns:1fr 1fr}
+}
 </style>
 </head>

@@ -519,11 +519,11 @@ function _Debug_crash_UNUSED(identifier, fact1, fact2, fact3, fact4)
 
 function _Debug_regionToString(region)
 {
-	if (region.bS.aS === region.cK.aS)
+	if (region.bW.aT === region.cW.aT)
 	{
-		return 'on line ' + region.bS.aS;
+		return 'on line ' + region.bW.aT;
 	}
-	return 'on lines ' + region.bS.aS + ' through ' + region.cK.aS;
+	return 'on lines ' + region.bW.aT + ' through ' + region.cW.aT;
 }
 
 
@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.f9,
-		impl.jp,
-		impl.i0,
+		impl.gC,
+		impl.jS,
+		impl.jt,
 		function() { return function() {} }
 	);
 });
@@ -2727,9 +2727,9 @@ var _VirtualDom_mapEventTuple = F2(function(func, tuple)
 var _VirtualDom_mapEventRecord = F2(function(func, record)
 {
 	return {
-		aj: func(record.aj),
-		bT: record.bT,
-		bG: record.bG
+		ah: func(record.ah),
+		bX: record.bX,
+		bK: record.bK
 	}
 });
 
@@ -2997,11 +2997,11 @@ function _VirtualDom_makeCallback(eventNode, initialHandler)
 		// 3 = Custom
 
 		var value = result.a;
-		var message = !tag ? value : tag < 3 ? value.a : value.aj;
-		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.bT;
+		var message = !tag ? value : tag < 3 ? value.a : value.ah;
+		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.bX;
 		var currentEventNode = (
 			stopPropagation && event.stopPropagation(),
-			(tag == 2 ? value.b : tag == 3 && value.bG) && event.preventDefault(),
+			(tag == 2 ? value.b : tag == 3 && value.bK) && event.preventDefault(),
 			eventNode
 		);
 		var tagger;
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.f9,
-		impl.jp,
-		impl.i0,
+		impl.gC,
+		impl.jS,
+		impl.jt,
 		function(sendToApp, initialModel) {
-			var view = impl.jt;
+			var view = impl.jX;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.f9,
-		impl.jp,
-		impl.i0,
+		impl.gC,
+		impl.jS,
+		impl.jt,
 		function(sendToApp, initialModel) {
-			var divertHrefToApp = impl.bL && impl.bL(sendToApp)
-			var view = impl.jt;
+			var divertHrefToApp = impl.bP && impl.bP(sendToApp)
+			var view = impl.jX;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4000,12 +4000,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.ez);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.e0);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.d1) && (_VirtualDom_doc.title = title = doc.d1);
+				(title !== doc.et) && (_VirtualDom_doc.title = title = doc.et);
 			});
 		}
 	);
@@ -4061,12 +4061,12 @@ function _Browser_makeAnimator(model, draw)
 
 function _Browser_application(impl)
 {
-	var onUrlChange = impl.ik;
-	var onUrlRequest = impl.il;
+	var onUrlChange = impl.iO;
+	var onUrlRequest = impl.iP;
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
-		bL: function(sendToApp)
+		bP: function(sendToApp)
 		{
 			key.a = sendToApp;
 			_Browser_window.addEventListener('popstate', key);
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.dz === next.dz
-							&& curr.c0 === next.c0
-							&& curr.ds.a === next.ds.a
+							&& curr.dV === next.dV
+							&& curr.dc === next.dc
+							&& curr.dM.a === next.dM.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		f9: function(flags)
+		gC: function(flags)
 		{
-			return A3(impl.f9, flags, _Browser_getUrl(), key);
+			return A3(impl.gC, flags, _Browser_getUrl(), key);
 		},
-		jt: impl.jt,
-		jp: impl.jp,
-		i0: impl.i0
+		jX: impl.jX,
+		jS: impl.jS,
+		jt: impl.jt
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { fK: 'hidden', eF: 'visibilitychange' }
+		? { gb: 'hidden', e6: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { fK: 'mozHidden', eF: 'mozvisibilitychange' }
+		? { gb: 'mozHidden', e6: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { fK: 'msHidden', eF: 'msvisibilitychange' }
+		? { gb: 'msHidden', e6: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { fK: 'webkitHidden', eF: 'webkitvisibilitychange' }
-		: { fK: 'hidden', eF: 'visibilitychange' };
+		? { gb: 'webkitHidden', e6: 'webkitvisibilitychange' }
+		: { gb: 'hidden', e6: 'visibilitychange' };
 }
 
 
@@ -4255,12 +4255,12 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		dM: _Browser_getScene(),
-		ed: {
-			ej: _Browser_window.pageXOffset,
-			ek: _Browser_window.pageYOffset,
-			ei: _Browser_doc.documentElement.clientWidth,
-			c_: _Browser_doc.documentElement.clientHeight
+		d7: _Browser_getScene(),
+		eG: {
+			eM: _Browser_window.pageXOffset,
+			eN: _Browser_window.pageYOffset,
+			eL: _Browser_doc.documentElement.clientWidth,
+			da: _Browser_doc.documentElement.clientHeight
 		}
 	};
 }
@@ -4270,8 +4270,8 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		ei: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		c_: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		eL: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		da: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
 
@@ -4294,15 +4294,15 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			dM: {
-				ei: node.scrollWidth,
-				c_: node.scrollHeight
+			d7: {
+				eL: node.scrollWidth,
+				da: node.scrollHeight
 			},
-			ed: {
-				ej: node.scrollLeft,
-				ek: node.scrollTop,
-				ei: node.clientWidth,
-				c_: node.clientHeight
+			eG: {
+				eM: node.scrollLeft,
+				eN: node.scrollTop,
+				eL: node.clientWidth,
+				da: node.clientHeight
 			}
 		};
 	});
@@ -4332,18 +4332,18 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			dM: _Browser_getScene(),
-			ed: {
-				ej: x,
-				ek: y,
-				ei: _Browser_doc.documentElement.clientWidth,
-				c_: _Browser_doc.documentElement.clientHeight
+			d7: _Browser_getScene(),
+			eG: {
+				eM: x,
+				eN: y,
+				eL: _Browser_doc.documentElement.clientWidth,
+				da: _Browser_doc.documentElement.clientHeight
 			},
-			fg: {
-				ej: x + rect.left,
-				ek: y + rect.top,
-				ei: rect.width,
-				c_: rect.height
+			fJ: {
+				eM: x + rect.left,
+				eN: y + rect.top,
+				eL: rect.width,
+				da: rect.height
 			}
 		};
 	});
@@ -4787,22 +4787,22 @@ var $elm$core$Array$builderToArray = F2(
 		if (!builder.s) {
 			return A4(
 				$elm$core$Array$Array_elm_builtin,
-				$elm$core$Elm$JsArray$length(builder.A),
+				$elm$core$Elm$JsArray$length(builder.z),
 				$elm$core$Array$shiftStep,
 				$elm$core$Elm$JsArray$empty,
-				builder.A);
+				builder.z);
 		} else {
 			var treeLen = builder.s * $elm$core$Array$branchFactor;
 			var depth = $elm$core$Basics$floor(
 				A2($elm$core$Basics$logBase, $elm$core$Array$branchFactor, treeLen - 1));
-			var correctNodeList = reverseNodeList ? $elm$core$List$reverse(builder.B) : builder.B;
+			var correctNodeList = reverseNodeList ? $elm$core$List$reverse(builder.A) : builder.A;
 			var tree = A2($elm$core$Array$treeFromBuilder, correctNodeList, builder.s);
 			return A4(
 				$elm$core$Array$Array_elm_builtin,
-				$elm$core$Elm$JsArray$length(builder.A) + treeLen,
+				$elm$core$Elm$JsArray$length(builder.z) + treeLen,
 				A2($elm$core$Basics$max, 5, depth * $elm$core$Array$shiftStep),
 				tree,
-				builder.A);
+				builder.z);
 		}
 	});
 var $elm$core$Basics$idiv = _Basics_idiv;
@@ -4815,7 +4815,7 @@ var $elm$core$Array$initializeHelp = F5(
 				return A2(
 					$elm$core$Array$builderToArray,
 					false,
-					{B: nodeList, s: (len / $elm$core$Array$branchFactor) | 0, A: tail});
+					{A: nodeList, s: (len / $elm$core$Array$branchFactor) | 0, z: tail});
 			} else {
 				var leaf = $elm$core$Array$Leaf(
 					A3($elm$core$Elm$JsArray$initialize, $elm$core$Array$branchFactor, fromIndex, fn));
@@ -4884,7 +4884,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {cU: fragment, c0: host, is: path, ds: port_, dz: protocol, dA: query};
+		return {c4: fragment, dc: host, iV: path, dM: port_, dV: protocol, dW: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -5165,14 +5165,172 @@ var $elm$core$Task$perform = F2(
 var $elm$browser$Browser$element = _Browser_element;
 var $elm$json$Json$Decode$field = _Json_decodeField;
 var $author$project$Modern$Route$Overview = {$: 0};
+var $elm$core$Set$Set_elm_builtin = $elm$core$Basics$identity;
+var $elm$core$Dict$RBEmpty_elm_builtin = {$: -2};
+var $elm$core$Dict$empty = $elm$core$Dict$RBEmpty_elm_builtin;
+var $elm$core$Set$empty = $elm$core$Dict$empty;
+var $elm$core$Dict$Black = 1;
+var $elm$core$Dict$RBNode_elm_builtin = F5(
+	function (a, b, c, d, e) {
+		return {$: -1, a: a, b: b, c: c, d: d, e: e};
+	});
+var $elm$core$Dict$Red = 0;
+var $elm$core$Dict$balance = F5(
+	function (color, key, value, left, right) {
+		if ((right.$ === -1) && (!right.a)) {
+			var _v1 = right.a;
+			var rK = right.b;
+			var rV = right.c;
+			var rLeft = right.d;
+			var rRight = right.e;
+			if ((left.$ === -1) && (!left.a)) {
+				var _v3 = left.a;
+				var lK = left.b;
+				var lV = left.c;
+				var lLeft = left.d;
+				var lRight = left.e;
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					0,
+					key,
+					value,
+					A5($elm$core$Dict$RBNode_elm_builtin, 1, lK, lV, lLeft, lRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 1, rK, rV, rLeft, rRight));
+			} else {
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					color,
+					rK,
+					rV,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, key, value, left, rLeft),
+					rRight);
+			}
+		} else {
+			if ((((left.$ === -1) && (!left.a)) && (left.d.$ === -1)) && (!left.d.a)) {
+				var _v5 = left.a;
+				var lK = left.b;
+				var lV = left.c;
+				var _v6 = left.d;
+				var _v7 = _v6.a;
+				var llK = _v6.b;
+				var llV = _v6.c;
+				var llLeft = _v6.d;
+				var llRight = _v6.e;
+				var lRight = left.e;
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					0,
+					lK,
+					lV,
+					A5($elm$core$Dict$RBNode_elm_builtin, 1, llK, llV, llLeft, llRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 1, key, value, lRight, right));
+			} else {
+				return A5($elm$core$Dict$RBNode_elm_builtin, color, key, value, left, right);
+			}
+		}
+	});
+var $elm$core$Basics$compare = _Utils_compare;
+var $elm$core$Dict$insertHelp = F3(
+	function (key, value, dict) {
+		if (dict.$ === -2) {
+			return A5($elm$core$Dict$RBNode_elm_builtin, 0, key, value, $elm$core$Dict$RBEmpty_elm_builtin, $elm$core$Dict$RBEmpty_elm_builtin);
+		} else {
+			var nColor = dict.a;
+			var nKey = dict.b;
+			var nValue = dict.c;
+			var nLeft = dict.d;
+			var nRight = dict.e;
+			var _v1 = A2($elm$core$Basics$compare, key, nKey);
+			switch (_v1) {
+				case 0:
+					return A5(
+						$elm$core$Dict$balance,
+						nColor,
+						nKey,
+						nValue,
+						A3($elm$core$Dict$insertHelp, key, value, nLeft),
+						nRight);
+				case 1:
+					return A5($elm$core$Dict$RBNode_elm_builtin, nColor, nKey, value, nLeft, nRight);
+				default:
+					return A5(
+						$elm$core$Dict$balance,
+						nColor,
+						nKey,
+						nValue,
+						nLeft,
+						A3($elm$core$Dict$insertHelp, key, value, nRight));
+			}
+		}
+	});
+var $elm$core$Dict$insert = F3(
+	function (key, value, dict) {
+		var _v0 = A3($elm$core$Dict$insertHelp, key, value, dict);
+		if ((_v0.$ === -1) && (!_v0.a)) {
+			var _v1 = _v0.a;
+			var k = _v0.b;
+			var v = _v0.c;
+			var l = _v0.d;
+			var r = _v0.e;
+			return A5($elm$core$Dict$RBNode_elm_builtin, 1, k, v, l, r);
+		} else {
+			var x = _v0;
+			return x;
+		}
+	});
+var $elm$core$Set$insert = F2(
+	function (key, _v0) {
+		var dict = _v0;
+		return A3($elm$core$Dict$insert, key, 0, dict);
+	});
+var $elm$core$Set$fromList = function (list) {
+	return A3($elm$core$List$foldl, $elm$core$Set$insert, $elm$core$Set$empty, list);
+};
+var $elm$core$List$head = function (list) {
+	if (list.b) {
+		var x = list.a;
+		var xs = list.b;
+		return $elm$core$Maybe$Just(x);
+	} else {
+		return $elm$core$Maybe$Nothing;
+	}
+};
+var $elm$core$Maybe$withDefault = F2(
+	function (_default, maybe) {
+		if (!maybe.$) {
+			var value = maybe.a;
+			return value;
+		} else {
+			return _default;
+		}
+	});
+var $author$project$Modern$Stats$allFilters = function (report) {
+	return {
+		bq: A2(
+			$elm$core$Maybe$withDefault,
+			'',
+			$elm$core$List$head(report.dv)),
+		b$: A2(
+			$elm$core$Maybe$withDefault,
+			'',
+			$elm$core$List$head(
+				$elm$core$List$reverse(report.dv))),
+		eE: $elm$core$Set$fromList(report.eE)
+	};
+};
+var $elm$core$Basics$composeR = F3(
+	function (f, g, x) {
+		return g(
+			f(x));
+	});
 var $elm$json$Json$Decode$decodeString = _Json_runOnString;
 var $author$project$Modern$PageData$PageData = F4(
-	function (rows, weights, legends, notices) {
-		return {gf: legends, ij: notices, iQ: rows, jx: weights};
+	function (report, weights, legends, notices) {
+		return {gK: legends, iN: notices, ja: report, j$: weights};
 	});
 var $author$project$Legend$Legends = F6(
 	function (delivered, module_, locVelocity, churn, weightedBreakdown, reportAndOpenPrs) {
-		return {eH: churn, cI: delivered, gj: locVelocity, hp: module_, iJ: reportAndOpenPrs, jv: weightedBreakdown};
+		return {e8: churn, cU: delivered, gO: locVelocity, hU: module_, jb: reportAndOpenPrs, jZ: weightedBreakdown};
 	});
 var $elm$json$Json$Decode$index = _Json_decodeIndex;
 var $elm$core$Tuple$pair = F2(
@@ -5216,7 +5374,7 @@ var $author$project$Legend$decoder = A7(
 		$elm$json$Json$Decode$list($author$project$Legend$columnDecoder)));
 var $author$project$Notices$Notices = F2(
 	function (weightedLoc, weightedBreakdownOrientation) {
-		return {jw: weightedBreakdownOrientation, eg: weightedLoc};
+		return {j_: weightedBreakdownOrientation, eJ: weightedLoc};
 	});
 var $author$project$Notices$decoder = A3(
 	$elm$json$Json$Decode$map2,
@@ -5231,7 +5389,7 @@ var $author$project$Notices$decoder = A3(
 		$elm$json$Json$Decode$list($elm$json$Json$Decode$string)));
 var $author$project$Generated$Types$EffortWeights = F7(
 	function (buckets, moveDetect, crossPrMove, copyDetect, complexity, content, traceability) {
-		return {ce: buckets, ci: complexity, cn: content, co: copyDetect, cy: crossPrMove, di: moveDetect, d6: traceability};
+		return {co: buckets, ct: complexity, cy: content, cz: copyDetect, cJ: crossPrMove, dx: moveDetect, ey: traceability};
 	});
 var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) {
 	return function (bucketLow) {
@@ -5244,7 +5402,7 @@ var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) 
 								return function (thresholdLow) {
 									return function (thresholdMediumLow) {
 										return function (thresholdMediumHigh) {
-											return {b6: bucketCopy, b7: bucketFormatting, b8: bucketHigh, b9: bucketLow, ca: bucketMediumHigh, cb: bucketMediumLow, cc: bucketMove, cd: bucketNew, d_: thresholdLow, d$: thresholdMediumHigh, d0: thresholdMediumLow};
+											return {cg: bucketCopy, ch: bucketFormatting, ci: bucketHigh, cj: bucketLow, ck: bucketMediumHigh, cl: bucketMediumLow, cm: bucketMove, cn: bucketNew, eq: thresholdLow, er: thresholdMediumHigh, es: thresholdMediumLow};
 										};
 									};
 								};
@@ -5348,7 +5506,7 @@ var $author$project$Generated$Types$bucketWeightsDecoder = A2(
 											$elm$json$Json$Decode$succeed($author$project$Generated$Types$BucketWeights))))))))))));
 var $author$project$Generated$Types$ComplexityWeights = F5(
 	function (complexityPlain, complexityBranch, complexityNested, complexityCap, tokensPerUnit) {
-		return {cj: complexityBranch, ck: complexityCap, cl: complexityNested, cm: complexityPlain, d3: tokensPerUnit};
+		return {cu: complexityBranch, cv: complexityCap, cw: complexityNested, cx: complexityPlain, ev: tokensPerUnit};
 	});
 var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5393,7 +5551,7 @@ var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$ComplexityWeights))))));
 var $author$project$Generated$Types$ContentFactors = F6(
 	function (factorProduction, factorTest, factorComment, factorDoc, factorBlank, removedContentWeight) {
-		return {cN: factorBlank, cO: factorComment, cP: factorDoc, cQ: factorProduction, cR: factorTest, dC: removedContentWeight};
+		return {cZ: factorBlank, c_: factorComment, c$: factorDoc, c0: factorProduction, c1: factorTest, dY: removedContentWeight};
 	});
 var $author$project$Generated$Types$contentFactorsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5446,7 +5604,7 @@ var $author$project$Generated$Types$contentFactorsDecoder = A2(
 						$elm$json$Json$Decode$succeed($author$project$Generated$Types$ContentFactors)))))));
 var $author$project$Generated$Types$CopyDetectParams = F7(
 	function (copyDetectShingleSize, copyDetectMinhashCount, copyDetectLshBands, copyDetectLshRows, copyDetectMinTokens, copyDetectMatchThreshold, copyDetectMaxTreeFiles) {
-		return {cp: copyDetectLshBands, cq: copyDetectLshRows, cr: copyDetectMatchThreshold, cs: copyDetectMaxTreeFiles, ct: copyDetectMinTokens, cu: copyDetectMinhashCount, cv: copyDetectShingleSize};
+		return {cA: copyDetectLshBands, cB: copyDetectLshRows, cC: copyDetectMatchThreshold, cD: copyDetectMaxTreeFiles, cE: copyDetectMinTokens, cF: copyDetectMinhashCount, cG: copyDetectShingleSize};
 	});
 var $elm$json$Json$Decode$int = _Json_decodeInt;
 var $author$project$Generated$Types$copyDetectParamsDecoder = A2(
@@ -5508,7 +5666,7 @@ var $author$project$Generated$Types$copyDetectParamsDecoder = A2(
 							$elm$json$Json$Decode$succeed($author$project$Generated$Types$CopyDetectParams))))))));
 var $author$project$Generated$Types$CrossPrMoveDetectParams = F5(
 	function (crossPrMoveMatchThreshold, crossPrMoveMinTokens, crossPrMoveMinDistinctTokens, crossPrMoveCandidateBudget, crossPrMoveMaxDays) {
-		return {cz: crossPrMoveCandidateBudget, cA: crossPrMoveMatchThreshold, cB: crossPrMoveMaxDays, cC: crossPrMoveMinDistinctTokens, cD: crossPrMoveMinTokens};
+		return {cK: crossPrMoveCandidateBudget, cL: crossPrMoveMatchThreshold, cM: crossPrMoveMaxDays, cN: crossPrMoveMinDistinctTokens, cO: crossPrMoveMinTokens};
 	});
 var $author$project$Generated$Types$crossPrMoveDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5553,7 +5711,7 @@ var $author$project$Generated$Types$crossPrMoveDetectParamsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$CrossPrMoveDetectParams))))));
 var $author$project$Generated$Types$MoveDetectParams = F4(
 	function (moveMatchThreshold, moveMinTokens, moveMinDistinctTokens, moveCandidateBudget) {
-		return {dh: moveCandidateBudget, dj: moveMatchThreshold, dk: moveMinDistinctTokens, dl: moveMinTokens};
+		return {dw: moveCandidateBudget, dy: moveMatchThreshold, dz: moveMinDistinctTokens, dA: moveMinTokens};
 	});
 var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5590,7 +5748,7 @@ var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$MoveDetectParams)))));
 var $author$project$Generated$Types$TraceabilityConfig = F2(
 	function (traceabilityWeight, traceabilityTagPatterns) {
-		return {d7: traceabilityTagPatterns, d8: traceabilityWeight};
+		return {ez: traceabilityTagPatterns, eA: traceabilityWeight};
 	});
 var $author$project$Generated$Types$traceabilityConfigDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5669,8 +5827,776 @@ var $author$project$Generated$Types$effortWeightsDecoder = A2(
 									A2($elm$json$Json$Decode$field, 'buckets', $author$project$Generated$Types$bucketWeightsDecoder));
 							},
 							$elm$json$Json$Decode$succeed($author$project$Generated$Types$EffortWeights))))))));
-var $author$project$Modern$PageData$emptyLegends = {eH: _List_Nil, cI: _List_Nil, gj: _List_Nil, hp: _List_Nil, iJ: _List_Nil, jv: _List_Nil};
-var $author$project$Modern$PageData$emptyNotices = {jw: _List_Nil, eg: _List_Nil};
+var $author$project$Modern$PageData$emptyLegends = {e8: _List_Nil, cU: _List_Nil, gO: _List_Nil, hU: _List_Nil, jb: _List_Nil, jZ: _List_Nil};
+var $author$project$Modern$PageData$emptyNotices = {j_: _List_Nil, eJ: _List_Nil};
+var $elm$core$Maybe$andThen = F2(
+	function (callback, maybeValue) {
+		if (!maybeValue.$) {
+			var value = maybeValue.a;
+			return callback(value);
+		} else {
+			return $elm$core$Maybe$Nothing;
+		}
+	});
+var $author$project$Modern$Data$churnOf = function (row) {
+	var _v0 = _Utils_Tuple2(row.de.jh, row.fQ);
+	if ((_v0.a === 13) && (!_v0.b.$)) {
+		var _v1 = _v0.a;
+		var f = _v0.b.a;
+		return $elm$core$Maybe$Just(
+			{
+				b5: row.fz.jL.b5,
+				e9: A2(
+					$elm$core$Maybe$andThen,
+					function ($) {
+						return $.e9;
+					},
+					row.e8),
+				iV: f.iV,
+				dN: row.de.dN,
+				dO: row.de.dO,
+				i$: A2(
+					$elm$core$Maybe$andThen,
+					function ($) {
+						return $.i$;
+					},
+					row.e8),
+				dX: row.fz.jL.dX,
+				d_: row.de.d_,
+				jU: row.de.jU
+			});
+	} else {
+		return $elm$core$Maybe$Nothing;
+	}
+};
+var $author$project$Generated$Types$OpenPr = 6;
+var $author$project$Generated$Types$Pr = 0;
+var $author$project$Modern$Data$fileOf = F2(
+	function (row, f) {
+		return {
+			b5: row.fz.jL.b5,
+			iV: f.iV,
+			dL: A2(
+				$elm$core$Maybe$andThen,
+				function ($) {
+					return $.iX;
+				},
+				row.eJ),
+			dX: row.fz.jL.dX,
+			eh: f.eh
+		};
+	});
+var $elm$core$List$maybeCons = F3(
+	function (f, mx, xs) {
+		var _v0 = f(mx);
+		if (!_v0.$) {
+			var x = _v0.a;
+			return A2($elm$core$List$cons, x, xs);
+		} else {
+			return xs;
+		}
+	});
+var $elm$core$List$filterMap = F2(
+	function (f, xs) {
+		return A3(
+			$elm$core$List$foldr,
+			$elm$core$List$maybeCons(f),
+			_List_Nil,
+			xs);
+	});
+var $elm$core$Dict$get = F2(
+	function (targetKey, dict) {
+		get:
+		while (true) {
+			if (dict.$ === -2) {
+				return $elm$core$Maybe$Nothing;
+			} else {
+				var key = dict.b;
+				var value = dict.c;
+				var left = dict.d;
+				var right = dict.e;
+				var _v1 = A2($elm$core$Basics$compare, targetKey, key);
+				switch (_v1) {
+					case 0:
+						var $temp$targetKey = targetKey,
+							$temp$dict = left;
+						targetKey = $temp$targetKey;
+						dict = $temp$dict;
+						continue get;
+					case 1:
+						return $elm$core$Maybe$Just(value);
+					default:
+						var $temp$targetKey = targetKey,
+							$temp$dict = right;
+						targetKey = $temp$targetKey;
+						dict = $temp$dict;
+						continue get;
+				}
+			}
+		}
+	});
+var $elm$core$Maybe$map = F2(
+	function (f, maybe) {
+		if (!maybe.$) {
+			var value = maybe.a;
+			return $elm$core$Maybe$Just(
+				f(value));
+		} else {
+			return $elm$core$Maybe$Nothing;
+		}
+	});
+var $author$project$Modern$Data$Closed = 1;
+var $author$project$Modern$Data$Merged = 0;
+var $author$project$Modern$Data$Open = 2;
+var $author$project$Modern$Data$lineMixOf = F2(
+	function (stats, b) {
+		return {
+			cd: A2(
+				$elm$core$Maybe$map,
+				function (s) {
+					return _Utils_Tuple2(s.e_, s.e$);
+				},
+				stats),
+			cs: A2(
+				$elm$core$Maybe$map,
+				function (s) {
+					return _Utils_Tuple2(s.fa, s.fc);
+				},
+				stats),
+			dq: b.hT.b5,
+			dr: b.hT.dX,
+			dC: b.ik.b5,
+			dT: b.i1.b5,
+			dU: b.i1.dX,
+			ee: A2(
+				$elm$core$Maybe$map,
+				function (s) {
+					return _Utils_Tuple2(s.jm, s.jn);
+				},
+				stats),
+			en: b.jx.b5,
+			eo: b.jx.dX
+		};
+	});
+var $author$project$Modern$Data$prOf = function (row) {
+	var ident = row.de;
+	var state = function () {
+		if (ident.jh === 6) {
+			return 2;
+		} else {
+			var _v0 = ident.dO;
+			_v0$2:
+			while (true) {
+				if (!_v0.$) {
+					switch (_v0.a) {
+						case 'closed':
+							return 1;
+						case 'open':
+							return 2;
+						default:
+							break _v0$2;
+					}
+				} else {
+					break _v0$2;
+				}
+			}
+			return 0;
+		}
+	}();
+	return A2(
+		$elm$core$Maybe$map,
+		function (id) {
+			return {
+				b5: row.fz.jL.b5,
+				aN: (state === 2) ? $elm$core$Maybe$Nothing : ident.hO,
+				aO: A2($elm$core$Maybe$withDefault, '', ident.cI),
+				ap: _List_Nil,
+				bt: id,
+				dm: A2(
+					$elm$core$Maybe$map,
+					$author$project$Modern$Data$lineMixOf(row.fz.gN),
+					row.fz.cf),
+				dX: row.fz.jL.dX,
+				d_: ident.d_,
+				eg: state,
+				et: A2($elm$core$Maybe$withDefault, '(untitled)', ident.et),
+				b0: (state === 2) ? ident.hO : $elm$core$Maybe$Nothing,
+				eD: ident.dP,
+				jU: ident.jU,
+				b2: row.eJ
+			};
+		},
+		ident.dN);
+};
+var $elm$core$Dict$getMin = function (dict) {
+	getMin:
+	while (true) {
+		if ((dict.$ === -1) && (dict.d.$ === -1)) {
+			var left = dict.d;
+			var $temp$dict = left;
+			dict = $temp$dict;
+			continue getMin;
+		} else {
+			return dict;
+		}
+	}
+};
+var $elm$core$Dict$moveRedLeft = function (dict) {
+	if (((dict.$ === -1) && (dict.d.$ === -1)) && (dict.e.$ === -1)) {
+		if ((dict.e.d.$ === -1) && (!dict.e.d.a)) {
+			var clr = dict.a;
+			var k = dict.b;
+			var v = dict.c;
+			var _v1 = dict.d;
+			var lClr = _v1.a;
+			var lK = _v1.b;
+			var lV = _v1.c;
+			var lLeft = _v1.d;
+			var lRight = _v1.e;
+			var _v2 = dict.e;
+			var rClr = _v2.a;
+			var rK = _v2.b;
+			var rV = _v2.c;
+			var rLeft = _v2.d;
+			var _v3 = rLeft.a;
+			var rlK = rLeft.b;
+			var rlV = rLeft.c;
+			var rlL = rLeft.d;
+			var rlR = rLeft.e;
+			var rRight = _v2.e;
+			return A5(
+				$elm$core$Dict$RBNode_elm_builtin,
+				0,
+				rlK,
+				rlV,
+				A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, lK, lV, lLeft, lRight),
+					rlL),
+				A5($elm$core$Dict$RBNode_elm_builtin, 1, rK, rV, rlR, rRight));
+		} else {
+			var clr = dict.a;
+			var k = dict.b;
+			var v = dict.c;
+			var _v4 = dict.d;
+			var lClr = _v4.a;
+			var lK = _v4.b;
+			var lV = _v4.c;
+			var lLeft = _v4.d;
+			var lRight = _v4.e;
+			var _v5 = dict.e;
+			var rClr = _v5.a;
+			var rK = _v5.b;
+			var rV = _v5.c;
+			var rLeft = _v5.d;
+			var rRight = _v5.e;
+			if (clr === 1) {
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, lK, lV, lLeft, lRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, rK, rV, rLeft, rRight));
+			} else {
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, lK, lV, lLeft, lRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, rK, rV, rLeft, rRight));
+			}
+		}
+	} else {
+		return dict;
+	}
+};
+var $elm$core$Dict$moveRedRight = function (dict) {
+	if (((dict.$ === -1) && (dict.d.$ === -1)) && (dict.e.$ === -1)) {
+		if ((dict.d.d.$ === -1) && (!dict.d.d.a)) {
+			var clr = dict.a;
+			var k = dict.b;
+			var v = dict.c;
+			var _v1 = dict.d;
+			var lClr = _v1.a;
+			var lK = _v1.b;
+			var lV = _v1.c;
+			var _v2 = _v1.d;
+			var _v3 = _v2.a;
+			var llK = _v2.b;
+			var llV = _v2.c;
+			var llLeft = _v2.d;
+			var llRight = _v2.e;
+			var lRight = _v1.e;
+			var _v4 = dict.e;
+			var rClr = _v4.a;
+			var rK = _v4.b;
+			var rV = _v4.c;
+			var rLeft = _v4.d;
+			var rRight = _v4.e;
+			return A5(
+				$elm$core$Dict$RBNode_elm_builtin,
+				0,
+				lK,
+				lV,
+				A5($elm$core$Dict$RBNode_elm_builtin, 1, llK, llV, llLeft, llRight),
+				A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					lRight,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, rK, rV, rLeft, rRight)));
+		} else {
+			var clr = dict.a;
+			var k = dict.b;
+			var v = dict.c;
+			var _v5 = dict.d;
+			var lClr = _v5.a;
+			var lK = _v5.b;
+			var lV = _v5.c;
+			var lLeft = _v5.d;
+			var lRight = _v5.e;
+			var _v6 = dict.e;
+			var rClr = _v6.a;
+			var rK = _v6.b;
+			var rV = _v6.c;
+			var rLeft = _v6.d;
+			var rRight = _v6.e;
+			if (clr === 1) {
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, lK, lV, lLeft, lRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, rK, rV, rLeft, rRight));
+			} else {
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					1,
+					k,
+					v,
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, lK, lV, lLeft, lRight),
+					A5($elm$core$Dict$RBNode_elm_builtin, 0, rK, rV, rLeft, rRight));
+			}
+		}
+	} else {
+		return dict;
+	}
+};
+var $elm$core$Dict$removeHelpPrepEQGT = F7(
+	function (targetKey, dict, color, key, value, left, right) {
+		if ((left.$ === -1) && (!left.a)) {
+			var _v1 = left.a;
+			var lK = left.b;
+			var lV = left.c;
+			var lLeft = left.d;
+			var lRight = left.e;
+			return A5(
+				$elm$core$Dict$RBNode_elm_builtin,
+				color,
+				lK,
+				lV,
+				lLeft,
+				A5($elm$core$Dict$RBNode_elm_builtin, 0, key, value, lRight, right));
+		} else {
+			_v2$2:
+			while (true) {
+				if ((right.$ === -1) && (right.a === 1)) {
+					if (right.d.$ === -1) {
+						if (right.d.a === 1) {
+							var _v3 = right.a;
+							var _v4 = right.d;
+							var _v5 = _v4.a;
+							return $elm$core$Dict$moveRedRight(dict);
+						} else {
+							break _v2$2;
+						}
+					} else {
+						var _v6 = right.a;
+						var _v7 = right.d;
+						return $elm$core$Dict$moveRedRight(dict);
+					}
+				} else {
+					break _v2$2;
+				}
+			}
+			return dict;
+		}
+	});
+var $elm$core$Dict$removeMin = function (dict) {
+	if ((dict.$ === -1) && (dict.d.$ === -1)) {
+		var color = dict.a;
+		var key = dict.b;
+		var value = dict.c;
+		var left = dict.d;
+		var lColor = left.a;
+		var lLeft = left.d;
+		var right = dict.e;
+		if (lColor === 1) {
+			if ((lLeft.$ === -1) && (!lLeft.a)) {
+				var _v3 = lLeft.a;
+				return A5(
+					$elm$core$Dict$RBNode_elm_builtin,
+					color,
+					key,
+					value,
+					$elm$core$Dict$removeMin(left),
+					right);
+			} else {
+				var _v4 = $elm$core$Dict$moveRedLeft(dict);
+				if (_v4.$ === -1) {
+					var nColor = _v4.a;
+					var nKey = _v4.b;
+					var nValue = _v4.c;
+					var nLeft = _v4.d;
+					var nRight = _v4.e;
+					return A5(
+						$elm$core$Dict$balance,
+						nColor,
+						nKey,
+						nValue,
+						$elm$core$Dict$removeMin(nLeft),
+						nRight);
+				} else {
+					return $elm$core$Dict$RBEmpty_elm_builtin;
+				}
+			}
+		} else {
+			return A5(
+				$elm$core$Dict$RBNode_elm_builtin,
+				color,
+				key,
+				value,
+				$elm$core$Dict$removeMin(left),
+				right);
+		}
+	} else {
+		return $elm$core$Dict$RBEmpty_elm_builtin;
+	}
+};
+var $elm$core$Dict$removeHelp = F2(
+	function (targetKey, dict) {
+		if (dict.$ === -2) {
+			return $elm$core$Dict$RBEmpty_elm_builtin;
+		} else {
+			var color = dict.a;
+			var key = dict.b;
+			var value = dict.c;
+			var left = dict.d;
+			var right = dict.e;
+			if (_Utils_cmp(targetKey, key) < 0) {
+				if ((left.$ === -1) && (left.a === 1)) {
+					var _v4 = left.a;
+					var lLeft = left.d;
+					if ((lLeft.$ === -1) && (!lLeft.a)) {
+						var _v6 = lLeft.a;
+						return A5(
+							$elm$core$Dict$RBNode_elm_builtin,
+							color,
+							key,
+							value,
+							A2($elm$core$Dict$removeHelp, targetKey, left),
+							right);
+					} else {
+						var _v7 = $elm$core$Dict$moveRedLeft(dict);
+						if (_v7.$ === -1) {
+							var nColor = _v7.a;
+							var nKey = _v7.b;
+							var nValue = _v7.c;
+							var nLeft = _v7.d;
+							var nRight = _v7.e;
+							return A5(
+								$elm$core$Dict$balance,
+								nColor,
+								nKey,
+								nValue,
+								A2($elm$core$Dict$removeHelp, targetKey, nLeft),
+								nRight);
+						} else {
+							return $elm$core$Dict$RBEmpty_elm_builtin;
+						}
+					}
+				} else {
+					return A5(
+						$elm$core$Dict$RBNode_elm_builtin,
+						color,
+						key,
+						value,
+						A2($elm$core$Dict$removeHelp, targetKey, left),
+						right);
+				}
+			} else {
+				return A2(
+					$elm$core$Dict$removeHelpEQGT,
+					targetKey,
+					A7($elm$core$Dict$removeHelpPrepEQGT, targetKey, dict, color, key, value, left, right));
+			}
+		}
+	});
+var $elm$core$Dict$removeHelpEQGT = F2(
+	function (targetKey, dict) {
+		if (dict.$ === -1) {
+			var color = dict.a;
+			var key = dict.b;
+			var value = dict.c;
+			var left = dict.d;
+			var right = dict.e;
+			if (_Utils_eq(targetKey, key)) {
+				var _v1 = $elm$core$Dict$getMin(right);
+				if (_v1.$ === -1) {
+					var minKey = _v1.b;
+					var minValue = _v1.c;
+					return A5(
+						$elm$core$Dict$balance,
+						color,
+						minKey,
+						minValue,
+						left,
+						$elm$core$Dict$removeMin(right));
+				} else {
+					return $elm$core$Dict$RBEmpty_elm_builtin;
+				}
+			} else {
+				return A5(
+					$elm$core$Dict$balance,
+					color,
+					key,
+					value,
+					left,
+					A2($elm$core$Dict$removeHelp, targetKey, right));
+			}
+		} else {
+			return $elm$core$Dict$RBEmpty_elm_builtin;
+		}
+	});
+var $elm$core$Dict$remove = F2(
+	function (key, dict) {
+		var _v0 = A2($elm$core$Dict$removeHelp, key, dict);
+		if ((_v0.$ === -1) && (!_v0.a)) {
+			var _v1 = _v0.a;
+			var k = _v0.b;
+			var v = _v0.c;
+			var l = _v0.d;
+			var r = _v0.e;
+			return A5($elm$core$Dict$RBNode_elm_builtin, 1, k, v, l, r);
+		} else {
+			var x = _v0;
+			return x;
+		}
+	});
+var $elm$core$Dict$update = F3(
+	function (targetKey, alter, dictionary) {
+		var _v0 = alter(
+			A2($elm$core$Dict$get, targetKey, dictionary));
+		if (!_v0.$) {
+			var value = _v0.a;
+			return A3($elm$core$Dict$insert, targetKey, value, dictionary);
+		} else {
+			return A2($elm$core$Dict$remove, targetKey, dictionary);
+		}
+	});
+var $author$project$Modern$Data$collectPrs = function (rows) {
+	var filesByPr = A3(
+		$elm$core$List$foldr,
+		F2(
+			function (row, acc) {
+				var _v0 = _Utils_Tuple3(row.de.jh, row.de.dN, row.fQ);
+				_v0$2:
+				while (true) {
+					if ((!_v0.b.$) && (!_v0.c.$)) {
+						switch (_v0.a) {
+							case 1:
+								var _v1 = _v0.a;
+								var id = _v0.b.a;
+								var f = _v0.c.a;
+								return A3(
+									$elm$core$Dict$update,
+									_Utils_Tuple2(row.de.d_, id),
+									function (fs) {
+										return $elm$core$Maybe$Just(
+											A2(
+												$elm$core$List$cons,
+												A2($author$project$Modern$Data$fileOf, row, f),
+												A2($elm$core$Maybe$withDefault, _List_Nil, fs)));
+									},
+									acc);
+							case 7:
+								var _v2 = _v0.a;
+								var id = _v0.b.a;
+								var f = _v0.c.a;
+								return A3(
+									$elm$core$Dict$update,
+									_Utils_Tuple2(row.de.d_, id),
+									function (fs) {
+										return $elm$core$Maybe$Just(
+											A2(
+												$elm$core$List$cons,
+												A2($author$project$Modern$Data$fileOf, row, f),
+												A2($elm$core$Maybe$withDefault, _List_Nil, fs)));
+									},
+									acc);
+							default:
+								break _v0$2;
+						}
+					} else {
+						break _v0$2;
+					}
+				}
+				return acc;
+			}),
+		$elm$core$Dict$empty,
+		rows);
+	return A2(
+		$elm$core$List$filterMap,
+		function (row) {
+			return ((!row.de.jh) || (row.de.jh === 6)) ? A2(
+				$elm$core$Maybe$map,
+				function (pr) {
+					return _Utils_update(
+						pr,
+						{
+							ap: A2(
+								$elm$core$Maybe$withDefault,
+								_List_Nil,
+								A2(
+									$elm$core$Dict$get,
+									_Utils_Tuple2(pr.d_, pr.bt),
+									filesByPr))
+						});
+				},
+				$author$project$Modern$Data$prOf(row)) : $elm$core$Maybe$Nothing;
+		},
+		rows);
+};
+var $elm$core$List$append = F2(
+	function (xs, ys) {
+		if (!ys.b) {
+			return xs;
+		} else {
+			return A3($elm$core$List$foldr, $elm$core$List$cons, ys, xs);
+		}
+	});
+var $elm$core$List$concat = function (lists) {
+	return A3($elm$core$List$foldr, $elm$core$List$append, _List_Nil, lists);
+};
+var $elm$core$List$concatMap = F2(
+	function (f, list) {
+		return $elm$core$List$concat(
+			A2($elm$core$List$map, f, list));
+	});
+var $elm$core$List$maximum = function (list) {
+	if (list.b) {
+		var x = list.a;
+		var xs = list.b;
+		return $elm$core$Maybe$Just(
+			A3($elm$core$List$foldl, $elm$core$Basics$max, x, xs));
+	} else {
+		return $elm$core$Maybe$Nothing;
+	}
+};
+var $author$project$Generated$Types$Module = 5;
+var $author$project$Modern$Data$sideOf = function (t) {
+	return {b5: t.dm.b5, ap: t.c2, ij: t.dm.ij, bc: t.bc, dX: t.dm.dX};
+};
+var $author$project$Modern$Data$moduleOf = function (row) {
+	return (row.de.jh === 5) ? A2(
+		$elm$core$Maybe$map,
+		function (m) {
+			return {
+				cq: $author$project$Modern$Data$sideOf(m.cq),
+				cU: $author$project$Modern$Data$sideOf(m.cU),
+				ap: m.c2,
+				dB: m.ds,
+				iF: m.iF,
+				bc: m.bc
+			};
+		},
+		row.ds) : $elm$core$Maybe$Nothing;
+};
+var $author$project$Modern$Data$month = function (iso) {
+	return A2($elm$core$String$left, 7, iso);
+};
+var $elm$core$Basics$composeL = F3(
+	function (g, f, x) {
+		return g(
+			f(x));
+	});
+var $elm$core$List$filter = F2(
+	function (isGood, list) {
+		return A3(
+			$elm$core$List$foldr,
+			F2(
+				function (x, xs) {
+					return isGood(x) ? A2($elm$core$List$cons, x, xs) : xs;
+				}),
+			_List_Nil,
+			list);
+	});
+var $elm$core$Basics$not = _Basics_not;
+var $author$project$Modern$Data$unique = function (xs) {
+	return $elm$core$Set$toList(
+		$elm$core$Set$fromList(
+			A2(
+				$elm$core$List$filter,
+				A2($elm$core$Basics$composeL, $elm$core$Basics$not, $elm$core$String$isEmpty),
+				xs)));
+};
+var $author$project$Modern$Data$fromRows = function (rows) {
+	var prs = $author$project$Modern$Data$collectPrs(rows);
+	var stamps = A2(
+		$elm$core$List$concatMap,
+		function (p) {
+			return A2(
+				$elm$core$List$cons,
+				p.aO,
+				A2(
+					$elm$core$List$filterMap,
+					$elm$core$Basics$identity,
+					_List_fromArray(
+						[p.aN, p.b0])));
+		},
+		prs);
+	return {
+		b9: $elm$core$List$maximum(stamps),
+		e8: A2($elm$core$List$filterMap, $author$project$Modern$Data$churnOf, rows),
+		dt: A2($elm$core$List$filterMap, $author$project$Modern$Data$moduleOf, rows),
+		dv: $author$project$Modern$Data$unique(
+			A2(
+				$elm$core$List$concatMap,
+				function (p) {
+					return A2(
+						$elm$core$List$cons,
+						$author$project$Modern$Data$month(p.aO),
+						A2(
+							$elm$core$List$filterMap,
+							$elm$core$Maybe$map($author$project$Modern$Data$month),
+							_List_fromArray(
+								[p.aN])));
+				},
+				prs)),
+		bc: prs,
+		d$: $author$project$Modern$Data$unique(
+			A2(
+				$elm$core$List$map,
+				function ($) {
+					return $.d_;
+				},
+				prs)),
+		eE: $author$project$Modern$Data$unique(
+			A2(
+				$elm$core$List$map,
+				function ($) {
+					return $.jU;
+				},
+				prs))
+	};
+};
 var $elm$json$Json$Decode$map4 = _Json_map4;
 var $elm$json$Json$Decode$oneOf = _Json_oneOf;
 var $author$project$Modern$PageData$optionalField = F3(
@@ -5684,11 +6610,11 @@ var $author$project$Modern$PageData$optionalField = F3(
 	});
 var $author$project$Generated$Types$Row = F9(
 	function (identity, counts, summary, file, moduleInfo, monthlyTrend, locVelocity, churn, weightedLoc) {
-		return {eH: churn, e6: counts, fn: file, c2: identity, gj: locVelocity, df: moduleInfo, hr: monthlyTrend, i1: summary, eg: weightedLoc};
+		return {e8: churn, fz: counts, fQ: file, de: identity, gO: locVelocity, ds: moduleInfo, hW: monthlyTrend, ju: summary, eJ: weightedLoc};
 	});
 var $author$project$Generated$Types$ChurnInfo = F2(
 	function (prePrLines, churnPct) {
-		return {eI: churnPct, iy: prePrLines};
+		return {e9: churnPct, i$: prePrLines};
 	});
 var $elm$json$Json$Decode$null = _Json_decodeNull;
 var $elm$json$Json$Decode$nullable = function (decoder) {
@@ -5724,7 +6650,7 @@ var $author$project$Generated$Types$churnInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$ChurnInfo)));
 var $author$project$Generated$Types$FileInfo = F2(
 	function (path, status) {
-		return {is: path, dU: status};
+		return {iV: path, eh: status};
 	});
 var $author$project$Generated$Types$fileInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5745,7 +6671,7 @@ var $author$project$Generated$Types$fileInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$FileInfo)));
 var $author$project$Generated$Types$LocVelocityInfo = F5(
 	function (bucket, linesAdded, linesRemoved, prsOpened, prsMerged) {
-		return {eD: bucket, dc: linesAdded, dd: linesRemoved, iC: prsMerged, iD: prsOpened};
+		return {e4: bucket, dn: linesAdded, $7: linesRemoved, i3: prsMerged, i4: prsOpened};
 	});
 var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5790,15 +6716,15 @@ var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$LocVelocityInfo))))));
 var $author$project$Generated$Types$ModuleInfo = F6(
 	function (moduleInfo, prs, fileCount, delivered, closed, noActivity) {
-		return {cg: closed, cI: delivered, cS: fileCount, df: moduleInfo, ib: noActivity, ba: prs};
+		return {cq: closed, cU: delivered, c2: fileCount, ds: moduleInfo, iF: noActivity, bc: prs};
 	});
 var $author$project$Generated$Types$ModuleEffortTotals = F3(
 	function (prs, fileCount, lines) {
-		return {cS: fileCount, db: lines, ba: prs};
+		return {c2: fileCount, dm: lines, bc: prs};
 	});
 var $author$project$Generated$Types$LineTotal = F4(
 	function (added, removed, net, totalChange) {
-		return {b$: added, hR: net, dB: removed, jj: totalChange};
+		return {b5: added, ij: net, dX: removed, jM: totalChange};
 	});
 var $author$project$Generated$Types$lineTotalDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5909,7 +6835,7 @@ var $author$project$Generated$Types$moduleInfoDecoder = A2(
 						$elm$json$Json$Decode$succeed($author$project$Generated$Types$ModuleInfo)))))));
 var $author$project$Generated$Types$MonthlyTrendInfo = F3(
 	function (month, openedPrs, mergedPrs) {
-		return {hk: mergedPrs, hq: month, $9: openedPrs};
+		return {hP: mergedPrs, hV: month, iQ: openedPrs};
 	});
 var $author$project$Generated$Types$monthlyTrendInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5946,7 +6872,7 @@ var $author$project$Generated$Types$PrIdentity = function (rowType) {
 							return function (prState) {
 								return function (prUrl) {
 									return function (prs) {
-										return {cx: createdOn, hj: mergedOn, dt: prId, du: prState, dv: prUrl, ba: prs, dE: repo, iP: rowType, d1: title, jr: user};
+										return {cI: createdOn, hO: mergedOn, dN: prId, dO: prState, dP: prUrl, bc: prs, d_: repo, jh: rowType, et: title, jU: user};
 									};
 								};
 							};
@@ -5961,14 +6887,11 @@ var $author$project$Generated$Types$ChurnFile = 13;
 var $author$project$Generated$Types$File = 1;
 var $author$project$Generated$Types$GrandTotal = 4;
 var $author$project$Generated$Types$LocVelocity = 12;
-var $author$project$Generated$Types$Module = 5;
 var $author$project$Generated$Types$MonthlyTrend = 11;
 var $author$project$Generated$Types$OpenFile = 7;
 var $author$project$Generated$Types$OpenGrandTotal = 10;
-var $author$project$Generated$Types$OpenPr = 6;
 var $author$project$Generated$Types$OpenSubtotal = 8;
 var $author$project$Generated$Types$OpenTotal = 9;
-var $author$project$Generated$Types$Pr = 0;
 var $author$project$Generated$Types$Subtotal = 2;
 var $author$project$Generated$Types$Total = 3;
 var $elm$json$Json$Decode$fail = _Json_fail;
@@ -6234,15 +7157,15 @@ var $author$project$Generated$Types$prIdentityDecoder = A2(
 										$elm$json$Json$Decode$succeed($author$project$Generated$Types$PrIdentity)))))))))));
 var $author$project$Generated$Types$RowLineCounts = F3(
 	function (total, breakdown, lineStats) {
-		return {b5: breakdown, gi: lineStats, ji: total};
+		return {cf: breakdown, gN: lineStats, jL: total};
 	});
 var $author$project$Generated$Types$BreakdownCounts = F4(
 	function (_new, modified, test, production) {
-		return {ho: modified, hS: _new, iA: production, i4: test};
+		return {hT: modified, ik: _new, i1: production, jx: test};
 	});
 var $author$project$Generated$Types$LineDelta = F2(
 	function (added, removed) {
-		return {b$: added, dB: removed};
+		return {b5: added, dX: removed};
 	});
 var $author$project$Generated$Types$lineDeltaDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6296,7 +7219,7 @@ var $author$project$Generated$Types$breakdownCountsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$BreakdownCounts)))));
 var $author$project$Generated$Types$LineCounts = F6(
 	function (commentAdded, commentRemoved, sourceAdded, sourceRemoved, blankAdded, blankRemoved) {
-		return {ex: blankAdded, ey: blankRemoved, eJ: commentAdded, eL: commentRemoved, iV: sourceAdded, iW: sourceRemoved};
+		return {e_: blankAdded, e$: blankRemoved, fa: commentAdded, fc: commentRemoved, jm: sourceAdded, jn: sourceRemoved};
 	});
 var $author$project$Generated$Types$lineCountsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6380,11 +7303,11 @@ var $author$project$Generated$Types$rowLineCountsDecoder = A2(
 			$elm$json$Json$Decode$succeed($author$project$Generated$Types$RowLineCounts))));
 var $author$project$Generated$Types$SummaryTotals = F2(
 	function (delivered, closed) {
-		return {cg: closed, cI: delivered};
+		return {cq: closed, cU: delivered};
 	});
 var $author$project$Generated$Types$EffortTotals = F2(
 	function (prs, lines) {
-		return {db: lines, ba: prs};
+		return {dm: lines, bc: prs};
 	});
 var $author$project$Generated$Types$effortTotalsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6422,7 +7345,7 @@ var $author$project$Generated$Types$summaryTotalsDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$SummaryTotals)));
 var $author$project$Generated$Types$WeightedLocInfo = F4(
 	function (status, pointsAdded, pointsRemoved, breakdown) {
-		return {b5: breakdown, iu: pointsAdded, iv: pointsRemoved, dU: status};
+		return {cf: breakdown, iX: pointsAdded, iY: pointsRemoved, eh: status};
 	});
 var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints) {
 	return function (removedPoints) {
@@ -6597,7 +7520,7 @@ var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints
 																																																																																																																																																																										return function (movedLinesCrossPr) {
 																																																																																																																																																																											return function (copiedLines) {
 																																																																																																																																																																												return function (prTouchedLines) {
-																																																																																																																																																																													return {ep: addedPoints, eK: commentPoints, eN: copiedLines, eO: copyBranchComment, eP: copyBranchDoc, eQ: copyBranchProduction, eR: copyBranchTest, eS: copyComment, eT: copyDoc, eU: copyNestedComment, eV: copyNestedDoc, eW: copyNestedProduction, eX: copyNestedTest, eY: copyNeutralCode, eZ: copyNeutralComment, e_: copyNeutralDoc, e$: copyPlainComment, e0: copyPlainDoc, e1: copyPlainProduction, e2: copyPlainTest, e3: copyPoints, e4: copyProduction, e5: copyTest, fe: docPoints, fp: formattingBranchComment, fq: formattingBranchDoc, fr: formattingBranchProduction, fs: formattingBranchTest, ft: formattingComment, fu: formattingDoc, fv: formattingNestedComment, fw: formattingNestedDoc, fx: formattingNestedProduction, fy: formattingNestedTest, fz: formattingNeutralCode, fA: formattingNeutralComment, fB: formattingNeutralDoc, fC: formattingPlainComment, fD: formattingPlainDoc, fE: formattingPlainProduction, fF: formattingPlainTest, fG: formattingPoints, fH: formattingProduction, fI: formattingTest, fL: highBranchComment, fM: highBranchDoc, fN: highBranchProduction, fO: highBranchTest, fP: highComment, fQ: highDoc, fR: highNestedComment, fS: highNestedDoc, fT: highNestedProduction, fU: highNestedTest, fV: highNeutralCode, fW: highNeutralComment, fX: highNeutralDoc, fY: highPlainComment, fZ: highPlainDoc, f_: highPlainProduction, f$: highPlainTest, f0: highPoints, f1: highProduction, f2: highTest, gl: lowBranchComment, gm: lowBranchDoc, gn: lowBranchProduction, go: lowBranchTest, gp: lowComment, gq: lowDoc, gr: lowNestedComment, gs: lowNestedDoc, gt: lowNestedProduction, gu: lowNestedTest, gv: lowNeutralCode, gw: lowNeutralComment, gx: lowNeutralDoc, gy: lowPlainComment, gz: lowPlainDoc, gA: lowPlainProduction, gB: lowPlainTest, gC: lowPoints, gD: lowProduction, gE: lowTest, gH: mediumHighBranchComment, gI: mediumHighBranchDoc, gJ: mediumHighBranchProduction, gK: mediumHighBranchTest, gL: mediumHighComment, gM: mediumHighDoc, gN: mediumHighNestedComment, gO: mediumHighNestedDoc, gP: mediumHighNestedProduction, gQ: mediumHighNestedTest, gR: mediumHighNeutralCode, gS: mediumHighNeutralComment, gT: mediumHighNeutralDoc, gU: mediumHighPlainComment, gV: mediumHighPlainDoc, gW: mediumHighPlainProduction, gX: mediumHighPlainTest, gY: mediumHighPoints, gZ: mediumHighProduction, g_: mediumHighTest, g$: mediumLowBranchComment, g0: mediumLowBranchDoc, g1: mediumLowBranchProduction, g2: mediumLowBranchTest, g3: mediumLowComment, g4: mediumLowDoc, g5: mediumLowNestedComment, g6: mediumLowNestedDoc, g7: mediumLowNestedProduction, g8: mediumLowNestedTest, g9: mediumLowNeutralCode, ha: mediumLowNeutralComment, hb: mediumLowNeutralDoc, hc: mediumLowPlainComment, hd: mediumLowPlainDoc, he: mediumLowPlainProduction, hf: mediumLowPlainTest, hg: mediumLowPoints, hh: mediumLowProduction, hi: mediumLowTest, hs: moveBranchComment, ht: moveBranchDoc, hu: moveBranchProduction, hv: moveBranchTest, hw: moveComment, hx: moveDoc, hy: moveNestedComment, hz: moveNestedDoc, hA: moveNestedProduction, hB: moveNestedTest, hC: moveNeutralCode, hD: moveNeutralComment, hE: moveNeutralDoc, hF: movePlainComment, hG: movePlainDoc, hH: movePlainProduction, hI: movePlainTest, hJ: movePoints, hK: moveProduction, hL: moveTest, hM: movedLines, hN: movedLinesCrossPr, hT: newBranchComment, hU: newBranchDoc, hV: newBranchProduction, hW: newBranchTest, hX: newComment, hY: newDoc, hZ: newNestedComment, h_: newNestedDoc, h$: newNestedProduction, h0: newNestedTest, h1: newNeutralCode, h2: newNeutralComment, h3: newNeutralDoc, h4: newPlainComment, h5: newPlainDoc, h6: newPlainProduction, h7: newPlainTest, h8: newPoints, h9: newProduction, ia: newTest, ix: prTouchedLines, iB: productionPoints, iH: removedPoints, i5: testPoints, jk: traceabilityAddedRemovedCount, jl: traceabilityPoints, jm: traceabilityRelocatedCount};
+																																																																																																																																																																													return {eS: addedPoints, fb: commentPoints, fe: copiedLines, ff: copyBranchComment, fg: copyBranchDoc, fh: copyBranchProduction, fi: copyBranchTest, fj: copyComment, fk: copyDoc, fl: copyNestedComment, fm: copyNestedDoc, fn: copyNestedProduction, fo: copyNestedTest, fp: copyNeutralCode, fq: copyNeutralComment, fr: copyNeutralDoc, fs: copyPlainComment, ft: copyPlainDoc, fu: copyPlainProduction, fv: copyPlainTest, fw: copyPoints, fx: copyProduction, fy: copyTest, fH: docPoints, fS: formattingBranchComment, fT: formattingBranchDoc, fU: formattingBranchProduction, fV: formattingBranchTest, fW: formattingComment, fX: formattingDoc, fY: formattingNestedComment, fZ: formattingNestedDoc, f_: formattingNestedProduction, f$: formattingNestedTest, f0: formattingNeutralCode, f1: formattingNeutralComment, f2: formattingNeutralDoc, f3: formattingPlainComment, f4: formattingPlainDoc, f5: formattingPlainProduction, f6: formattingPlainTest, f7: formattingPoints, f8: formattingProduction, f9: formattingTest, gc: highBranchComment, gd: highBranchDoc, ge: highBranchProduction, gf: highBranchTest, gg: highComment, gh: highDoc, gi: highNestedComment, gj: highNestedDoc, gk: highNestedProduction, gl: highNestedTest, gm: highNeutralCode, gn: highNeutralComment, go: highNeutralDoc, gp: highPlainComment, gq: highPlainDoc, gr: highPlainProduction, gs: highPlainTest, gt: highPoints, gu: highProduction, gv: highTest, gQ: lowBranchComment, gR: lowBranchDoc, gS: lowBranchProduction, gT: lowBranchTest, gU: lowComment, gV: lowDoc, gW: lowNestedComment, gX: lowNestedDoc, gY: lowNestedProduction, gZ: lowNestedTest, g_: lowNeutralCode, g$: lowNeutralComment, g0: lowNeutralDoc, g1: lowPlainComment, g2: lowPlainDoc, g3: lowPlainProduction, g4: lowPlainTest, g5: lowPoints, g6: lowProduction, g7: lowTest, ha: mediumHighBranchComment, hb: mediumHighBranchDoc, hc: mediumHighBranchProduction, hd: mediumHighBranchTest, he: mediumHighComment, hf: mediumHighDoc, hg: mediumHighNestedComment, hh: mediumHighNestedDoc, hi: mediumHighNestedProduction, hj: mediumHighNestedTest, hk: mediumHighNeutralCode, hl: mediumHighNeutralComment, hm: mediumHighNeutralDoc, hn: mediumHighPlainComment, ho: mediumHighPlainDoc, hp: mediumHighPlainProduction, hq: mediumHighPlainTest, hr: mediumHighPoints, hs: mediumHighProduction, ht: mediumHighTest, hu: mediumLowBranchComment, hv: mediumLowBranchDoc, hw: mediumLowBranchProduction, hx: mediumLowBranchTest, hy: mediumLowComment, hz: mediumLowDoc, hA: mediumLowNestedComment, hB: mediumLowNestedDoc, hC: mediumLowNestedProduction, hD: mediumLowNestedTest, hE: mediumLowNeutralCode, hF: mediumLowNeutralComment, hG: mediumLowNeutralDoc, hH: mediumLowPlainComment, hI: mediumLowPlainDoc, hJ: mediumLowPlainProduction, hK: mediumLowPlainTest, hL: mediumLowPoints, hM: mediumLowProduction, hN: mediumLowTest, hX: moveBranchComment, hY: moveBranchDoc, hZ: moveBranchProduction, h_: moveBranchTest, h$: moveComment, h0: moveDoc, h1: moveNestedComment, h2: moveNestedDoc, h3: moveNestedProduction, h4: moveNestedTest, h5: moveNeutralCode, h6: moveNeutralComment, h7: moveNeutralDoc, h8: movePlainComment, h9: movePlainDoc, ia: movePlainProduction, ib: movePlainTest, ic: movePoints, id: moveProduction, ie: moveTest, $8: movedLines, ig: movedLinesCrossPr, il: newBranchComment, im: newBranchDoc, $9: newBranchProduction, io: newBranchTest, ip: newComment, iq: newDoc, ir: newNestedComment, is: newNestedDoc, it: newNestedProduction, iu: newNestedTest, iv: newNeutralCode, iw: newNeutralComment, ix: newNeutralDoc, iy: newPlainComment, iz: newPlainDoc, iA: newPlainProduction, iB: newPlainTest, iC: newPoints, iD: newProduction, iE: newTest, i_: prTouchedLines, i2: productionPoints, i8: removedPoints, jy: testPoints, jN: traceabilityAddedRemovedCount, jO: traceabilityPoints, jP: traceabilityRelocatedCount};
 																																																																																																																																																																												};
 																																																																																																																																																																											};
 																																																																																																																																																																										};
@@ -8298,7 +9221,10 @@ var $author$project$Modern$PageData$decoder = A5(
 	A2(
 		$elm$json$Json$Decode$field,
 		'rows',
-		$elm$json$Json$Decode$list($author$project$Generated$Types$rowDecoder)),
+		A2(
+			$elm$json$Json$Decode$map,
+			$author$project$Modern$Data$fromRows,
+			$elm$json$Json$Decode$list($author$project$Generated$Types$rowDecoder))),
 	A2($elm$json$Json$Decode$field, 'weights', $author$project$Generated$Types$effortWeightsDecoder),
 	A3($author$project$Modern$PageData$optionalField, 'legends', $author$project$Legend$decoder, $author$project$Modern$PageData$emptyLegends),
 	A3($author$project$Modern$PageData$optionalField, 'notices', $author$project$Notices$decoder, $author$project$Modern$PageData$emptyNotices));
@@ -8321,15 +9247,6 @@ var $author$project$Modern$PageData$decode = function (text) {
 };
 var $author$project$Modern$Theme$Dark = 1;
 var $author$project$Modern$Theme$Light = 0;
-var $elm$core$Maybe$andThen = F2(
-	function (callback, maybeValue) {
-		if (!maybeValue.$) {
-			var value = maybeValue.a;
-			return callback(value);
-		} else {
-			return $elm$core$Maybe$Nothing;
-		}
-	});
 var $author$project$Modern$Theme$fromString = function (s) {
 	switch (s) {
 		case 'light':
@@ -8350,23 +9267,55 @@ var $author$project$Modern$Theme$initial = F2(
 			return systemDark ? 1 : 0;
 		}
 	});
+var $elm$core$Result$map = F2(
+	function (func, ra) {
+		if (!ra.$) {
+			var a = ra.a;
+			return $elm$core$Result$Ok(
+				func(a));
+		} else {
+			var e = ra.a;
+			return $elm$core$Result$Err(e);
+		}
+	});
 var $elm$core$Platform$Cmd$batch = _Platform_batch;
 var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
+var $elm$core$Result$withDefault = F2(
+	function (def, result) {
+		if (!result.$) {
+			var a = result.a;
+			return a;
+		} else {
+			return def;
+		}
+	});
 var $author$project$ReportApp$init = function (flags) {
+	var decoded = $author$project$Modern$PageData$decode(flags.bJ);
 	return _Utils_Tuple2(
 		{
-			bi: $author$project$Modern$PageData$decode(flags.bF),
-			at: _List_Nil,
-			al: $author$project$Modern$Route$Overview,
-			aV: false,
-			aG: A2($author$project$Modern$Theme$initial, flags.bJ, flags.bU)
+			bk: decoded,
+			aS: A2(
+				$elm$core$Result$withDefault,
+				{bq: '', b$: '', eE: $elm$core$Set$empty},
+				A2(
+					$elm$core$Result$map,
+					A2(
+						$elm$core$Basics$composeR,
+						function ($) {
+							return $.ja;
+						},
+						$author$project$Modern$Stats$allFilters),
+					decoded)),
+			as: _List_Nil,
+			aj: $author$project$Modern$Route$Overview,
+			aW: false,
+			aF: A2($author$project$Modern$Theme$initial, flags.bN, flags.bY)
 		},
 		$elm$core$Platform$Cmd$none);
 };
 var $elm$core$Platform$Sub$batch = _Platform_batch;
 var $elm$core$Platform$Sub$none = $elm$core$Platform$Sub$batch(_List_Nil);
 var $author$project$ReportApp$historyLimit = 50;
-var $elm$core$Basics$not = _Basics_not;
 var $elm$core$Maybe$destruct = F3(
 	function (_default, func, maybe) {
 		if (!maybe.$) {
@@ -8399,12 +9348,12 @@ var $author$project$ReportApp$persist = _Platform_outgoingPort(
 				[
 					_Utils_Tuple2(
 					'key',
-					$elm$json$Json$Encode$string($.c7)),
+					$elm$json$Json$Encode$string($.gG)),
 					_Utils_Tuple2(
 					'value',
 					function ($) {
 						return A3($elm$core$Maybe$destruct, $elm$json$Json$Encode$null, $elm$json$Json$Encode$string, $);
-					}($.eb))
+					}($.jW))
 				]));
 	});
 var $author$project$Modern$Theme$storageKey = 'bb_loc_report_theme';
@@ -8553,47 +9502,54 @@ var $author$project$ReportApp$update = F2(
 		switch (msg.$) {
 			case 0:
 				var route = msg.a;
-				return _Utils_eq(route, model.al) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
+				return _Utils_eq(route, model.aj) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
 					_Utils_update(
 						model,
 						{
-							at: A2(
+							as: A2(
 								$elm$core$List$take,
 								$author$project$ReportApp$historyLimit,
-								A2($elm$core$List$cons, model.al, model.at)),
-							al: route
+								A2($elm$core$List$cons, model.aj, model.as)),
+							aj: route
 						}),
 					$elm$core$Platform$Cmd$none);
 			case 1:
-				var _v1 = model.at;
+				var _v1 = model.as;
 				if (_v1.b) {
 					var previous = _v1.a;
 					var rest = _v1.b;
 					return _Utils_Tuple2(
 						_Utils_update(
 							model,
-							{at: rest, al: previous}),
+							{as: rest, aj: previous}),
 						$elm$core$Platform$Cmd$none);
 				} else {
 					return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 				}
 			case 2:
-				var next = $author$project$Modern$Theme$toggle(model.aG);
+				var next = $author$project$Modern$Theme$toggle(model.aF);
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{aG: next}),
+						{aF: next}),
 					$author$project$ReportApp$persist(
 						{
-							c7: $author$project$Modern$Theme$storageKey,
-							eb: $elm$core$Maybe$Just(
+							gG: $author$project$Modern$Theme$storageKey,
+							jW: $elm$core$Maybe$Just(
 								$author$project$Modern$Theme$toString(next))
 						}));
-			default:
+			case 3:
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{aV: !model.aV}),
+						{aW: !model.aW}),
+					$elm$core$Platform$Cmd$none);
+			default:
+				var filters = msg.a;
+				return _Utils_Tuple2(
+					_Utils_update(
+						model,
+						{aS: filters}),
 					$elm$core$Platform$Cmd$none);
 		}
 	});
@@ -8654,17 +9610,6 @@ var $author$project$ReportApp$viewFatal = function (error) {
 					]))
 			]));
 };
-var $elm$core$List$filter = F2(
-	function (isGood, list) {
-		return A3(
-			$elm$core$List$foldr,
-			F2(
-				function (x, xs) {
-					return isGood(x) ? A2($elm$core$List$cons, x, xs) : xs;
-				}),
-			_List_Nil,
-			list);
-	});
 var $elm$core$Tuple$second = function (_v0) {
 	var y = _v0.b;
 	return y;
@@ -8680,6 +9625,38 @@ var $elm$html$Html$Attributes$classList = function (classes) {
 				A2($elm$core$List$filter, $elm$core$Tuple$second, classes))));
 };
 var $elm$html$Html$main_ = _VirtualDom_node('main');
+var $elm$core$Basics$ge = _Utils_ge;
+var $author$project$Modern$Stats$inPeriod = F2(
+	function (filters, ym) {
+		return (_Utils_cmp(ym, filters.bq) > -1) && (_Utils_cmp(ym, filters.b$) < 1);
+	});
+var $elm$core$Dict$member = F2(
+	function (key, dict) {
+		var _v0 = A2($elm$core$Dict$get, key, dict);
+		if (!_v0.$) {
+			return true;
+		} else {
+			return false;
+		}
+	});
+var $elm$core$Set$member = F2(
+	function (key, _v0) {
+		var dict = _v0;
+		return A2($elm$core$Dict$member, key, dict);
+	});
+var $author$project$Modern$Data$scopeMonth = function (pr) {
+	return $author$project$Modern$Data$month(
+		A2($elm$core$Maybe$withDefault, pr.aO, pr.aN));
+};
+var $author$project$Modern$Stats$scoped = function (filters) {
+	return $elm$core$List$filter(
+		function (p) {
+			return A2($elm$core$Set$member, p.jU, filters.eE) && A2(
+				$author$project$Modern$Stats$inPeriod,
+				filters,
+				$author$project$Modern$Data$scopeMonth(p));
+		});
+};
 var $author$project$Modern$Route$ChurnSection = 5;
 var $author$project$Modern$Route$EffortSection = 4;
 var $author$project$Modern$Route$GlossarySection = 6;
@@ -8818,7 +9795,7 @@ var $author$project$Modern$Icon$viewSized = F2(
 			icon);
 	});
 var $author$project$ReportApp$viewBack = function (model) {
-	return $elm$core$List$isEmpty(model.at) ? $elm$html$Html$text('') : A2(
+	return $elm$core$List$isEmpty(model.as) ? $elm$html$Html$text('') : A2(
 		$elm$html$Html$div,
 		_List_fromArray(
 			[
@@ -8868,7 +9845,7 @@ var $author$project$ReportApp$viewPage = F2(
 										[
 											$elm$html$Html$text(
 											$author$project$Modern$Route$sectionTitle(
-												$author$project$Modern$Route$section(model.al)))
+												$author$project$Modern$Route$section(model.aj)))
 										])),
 									A2(
 									$elm$html$Html$p,
@@ -8877,7 +9854,8 @@ var $author$project$ReportApp$viewPage = F2(
 										[
 											$elm$html$Html$text(
 											$elm$core$String$fromInt(
-												$elm$core$List$length(data.iQ)) + ' report rows loaded. This page is built in a later phase.')
+												$elm$core$List$length(
+													A2($author$project$Modern$Stats$scoped, model.aS, data.ja.bc))) + ' pull requests in scope.')
 										]))
 								]))
 						]))
@@ -8962,7 +9940,7 @@ var $author$project$Modern$Route$PullRequests = function (a) {
 };
 var $author$project$Modern$Route$prs = function (tab) {
 	return $author$project$Modern$Route$PullRequests(
-		{hq: $elm$core$Maybe$Nothing, dY: tab, jr: $elm$core$Maybe$Nothing});
+		{hV: $elm$core$Maybe$Nothing, el: tab, jU: $elm$core$Maybe$Nothing});
 };
 var $elm$svg$Svg$circle = $elm$svg$Svg$trustedNode('circle');
 var $elm$svg$Svg$Attributes$cx = _VirtualDom_attribute('cx');
@@ -9048,6 +10026,7 @@ var $author$project$ReportApp$navEntries = _List_fromArray(
 		_Utils_Tuple3(4, $author$project$Modern$Route$Effort, $author$project$Modern$Icon$activity),
 		_Utils_Tuple3(5, $author$project$Modern$Route$Churn, $author$project$Modern$Icon$file)
 	]);
+var $elm$core$Basics$neq = _Utils_notEqual;
 var $author$project$Modern$Icon$panel = _List_fromArray(
 	[
 		A2(
@@ -9074,109 +10053,119 @@ var $elm$html$Html$Attributes$title = $elm$html$Html$Attributes$stringProperty('
 var $author$project$Modern$Icon$view = function (icon) {
 	return A2($author$project$Modern$Icon$render, _List_Nil, icon);
 };
-var $author$project$ReportApp$viewSidebar = function (model) {
-	var current = $author$project$Modern$Route$section(model.al);
-	var item = function (_v0) {
-		var s = _v0.a;
-		var route = _v0.b;
-		var icon = _v0.c;
-		return A2(
-			$elm$html$Html$button,
-			_Utils_ap(
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('nav-item'),
-						$elm$html$Html$Events$onClick(
-						$author$project$ReportApp$Navigate(route)),
-						$elm$html$Html$Attributes$title(
-						$author$project$Modern$Route$sectionTitle(s))
-					]),
-				_Utils_eq(s, current) ? _List_fromArray(
-					[
-						A2($elm$html$Html$Attributes$attribute, 'aria-current', 'page')
-					]) : _List_Nil),
-			_List_fromArray(
-				[
-					$author$project$Modern$Icon$view(icon),
-					A2(
-					$elm$html$Html$span,
+var $author$project$ReportApp$viewSidebar = F2(
+	function (model, report) {
+		var current = $author$project$Modern$Route$section(model.aj);
+		var item = function (_v1) {
+			var s = _v1.a;
+			var route = _v1.b;
+			var icon = _v1.c;
+			return A2(
+				$elm$html$Html$button,
+				_Utils_ap(
 					_List_fromArray(
 						[
-							$elm$html$Html$Attributes$class('nav-label')
+							$elm$html$Html$Attributes$class('nav-item'),
+							$elm$html$Html$Events$onClick(
+							$author$project$ReportApp$Navigate(route)),
+							$elm$html$Html$Attributes$title(
+							$author$project$Modern$Route$sectionTitle(s))
+						]),
+					_Utils_eq(s, current) ? _List_fromArray(
+						[
+							A2($elm$html$Html$Attributes$attribute, 'aria-current', 'page')
+						]) : _List_Nil),
+				_List_fromArray(
+					[
+						$author$project$Modern$Icon$view(icon),
+						A2(
+						$elm$html$Html$span,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$class('nav-label')
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text(
+								$author$project$Modern$Route$sectionTitle(s))
+							]))
+					]));
+		};
+		return A2(
+			$elm$html$Html$nav,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('sidebar'),
+					A2($elm$html$Html$Attributes$attribute, 'aria-label', 'Report sections')
+				]),
+			A2(
+				$elm$core$List$cons,
+				A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('nav-section')
 						]),
 					_List_fromArray(
 						[
-							$elm$html$Html$text(
-							$author$project$Modern$Route$sectionTitle(s))
-						]))
-				]));
-	};
-	return A2(
-		$elm$html$Html$nav,
-		_List_fromArray(
-			[
-				$elm$html$Html$Attributes$class('sidebar'),
-				A2($elm$html$Html$Attributes$attribute, 'aria-label', 'Report sections')
-			]),
-		A2(
-			$elm$core$List$cons,
-			A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('nav-section')
-					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text('Report')
-					])),
-			_Utils_ap(
-				A2($elm$core$List$map, item, $author$project$ReportApp$navEntries),
-				_List_fromArray(
-					[
+							$elm$html$Html$text('Report')
+						])),
+				_Utils_ap(
+					A2(
+						$elm$core$List$map,
+						item,
 						A2(
-						$elm$html$Html$div,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('nav-section')
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Reference')
-							])),
-						item(
-						_Utils_Tuple3(6, $author$project$Modern$Route$Glossary, $author$project$Modern$Icon$book)),
-						A2(
-						$elm$html$Html$div,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('spacer')
-							]),
-						_List_Nil),
-						A2(
-						$elm$html$Html$button,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('nav-item'),
-								$elm$html$Html$Events$onClick($author$project$ReportApp$ToggleSidebar),
-								A2($elm$html$Html$Attributes$attribute, 'aria-label', 'Toggle sidebar')
-							]),
-						_List_fromArray(
-							[
-								$author$project$Modern$Icon$view($author$project$Modern$Icon$panel),
-								A2(
-								$elm$html$Html$span,
-								_List_fromArray(
-									[
-										$elm$html$Html$Attributes$class('nav-label')
-									]),
-								_List_fromArray(
-									[
-										$elm$html$Html$text('Collapse')
-									]))
-							]))
-					]))));
-};
+							$elm$core$List$filter,
+							function (_v0) {
+								var s = _v0.a;
+								return (s !== 5) || (!$elm$core$List$isEmpty(report.e8));
+							},
+							$author$project$ReportApp$navEntries)),
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$div,
+							_List_fromArray(
+								[
+									$elm$html$Html$Attributes$class('nav-section')
+								]),
+							_List_fromArray(
+								[
+									$elm$html$Html$text('Reference')
+								])),
+							item(
+							_Utils_Tuple3(6, $author$project$Modern$Route$Glossary, $author$project$Modern$Icon$book)),
+							A2(
+							$elm$html$Html$div,
+							_List_fromArray(
+								[
+									$elm$html$Html$Attributes$class('spacer')
+								]),
+							_List_Nil),
+							A2(
+							$elm$html$Html$button,
+							_List_fromArray(
+								[
+									$elm$html$Html$Attributes$class('nav-item'),
+									$elm$html$Html$Events$onClick($author$project$ReportApp$ToggleSidebar),
+									A2($elm$html$Html$Attributes$attribute, 'aria-label', 'Toggle sidebar')
+								]),
+							_List_fromArray(
+								[
+									$author$project$Modern$Icon$view($author$project$Modern$Icon$panel),
+									A2(
+									$elm$html$Html$span,
+									_List_fromArray(
+										[
+											$elm$html$Html$Attributes$class('nav-label')
+										]),
+									_List_fromArray(
+										[
+											$elm$html$Html$text('Collapse')
+										]))
+								]))
+						]))));
+	});
 var $author$project$ReportApp$ToggleTheme = {$: 2};
 var $elm$html$Html$h1 = _VirtualDom_node('h1');
 var $elm$html$Html$header = _VirtualDom_node('header');
@@ -9218,77 +10207,304 @@ var $author$project$Modern$Icon$sun = _List_fromArray(
 			]),
 		_List_Nil)
 	]);
-var $author$project$ReportApp$viewTopBar = function (model) {
-	return A2(
-		$elm$html$Html$header,
-		_List_fromArray(
-			[
-				$elm$html$Html$Attributes$class('topbar')
-			]),
-		_List_fromArray(
-			[
-				A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('brand')
-					]),
-				_List_fromArray(
-					[
-						A2(
-						$elm$html$Html$div,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('brand-mark')
-							]),
-						_List_Nil),
-						A2(
-						$elm$html$Html$div,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('brand-text')
-							]),
-						_List_fromArray(
-							[
-								A2(
-								$elm$html$Html$h1,
-								_List_Nil,
-								_List_fromArray(
-									[
-										$elm$html$Html$text('LOC Report')
-									]))
-							]))
-					])),
-				A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('filters')
-					]),
-				_List_Nil),
-				A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('top-actions')
-					]),
-				_List_fromArray(
-					[
-						A3(
-						$author$project$ReportApp$iconButton,
-						function () {
-							var _v0 = model.aG;
-							if (_v0 === 1) {
-								return $author$project$Modern$Icon$sun;
-							} else {
-								return $author$project$Modern$Icon$moon;
-							}
-						}(),
-						'Toggle light/dark theme',
-						$author$project$ReportApp$ToggleTheme)
-					]))
-			]));
+var $author$project$ReportApp$Filter = function (a) {
+	return {$: 4, a: a};
 };
+var $elm$html$Html$label = _VirtualDom_node('label');
+var $elm$core$Basics$min = F2(
+	function (x, y) {
+		return (_Utils_cmp(x, y) < 0) ? x : y;
+	});
+var $elm$core$List$drop = F2(
+	function (n, list) {
+		drop:
+		while (true) {
+			if (n <= 0) {
+				return list;
+			} else {
+				if (!list.b) {
+					return list;
+				} else {
+					var x = list.a;
+					var xs = list.b;
+					var $temp$n = n - 1,
+						$temp$list = xs;
+					n = $temp$n;
+					list = $temp$list;
+					continue drop;
+				}
+			}
+		}
+	});
+var $author$project$Modern$Format$monthNames = _List_fromArray(
+	['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+var $author$project$Modern$Format$monthShort = function (ym) {
+	return A2(
+		$elm$core$Maybe$withDefault,
+		ym,
+		A2(
+			$elm$core$Maybe$andThen,
+			function (m) {
+				return $elm$core$List$head(
+					A2($elm$core$List$drop, m - 1, $author$project$Modern$Format$monthNames));
+			},
+			$elm$core$String$toInt(
+				A3($elm$core$String$slice, 5, 7, ym))));
+};
+var $author$project$Modern$Format$monthLong = function (ym) {
+	return $author$project$Modern$Format$monthShort(ym) + (' ' + A2($elm$core$String$left, 4, ym));
+};
+var $elm$html$Html$Events$alwaysStop = function (x) {
+	return _Utils_Tuple2(x, true);
+};
+var $elm$virtual_dom$VirtualDom$MayStopPropagation = function (a) {
+	return {$: 1, a: a};
+};
+var $elm$html$Html$Events$stopPropagationOn = F2(
+	function (event, decoder) {
+		return A2(
+			$elm$virtual_dom$VirtualDom$on,
+			event,
+			$elm$virtual_dom$VirtualDom$MayStopPropagation(decoder));
+	});
+var $elm$json$Json$Decode$at = F2(
+	function (fields, decoder) {
+		return A3($elm$core$List$foldr, $elm$json$Json$Decode$field, decoder, fields);
+	});
+var $elm$html$Html$Events$targetValue = A2(
+	$elm$json$Json$Decode$at,
+	_List_fromArray(
+		['target', 'value']),
+	$elm$json$Json$Decode$string);
+var $elm$html$Html$Events$onInput = function (tagger) {
+	return A2(
+		$elm$html$Html$Events$stopPropagationOn,
+		'input',
+		A2(
+			$elm$json$Json$Decode$map,
+			$elm$html$Html$Events$alwaysStop,
+			A2($elm$json$Json$Decode$map, tagger, $elm$html$Html$Events$targetValue)));
+};
+var $elm$html$Html$option = _VirtualDom_node('option');
+var $elm$html$Html$select = _VirtualDom_node('select');
+var $elm$json$Json$Encode$bool = _Json_wrap;
+var $elm$html$Html$Attributes$boolProperty = F2(
+	function (key, bool) {
+		return A2(
+			_VirtualDom_property,
+			key,
+			$elm$json$Json$Encode$bool(bool));
+	});
+var $elm$html$Html$Attributes$selected = $elm$html$Html$Attributes$boolProperty('selected');
+var $elm$core$Dict$singleton = F2(
+	function (key, value) {
+		return A5($elm$core$Dict$RBNode_elm_builtin, 1, key, value, $elm$core$Dict$RBEmpty_elm_builtin, $elm$core$Dict$RBEmpty_elm_builtin);
+	});
+var $elm$core$Set$singleton = function (key) {
+	return A2($elm$core$Dict$singleton, key, 0);
+};
+var $elm$html$Html$Attributes$value = $elm$html$Html$Attributes$stringProperty('value');
+var $author$project$ReportApp$viewFilters = F2(
+	function (filters, report) {
+		var picker = F4(
+			function (label, current, choices, change) {
+				return A2(
+					$elm$html$Html$label,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('chip')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label),
+							A2(
+							$elm$html$Html$select,
+							_List_fromArray(
+								[
+									$elm$html$Html$Events$onInput(change)
+								]),
+							A2(
+								$elm$core$List$map,
+								function (_v0) {
+									var key = _v0.a;
+									var name = _v0.b;
+									return A2(
+										$elm$html$Html$option,
+										_List_fromArray(
+											[
+												$elm$html$Html$Attributes$value(key),
+												$elm$html$Html$Attributes$selected(
+												_Utils_eq(key, current))
+											]),
+										_List_fromArray(
+											[
+												$elm$html$Html$text(name)
+											]));
+								},
+								choices))
+						]));
+			});
+		var periods = A2(
+			$elm$core$List$map,
+			function (m) {
+				return _Utils_Tuple2(
+					m,
+					$author$project$Modern$Format$monthLong(m));
+			},
+			report.dv);
+		var all = $author$project$Modern$Stats$allFilters(report);
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('filters')
+				]),
+			_List_fromArray(
+				[
+					A4(
+					picker,
+					'Person',
+					_Utils_eq(filters.eE, all.eE) ? '' : A2(
+						$elm$core$Maybe$withDefault,
+						'',
+						$elm$core$List$head(
+							$elm$core$Set$toList(filters.eE))),
+					A2(
+						$elm$core$List$cons,
+						_Utils_Tuple2('', 'Everyone'),
+						A2(
+							$elm$core$List$map,
+							function (u) {
+								return _Utils_Tuple2(u, u);
+							},
+							report.eE)),
+					function (u) {
+						return $author$project$ReportApp$Filter(
+							_Utils_update(
+								filters,
+								{
+									eE: (u === '') ? all.eE : $elm$core$Set$singleton(u)
+								}));
+					}),
+					A4(
+					picker,
+					'From',
+					filters.bq,
+					periods,
+					function (m) {
+						return $author$project$ReportApp$Filter(
+							_Utils_update(
+								filters,
+								{
+									bq: m,
+									b$: A2($elm$core$Basics$max, m, filters.b$)
+								}));
+					}),
+					A4(
+					picker,
+					'To',
+					filters.b$,
+					periods,
+					function (m) {
+						return $author$project$ReportApp$Filter(
+							_Utils_update(
+								filters,
+								{
+									bq: A2($elm$core$Basics$min, m, filters.bq),
+									b$: m
+								}));
+					}),
+					(!_Utils_eq(filters, all)) ? A2(
+					$elm$html$Html$button,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('chip'),
+							$elm$html$Html$Events$onClick(
+							$author$project$ReportApp$Filter(all))
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('Clear filters')
+						])) : $elm$html$Html$text('')
+				]));
+	});
+var $author$project$ReportApp$viewTopBar = F2(
+	function (model, report) {
+		return A2(
+			$elm$html$Html$header,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('topbar')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('brand')
+						]),
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$div,
+							_List_fromArray(
+								[
+									$elm$html$Html$Attributes$class('brand-mark')
+								]),
+							_List_Nil),
+							A2(
+							$elm$html$Html$div,
+							_List_fromArray(
+								[
+									$elm$html$Html$Attributes$class('brand-text')
+								]),
+							_List_fromArray(
+								[
+									A2(
+									$elm$html$Html$h1,
+									_List_Nil,
+									_List_fromArray(
+										[
+											$elm$html$Html$text('LOC Report')
+										])),
+									A2(
+									$elm$html$Html$div,
+									_List_fromArray(
+										[
+											$elm$html$Html$Attributes$class('sub')
+										]),
+									_List_fromArray(
+										[
+											$elm$html$Html$text(
+											A2($elm$core$String$join, ', ', report.d$))
+										]))
+								]))
+						])),
+					A2($author$project$ReportApp$viewFilters, model.aS, report),
+					A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('top-actions')
+						]),
+					_List_fromArray(
+						[
+							A3(
+							$author$project$ReportApp$iconButton,
+							function () {
+								var _v0 = model.aF;
+								if (_v0 === 1) {
+									return $author$project$Modern$Icon$sun;
+								} else {
+									return $author$project$Modern$Icon$moon;
+								}
+							}(),
+							'Toggle light/dark theme',
+							$author$project$ReportApp$ToggleTheme)
+						]))
+				]));
+	});
 var $author$project$ReportApp$viewShell = F2(
 	function (model, data) {
 		return A2(
@@ -9299,13 +10515,13 @@ var $author$project$ReportApp$viewShell = F2(
 					_List_fromArray(
 						[
 							_Utils_Tuple2('shell', true),
-							_Utils_Tuple2('collapsed', model.aV)
+							_Utils_Tuple2('collapsed', model.aW)
 						]))
 				]),
 			_List_fromArray(
 				[
-					$author$project$ReportApp$viewTopBar(model),
-					$author$project$ReportApp$viewSidebar(model),
+					A2($author$project$ReportApp$viewTopBar, model, data.ja),
+					A2($author$project$ReportApp$viewSidebar, model, data.ja),
 					A2(
 					$elm$html$Html$main_,
 					_List_fromArray(
@@ -9327,12 +10543,12 @@ var $author$project$ReportApp$view = function (model) {
 				A2(
 				$elm$html$Html$Attributes$attribute,
 				'data-theme',
-				$author$project$Modern$Theme$toString(model.aG))
+				$author$project$Modern$Theme$toString(model.aF))
 			]),
 		_List_fromArray(
 			[
 				function () {
-				var _v0 = model.bi;
+				var _v0 = model.bk;
 				if (!_v0.$) {
 					var data = _v0.a;
 					return A2($author$project$ReportApp$viewShell, model, data);
@@ -9345,12 +10561,12 @@ var $author$project$ReportApp$view = function (model) {
 };
 var $author$project$ReportApp$main = $elm$browser$Browser$element(
 	{
-		f9: $author$project$ReportApp$init,
-		i0: function (_v0) {
+		gC: $author$project$ReportApp$init,
+		jt: function (_v0) {
 			return $elm$core$Platform$Sub$none;
 		},
-		jp: $author$project$ReportApp$update,
-		jt: $author$project$ReportApp$view
+		jS: $author$project$ReportApp$update,
+		jX: $author$project$ReportApp$view
 	});
 _Platform_export({'ReportApp':{'init':$author$project$ReportApp$main(
 	A2(
@@ -9366,7 +10582,7 @@ _Platform_export({'ReportApp':{'init':$author$project$ReportApp$main(
 								$elm$json$Json$Decode$andThen,
 								function (pageData) {
 									return $elm$json$Json$Decode$succeed(
-										{bF: pageData, bJ: savedTheme, dL: savedWeights, bU: systemDark});
+										{bJ: pageData, bN: savedTheme, d6: savedWeights, bY: systemDark});
 								},
 								A2($elm$json$Json$Decode$field, 'pageData', $elm$json$Json$Decode$string));
 						},

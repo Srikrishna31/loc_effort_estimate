@@ -14,17 +14,24 @@ remembered theme, and later the saved what-if weights).
 -}
 
 import Browser
+import Browser.Dom
+import Browser.Events
 import Html exposing (Html, button, div, h1, h2, header, main_, nav, p, span, text)
 import Html.Attributes as HA
 import Html.Events exposing (onClick, onInput)
+import Json.Decode as Decode
+import Modern.Activity as Activity
 import Modern.Data as Data
 import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
 import Modern.PageData as PageData exposing (PageData)
+import Modern.PullRequests as PR
 import Modern.Route as Route exposing (Route(..), Section(..))
 import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
+import Modern.Ui as Ui
 import Set
+import Task
 
 
 {-| Writes (`Just`) or removes (`Nothing`) one `localStorage` entry --
@@ -39,7 +46,7 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.none
+        , subscriptions = keyboard
         }
 
 
@@ -62,6 +69,11 @@ type alias Model =
     , history : List Route
     , sidebarCollapsed : Bool
     , filters : Stats.Filters
+    , drawer : Maybe Drawer
+    , search : String
+    , fileSearch : String
+    , columns : PR.Columns
+    , order : PR.Order
     }
 
 
@@ -77,6 +89,11 @@ init flags =
       , history = []
       , sidebarCollapsed = False
       , filters = decoded |> Result.map (.report >> Stats.allFilters) |> Result.withDefault { users = Set.empty, from = "", to = "" }
+      , drawer = Nothing
+      , search = ""
+      , fileSearch = ""
+      , columns = PR.Summary
+      , order = PR.Latest
       }
     , Cmd.none
     )
@@ -88,6 +105,36 @@ type Msg
     | ToggleTheme
     | ToggleSidebar
     | Filter Stats.Filters
+    | SetSearch String
+    | FileSearch String
+    | SetColumns PR.Columns
+    | SetOrder PR.Order
+    | Inspect Data.Pr
+    | Close
+    | FocusSearch
+    | NoOp
+
+
+type Drawer
+    = Details Data.Pr
+
+
+keyboard : Model -> Sub Msg
+keyboard model =
+    Browser.Events.onKeyDown
+        (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "tagName" ] Decode.string)
+            |> Decode.andThen
+                (\( key, tag ) ->
+                    if key == "Escape" && model.drawer /= Nothing then
+                        Decode.succeed Close
+
+                    else if key == "/" && not (List.member tag [ "INPUT", "SELECT", "TEXTAREA" ]) then
+                        Decode.succeed FocusSearch
+
+                    else
+                        Decode.fail "Not a report shortcut"
+                )
+        )
 
 
 {-| How many routes Back can step through.
@@ -105,14 +152,14 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | route = route, history = List.take historyLimit (model.route :: model.history) }
-                , Cmd.none
+                ( { model | route = route, search = "", drawer = Nothing, history = List.take historyLimit (model.route :: model.history) }
+                , Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0)
                 )
 
         Back ->
             case model.history of
                 previous :: rest ->
-                    ( { model | route = previous, history = rest }, Cmd.none )
+                    ( { model | route = previous, search = "", drawer = Nothing, history = rest }, Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0) )
 
                 [] ->
                     ( model, Cmd.none )
@@ -131,7 +178,57 @@ update msg model =
             ( { model | sidebarCollapsed = not model.sidebarCollapsed }, Cmd.none )
 
         Filter filters ->
-            ( { model | filters = filters }, Cmd.none )
+            ( { model
+                | filters = filters
+                , route =
+                    case model.route of
+                        Person u ->
+                            if Set.member u filters.users then
+                                model.route
+
+                            else
+                                People
+
+                        _ ->
+                            model.route
+                , history = []
+              }
+            , Cmd.none
+            )
+
+        SetSearch s ->
+            ( { model | search = s }, Cmd.none )
+
+        FileSearch s ->
+            ( { model | fileSearch = s }, Cmd.none )
+
+        SetOrder order ->
+            ( { model | order = order }, Cmd.none )
+
+        SetColumns cols ->
+            ( { model | columns = cols }, Cmd.none )
+
+        Inspect pr ->
+            ( { model | drawer = Just (Details pr), fileSearch = "" }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+
+        Close ->
+            ( { model | drawer = Nothing }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "report-page") )
+
+        FocusSearch ->
+            ( model
+            , Task.attempt (\_ -> NoOp)
+                (Browser.Dom.focus
+                    (if model.drawer /= Nothing then
+                        "drawer-search"
+
+                     else
+                        "report-search"
+                    )
+                )
+            )
+
+        NoOp ->
+            ( model, Cmd.none )
 
 
 
@@ -161,11 +258,37 @@ viewFatal error =
 
 viewShell : Model -> PageData -> Html Msg
 viewShell model data =
-    div
-        [ HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ] ]
-        [ viewTopBar model data.report
-        , viewSidebar model data.report
-        , main_ [ HA.class "main" ] [ viewPage model data ]
+    div []
+        [ div
+            ([ HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ] ]
+                ++ (if model.drawer /= Nothing then
+                        [ HA.attribute "inert" "" ]
+
+                    else
+                        []
+                   )
+            )
+            [ viewTopBar model data.report
+            , viewSidebar model data.report
+            , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ] [ viewBack model, viewPage model data ]
+            ]
+        , case model.drawer of
+            Nothing ->
+                text ""
+
+            Just (Details pr) ->
+                drawerView pr.title (PR.drawer pr model.fileSearch FileSearch)
+        ]
+
+
+drawerView : String -> List (Html Msg) -> Html Msg
+drawerView title content =
+    div []
+        [ div [ HA.class "scrim", onClick Close ] []
+        , Html.aside [ HA.class "drawer", HA.attribute "role" "dialog", HA.attribute "aria-modal" "true", HA.attribute "aria-labelledby" "drawer-title" ]
+            [ div [ HA.class "drawer-head" ] [ h2 [ HA.id "drawer-title" ] [ text title ], button [ HA.id "close-drawer", HA.class "btn", onClick Close ] [ text "Close" ] ]
+            , div [ HA.class "drawer-body" ] content
+            ]
         ]
 
 
@@ -288,15 +411,21 @@ viewSidebar model report =
 
 viewPage : Model -> PageData -> Html Msg
 viewPage model data =
-    div []
-        [ viewBack model
-        , div [ HA.class "page-head" ]
-            [ div []
-                [ h2 [] [ text (Route.sectionTitle (Route.section model.route)) ]
-                , p [] [ text (String.fromInt (List.length (Stats.scoped model.filters data.report.prs)) ++ " pull requests in scope.") ]
-                ]
-            ]
-        ]
+    case model.route of
+        Overview ->
+            Activity.overview Navigate model.filters data.report
+
+        People ->
+            Activity.people Navigate model.filters data.report
+
+        Person u ->
+            Activity.person Navigate Inspect model.filters data.report u
+
+        PullRequests query ->
+            PR.view { navigate = Navigate << PullRequests, inspect = Inspect, columns = model.columns, changeColumns = SetColumns, order = model.order, changeOrder = SetOrder, search = model.search, changeSearch = SetSearch } query (Stats.scoped model.filters data.report.prs)
+
+        _ ->
+            Ui.heading (Route.sectionTitle (Route.section model.route)) ""
 
 
 viewBack : Model -> Html Msg

@@ -72,8 +72,9 @@ pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals, ChangeEvidence,
     ComparisonIdentity, ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams,
     DiffAnalysisInput, ExcludedCounts, FileScoringTotals, InputCompleteness, MoveConfidence,
-    MoveDetectParams, MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts, diff_fingerprint,
+    MoveDetectParams, MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts,
     ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
+    diff_fingerprint,
 };
 
 // `RepoTreeIndex` is cache.rs's on-disk shape for copy-detect's Step 4

@@ -123,6 +123,7 @@ type alias FileChange =
     , added : Int
     , removed : Int
     , points : Maybe Float
+    , breakdown : Maybe WeightedLocBreakdown
     }
 
 
@@ -155,6 +156,7 @@ type alias ChurnFile =
     , prState : Maybe String
     , user : String
     , repo : String
+    , breakdown : Maybe WeightedLocBreakdown
     }
 
 
@@ -294,6 +296,7 @@ fileOf row f =
     , added = row.counts.total.added
     , removed = row.counts.total.removed
     , points = row.weightedLoc |> Maybe.andThen .pointsAdded
+    , breakdown = row.weightedLoc |> Maybe.andThen .breakdown
     }
 
 
@@ -335,6 +338,7 @@ churnOf row =
                 , prState = row.identity.prState
                 , user = row.identity.user
                 , repo = row.identity.repo
+                , breakdown = row.weightedLoc |> Maybe.andThen .breakdown
                 }
 
         _ ->

@@ -230,7 +230,7 @@ for now (see §9 if that stops being true).
 
 **Background scheduling:** `run_background_scan_loop`
 (`src/dashboard/server.rs`) drives that exact same guarded path
-(`try_trigger_scan`) on a `tokio::time::interval` timer
+(`try_trigger_scan`) on a timer
 (`--scan-interval-mins`, default 60 minutes, `0` disables it), so the
 board stays warm on its own between manual refreshes instead of only
 updating when someone clicks "Refresh". It fires once immediately on

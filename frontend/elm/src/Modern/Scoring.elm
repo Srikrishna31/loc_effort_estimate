@@ -2,6 +2,7 @@ module Modern.Scoring exposing
     ( decodeSaved
     , encodeSaved
     , isCustom
+    , previewBreakdown
     , savedKey
     , score
     )
@@ -25,7 +26,7 @@ do, so a restored panel always uses the opened report's own thresholds.
 import Generated.Types as GT
 import Json.Decode as D
 import Json.Encode as E
-import Model exposing (BucketWeights, EffortWeights)
+import Model exposing (BucketWeights, EffortWeights, WeightedLocBreakdown)
 import Modern.Data as Data exposing (Pr)
 import Score
 import WeightsPanel
@@ -34,6 +35,16 @@ import WeightsPanel
 savedKey : String
 savedKey =
     "bb_loc_report_saved_weights"
+
+
+previewBreakdown : EffortWeights -> WeightsPanel.State -> WeightedLocBreakdown -> ( WeightedLocBreakdown, ( Float, Float, Float ) )
+previewBreakdown weights panel =
+    Score.previewFromReport weights
+        { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
+        , complexity = WeightsPanel.liveComplexity panel
+        , content = WeightsPanel.effectiveContentFactors weights.content panel
+        , traceability = WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel
+        }
 
 
 score : EffortWeights -> WeightsPanel.State -> List Pr -> List Pr
@@ -51,13 +62,7 @@ score weights panel prs =
                         Just b ->
                             let
                                 ( next, ( production, test, other ) ) =
-                                    Score.previewFromReport weights
-                                        { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
-                                        , complexity = WeightsPanel.liveComplexity panel
-                                        , content = WeightsPanel.effectiveContentFactors weights.content panel
-                                        , traceability = WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel
-                                        }
-                                        b
+                                    previewBreakdown weights panel b
                             in
                             { pr
                                 | adjustedAddedPoints = Just (Data.AddedPoints production test other)

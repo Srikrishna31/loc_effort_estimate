@@ -990,7 +990,7 @@ On-demand line metadata is cached in SQLite; source text remains opt-in.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | Open/WIP board — sortable, filterable table with editable status text, color, and remarks. |
-| `GET` | `/history` | Merged/closed history — same table scoped to non-open PRs; `?state=merged\|closed` narrows to one state. |
+| `GET` | `/history` | Merged/closed history with weighted charts, delivered totals, and module summary; `?state=merged\|closed` narrows the PR list. |
 | `GET` | `/report` | Modern report, including PR file details, Effort, and What-if. Run **Refresh** from the Board to create or update the report. |
 | `GET` | `/report/download` | Downloads the published snapshot as self-contained `loc-report.html`, without running a scan. |
 | `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
@@ -999,10 +999,18 @@ On-demand line metadata is cached in SQLite; source text remains opt-in.
 | `GET` | `/api/report/file-review` | Source-free line metadata for a scored PR in the published snapshot. Uses the same optional token as `/api/prs`. |
 | `PATCH` | `/api/prs/{workspace}/{repo}/{pr_id}` | Partial-update a PR's `status_text`, `status_color`, or `remarks` override. Fields omitted from the JSON body are left unchanged. |
 | `POST` | `/api/scan` | Triggers a background re-scan; rejects a second concurrent request. |
-| `GET` | `/api/scan/status` | Background scan state and last result. While running, `progress` gives the phase and completed/total repository passes. |
+| `GET` | `/api/scan/status` | Scan state, last result, and next scheduled scan. While running, `progress` gives the phase and completed/total repository passes. |
+| `GET` | `/api/summary` | Per-user delivered and closed totals. |
+| `GET` | `/api/module-summary` | Configured module totals from the published report. |
 | `GET` | `/api/trends/monthly` | JSON: zero-filled monthly opened/merged PR counts for chart rendering. |
 | `GET` | `/api/trends/loc` | JSON: per-user LOC velocity matrix, weekly or monthly (`?bucket=week\|month`). |
+| `GET` | `/api/trends/loc-velocity` | Per-user LOC and opened/merged PR counts by week or month. |
 | `GET` | `/api/trends/loc.xlsx` | Pivot-shaped `.xlsx` download of the LOC velocity data (users as rows, time buckets as column pairs). |
+
+In the modern HTML report, open a scored PR or file and choose **Show score
+charts** for its breakdown. The High-churn files section offers the same charts
+for scored files. Charts preview changes from the What-if weights panel; they
+do not change the stored score.
 
 User-entered overrides (status/remarks) are stored separately from scanned
 data and **survive every re-scan** — scanned rows are replaced wholesale

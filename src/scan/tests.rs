@@ -354,7 +354,6 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
 /// first design.
 #[test]
 fn repo_concurrency_above_one_flushes_a_finished_repo_before_a_slower_sibling_completes() {
-    use std::io::Write;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;

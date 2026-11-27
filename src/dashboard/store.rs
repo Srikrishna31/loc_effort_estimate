@@ -286,6 +286,21 @@ pub(super) async fn report_snapshot(pool: &SqlitePool, workspace: &str) -> Resul
         .context("reading the report snapshot")
 }
 
+/// Return the module rows from the same publication as the hosted report.
+/// `None` means no snapshot has been published, not a scan with no modules.
+pub(super) async fn report_modules(pool: &SqlitePool, workspace: &str) -> Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT (SELECT json_group_array(json(r.value)) \
+         FROM json_each(s.payload_json, '$.rows') r \
+         WHERE json_extract(r.value, '$.identity.row_type') = 'module') \
+         FROM report_snapshots s WHERE s.workspace = ?",
+    )
+    .bind(workspace)
+    .fetch_optional(pool)
+    .await
+    .context("reading module rows from the report snapshot")
+}
+
 /// Read the publication stamp and at most one PR's file-review inputs.
 /// Don't copy or decode all report rows for each opened file.
 pub(super) async fn report_file_input(

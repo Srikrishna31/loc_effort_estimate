@@ -25,13 +25,25 @@ use threadpool::ThreadPool;
 
 use super::raw_hunk_cache::CachedHunk;
 
+/// How many of one PR's files `fetch_fresh_hunk` fetches pre-PR
+/// snapshots for concurrently. `server::post_rescan`'s
+/// `rescan_semaphore` divides `fetch::MAX_WORKERS` by this constant
+/// (rather than using `MAX_WORKERS` directly as the number of concurrent
+/// rescans) precisely because this fan-out happens *inside* each
+/// in-flight rescan -- `N` concurrent rescans mean up to `N *
+/// SNAPSHOT_FETCH_WORKERS` concurrent Bitbucket connections, not `N`.
+/// Missing that multiplication the first time this was capped is why an
+/// 8-wide rescan semaphore still tripped Bitbucket's rate limit as hard
+/// as no cap at all (up to 32 concurrent connections, not 8).
+pub(crate) const SNAPSHOT_FETCH_WORKERS: usize = 4;
+
 /// Fetches (on a cache miss) one PR's diff text, diffstat entries, and
 /// pre-PR file snapshots from Bitbucket -- the same three calls
 /// `fetch_weighted_loc`/`fetch_weighted_loc_snapshots` make for a full
 /// scan, just for one PR, run serially (no `ThreadPool` fan-out across
 /// PRs, since there's only one here; `fetch_weighted_loc_snapshots`
 /// still parallelizes this one PR's own files across a small local
-/// pool).
+/// pool, `SNAPSHOT_FETCH_WORKERS` wide).
 fn fetch_fresh_hunk(
     client: &BitbucketClient,
     workspace: &str,
@@ -45,7 +57,7 @@ fn fetch_fresh_hunk(
     let files = client
         .fetch_diffstat_entries(workspace, repo, pr_id)
         .with_context(|| format!("fetching diffstat for {workspace}/{repo}/{pr_id}"))?;
-    let pool = ThreadPool::new(4);
+    let pool = ThreadPool::new(SNAPSHOT_FETCH_WORKERS);
     let original_snapshots = crate::fetch::fetch_weighted_loc_snapshots(
         client,
         workspace,
@@ -94,8 +106,8 @@ pub(crate) fn rescan_blocking(
 
     let exclude_patterns =
         resolve_exclude_patterns(config.filters.exclude_patterns.as_deref(), &[]);
-    let exclude_matcher = ExcludeMatcher::new(&exclude_patterns)
-        .context("compiling exclude patterns for rescan")?;
+    let exclude_matcher =
+        ExcludeMatcher::new(&exclude_patterns).context("compiling exclude patterns for rescan")?;
     let test_file_patterns =
         resolve_test_file_patterns(config.filters.test_file_patterns.as_deref(), &[]);
     let test_matcher =

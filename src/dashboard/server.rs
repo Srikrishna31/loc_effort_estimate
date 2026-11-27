@@ -84,6 +84,14 @@ struct ScanContext {
     client: BitbucketClient,
     scan: ScanHandle,
     report_options: DashboardReportOptions,
+    rescan_slots: Arc<tokio::sync::Semaphore>,
+}
+
+fn rescan_slots() -> Arc<tokio::sync::Semaphore> {
+    // Each blocking rescore can fetch this many snapshots concurrently.
+    Arc::new(tokio::sync::Semaphore::new(
+        (crate::fetch::MAX_WORKERS / rescan::SNAPSHOT_FETCH_WORKERS).max(1),
+    ))
 }
 
 /// Optional bearer token for the PR feed and report snapshot. Other
@@ -136,6 +144,7 @@ pub(crate) async fn serve(
             client,
             scan: ScanHandle::new(),
             report_options,
+            rescan_slots: rescan_slots(),
         },
         security: SecurityConfig { api_token },
         report_diffs: Arc::default(),
@@ -227,6 +236,7 @@ fn check_api_token(state: &AppState, headers: &HeaderMap) -> Option<Response> {
 /// that isn't a normal "not found"/"bad request" outcome (those get a
 /// more specific status from the handler itself).
 fn internal_error(context: &str, e: anyhow::Error) -> Response {
+    eprintln!("{context}: {e:#}");
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{context}: {e}")).into_response()
 }
 
@@ -617,24 +627,19 @@ fn try_trigger_scan(state: &Arc<AppState>) -> bool {
     true
 }
 
-/// Keeps the dashboard warm without anyone clicking "Refresh": fires one
-/// scan immediately (`tokio::time::interval`'s first `tick()` completes
-/// right away, matching the "scan on startup" requirement) and then
-/// every `interval_mins` minutes after that, for as long as the server
-/// process is alive -- there's no graceful-shutdown path yet (see
-/// `serve`'s doc comment), so this detached task simply dies with the
-/// process like every other spawned task here. If a tick lands while a
-/// scan (scheduled or manual) is still running from before,
-/// `try_trigger_scan` just returns `false` and this skips that tick
-/// rather than queuing or stacking scans -- the next tick tries again.
+/// Try immediately, then wait one interval between attempts. Skip a tick
+/// if a scan is already running. A manual scan does not change the schedule.
 async fn run_background_scan_loop(state: Arc<AppState>, interval_mins: u32) {
-    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(u64::from(interval_mins) * 60));
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let interval = std::time::Duration::from_secs(u64::from(interval_mins) * 60);
     loop {
-        ticker.tick().await;
+        let deadline = tokio::time::Instant::now() + interval;
+        state.scan_ctx.scan.set_next_scan(
+            (chrono::Utc::now() + chrono::Duration::minutes(i64::from(interval_mins))).timestamp(),
+        );
         if !try_trigger_scan(&state) {
             crate::progress::status("background scan: skipped (a previous scan is still running)");
         }
+        tokio::time::sleep_until(deadline).await;
     }
 }
 
@@ -734,6 +739,10 @@ async fn post_rescan(
         Err(e) => return internal_error("error reading raw hunk cache", e),
     };
 
+    let permit = match state.scan_ctx.rescan_slots.clone().acquire_owned().await {
+        Ok(permit) => permit,
+        Err(e) => return internal_error("error acquiring rescore slot", e.into()),
+    };
     let client = state.scan_ctx.client.clone();
     let config = state.scan_ctx.config.clone();
     let repo = body.repo.clone();
@@ -743,6 +752,8 @@ async fn post_rescan(
     let weights = body.weights.clone();
     let workspace_for_blocking = workspace.clone();
     let rescan_result = tokio::task::spawn_blocking(move || {
+        // The limit still applies if the HTTP caller disconnects.
+        let _permit = permit;
         rescan::rescan_blocking(
             &client,
             &config,
@@ -996,21 +1007,24 @@ async fn get_loc_velocity(
     }
 }
 
-/// `GET /api/module-summary` (`DASHBOARD_PARITY_PLAN.md`'s Module Summary
-/// gap, resolved as "live re-fetch per request", see
-/// `module_summary`'s own module doc): not token-gated, same posture as
-/// `get_summary`/`get_loc_velocity`. First reads every merged/closed PR's
-/// identity from the store (no Bitbucket call), then re-fetches each
-/// one's diffstat live and classifies it into `modules:` groups
-/// (`module_summary::fetch_module_summary_rows_blocking`, run on
-/// `spawn_blocking` since it's `reqwest::blocking` underneath). Shaped as
-/// `RowType::Module` `Row`s so the shared `ModuleSummaryTable.elm` view
-/// can mount it directly -- same "reuse the existing `Row` wire shape"
-/// choice `get_summary`/`get_loc_velocity` made. Returns `[]` (not an
-/// error) when `modules:` isn't configured at all, matching
-/// `build_module_rows`'s own "fully opt-in" behavior.
+/// Use the report snapshot's module rows, so opening History does not
+/// re-fetch Bitbucket data. Fall back to live diffstats only for a legacy
+/// dashboard database without a published snapshot.
 async fn get_module_summary(State(state): State<Arc<AppState>>) -> Response {
     let workspace = state.db.workspace.clone();
+    match store::report_modules(&state.db.pool, &workspace).await {
+        Ok(Some(json)) => {
+            return ([(axum::http::header::CONTENT_TYPE, "application/json")], json)
+                .into_response();
+        }
+        Ok(None) => {}
+        Err(e) => return internal_error("error reading saved module summary", e),
+    }
+
+    let modules = state.scan_ctx.config.output.modules.clone();
+    if modules.as_ref().is_none_or(Vec::is_empty) {
+        return Json(Vec::<crate::rows::Row>::new()).into_response();
+    }
     let pr_rows = match store::list_prs(&state.db.pool, &workspace, None).await {
         Ok(rows) => rows,
         Err(e) => return internal_error("error listing PRs for module summary", e),
@@ -1033,7 +1047,6 @@ async fn get_module_summary(State(state): State<Arc<AppState>>) -> Response {
         .collect();
 
     let client = state.scan_ctx.client.clone();
-    let modules = state.scan_ctx.config.output.modules.clone();
     let workspace_for_blocking = workspace.clone();
     let result = tokio::task::spawn_blocking(move || {
         module_summary::fetch_module_summary_rows_blocking(

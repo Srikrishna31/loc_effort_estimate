@@ -199,18 +199,18 @@ type alias LocVelocityRows =
     Remote (List GT.Row)
 
 
-{-| `POST /api/rescan`'s own progress, one per PR currently loaded on
-this page -- `ClickedApplyWeights` fires one request per row of
-`model.rows` at once (Phase 7 task 4's "allow concurrent rescans, no
-single-flight queue" decision), so this tracks completions/failures
-against the one `total` that batch started with rather than per-row
-state. `RescanDone` is a terminal "last batch's outcome" banner, cleared
-back to `RescanIdle` by the next `ClickedApplyWeights`, not auto-cleared
-on a timer.
+{-| One batch scores the rows and effective weights captured when Apply
+was clicked. The queue sends one replacement as each request finishes.
 -}
 type RescanState
     = RescanIdle
-    | RescanRunning { total : Int, completed : Int, failed : Int }
+    | RescanRunning
+        { total : Int
+        , completed : Int
+        , failed : Int
+        , pending : List ( String, Int )
+        , weights : GT.EffortWeights
+        }
     | RescanDone { total : Int, failed : Int }
 
 
@@ -773,25 +773,36 @@ update msg model =
             ( { model | weightedBreakdownTable = next, weightsPanel = nextPanel }, Cmd.map WeightedBreakdownTableMsg cmd )
 
         ClickedApplyWeights ->
-            case ( model.weights, model.rows ) of
-                ( Loaded w, Loaded rows ) ->
-                    let
-                        total : Int
-                        total =
-                            List.length rows
-                    in
-                    if total == 0 then
-                        ( model, Cmd.none )
+            case ( model.weights, model.rows, model.rescanState ) of
+                ( _, _, RescanRunning _ ) ->
+                    ( model, Cmd.none )
 
-                    else
-                        let
-                            effective : GT.EffortWeights
-                            effective =
-                                effectiveEffortWeights w model.weightsPanel
-                        in
-                        ( { model | rescanState = RescanRunning { total = total, completed = 0, failed = 0 } }
-                        , Cmd.batch (List.map (\r -> postRescan r.identity.repo r.identity.prId effective) rows)
-                        )
+                ( Loaded w, Loaded (_ :: _ as rows), _ ) ->
+                    let
+                        targets =
+                            List.map (\r -> ( r.identity.repo, r.identity.prId )) rows
+
+                        effective =
+                            effectiveEffortWeights w model.weightsPanel
+
+                        concurrency =
+                            2
+                    in
+                    ( { model
+                        | rescanState =
+                            RescanRunning
+                                { total = List.length targets
+                                , completed = 0
+                                , failed = 0
+                                , pending = List.drop concurrency targets
+                                , weights = effective
+                                }
+                      }
+                    , targets
+                        |> List.take concurrency
+                        |> List.map (\( repo, id ) -> postRescan repo id effective)
+                        |> Cmd.batch
+                    )
 
                 _ ->
                     ( model, Cmd.none )
@@ -818,9 +829,17 @@ update msg model =
                                 RescanDone { total = progress.total, failed = failedNext }
 
                             else
-                                RescanRunning { progress | completed = completedNext, failed = failedNext }
+                                RescanRunning { progress | completed = completedNext, failed = failedNext, pending = List.drop 1 progress.pending }
+
+                        cmd =
+                            case progress.pending of
+                                ( repo, id ) :: _ ->
+                                    postRescan repo id progress.weights
+
+                                [] ->
+                                    Cmd.none
                     in
-                    ( { model | rows = rowsNext, rescanState = stateNext }, Cmd.none )
+                    ( { model | rows = rowsNext, rescanState = stateNext }, cmd )
 
                 _ ->
                     -- A straggler response arriving after `RescanDone`/
@@ -927,6 +946,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Time.every 15000 (always CheckVersion)
+        , Sub.map ScanMsg Scan.subscriptions
         , case model.report.viewer of
             Just viewer ->
                 Sub.batch
@@ -1134,13 +1154,8 @@ viewWeightsPanel model rows =
             Html.text ""
 
 
-{-| "Apply" (Phase 7 task 3/5): rescans every PR currently loaded on
-this page under the panel's live weights, via `ClickedApplyWeights`
-(disabled mid-batch, same `HA.disabled`-while-in-flight convention as
-`viewRefreshControls`'s own Refresh button). `rowCount` is only used to
-label the button ("Apply (rescan N PRs)") -- the batch itself always
-rescans whatever `model.rows` holds at the moment it's clicked, not this
-stale count.
+{-| Re-score the loaded PRs under the panel's live weights, rather than
+refreshing the configured repositories.
 -}
 viewApplyWeightsControls : Model -> Int -> Html Msg
 viewApplyWeightsControls model rowCount =
@@ -1161,7 +1176,7 @@ viewApplyWeightsControls model rowCount =
                     ""
 
                 RescanRunning progress ->
-                    "Rescanning... " ++ String.fromInt progress.completed ++ " / " ++ String.fromInt progress.total
+                    "Re-scoring… " ++ String.fromInt progress.completed ++ " / " ++ String.fromInt progress.total
 
                 RescanDone done ->
                     if done.failed == 0 then
@@ -1174,7 +1189,7 @@ viewApplyWeightsControls model rowCount =
                             ++ String.fromInt done.total
                             ++ " PR(s); "
                             ++ String.fromInt done.failed
-                            ++ " failed -- see the browser console/network tab for details."
+                            ++ " failed. See the server log for details."
     in
     Html.div [ HA.class "dashboard-actions" ]
         [ Html.button
@@ -1183,7 +1198,7 @@ viewApplyWeightsControls model rowCount =
             , HA.disabled running
             , HE.onClick ClickedApplyWeights
             ]
-            [ Html.text ("Apply (rescan " ++ String.fromInt rowCount ++ " PR(s))") ]
+            [ Html.text ("Apply weights (re-score " ++ String.fromInt rowCount ++ " PRs)") ]
         , Html.span [ HA.attribute "role" "status" ] [ Html.text statusText ]
         ]
 
@@ -1809,7 +1824,7 @@ view model =
             model.report.viewer
 
         before =
-            [ viewVersionBanner model, Html.map ScanMsg (Scan.view (model.page == Board) model.scan) ]
+            [ viewVersionBanner model ]
 
         heading : Html Msg
         heading =
@@ -1861,6 +1876,7 @@ view model =
 
                 else
                     Html.main_ [ HA.class "main" ]
-                        (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
+                        (viewVersionBanner model :: heading :: body)
             }
+        , Html.map ScanMsg (Scan.view (model.page == Board) model.scan)
         ]

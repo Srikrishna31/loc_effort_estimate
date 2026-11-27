@@ -1,11 +1,12 @@
 # Dashboard section parity with the static report — design & implementation plan
 
-Status: **design record + phased plan, nothing implemented yet.** Same
-conventions as `DASHBOARD_DESIGN.md` (What / Why / Design / Phased plan
-with exit criteria per phase), pulled into its own file because this is a
-deliberate **reversal** of a decision `DASHBOARD_DESIGN.md` made
-explicitly, not an additive feature on top of it — see §0 for why that
-matters and must be read before implementing anything here.
+Status: **historical design record.** History now shows the weighted breakdown
+and delivered and module summaries; Trends includes the shared LOC Velocity
+view. The hosted report has its own full viewer and includes High-churn files
+when the dashboard was started with `--file-churn`. The original module-summary
+decision below predates report snapshots: History reads published module rows
+when available and only fetches live diffstats for legacy databases with no
+snapshot.
 
 **Companion document:** `PR_FILE_LEVEL_CHARTS_PLAN.md` — independent
 feature scoped in the same planning session, no sequencing dependency

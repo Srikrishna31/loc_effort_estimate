@@ -66,6 +66,7 @@ async fn test_state_with_token(
             client,
             scan: ScanHandle::new(),
             report_options: DashboardReportOptions::default(),
+            rescan_slots: rescan_slots(),
         },
         security: SecurityConfig {
             api_token: api_token.map(str::to_string),
@@ -990,11 +991,29 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
 
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
-    let state = test_state(pool.clone(), "ws", &server.url()).await;
+    let mut state = test_state(pool.clone(), "ws", &server.url()).await;
+    Arc::get_mut(&mut state).unwrap().scan_ctx.config.output.modules =
+        Some(vec![crate::config::ModuleRule {
+            name: "Python".to_owned(),
+            patterns: vec!["*.py".to_owned()],
+        }]);
     let scan = state.scan_ctx.scan.clone();
-    let app = build_router(state);
+    let app = build_router(state.clone());
 
-    for _ in 0..2 {
+    let scheduler = tokio::spawn(run_background_scan_loop(state, 60));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while scan.snapshot().last.finished_at_unix.is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    scheduler.abort();
+    let scheduled = scan.snapshot();
+    assert_eq!(scheduled.last.last_result.as_deref(), Some("ok"));
+    assert!(scheduled.next_scan_at_unix > scheduled.last.finished_at_unix);
+
+    {
         let response = app
             .clone()
             .oneshot(
@@ -1018,6 +1037,7 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
         assert!(!snapshot.run.running, "scan should have finished by now");
         assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
         assert_eq!(snapshot.last.last_pr_count, Some(1));
+        assert_eq!(snapshot.next_scan_at_unix, scheduled.next_scan_at_unix);
     }
     merged_diffstat.assert_async().await;
 
@@ -1044,6 +1064,28 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     assert_eq!(report["file_review"][0]["repo"], "eve");
     assert_eq!(report["file_review"][0]["pr_id"], 1);
     assert_eq!(report["file_review"][0]["files"]["a.py"], false);
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/api/module-summary")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let modules: Vec<serde_json::Value> =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(modules.len(), 1);
+    let published_module = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["identity"]["row_type"] == "module")
+        .unwrap();
+    assert_eq!(&modules[0], published_module);
+    merged_diffstat.assert_async().await;
 
     let download_uri = format!(
         "/report/download?scan={}",
@@ -1080,8 +1122,8 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
         crate::cache::cached_files(
             &cached,
             "ws/eve/1",
-            &written[0].scan.source_commit_hash,
-            &written[0].scan.dest_commit_hash,
+            &written[0].identity.source_commit_hash,
+            &written[0].identity.dest_commit_hash,
         )
         .unwrap()[0]
             .lines_added,
@@ -1270,6 +1312,7 @@ async fn test_state_with_config_path(
             client,
             scan: ScanHandle::new(),
             report_options: DashboardReportOptions::default(),
+            rescan_slots: rescan_slots(),
         },
         security: SecurityConfig { api_token: None },
         report_diffs: Arc::default(),

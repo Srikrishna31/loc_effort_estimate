@@ -22,16 +22,19 @@ import Html.Events exposing (onClick, onInput)
 import Json.Decode as Decode
 import Modern.Activity as Activity
 import Modern.Data as Data
+import Modern.Effort as EffortPage
 import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
 import Modern.PageData as PageData exposing (PageData)
 import Modern.PullRequests as PR
+import Modern.Reference as Reference
 import Modern.Route as Route exposing (Route(..), Section(..))
+import Modern.Scoring as Scoring
 import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
-import Modern.Ui as Ui
 import Set
 import Task
+import WeightsPanel
 
 
 {-| Writes (`Just`) or removes (`Nothing`) one `localStorage` entry --
@@ -40,13 +43,16 @@ served by `report_mount.js`.
 port persist : { key : String, value : Maybe String } -> Cmd msg
 
 
+port storageResult : ({ key : String, value : Maybe String, ok : Bool } -> msg) -> Sub msg
+
+
 main : Program Flags Model Msg
 main =
     Browser.element
         { init = init
         , update = update
         , view = view
-        , subscriptions = keyboard
+        , subscriptions = \m -> Sub.batch [ keyboard m, storageResult Stored ]
         }
 
 
@@ -74,6 +80,10 @@ type alias Model =
     , fileSearch : String
     , columns : PR.Columns
     , order : PR.Order
+    , panel : WeightsPanel.State
+    , saved : Maybe WeightsPanel.State
+    , storageNote : String
+    , scored : List Data.Pr
     }
 
 
@@ -82,6 +92,12 @@ init flags =
     let
         decoded =
             PageData.decode flags.pageData
+
+        saved =
+            Result.toMaybe decoded |> Maybe.andThen (\d -> Maybe.andThen (Scoring.decodeSaved d.weights.buckets) flags.savedWeights)
+
+        panel =
+            Maybe.withDefault WeightsPanel.init saved
     in
     ( { data = decoded
       , theme = Theme.initial flags.savedTheme flags.systemDark
@@ -94,6 +110,10 @@ init flags =
       , fileSearch = ""
       , columns = PR.Summary
       , order = PR.Latest
+      , panel = panel
+      , saved = saved
+      , storageNote = ""
+      , scored = Result.map (\d -> Scoring.score d.weights panel d.report.prs) decoded |> Result.withDefault []
       }
     , Cmd.none
     )
@@ -113,10 +133,17 @@ type Msg
     | Close
     | FocusSearch
     | NoOp
+    | WhatIf
+    | Adjust WeightsPanel.Msg
+    | Save
+    | Forget
+    | Restore
+    | Stored { key : String, value : Maybe String, ok : Bool }
 
 
 type Drawer
     = Details Data.Pr
+    | Weights
 
 
 keyboard : Model -> Sub Msg
@@ -211,6 +238,45 @@ update msg model =
         Inspect pr ->
             ( { model | drawer = Just (Details pr), fileSearch = "" }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
 
+        WhatIf ->
+            ( { model | drawer = Just Weights }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+
+        Adjust change ->
+            ( usePanel (WeightsPanel.update change model.panel) model, Cmd.none )
+
+        Save ->
+            ( model, persist { key = Scoring.savedKey, value = Just (Scoring.encodeSaved model.panel) } )
+
+        Forget ->
+            ( model, persist { key = Scoring.savedKey, value = Nothing } )
+
+        Restore ->
+            ( Maybe.map (\panel -> usePanel panel model) model.saved |> Maybe.withDefault model, Cmd.none )
+
+        Stored result ->
+            if not result.ok then
+                ( { model | storageNote = "Browser storage is unavailable. Changes apply only to this session." }, Cmd.none )
+
+            else if result.key == Scoring.savedKey then
+                let
+                    saved =
+                        Result.toMaybe model.data |> Maybe.andThen (\d -> Maybe.andThen (Scoring.decodeSaved d.weights.buckets) result.value)
+                in
+                ( { model
+                    | saved = saved
+                    , storageNote =
+                        if saved == Nothing then
+                            "Saved defaults removed."
+
+                        else
+                            "Defaults saved in this browser."
+                  }
+                , Cmd.none
+                )
+
+            else
+                ( model, Cmd.none )
+
         Close ->
             ( { model | drawer = Nothing }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "report-page") )
 
@@ -229,6 +295,11 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+usePanel : WeightsPanel.State -> Model -> Model
+usePanel panel model =
+    { model | panel = panel, storageNote = "", scored = Result.map (\d -> Scoring.score d.weights panel d.report.prs) model.data |> Result.withDefault [] }
 
 
 
@@ -278,6 +349,10 @@ viewShell model data =
 
             Just (Details pr) ->
                 drawerView pr.title (PR.drawer pr model.fileSearch FileSearch)
+
+            Just Weights ->
+                drawerView "What-if weights"
+                    (EffortPage.panel data.weights model.panel (List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored) (model.saved /= Nothing) Adjust Save Restore Forget ++ [ p [ HA.attribute "role" "status" ] [ text model.storageNote ] ])
         ]
 
 
@@ -301,7 +376,12 @@ viewTopBar model report =
             ]
         , viewFilters model.filters report
         , div [ HA.class "top-actions" ]
-            [ iconButton
+            [ if model.data |> Result.map (\d -> Scoring.isCustom d.weights model.panel) |> Result.withDefault False then
+                button [ HA.class "chip warn", onClick WhatIf ] [ text "Custom weights" ]
+
+              else
+                text ""
+            , iconButton
                 (case model.theme of
                     Theme.Dark ->
                         Icon.sun
@@ -411,21 +491,37 @@ viewSidebar model report =
 
 viewPage : Model -> PageData -> Html Msg
 viewPage model data =
+    let
+        original =
+            data.report
+
+        report =
+            { original | prs = model.scored }
+    in
     case model.route of
         Overview ->
-            Activity.overview Navigate model.filters data.report
+            Activity.overview Navigate model.filters report
 
         People ->
-            Activity.people Navigate model.filters data.report
+            Activity.people Navigate model.filters report
 
         Person u ->
-            Activity.person Navigate Inspect model.filters data.report u
+            Activity.person Navigate Inspect model.filters report u
 
         PullRequests query ->
-            PR.view { navigate = Navigate << PullRequests, inspect = Inspect, columns = model.columns, changeColumns = SetColumns, order = model.order, changeOrder = SetOrder, search = model.search, changeSearch = SetSearch } query (Stats.scoped model.filters data.report.prs)
+            PR.view { navigate = Navigate << PullRequests, inspect = Inspect, columns = model.columns, changeColumns = SetColumns, order = model.order, changeOrder = SetOrder, search = model.search, changeSearch = SetSearch } query (Stats.scoped model.filters report.prs)
 
-        _ ->
-            Ui.heading (Route.sectionTitle (Route.section model.route)) ""
+        Modules ->
+            Reference.modules report
+
+        Glossary ->
+            Reference.glossary model.search SetSearch data
+
+        Churn ->
+            Reference.churn model.filters report
+
+        Effort ->
+            EffortPage.view WhatIf Inspect (Stats.scoped model.filters report.prs)
 
 
 viewBack : Model -> Html Msg

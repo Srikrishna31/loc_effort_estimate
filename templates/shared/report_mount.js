@@ -32,7 +32,10 @@
         } else {
           localStorage.setItem(entry.key, entry.value);
         }
-      } catch (e) {}
+        app.ports.storageResult.send({ key: entry.key, value: entry.value, ok: true });
+      } catch (e) {
+        app.ports.storageResult.send({ key: entry.key, value: null, ok: false });
+      }
     });
   }
 })();

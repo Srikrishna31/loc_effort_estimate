@@ -87,6 +87,34 @@ pub(crate) struct ElmAppScript;
 #[template(path = "shared/elm_mount.js", escape = "none")]
 pub(crate) struct ElmMountScript;
 
+/// `<!DOCTYPE html>` through `</head>` for the modern report UI
+/// (`--html-ui modern`, MODERN_HTML_UI_PLAN.md): the modern stylesheet and
+/// the page title, nothing else. Unlike `HeadTemplate` there is no
+/// pre-paint theme script -- the theme is resolved inside the Elm app
+/// (`ReportApp.elm`) from the flags `report_mount.js` passes it, and
+/// applied to the app's own root element.
+#[derive(Template)]
+#[template(path = "shared/modern_head.html")]
+pub(crate) struct ModernHeadTemplate<'a> {
+    pub title: &'a str,
+}
+
+/// The compiled `frontend/elm/src/ReportApp.elm` output (the modern report
+/// UI), checked in as `templates/shared/report_app.js` -- the same
+/// build-artifact boundary `ElmAppScript` is for the legacy UI's `app.js`.
+#[derive(Template)]
+#[template(path = "shared/report_app.js", escape = "none")]
+pub(crate) struct ReportAppScript;
+
+/// Boots `Elm.ReportApp.init()` into `#report-root`: hands it the raw
+/// `#page-data` text, the browser-saved theme and weights, and the OS
+/// colour-scheme preference, and serves the app's single `persist` port
+/// (`localStorage` writes). The only hand-written JavaScript the modern UI
+/// has -- see MODERN_HTML_UI_PLAN.md section 4.
+#[derive(Template)]
+#[template(path = "shared/report_mount.js", escape = "none")]
+pub(crate) struct ReportMountScript;
+
 /// The compiled `frontend/elm/src/DashboardMain.elm` output (Phase 6,
 /// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) -- the dashboard's own separate
 /// Elm bundle, same build-artifact-boundary role `ElmAppScript` plays for
@@ -130,6 +158,38 @@ impl HeadTemplate<'_> {
         }
         .render()
         .expect("static template")
+    }
+}
+
+impl ModernHeadTemplate<'_> {
+    // Guaranteed Ok: one plain `{{ title }}` substitution.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn render_static(title: &str) -> String {
+        ModernHeadTemplate { title }
+            .render()
+            .expect("static template")
+    }
+}
+
+impl ReportAppScript {
+    // Guaranteed Ok: no template variables/filters at all, pure static JS.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn render_static() -> String {
+        format!(
+            "<script>\n{}</script>\n",
+            ReportAppScript.render().expect("static template")
+        )
+    }
+}
+
+impl ReportMountScript {
+    // Guaranteed Ok: no template variables/filters at all, pure static JS.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn render_static() -> String {
+        format!(
+            "<script>\n{}</script>\n",
+            ReportMountScript.render().expect("static template")
+        )
     }
 }
 
@@ -264,6 +324,35 @@ mod tests {
         assert!(js.contains("app-root"));
         assert!(js.contains("page-data"));
         assert!(js.contains("Elm.Main.init"));
+        assert!(js.trim_end().ends_with("</script>"));
+    }
+
+    #[test]
+    fn modern_head_template_renders_title_without_scripts() {
+        let html = ModernHeadTemplate::render_static("A & B");
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("<title>A &#38; B</title>"));
+        assert!(html.contains("--added:"));
+        assert!(!html.contains("<script"));
+        assert!(html.trim_end().ends_with("</head>"));
+    }
+
+    #[test]
+    fn report_app_script_renders() {
+        let js = ReportAppScript::render_static();
+        assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("ReportApp"));
+        assert!(js.trim_end().ends_with("</script>"));
+    }
+
+    #[test]
+    fn report_mount_script_renders() {
+        let js = ReportMountScript::render_static();
+        assert!(js.starts_with("<script>\n"));
+        assert!(js.contains("report-root"));
+        assert!(js.contains("page-data"));
+        assert!(js.contains("Elm.ReportApp.init"));
+        assert!(js.contains("ports.persist"));
         assert!(js.trim_end().ends_with("</script>"));
     }
 

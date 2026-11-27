@@ -35,13 +35,55 @@
 //! directly (reading the same shared `rows` flag every section already
 //! does) rather than scanning this function's own static output for
 //! `<h2>` text, which this function never emits at all anymore.
+//!
+//! Everything above describes the **legacy** UI (`--html-ui legacy`,
+//! `render_legacy_html`). The default **modern** UI (`render_modern_html`,
+//! see MODERN_HTML_UI_PLAN.md) is a separate Elm program
+//! (`frontend/elm/src/ReportApp.elm`, compiled to
+//! `templates/shared/report_app.js`) with its own head/stylesheet and mount
+//! script, reading the very same `#page-data` payload.
 use super::legend::{
     churn_legend_columns, delivered_legend_columns, loc_velocity_legend_columns,
     module_legend_columns, report_and_open_prs_legend_columns, weighted_loc_breakdown_orientation,
     weighted_loc_breakdown_legend_columns, weighted_loc_legend,
 };
+use crate::cli::HtmlUi;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
+
+/// Renders an `.html` outfile in the UI `--html-ui` selected. Both UIs
+/// embed the identical `#page-data` payload; they differ only in the
+/// document head, the mount point, and which Elm bundle boots from it.
+pub(super) fn render_html(
+    rows: &[Row],
+    charts: bool,
+    ui: HtmlUi,
+    weights: &EffortWeights,
+) -> String {
+    match ui {
+        HtmlUi::Legacy => render_legacy_html(rows, charts, weights),
+        HtmlUi::Modern => render_modern_html(rows, weights),
+    }
+}
+
+/// The modern multi-page report: `ModernHeadTemplate`'s head and
+/// stylesheet, one empty `#report-root` mount, the shared `#page-data`
+/// payload, the `ReportApp` bundle, and `report_mount.js` (which passes the
+/// payload text plus the browser-saved theme/weights preferences to
+/// `Elm.ReportApp.init`). Charts are always rendered client-side, so the
+/// payload's `charts` field is always `true` here regardless of `--charts`.
+fn render_modern_html(rows: &[Row], weights: &EffortWeights) -> String {
+    let mut doc = String::new();
+    doc.push_str(&crate::webtemplates::ModernHeadTemplate::render_static(
+        "LOC Report",
+    ));
+    doc.push_str("<body>\n<div id=\"report-root\"></div>\n");
+    doc.push_str(&render_elm_page_data_script(rows, weights, true));
+    doc.push_str(&crate::webtemplates::ReportAppScript::render_static());
+    doc.push_str(&crate::webtemplates::ReportMountScript::render_static());
+    doc.push_str("</body>\n</html>\n");
+    doc
+}
 
 /// Empty mount point for the single `Elm.Main.init()` call `elm_mount.js`
 /// makes into it -- `Main.elm`'s own `viewApp` renders every section
@@ -87,7 +129,7 @@ fn render_elm_app_mount() -> String {
 /// `has_elm_table_mount` did that job; this function no longer needs
 /// either), since `Main.elm` is unconditionally responsible for the
 /// entire body now, never just one section of it.
-pub(super) fn render_html(rows: &[Row], charts: bool, weights: &EffortWeights) -> String {
+fn render_legacy_html(rows: &[Row], charts: bool, weights: &EffortWeights) -> String {
     let mut doc = String::new();
     doc.push_str(&crate::webtemplates::HeadTemplate::render_static(
         "LOC Report",

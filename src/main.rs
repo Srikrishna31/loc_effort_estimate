@@ -347,6 +347,7 @@ fn run() -> Result<()> {
         fmt,
         args.output.outfile.as_deref(),
         args.output.charts,
+        args.output.html_ui,
         &weighted_loc.weights,
     )?;
     Ok(())

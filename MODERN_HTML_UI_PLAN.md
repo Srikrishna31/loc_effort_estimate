@@ -197,7 +197,11 @@ This document. **Status: ✅ Done.**
 
 Exit criteria: `--html-ui legacy` output identical to before; default
 output opens offline and navigates between placeholder pages; theme choice
-survives a reload. **Status: ⏳ Not started.**
+survives a reload. **Status: ✅ Done.** Verified against a real 17 MB
+report payload in headless Chrome: decodes, navigates, Back works, the
+toggled theme survives a reload. `legacy_html_is_unchanged_by_the_dispatch`
+pins the legacy output. `scripts/build-elm-assets.sh --check` now covers
+both bundles and ignores CRLF-only differences (Windows `core.autocrlf`).
 
 ### Phase 3 — Data layer
 

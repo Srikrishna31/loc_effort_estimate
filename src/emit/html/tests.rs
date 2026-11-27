@@ -69,7 +69,7 @@ fn html_renders_a_single_app_root_elm_mount() {
     rows.extend(sample_weighted_loc_breakdown_rows());
     rows.extend(sample_open_rows());
 
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
 
     let h1_idx = text.find("<h1>LOC Report</h1>").expect("h1 present");
     let mount_idx = text
@@ -132,7 +132,7 @@ fn html_embeds_delivered_summary_rows_as_json_flags_for_elm_table_mount() {
     // `summary.delivered`/`summary.closed`/`counts.breakdown` survive as
     // raw numbers `DeliveredSummaryTable.elm`'s own accessors read
     // directly, not a pre-computed `avg_per_pr`/GRAND TOTAL row.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     let total_row = payload
@@ -159,7 +159,7 @@ fn html_embeds_report_rows_as_json_flags_for_elm_table_mount() {
     // mount now reads the one shared `#page-data` payload (stage 1 of
     // the entire-HTML rewrite, see `render_elm_page_data_script`) rather
     // than its own per-mount copy.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
@@ -197,7 +197,7 @@ fn html_has_no_server_rendered_tables_or_legacy_table_controls_script() {
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     // No server-rendered `<table>` of any kind left in this fixture at
     // all anymore -- every section (Delivered (Merged) Summary, Module
     // Summary, LOC Velocity, Churn, Weighted Breakdown, Detailed LOC
@@ -255,7 +255,7 @@ fn html_embeds_module_rows_as_json_flags_for_elm_table_mount() {
     });
     rows.push(module_row_no_activity("Util"));
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     let comms = payload
@@ -286,7 +286,7 @@ fn html_defines_module_no_activity_css_rule() {
     // (`templates/shared/head.html`, static, unaffected by this
     // migration) is still a server/template concern worth pinning down
     // here.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(text.contains("tr.module-no-activity"));
 }
 
@@ -298,7 +298,7 @@ fn html_omits_monthly_trends_chart_when_charts_disabled() {
     let mut rows = sample_rows();
     rows.extend(sample_monthly_trend_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     // Not a bare `!text.contains("Monthly Trends")`: the shared
     // `#page-data` payload's `legends.loc_velocity` field unconditionally
     // embeds `loc_velocity_legend_columns()`'s own column descriptions
@@ -328,7 +328,7 @@ fn html_folds_monthly_trends_chart_into_the_one_charts_gallery() {
     let mut rows = sample_rows();
     rows.extend(sample_monthly_trend_rows());
 
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     assert!(!text.contains(">Monthly Trends</h2>"));
     assert_eq!(text.matches("<h3>Charts</h3>").count(), 0);
     assert!(!text.contains("<div id=\"delivered-charts-chart-root\">"));
@@ -355,7 +355,7 @@ fn html_embeds_monthly_trend_rows_as_json_flags_for_elm() {
     let mut rows = sample_rows();
     rows.extend(sample_monthly_trend_rows());
 
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     let trend_rows: Vec<&serde_json::Value> = payload
@@ -378,7 +378,7 @@ fn html_omits_monthly_trends_chart_when_absent() {
     // unconditionally embeds a column description that legitimately
     // cross-references "Monthly Trends" by name, regardless of row data.
     // What must be absent is the chart's own heading/mount point.
-    let text = render_html(&sample_rows(), true, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), true, &EffortWeights::default());
     assert!(!text.contains(">Monthly Trends</h2>"));
     assert!(!text.contains("<div id=\"monthly-trends-chart-root\">"));
 }
@@ -388,7 +388,7 @@ fn html_omits_module_summary_section_when_absent() {
     // Scoped to `markup_before_scripts`: "Module Summary" is still a
     // string literal inside the compiled Elm bundle's view code
     // regardless of whether there's a `Module` row to render it for.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("Module Summary"));
 }
 
@@ -410,7 +410,7 @@ fn html_neutralizes_script_close_sequences_in_the_shared_json_payload() {
         .find(|r| matches!(r.identity.row_type, RowType::LocVelocity))
         .expect("sample_loc_velocity_rows has a LocVelocity row");
     velocity_row.identity.user = "Fix <script>alert('x')</script> & \"quote\"".to_string();
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     // The shared `#page-data` payload always embeds the *whole* `rows`
     // slice (this LocVelocity row included), and the raw value
     // legitimately appears there, inert, inside a `<script
@@ -423,7 +423,7 @@ fn html_neutralizes_script_close_sequences_in_the_shared_json_payload() {
 
 #[test]
 fn html_has_no_charts_by_default() {
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!text.contains("<h3>Charts</h3>"));
     assert!(!text.contains("<svg"));
 }
@@ -440,7 +440,7 @@ fn html_has_all_charts_when_enabled() {
     // markup anymore, just `flags.charts` in the shared `#page-data`
     // payload (see `DeliveredSummaryTable.elm`'s `chartsSection`, pinned
     // down in `MainTest.elm`, not here).
-    let text = render_html(&sample_rows(), true, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), true, &EffortWeights::default());
     assert!(!text.contains("<h3>Charts</h3>"));
     assert!(!text.contains("<div id=\"delivered-charts-chart-root\">"));
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
@@ -458,7 +458,7 @@ fn html_has_all_charts_when_enabled() {
 
 #[test]
 fn html_omits_open_prs_section_when_absent() {
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!text.contains(">Open/WIP PRs</h2>"));
 }
 
@@ -471,7 +471,7 @@ fn html_renders_open_prs_table_mount_even_when_no_open_rows() {
     // there is no such mount left to check for here (see
     // `html_renders_a_single_app_root_elm_mount`), only that the payload
     // itself carries no `open_pr` rows for `OpenPrsTable.elm` to find.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     let payload = page_data_rows(&text);
     assert!(!payload.iter().any(|row| row["identity"]["row_type"] == "open_pr"));
 }
@@ -484,7 +484,7 @@ fn html_embeds_open_prs_rows_as_json_flags_for_elm_table_mount() {
     let mut rows = sample_rows();
     rows.extend(sample_open_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     let open_pr = payload
@@ -509,7 +509,7 @@ fn html_omits_loc_velocity_section_when_absent() {
     // Scoped to `markup_before_scripts`: see that function's own doc
     // comment -- "LOC Velocity by User" is still a string literal inside
     // the compiled Elm bundle's view code regardless of data.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("LOC Velocity by User"));
 }
 
@@ -523,7 +523,7 @@ fn html_embeds_loc_velocity_rows_as_json_flags_for_elm_table_mount() {
     use super::super::test_fixtures::sample_loc_velocity_rows;
     let mut rows = sample_rows();
     rows.extend(sample_loc_velocity_rows());
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     let velocity_row = payload
@@ -554,7 +554,7 @@ fn html_omits_loc_velocity_charts_when_fewer_than_two_buckets() {
     // every other gallery: `render_velocity_charts_html` still checks
     // the bucket count server-side (see its own doc comment) even
     // though the tiles themselves are now `LocVelocity.elm`'s job.
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     assert!(!text.contains("<div id=\"loc-velocity-chart-root\">"));
 }
 
@@ -574,7 +574,7 @@ fn html_renders_loc_velocity_charts_per_user_when_enabled() {
     // `LocVelocityTable.elm` itself, nested inside `#app-root`'s
     // client-rendered output, so it's never actually server-rendered --
     // not asserted against here.
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     assert!(text.contains("<script type=\"application/json\" id=\"page-data\">"));
     // The JSON flags payload carries every user's rows regardless of
     // bucket, so both real users' names are embedded somewhere in it
@@ -594,7 +594,7 @@ fn html_omits_churn_section_when_absent() {
     // Scoped to `markup_before_scripts`: see that function's own doc
     // comment -- "High-Churn Files" is still a string literal inside the
     // compiled Elm bundle's view code regardless of data.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("High-Churn Files"));
 }
 
@@ -611,7 +611,7 @@ fn html_embeds_churn_rows_as_json_flags_for_elm() {
     let mut rows = sample_rows();
     rows.extend(sample_churn_file_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
@@ -645,7 +645,7 @@ fn html_omits_weighted_loc_breakdown_section_when_absent() {
     // Scoped to `markup_before_scripts`: see that function's own doc
     // comment -- "Weighted Change Breakdown" is still a string literal
     // inside the compiled Elm bundle's view code regardless of data.
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!markup_before_scripts(&text).contains("Weighted Change Breakdown"));
 }
 
@@ -660,7 +660,7 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount() {
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as every other
@@ -690,7 +690,7 @@ fn html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm() {
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     let payload = page_data_rows(&text);
 
     // The whole `rows` slice is embedded, same convention as the monthly-
@@ -716,7 +716,7 @@ fn html_weighted_loc_breakdown_charts_absent_when_charts_disabled() {
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("<div id=\"weighted-breakdown-chart-root\">"));
 }
 
@@ -731,7 +731,7 @@ fn html_weighted_loc_breakdown_charts_absent_when_no_merged_rows() {
     // PR 202 and the closed, scored PR 203.
     rows.extend(sample_weighted_loc_breakdown_rows().into_iter().skip(1));
 
-    let text = render_html(&rows, true, &EffortWeights::default());
+    let text = render_legacy_html(&rows, true, &EffortWeights::default());
     // "Closed PRs (1)" is rendered client-side by
     // `WeightedBreakdownTable.elm` now, not asserted against here --
     // see `html_embeds_weighted_loc_breakdown_rows_as_json_flags_for_elm_table_mount`
@@ -751,7 +751,7 @@ fn html_no_longer_renders_the_static_theme_toggle_button_or_its_script() {
     // `getElementById('theme-toggle')` is unique to the old script
     // (`elm_mount.js`'s port subscriber never looks the button up by id,
     // since `ThemeToggle.elm` owns it directly).
-    let text = render_html(&sample_rows(), false, &EffortWeights::default());
+    let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     assert!(!text.contains("getElementById('theme-toggle')"));
     assert!(!text.contains("class=\"theme-toggle\" aria-pressed=\"false\">Dark mode</button>"));
 }
@@ -772,7 +772,7 @@ fn html_renders_coefficients_mount_inside_the_weighted_breakdown_mount() {
     let mut rows = sample_rows();
     rows.extend(sample_weighted_loc_breakdown_rows());
 
-    let text = render_html(&rows, false, &EffortWeights::default());
+    let text = render_legacy_html(&rows, false, &EffortWeights::default());
     assert!(!text.contains("id=\"coefficients-root\""));
     assert!(!text.contains(">Coefficients (Weighted Change Score)</h3>"));
     assert!(!text.contains("<table class=\"coefficients\">"));
@@ -798,7 +798,7 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     };
     let mut rows = sample_rows();
     rows.extend(super::super::test_fixtures::sample_weighted_loc_breakdown_rows());
-    let text = render_html(&rows, false, &overridden);
+    let text = render_legacy_html(&rows, false, &overridden);
 
     let open_tag = "<script type=\"application/json\" id=\"page-data\">";
     let start = text.find(open_tag).unwrap() + open_tag.len();
@@ -810,3 +810,83 @@ fn page_data_weights_reflects_overridden_weights_not_hardcoded_defaults() {
     assert_ne!(payload["weights"]["complexity"]["complexity_branch"], 1.3);
 }
 
+// ---------------------------------------------------------------------
+// Modern UI (`--html-ui modern`, the default) -- see MODERN_HTML_UI_PLAN.md.
+// ---------------------------------------------------------------------
+
+fn broad_rows() -> Vec<Row> {
+    use super::super::test_fixtures::{
+        sample_churn_file_rows, sample_loc_velocity_rows, sample_open_rows,
+        sample_weighted_loc_breakdown_rows,
+    };
+    let mut rows = sample_rows();
+    rows.extend(sample_loc_velocity_rows());
+    rows.extend(sample_churn_file_rows());
+    rows.extend(sample_weighted_loc_breakdown_rows());
+    rows.extend(sample_open_rows());
+    rows
+}
+
+#[test]
+fn modern_html_mounts_report_app_only() {
+    let text = render_html(
+        &broad_rows(),
+        false,
+        HtmlUi::Modern,
+        &EffortWeights::default(),
+    );
+    assert!(text.starts_with("<!DOCTYPE html>"));
+    let mount_idx = text.find("<div id=\"report-root\"></div>").unwrap();
+    let data_idx = text
+        .find("<script type=\"application/json\" id=\"page-data\">")
+        .unwrap();
+    let init_idx = text.find("Elm.ReportApp.init").unwrap();
+    assert!(mount_idx < data_idx && data_idx < init_idx);
+    assert_eq!(text.matches("id=\"report-root\"").count(), 1);
+    // None of the legacy UI's head script, mount point, or bundle boot.
+    // (Not a bare `Elm.Main.init` check: the Elm runtime itself mentions
+    // that call in one of its error messages, in every bundle.)
+    assert!(!text.contains("id=\"app-root\""));
+    assert!(!text.contains("getElementById('app-root')"));
+    assert!(!text.contains("<h1>LOC Report</h1>"));
+    // Nothing server-rendered in the body besides the mount point.
+    assert!(!markup_before_scripts(&text[text.find("<body>").unwrap()..]).contains("<table"));
+}
+
+#[test]
+fn legacy_html_is_unchanged_by_the_dispatch() {
+    let rows = broad_rows();
+    let weights = EffortWeights::default();
+    for charts in [false, true] {
+        assert_eq!(
+            render_html(&rows, charts, HtmlUi::Legacy, &weights),
+            render_legacy_html(&rows, charts, &weights)
+        );
+    }
+    let text = render_html(&rows, false, HtmlUi::Legacy, &weights);
+    assert!(text.contains("id=\"app-root\""));
+    assert!(!text.contains("id=\"report-root\""));
+    assert!(!text.contains("Elm.ReportApp.init"));
+}
+
+#[test]
+fn modern_html_embeds_the_same_payload_with_charts_always_on() {
+    let rows = broad_rows();
+    let weights = EffortWeights::default();
+    let modern = page_data(&render_html(&rows, false, HtmlUi::Modern, &weights));
+    let legacy = page_data(&render_legacy_html(&rows, true, &weights));
+    assert_eq!(modern, legacy);
+    assert_eq!(modern["charts"], true);
+}
+
+#[test]
+fn modern_html_escapes_script_close_in_payload() {
+    let mut rows = sample_rows();
+    rows[0].identity.user = "Fix </script><script>alert(1)</script>".to_string();
+    let text = render_html(&rows, false, HtmlUi::Modern, &EffortWeights::default());
+    assert!(!text.contains("</script><script>alert(1)"));
+    assert_eq!(
+        page_data_rows(&text)[0]["identity"]["user"],
+        "Fix </script><script>alert(1)</script>"
+    );
+}

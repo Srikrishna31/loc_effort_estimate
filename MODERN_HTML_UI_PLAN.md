@@ -10,7 +10,8 @@ so that people can compare the two with the same scan options.
   `--html-ui legacy` for the original report. Modern charts are always enabled
   when the data is available; `--charts` still controls legacy HTML and XLSX.
 - Both report variants embed the existing rows, weights, legends and notices
-  in `#page-data`. No schema or payload-size optimization is part of this work.
+  in `#page-data`. Modern HTML optionally adds scored file ranges when both
+  `--weighted-loc` and `--file-details` are enabled. Source text is not embedded.
 - Navigation is in Elm, with an in-app Back button. The report does not need
   a server, URL routing or any external assets.
 - The initial theme follows the OS unless the viewer previously selected
@@ -68,7 +69,7 @@ when browser storage is blocked. Elm owns HTML, SVG, interaction and state.
 | Overview | What landed, what is still open, how activity changed by month, and which contributors and modules account for the changes. KPI tiles and monthly bars lead to detail. |
 | People | How contributors compare, with a sortable summary and heatmap for merged PRs, delivered lines, or opened PRs. Merged-work cells lead to the corresponding PRs; contributor details show trends, mixes and PRs. |
 | Modules | Which modules saw delivered and unmerged work. These are scan-time totals and do not change with UI filters. |
-| Pull requests | Merged, closed and open PRs, one row per PR, with search, sorting, and Summary / Line types / Weighted column groups. Files appear in a side panel only when a PR is selected. |
+| Pull requests | Merged, closed and open PRs, one row per PR, with search, sorting, and Summary / Line types / Weighted column groups. Files appear in a side panel only when a PR is selected. With weighted scoring and file details enabled, clicking a file shows the scan's scored ranges and Added Points. |
 | Effort | Novelty and content breakdowns, partial scores and top PRs. The What-if comparison shows original, adjusted and change in points. The top bar marks custom weights. Points are not hours or a productivity measure. |
 | High-churn files | Changed lines relative to the prior file size; shown only if churn data was generated. |
 | Glossary | Searchable definitions, caveats and the original report coefficients. |

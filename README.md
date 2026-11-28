@@ -577,6 +577,13 @@ scan options. On Effort, **What-if weights** changes scoring locally; you can sa
 forget your browser defaults. This does not edit the HTML, config or dashboard. Browser storage
 for local files depends on browser settings and the file URL. Ctrl+P prints the current page.
 
+Generate with `--weighted-loc --file-details --outfile report.html` to include
+scoring evidence in the modern report. Open a PR and click a file path to see
+its scored line ranges, novelty buckets, weights, and original Added Points.
+The scorer charges a whole change range, not each individual line in it.
+This view does not embed source text or show removed points, traceability, or
+What-if adjustments. Older HTML reports lack the range evidence.
+
 The section-by-section description below refers to Markdown and **legacy HTML**.
 
 A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both

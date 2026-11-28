@@ -94,8 +94,10 @@ appears as "PLANNED" boxes in #1/#2.
 
 ## Standalone HTML report
 
-The Rust emitter packages a self-contained file with the same `#page-data`
-schema for either viewer. `--html-ui modern` (the default) includes
+The Rust emitter packages a self-contained file with the same base
+`#page-data` schema for either viewer. Modern HTML can also include
+scored line ranges when weighted scoring and file details are enabled.
+`--html-ui modern` (the default) includes
 `ReportApp.elm`'s bundle and stylesheet; `--html-ui legacy` includes the
 unchanged `Main.elm` viewer. Elm owns in-app navigation, charts, filters
 and scoring controls; the modern bootstrap only mounts the app and bridges

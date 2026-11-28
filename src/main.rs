@@ -342,6 +342,12 @@ fn run() -> Result<()> {
         format_duration(start.elapsed().as_secs_f64())
     ));
 
+    let file_evidence = (fmt == cli::OutputFormat::Html
+        && args.output.html_ui == cli::HtmlUi::Modern
+        && args.features.file_details
+        && args.features.weighted_loc)
+        .then(|| emit::evidence::collect(&pr_details, &weighted_loc.weights));
+
     emit::emit(
         &rows,
         fmt,
@@ -349,6 +355,7 @@ fn run() -> Result<()> {
         args.output.charts,
         args.output.html_ui,
         &weighted_loc.weights,
+        file_evidence.as_deref(),
     )?;
     Ok(())
 }

@@ -11,7 +11,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "141fda4e1e8d862ea09b6d1275ed1efb97fedf1d770c7b94fdc41e5d1b3f7b37"
+      "reviewed_hash": "df79e3bda55f0c0b79ae31b0e02b8c3f601bb8f73602e4bb36f192069c2786ad"
     },
     {
       "file": "diagrams/c4-container.mmd",
@@ -30,7 +30,7 @@
         "Cargo.toml",
         "DASHBOARD_DESIGN.md"
       ],
-      "reviewed_hash": "1bf4f2ace125847543292881bf95482d30e41a3840939634aab43dc7c65fa7bc"
+      "reviewed_hash": "b9a53b2bebda5fbe62cd233d421a0e5fd873f8c327177a7130f402e01f1514a8"
     },
     {
       "file": "diagrams/c4-component-rust-cli.mmd",
@@ -62,6 +62,7 @@
         "src/rows.rs",
         "src/emit/mod.rs",
         "src/emit/html.rs",
+        "src/emit/html/evidence.rs",
         "src/progress.rs",
         "src/dateutil.rs",
         "src/dashboard/mod.rs",
@@ -70,7 +71,7 @@
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs"
       ],
-      "reviewed_hash": "bc5ab3381a60b56a8c586d8de89f9a4b03d5d6b1887532631c8b00c5f4becdb0"
+      "reviewed_hash": "cd70acffcd78d9bf89ec9c7cb9813aea5c04b354a37fb1e5a57d66dd70dacd47"
     },
     {
       "file": "diagrams/class-core.mmd",
@@ -112,7 +113,7 @@
         "src/dashboard/sync.rs",
         "src/dashboard/store.rs"
       ],
-      "reviewed_hash": "23921ba536806a04655dd54fa1139bd9341819e1147e46d38c996264c7814f29"
+      "reviewed_hash": "a73d0321570d2ac8ac298d13fb0eaf732d6b85dff9f9dd6d4ee57622d5d88368"
     }
   ]
 }

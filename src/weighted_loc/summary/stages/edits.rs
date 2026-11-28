@@ -40,7 +40,7 @@ pub(crate) fn score_mixed_blocks(
             block.needs_context,
             weights,
         );
-        let points = unit.score.size_units * bucket_weight(bucket, weights) * complexity.multiplier;
+        let points = unit.score.size_units * weights.buckets.weight(bucket) * complexity.multiplier;
         acc.totals.added_points += points;
         *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += points;
         *acc
@@ -218,7 +218,7 @@ pub(crate) fn score_pure_block_spans(
                 if let Some(residual) = residual {
                     let residual_bucket = residual.score.category.unwrap_or(Bucket::Low);
                     let residual_points = residual.score.size_units
-                        * bucket_weight(residual_bucket, weights)
+                        * weights.buckets.weight(residual_bucket)
                         * complexity.multiplier;
                     acc.totals.added_points += residual_points;
                     *acc.totals.block_added_points.entry(block_id).or_insert(0.0) +=
@@ -387,19 +387,6 @@ fn score_unmatched_pure_span(
                 bucket: None,
             });
         }
-    }
-}
-
-fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
-    match bucket {
-        Bucket::Formatting => weights.buckets.bucket_formatting,
-        Bucket::Low => weights.buckets.bucket_low,
-        Bucket::MediumLow => weights.buckets.bucket_medium_low,
-        Bucket::MediumHigh => weights.buckets.bucket_medium_high,
-        Bucket::High => weights.buckets.bucket_high,
-        Bucket::Move => weights.buckets.bucket_move,
-        Bucket::Copy => weights.buckets.bucket_copy,
-        Bucket::New => weights.buckets.bucket_new,
     }
 }
 

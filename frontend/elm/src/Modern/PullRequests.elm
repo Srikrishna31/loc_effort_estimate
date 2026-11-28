@@ -170,8 +170,8 @@ sort order =
             List.sortBy (.title >> String.toLower)
 
 
-drawer : Pr -> String -> (String -> msg) -> List (Html msg)
-drawer pr search change =
+drawer : Pr -> String -> (String -> msg) -> (String -> msg) -> List (Html msg)
+drawer pr search change openFile =
     [ div [ A.class "meta" ]
         [ span [ A.class ("pill " ++ Data.prStateLabel pr.state) ] [ text (Data.prStateLabel pr.state) ]
         , text (String.join " · " [ pr.repo ++ " #" ++ String.fromInt pr.id, pr.user, "Opened " ++ F.date pr.created ])
@@ -237,6 +237,10 @@ drawer pr search change =
                 files =
                     pr.files |> List.filter (\f -> String.contains (String.toLower search) (String.toLower f.path)) |> List.sortBy (\f -> negate (f.added + f.removed))
             in
-            div [] [ Ui.searchField "drawer-search" "Filter file paths" search change, Ui.listTable [ "Path", "Status", "Added", "Removed" ] (List.map (\f -> List.map text [ f.path, f.status, F.int f.added, F.int f.removed ]) files) ]
+            div []
+                [ Ui.searchField "drawer-search" "Filter file paths" search change
+                , Ui.listTable [ "Path", "Status", "Added", "Removed" ]
+                    (List.map (\f -> [ Ui.action f.path (openFile f.path), text f.status, text (F.int f.added), text (F.int f.removed) ]) files)
+                ]
         ]
     ]

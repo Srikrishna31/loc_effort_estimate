@@ -6036,7 +6036,7 @@ var $author$project$Modern$Data$prOf = function (row) {
 				ck: $elm$core$Maybe$Nothing,
 				aW: (state === 2) ? $elm$core$Maybe$Nothing : ident.h$,
 				fE: A2($elm$core$Maybe$withDefault, '', ident.cJ),
-				av: _List_Nil,
+				aw: _List_Nil,
 				da: id,
 				dj: A2(
 					$elm$core$Maybe$map,
@@ -6487,7 +6487,7 @@ var $author$project$Modern$Data$collectPrs = function (rows) {
 					return _Utils_update(
 						pr,
 						{
-							av: A2(
+							aw: A2(
 								$elm$core$Maybe$withDefault,
 								_List_Nil,
 								A2(
@@ -6528,7 +6528,7 @@ var $elm$core$List$maximum = function (list) {
 };
 var $author$project$Generated$Types$Module = 5;
 var $author$project$Modern$Data$sideOf = function (t) {
-	return {cj: t.dj.cj, av: t.c_, iy: t.dj.iy, bn: t.bn, dU: t.dj.dU};
+	return {cj: t.dj.cj, aw: t.c_, iy: t.dj.iy, bn: t.bn, dU: t.dj.dU};
 };
 var $author$project$Modern$Data$moduleOf = function (row) {
 	return (row.db.jz === 5) ? A2(
@@ -6537,7 +6537,7 @@ var $author$project$Modern$Data$moduleOf = function (row) {
 			return {
 				cv: $author$project$Modern$Data$sideOf(m.cv),
 				cV: $author$project$Modern$Data$sideOf(m.cV),
-				av: m.c_,
+				aw: m.c_,
 				iw: m.dt,
 				iU: m.iU,
 				bn: m.bn
@@ -9789,7 +9789,7 @@ var $author$project$ReportApp$init = function (flags) {
 			bh: 0,
 			ak: _List_Nil,
 			dH: 0,
-			ay: panel,
+			ap: panel,
 			bm: 0,
 			S: $author$project$Modern$Route$Overview,
 			a2: saved,
@@ -10562,7 +10562,7 @@ var $author$project$ReportApp$usePanel = F2(
 		return _Utils_update(
 			model,
 			{
-				ay: panel,
+				ap: panel,
 				a3: A2(
 					$elm$core$Result$withDefault,
 					_List_Nil,
@@ -10729,7 +10729,7 @@ var $author$project$ReportApp$update = F2(
 				return _Utils_Tuple2(
 					A2(
 						$author$project$ReportApp$usePanel,
-						A2($author$project$WeightsPanel$update, change, model.ay),
+						A2($author$project$WeightsPanel$update, change, model.ap),
 						model),
 					$elm$core$Platform$Cmd$none);
 			case 17:
@@ -10739,7 +10739,7 @@ var $author$project$ReportApp$update = F2(
 						{
 							gR: $author$project$Modern$Scoring$savedKey,
 							aP: $elm$core$Maybe$Just(
-								$author$project$Modern$Scoring$encodeSaved(model.ay))
+								$author$project$Modern$Scoring$encodeSaved(model.ap))
 						}));
 			case 18:
 				return _Utils_Tuple2(
@@ -11899,10 +11899,10 @@ var $author$project$Modern$PullRequests$drawer = F3(
 							[
 								$elm$html$Html$text(
 								'Files · ' + $elm$core$String$fromInt(
-									$elm$core$List$length(pr.av)))
+									$elm$core$List$length(pr.aw)))
 							])),
 						function () {
-						if ($elm$core$List$isEmpty(pr.av)) {
+						if ($elm$core$List$isEmpty(pr.aw)) {
 							return $elm$html$Html$text('No file rows supplied. Generate with --file-details for file-level changes.');
 						} else {
 							var files = A2(
@@ -11918,7 +11918,7 @@ var $author$project$Modern$PullRequests$drawer = F3(
 											$elm$core$String$toLower(search),
 											$elm$core$String$toLower(f.i9));
 									},
-									pr.av));
+									pr.aw));
 							return A2(
 								$elm$html$Html$div,
 								_List_Nil,
@@ -12819,7 +12819,7 @@ var $author$project$Modern$Reference$modules = function (report) {
 				[
 					m.iw,
 					$author$project$Modern$Format$int(m.cV.bn),
-					$author$project$Modern$Format$int(m.cV.av),
+					$author$project$Modern$Format$int(m.cV.aw),
 					$author$project$Modern$Format$int(m.cV.cj),
 					$author$project$Modern$Format$int(m.cV.dU),
 					$author$project$Modern$Format$signed(m.cV.iy),
@@ -14381,8 +14381,102 @@ var $author$project$Modern$Activity$person = F5(
 						]))
 				]));
 	});
-var $author$project$Modern$Effort$addedPointsComparison = F2(
-	function (original, merged) {
+var $elm$html$Html$li = _VirtualDom_node('li');
+var $elm$html$Html$strong = _VirtualDom_node('strong');
+var $elm$html$Html$ul = _VirtualDom_node('ul');
+var $author$project$Modern$Effort$noveltyFormula = F2(
+	function (buckets, complexity) {
+		var fmt = $author$project$Modern$Format$decimal(2);
+		var exampleSize = 10;
+		var effective = $elm$core$Basics$min(complexity.fe);
+		var multiplier = F2(
+			function (shape, configured) {
+				return A2(
+					$elm$html$Html$li,
+					_List_Nil,
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$strong,
+							_List_Nil,
+							_List_fromArray(
+								[
+									$elm$html$Html$text(shape + ': ')
+								])),
+							$elm$html$Html$text(
+							_Utils_ap(
+								fmt(configured),
+								(_Utils_cmp(
+									effective(configured),
+									configured) < 0) ? (' → ' + (fmt(
+									effective(configured)) + ' (capped)')) : ''))
+						]));
+			});
+		return A2(
+			$elm$html$Html$div,
+			_List_Nil,
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$p,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('scoring-equation')
+						]),
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$code,
+							_List_Nil,
+							_List_fromArray(
+								[
+									$elm$html$Html$text('Novelty points = size units × novelty weight × min(shape multiplier, Cap)')
+								]))
+						])),
+					A2(
+					$elm$html$Html$p,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							'Cap (' + (fmt(complexity.fe) + ') limits each shape’s multiplier, not the total. Effective multipliers:'))
+						])),
+					A2(
+					$elm$html$Html$ul,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('scoring-multipliers')
+						]),
+					_List_fromArray(
+						[
+							A2(multiplier, 'Plain', complexity.fg),
+							A2(multiplier, 'Branching', complexity.fd),
+							A2(multiplier, 'Nested', complexity.ff)
+						])),
+					A2(
+					$elm$html$Html$p,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('scoring-example')
+						]),
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$strong,
+							_List_Nil,
+							_List_fromArray(
+								[
+									$elm$html$Html$text('Live example — High novelty, Nested: ')
+								])),
+							$elm$html$Html$text(
+							'10 size units × ' + (fmt(buckets.eX) + (' × ' + (fmt(
+								effective(complexity.ff)) + (' = ' + (fmt(
+								(exampleSize * buckets.eX) * effective(complexity.ff)) + ' points.'))))))
+						]))
+				]));
+	});
+var $author$project$Modern$Effort$addedPointsComparison = F4(
+	function (weights, sliders, original, merged) {
 		if ($elm$core$List$isEmpty(merged)) {
 			return $elm$html$Html$text('');
 		} else {
@@ -14399,6 +14493,8 @@ var $author$project$Modern$Effort$addedPointsComparison = F2(
 					$elm$core$List$filterMap,
 					$author$project$Modern$Data$breakdownOf,
 					A2($author$project$Modern$Stats$ofState, 0, original)));
+			var novelty = $elm$core$List$sum(
+				A2($elm$core$List$filterMap, $author$project$Modern$Stats$points, merged));
 			var adjusted = A2(
 				$author$project$Modern$Stats$sumBy,
 				function (pr) {
@@ -14419,7 +14515,7 @@ var $author$project$Modern$Effort$addedPointsComparison = F2(
 				$author$project$Modern$Ui$card,
 				12,
 				'What-if total · Preview only',
-				'Scored merged PRs in the current filters. Adjusted points apply Production and Test factors to their estimated shares of the novelty total. The original report score is unchanged.',
+				'Scored merged PRs in the current filters. The original report score is unchanged.',
 				_List_fromArray(
 					[
 						$author$project$Modern$Ui$kpis(
@@ -14438,6 +14534,64 @@ var $author$project$Modern$Effort$addedPointsComparison = F2(
 								'With the current What-if weights',
 								$elm$core$Maybe$Nothing),
 								A4($author$project$Modern$Ui$metric, 'Change from scan', changeLabel, 'Adjusted minus original', $elm$core$Maybe$Nothing)
+							])),
+						A2(
+						$elm$html$Html$div,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$class('scoring-explanation')
+							]),
+						_List_fromArray(
+							[
+								A2(
+								$elm$html$Html$h4,
+								_List_Nil,
+								_List_fromArray(
+									[
+										$elm$html$Html$text('How the weights change the total')
+									])),
+								A2(
+								$author$project$Modern$Effort$noveltyFormula,
+								A2($author$project$WeightsPanel$effectiveBuckets, weights.e1, sliders),
+								A2($author$project$WeightsPanel$effectiveComplexity, weights.cz, sliders)),
+								A2(
+								$elm$html$Html$p,
+								_List_Nil,
+								_List_fromArray(
+									[
+										$elm$html$Html$text('Added Points sums the novelty buckets. Complexity changes how many points each bucket earns, not which bucket a change belongs to. A bucket’s share grows when it gains points faster than the total.')
+									])),
+								A2(
+								$elm$html$Html$p,
+								_List_Nil,
+								_List_fromArray(
+									[
+										A2(
+										$elm$html$Html$strong,
+										_List_Nil,
+										_List_fromArray(
+											[
+												$elm$html$Html$text('Adjusted Added Points: ')
+											])),
+										$elm$html$Html$text('live novelty points + Production/Test adjustment. The adjustment applies each factor’s change from 1.0 to its estimated share of the novelty points.')
+									])),
+								A2(
+								$elm$html$Html$p,
+								_List_fromArray(
+									[
+										$elm$html$Html$Attributes$class('scoring-equation')
+									]),
+								_List_fromArray(
+									[
+										A2(
+										$elm$html$Html$code,
+										_List_Nil,
+										_List_fromArray(
+											[
+												$elm$html$Html$text(
+												A2($author$project$Modern$Format$decimal, 1, novelty) + (' novelty points · ' + (A2(signedDecimal, 1, adjusted - novelty) + (' content adjustment → ' + (A2($author$project$Modern$Format$decimal, 1, adjusted) + ' adjusted points')))))
+											]))
+									]))
 							]))
 					]));
 		}
@@ -14491,8 +14645,8 @@ var $author$project$Modern$Stats$contentSegments = function (prs) {
 				}))
 		]);
 };
-var $author$project$Modern$Effort$viewScores = F4(
-	function (open, inspect, original, scoped) {
+var $author$project$Modern$Effort$viewScores = F6(
+	function (weights, sliders, open, inspect, original, scoped) {
 		var partial = $elm$core$List$length(
 			A2(
 				$elm$core$List$filter,
@@ -14625,7 +14779,7 @@ var $author$project$Modern$Effort$viewScores = F4(
 							$author$project$Modern$Format$int(partial),
 							'All PR states in scope')
 						])),
-					A2($author$project$Modern$Effort$addedPointsComparison, original, merged),
+					A4($author$project$Modern$Effort$addedPointsComparison, weights, sliders, original, merged),
 					$author$project$Modern$Ui$grid(
 					_List_fromArray(
 						[
@@ -14697,10 +14851,10 @@ var $author$project$Modern$Effort$viewScores = F4(
 						]))
 				]));
 	});
-var $author$project$Modern$Effort$view = F4(
-	function (open, inspect, original, scoped) {
+var $author$project$Modern$Effort$view = F6(
+	function (weights, sliders, open, inspect, original, scoped) {
 		return $elm$core$List$isEmpty(
-			A2($elm$core$List$filterMap, $author$project$Modern$Data$breakdownOf, scoped)) ? A2($author$project$Modern$Ui$heading, 'Effort', 'No scored breakdowns in this selection. Change the filters or generate the report with --weighted-loc.') : A4($author$project$Modern$Effort$viewScores, open, inspect, original, scoped);
+			A2($elm$core$List$filterMap, $author$project$Modern$Data$breakdownOf, scoped)) ? A2($author$project$Modern$Ui$heading, 'Effort', 'No scored breakdowns in this selection. Change the filters or generate the report with --weighted-loc.') : A6($author$project$Modern$Effort$viewScores, weights, sliders, open, inspect, original, scoped);
 	});
 var $author$project$Modern$PullRequests$ByPoints = 2;
 var $author$project$Modern$PullRequests$ByTitle = 3;
@@ -15170,8 +15324,10 @@ var $author$project$ReportApp$viewPage = F2(
 			case 6:
 				return A2($author$project$Modern$Reference$churn, model.U, report);
 			default:
-				return A4(
+				return A6(
 					$author$project$Modern$Effort$view,
+					data.kp,
+					model.ap,
 					$author$project$ReportApp$WhatIf,
 					$author$project$ReportApp$Inspect,
 					A2($author$project$Modern$Stats$scoped, model.U, original.bn),
@@ -15754,7 +15910,7 @@ var $author$project$ReportApp$viewTopBar = F2(
 							A2(
 								$elm$core$Result$map,
 								function (d) {
-									return A2($author$project$Modern$Scoring$isCustom, d.kp, model.ay);
+									return A2($author$project$Modern$Scoring$isCustom, d.kp, model.ap);
 								},
 								model.aH)) ? A2(
 							$elm$html$Html$button,
@@ -16600,7 +16756,7 @@ var $author$project$ReportApp$weightsDock = F2(
 					A8(
 						$author$project$Modern$Effort$panel,
 						data.kp,
-						model.ay,
+						model.ap,
 						hasCopiedLines,
 						!_Utils_eq(model.a2, $elm$core$Maybe$Nothing),
 						$author$project$ReportApp$Adjust,

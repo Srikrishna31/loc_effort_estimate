@@ -572,7 +572,7 @@ viewPage model data =
             Reference.churn model.filters report
 
         Effort ->
-            EffortPage.view WhatIf Inspect (Stats.scoped model.filters original.prs) (Stats.scoped model.filters report.prs)
+            EffortPage.view data.weights model.panel WhatIf Inspect (Stats.scoped model.filters original.prs) (Stats.scoped model.filters report.prs)
 
 
 viewBack : Model -> Html Msg

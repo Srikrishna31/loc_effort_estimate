@@ -307,6 +307,11 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .weights-dock .weights-panel > h3:first-child + p { display: none; } /* The dock explains local persistence instead. */
 .with-weights .main { container-type: inline-size; }
 .with-weights .kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+.scoring-explanation { margin-top: 16px; }
+.scoring-explanation h4 { margin: 0 0 8px; }
+.scoring-explanation p { margin: 8px 0; }
+.scoring-equation { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
+.scoring-multipliers { display: flex; flex-wrap: wrap; gap: 4px 20px; list-style: none; padding: 0; margin: 8px 0; }
 @container (max-width: 680px) {
   .with-weights .bento > .card { grid-column: span 12; }
 }

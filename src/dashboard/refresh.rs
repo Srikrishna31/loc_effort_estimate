@@ -51,14 +51,18 @@ pub(crate) fn resolve_effort_weights(config: &Config) -> EffortWeights {
 /// same flat `Vec<Row>` a plain CLI run would -- minus `--file-details`/
 /// `--line-stats`/module-summary rows, none of which
 /// `sync::rows_to_pr_records` keeps anyway (it only looks at `Pr`/
-/// `OpenPr` rows), so there's no point paying for them here. No on-disk
-/// cache: each refresh is a one-off, in-memory-cached pass (the automatic CLI
-/// file is a plain-CLI-only concept; nothing here reuses or needs one).
+/// `OpenPr` rows), so there's no point paying for them here. The caller
+/// supplies the same cache and checkpoint callback as the CLI.
 ///
 /// Split out from `run_scan_blocking` so tests can pass a
 /// `BitbucketClient::for_tests` pointed at a local mock server instead of
 /// a real token/Bitbucket.
-pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) -> Result<Vec<Row>> {
+pub(crate) fn run_scan_with_client(
+    client: &BitbucketClient,
+    config: &Config,
+    cache: &mut Cache,
+    checkpoint: impl FnMut(&Cache) -> Result<()>,
+) -> Result<Vec<Row>> {
     let since = to_utc_dt(config.scope.since.as_deref())?;
     let until = to_utc_dt(config.scope.until.as_deref())?;
 
@@ -77,7 +81,6 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
     };
     let comment_styles = CommentStyleTable::with_overrides(&config.output.comment_styles);
 
-    let mut cache = Cache::new();
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(client, config)?;
     if uuid_to_name.is_empty() {
         bail!("no users could be resolved, aborting scan");
@@ -119,7 +122,7 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &test_matcher,
         dest_branch_matcher.as_ref(),
         &comment_styles,
-        &mut cache,
+        cache,
         &mut results,
         &mut pr_details,
         false,
@@ -130,7 +133,7 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &weighted_loc,
         &pool,
         1,
-        |_cache| Ok(()),
+        checkpoint,
     )?;
 
     // Best-effort display-name lookup for any UUID with zero matching
@@ -172,7 +175,7 @@ pub(crate) fn run_scan_with_client(client: &BitbucketClient, config: &Config) ->
         &test_matcher,
         dest_branch_matcher.as_ref(),
         &comment_styles,
-        &mut cache,
+        &mut Cache::new(),
         &mut open_results,
         &mut open_pr_details,
         false,
@@ -400,7 +403,7 @@ mod tests {
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
         let config = test_config("ws", &["eve"]);
 
-        let rows = run_scan_with_client(&client, &config).unwrap();
+        let rows = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(())).unwrap();
 
         let pr_rows: Vec<&Row> = rows
             .iter()
@@ -435,7 +438,7 @@ mod tests {
             ..base
         };
         let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
-        let err = run_scan_with_client(&client, &config).unwrap_err();
+        let err = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(())).unwrap_err();
         assert!(err.to_string().contains("no users could be resolved"));
     }
 

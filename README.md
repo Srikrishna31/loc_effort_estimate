@@ -573,10 +573,11 @@ scan options. On Effort, **What-if weights** changes scoring locally; you can sa
 forget your browser defaults. This does not edit the HTML, config or dashboard. Browser storage
 for local files depends on browser settings and the file URL. Ctrl+P prints the current page.
 
-The Rust CLI automatically persists completed PR work in `<config filename>.cache.json`
-beside the config (for example, `report_settings.yaml.cache.json`). The Python CLI
-uses its own `<config filename>.python.cache.json`. Repeat the same command to reuse
-the cache. Open PR details are fetched fresh. See [CACHE.md](CACHE.md).
+The Rust CLI automatically persists completed PR work in `<config filename>.cache.sqlite`
+beside the config. A dashboard-enabled build can use `--dashboard-db dashboard.sqlite`
+to share the scan cache with `dashboard --db dashboard.sqlite`. The Python CLI uses its
+own `<config filename>.python.cache.json`. Open PR details are fetched fresh.
+See [CACHE.md](CACHE.md) for cache reuse and legacy JSON import.
 
 Generate with `--weighted-loc --file-details --outfile report.html` to include
 scoring evidence in the modern report. Open a PR and click a file path to see
@@ -891,9 +892,9 @@ browse merged/closed history, attach free-form status labels and remarks
 to any PR, trigger a background re-scan, and view LOC-velocity trend
 charts — all without touching the existing one-shot scan/report commands.
 
-The feature is gated behind the `dashboard` Cargo feature
-(`dashboard = ["dep:sqlx", "dep:tokio", "dep:axum"]` in `Cargo.toml`) so a
-plain CLI build never pulls in an async runtime or SQLite driver.
+The HTTP server is gated behind the `dashboard` Cargo feature. The plain
+CLI already uses SQLx/SQLite and a current-thread Tokio runtime for its cache;
+it does not build the HTTP server.
 
 ### Build
 
@@ -1111,9 +1112,9 @@ for the larger subsystems:
 `clap`, `anyhow`, `urlencoding`, `csv`, `rust_xlsxwriter`, `threadpool`,
 `indexmap`, `globset` (exclude-pattern matching), `regex`/`similar`
 (`--weighted-loc` tokenization/diffing), `askama` (HTML template
-rendering, used unconditionally by `emit::html`/`webtemplates`). Optional,
-pulled in only by `--features dashboard`: `axum`, `tokio`, `sqlx`
-(`sqlite`, `migrate` features). Dev-only: `mockito` (HTTP mocking),
+rendering, used unconditionally by `emit::html`/`webtemplates`), `sqlx`
+and `tokio` (shared SQLite persistence). `axum` is gated by `--features dashboard`.
+Dev-only: `mockito` (HTTP mocking),
 `calamine` (reading back XLSX in tests), `zip`/`tower` (test assertions).
 
 ### Testing

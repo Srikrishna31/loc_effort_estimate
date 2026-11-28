@@ -92,6 +92,14 @@ flow, which is the part of the codebase that changes most often; the
 dashboard (not yet built) is deliberately out of scope for #4/#5 and only
 appears as "PLANNED" boxes in #1/#2.
 
+## Shared scan cache
+
+`database.rs` supplies connection setup and migrations for both Rust entry
+points. `cache/sqlite.rs` checkpoints scan results into the `scan_cache` table
+after each repository. The Rust CLI defaults to a database beside its config;
+`--dashboard-db` shares that cache with a dashboard using the same database.
+Dashboard overrides and the raw diff cache used for rescores are separate tables.
+
 ## Standalone HTML report
 
 The Rust emitter packages a self-contained file with the same base

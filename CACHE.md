@@ -17,19 +17,28 @@ exist in the Python implementation) — called out explicitly in §3.
 ## 1. What gets cached, and the key format
 
 Both CLIs automatically write beside the resolved configuration file. For
-`--config configs/team.yml`, Rust uses `configs/team.yml.cache.json` and Python
-uses `configs/team.yml.python.cache.json`. The two are separate because Rust
-retains additional scan data. The config directory must be writable, regardless
-of the output path. Neither `--cache` nor `--no-cache` is accepted. An old custom
-cache file is left where it is; the first run initializes the automatic cache if
-it does not exist.
+`--config configs/team.yml`, Rust uses `configs/team.yml.cache.sqlite` and
+Python uses `configs/team.yml.python.cache.json`. Neither `--cache` nor
+`--no-cache` is accepted. The database directory must be writable. On the
+automatic Rust path, if the workspace has no SQLite entries yet, the CLI
+imports that workspace from the sibling `team.yml.cache.json` if present.
+This leaves the old file untouched. Earlier custom cache paths are not
+discovered automatically.
+
+The Rust CLI and dashboard use the same SQLite migrations and `scan_cache`
+table. With a dashboard-enabled build, pass `--dashboard-db dashboard.sqlite`
+to the CLI to cache scans and sync report rows in that database. Run the
+dashboard with `--db dashboard.sqlite` to reuse the same scan entries. The
+table stores derived scan results, separate from the dashboard's PR rows,
+user overrides, and `raw_hunk_cache` used for per-PR rescoring.
 
 The CLI persists results for **merged and closed PRs**. It fetches open PR
 details fresh each run: an old open diff should not be used after new commits
 or after the PR merges. The cache does not replace the authenticated Bitbucket
-PR listing, and dashboard storage is unchanged.
+PR listing.
 
-The cache file is a flat JSON object:
+The Python file is a flat JSON object; SQLite stores each Rust entry
+individually by workspace and key, with the same versioned payload shape:
 
 ```json
 {
@@ -110,8 +119,8 @@ required after a config change.
 
 ## 4. When the file is written — and when it's deleted
 
-**Flush timing:** the Rust implementation flushes the whole in-memory
-cache to disk **after every repo finishes scanning, success or
+**Flush timing:** Rust commits changed cache entries to SQLite
+**after every repo finishes scanning, success or
 failure** — not just once at the end of the whole multi-repo run
 (`src/scan.rs:224-259`, `ROADMAP.md` §4.3 "Retry/resume on partial
 failure"). The Python implementation does the equivalent with a
@@ -120,12 +129,15 @@ interrupted (Ctrl-C, a crash, or a repo that exhausts its retries),
 every repo that had already completed before that point is safely on
 disk, and only the repo(s) not yet reached need to be re-fetched.
 
-**Replacement:** each flush writes a temporary file beside the cache and
-replaces the previous checkpoint only after serialization succeeds. The cache
-is kept across runs, including on failure. To force a fresh fetch, move or
-delete the cache file while the CLI is idle. Avoid running multiple processes
-against the same config at once: the last process to save can replace the
-other's checkpoint.
+**Replacement:** Rust checkpoints are transactions that upsert changed keys
+without replacing the entire cache. If two scans change the same key, the last
+committed value wins. Python replaces its entire JSON checkpoint after successful
+serialization; avoid simultaneous Python runs on the same config.
+
+To force a fresh Rust fetch, move the standalone `.cache.sqlite` and (if
+present) its legacy `.cache.json` aside while the app is idle. **Do not
+remove a shared dashboard database to clear its cache**; it can contain
+user overrides and other application data.
 
 ## 5. What "resume" does and doesn't mean here
 
@@ -164,9 +176,9 @@ bb_loc_report --config report_settings.yaml
 # fetches the new per-PR data this flag needs
 bb_loc_report --config report_settings.yaml --line-stats
 
-# Force a full re-fetch: move the automatic cache aside first
-mv report_settings.yaml.cache.json report_settings.yaml.cache.backup.json
-bb_loc_report --config report_settings.yaml
+# Share cache and report rows with a dashboard-enabled build
+bb_loc_report --config report_settings.yaml --dashboard-db dashboard.sqlite
+bb_loc_report dashboard --config report_settings.yaml --db dashboard.sqlite
 ```
 
 | Question | Answer |

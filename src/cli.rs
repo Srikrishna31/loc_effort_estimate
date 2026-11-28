@@ -137,7 +137,8 @@ pub struct Args {
     /// scanned PR/open-PR row into this SQLite dashboard database (created
     /// if absent), alongside the normal --outfile report; see
     /// DASHBOARD_DESIGN.md. A plain file path (e.g. "dashboard.sqlite") or
-    /// a full sqlx connection URL (e.g. "sqlite://dashboard.sqlite?mode=rwc")
+    /// a full sqlx connection URL (e.g. "sqlite://dashboard.sqlite?mode=rwc").
+    /// This database also stores the scan cache instead of the standalone cache
     #[cfg(feature = "dashboard")]
     #[arg(long)]
     pub dashboard_db: Option<String>,

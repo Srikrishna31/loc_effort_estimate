@@ -7,6 +7,7 @@ mod comments;
 mod config;
 #[cfg(feature = "dashboard")]
 mod dashboard;
+mod database;
 mod dateutil;
 #[cfg(feature = "elm_codegen")]
 mod elm_codegen;
@@ -145,7 +146,16 @@ fn run() -> Result<()> {
     let weighted_loc = WeightedLocConfig::new(args.features.weighted_loc, effort_weights)
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
 
-    let cache_path = cache::path_for_config(std::path::Path::new(&args.connection.config))?;
+    let (cache_path, legacy_cache_path) =
+        cache::paths_for_config(std::path::Path::new(&args.connection.config))?;
+    #[cfg(feature = "dashboard")]
+    let dashboard_db = args.dashboard_db.as_deref();
+    #[cfg(not(feature = "dashboard"))]
+    let dashboard_db: Option<&str> = None;
+    let cache_options = match dashboard_db {
+        Some(db) => database::options(db)?,
+        None => database::path_options(&cache_path),
+    };
     for output in [
         args.output.outfile.as_deref(),
         args.features.weighted_loc_detail.as_deref(),
@@ -153,18 +163,31 @@ fn run() -> Result<()> {
     .into_iter()
     .flatten()
     {
-        cache::reject_output_path(&cache_path, std::path::Path::new(output))?;
+        cache::reject_output_path(cache_options.get_filename(), std::path::Path::new(output))?;
     }
-    let mut cache = cache::load_cache(&cache_path)?;
 
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(&client, &config)?;
     if uuid_to_name.is_empty() {
         eprintln!("ERROR: no users could be resolved, aborting");
         std::process::exit(1);
     }
-    if !cache_path.try_exists()? {
-        cache::save_cache(&cache_path, &cache)?;
-    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let db_pool = runtime.block_on(database::connect(cache_options))?;
+    let (mut checkpoint, mut cache) = runtime.block_on(async {
+        database::migrate(&db_pool).await?;
+        if dashboard_db.is_some() {
+            cache::ScanCheckpoint::load(db_pool.clone(), &config.scope.workspace).await
+        } else {
+            cache::ScanCheckpoint::load_with_import(
+                db_pool.clone(),
+                &config.scope.workspace,
+                &legacy_cache_path,
+            )
+            .await
+        }
+    })?;
 
     // results[uuid][repo] = RepoStats (merged + closed totals)
     let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
@@ -201,7 +224,7 @@ fn run() -> Result<()> {
         &weighted_loc,
         &pool,
         args.connection.repo_concurrency,
-        |cache| cache::save_cache(&cache_path, cache),
+        |cache| runtime.block_on(checkpoint.save(cache)),
     )?;
 
     // Global, post-scan cross-PR move detection (opt-in --cross-pr-move-detect,
@@ -240,7 +263,7 @@ fn run() -> Result<()> {
             &mut cache,
             &resolved_by_cross_pr_move,
         );
-        cache::save_cache(&cache_path, &cache)?;
+        runtime.block_on(checkpoint.save(&cache))?;
         result?;
     }
 
@@ -349,9 +372,12 @@ fn run() -> Result<()> {
     }
 
     #[cfg(feature = "dashboard")]
-    if let Some(db) = args.dashboard_db.as_deref() {
-        let url = dashboard::sync::normalize_database_url(db);
-        let count = dashboard::sync::sync_rows_blocking(&url, &config.scope.workspace, &rows)?;
+    if let Some(db) = dashboard_db {
+        let count = runtime.block_on(dashboard::sync::sync_rows_on_pool(
+            &db_pool,
+            &config.scope.workspace,
+            &rows,
+        ))?;
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
 
@@ -380,9 +406,7 @@ fn run() -> Result<()> {
 
 /// `bb_loc_report dashboard ...`: loads the same config a normal scan
 /// would, then hands off to the `axum` server (`dashboard::server::serve`)
-/// via a throwaway Tokio runtime -- same shape as
-/// `dashboard::sync::sync_rows_blocking`, since this binary has no async
-/// runtime of its own outside the `dashboard` feature. `BB_API_TOKEN` is
+/// on a multithreaded Tokio runtime. `BB_API_TOKEN` is
 /// required up front (not just lazily on the first `POST /api/scan`)
 /// since a server that can never honor "Refresh" isn't worth starting.
 /// `DASHBOARD_API_TOKEN` is optional (§9 phase 6): when set, it gates
@@ -398,7 +422,7 @@ fn run() -> Result<()> {
 #[cfg(feature = "dashboard")]
 fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
     let config = config::load_config(&args.config)?;
-    let database_url = dashboard::sync::normalize_database_url(&args.db);
+    let database_url = &args.db;
 
     let token = std::env::var("BB_API_TOKEN").ok();
     let Some(token) = token else {
@@ -413,7 +437,7 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         .build()?;
     runtime.block_on(dashboard::server::serve(
         &args.bind,
-        &database_url,
+        database_url,
         config,
         &args.config,
         client,

@@ -5,6 +5,8 @@ python/__pycache__/
 *.csv
 *.cache.json
 *.cache.json.*.tmp
+*.cache.sqlite
+*.cache.sqlite-*
 .~lock.*#
 
 # Elm frontend (see ELM_FRONTEND_PLAN.md / ELM_FRONTEND_IMPLEMENTATION_PLAN.md).

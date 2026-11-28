@@ -14,8 +14,7 @@
 //! its own tests. Wiring real scan output into `replace_prs` is phase 2
 //! (`DASHBOARD_DESIGN.md` §10).
 use anyhow::{Context, Result};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
-use std::str::FromStr;
+use sqlx::sqlite::SqlitePool;
 
 /// A PR's naming/linking identity -- shared verbatim between `PrRecord`
 /// (the write model) and `DashboardPrRow` (the read model). `workspace`
@@ -175,25 +174,13 @@ pub struct DashboardPrRow {
 /// `"sqlite::memory:"`. Does not run migrations -- call `migrate` once per
 /// process startup after this.
 pub async fn connect(database_url: &str) -> Result<SqlitePool> {
-    let opts = SqliteConnectOptions::from_str(database_url)
-        .with_context(|| format!("parsing dashboard database URL '{database_url}'"))?
-        .create_if_missing(true);
-    SqlitePoolOptions::new()
-        .max_connections(5)
-        .connect_with(opts)
-        .await
-        .context("connecting to dashboard database")
+    crate::database::connect(crate::database::options(database_url)?).await
 }
 
 /// Applies every not-yet-applied migration in `migrations/` (tracked via
 /// sqlx's own `_sqlx_migrations` bookkeeping table) -- safe to call on
 /// every startup.
-pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    sqlx::migrate!("./migrations")
-        .run(pool)
-        .await
-        .context("running dashboard schema migrations")
-}
+pub(crate) use crate::database::migrate;
 
 /// Replaces every `prs` row for `workspace` with `records` in one
 /// transaction -- the "always safe to truncate+reinsert" refresh model

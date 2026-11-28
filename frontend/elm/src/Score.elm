@@ -588,18 +588,18 @@ The content columns are a separate replay estimate: apply the change
 from the report-weight replay to the scanned content totals. This does
 not try to reconcile differences already present in the scanned report.
 
-The second result is the adjusted, preview-only total. Allocate the live novelty score by
-the replayed content shares at neutral Production/Test multipliers, then
-apply just those two multipliers' deltas. Using shares rather than adding
-the absolute replayed content points preserves the corrected novelty
-baseline and never discounts more points than the PR earned.
+The second result is the adjusted, preview-only split (Production, Test,
+Other). Allocate the live novelty score by the replayed content shares at
+neutral Production/Test multipliers, then apply the current multipliers
+to their shares. Other includes comments, docs and any points without
+content data. Summing the split gives the adjusted total.
 
 -}
 previewFromReport :
     EffortWeights
     -> { buckets : BucketWeights, complexity : Maybe ComplexityWeights, content : ContentFactors, traceability : Float }
     -> WeightedLocBreakdown
-    -> ( WeightedLocBreakdown, Float )
+    -> ( WeightedLocBreakdown, ( Float, Float, Float ) )
 previewFromReport report live scanned =
     let
         baseline : WeightedLocBreakdown
@@ -659,17 +659,21 @@ previewFromReport report live scanned =
         contentTotal =
             content.productionPoints + content.testPoints + content.commentPoints + content.docPoints
 
-        adjustment : Float
-        adjustment =
+        allocate : Float -> Float
+        allocate replayed =
             if contentTotal > 0 then
-                added
-                    * ((live.content.factorProduction - 1) * content.productionPoints
-                        + (live.content.factorTest - 1) * content.testPoints
-                      )
-                    / contentTotal
+                added * (replayed / contentTotal)
 
             else
                 0
+
+        production : Float
+        production =
+            allocate content.productionPoints
+
+        test : Float
+        test =
+            allocate content.testPoints
     in
     ( { buckets
         | addedPoints = added
@@ -689,5 +693,8 @@ previewFromReport report live scanned =
         , docPoints = contentDelta 1 .docPoints
         , traceabilityPoints = max 0 (scanned.traceabilityPoints + (novelty.traceabilityPoints - baseline.traceabilityPoints))
       }
-    , max 0 (added + adjustment)
+    , ( production * live.content.factorProduction
+      , test * live.content.factorTest
+      , max 0 (added - production - test)
+      )
     )

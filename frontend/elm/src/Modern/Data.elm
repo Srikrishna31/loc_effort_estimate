@@ -1,5 +1,6 @@
 module Modern.Data exposing
-    ( ChurnFile
+    ( AddedPoints
+    , ChurnFile
     , FileChange
     , LineMix
     , ModuleSummary
@@ -7,6 +8,7 @@ module Modern.Data exposing
     , PrState(..)
     , Report
     , SideTotals
+    , addedPointsTotal
     , breakdownOf
     , fromRows
     , month
@@ -78,9 +80,24 @@ type alias Pr =
     , removed : Int
     , lines : Maybe LineMix
     , weighted : Maybe GT.WeightedLocInfo
-    , adjustedAddedPoints : Maybe Float
+    , adjustedAddedPoints : Maybe AddedPoints
     , files : List FileChange
     }
+
+
+{-| Estimated contributions to the adjusted preview total. These are not
+the artifact scores from the scan, which need not sum to Added Points.
+-}
+type alias AddedPoints =
+    { production : Float
+    , test : Float
+    , other : Float
+    }
+
+
+addedPointsTotal : AddedPoints -> Float
+addedPointsTotal split =
+    split.production + split.test + split.other
 
 
 {-| Lines added/removed by kind of file and kind of line. The line-kind

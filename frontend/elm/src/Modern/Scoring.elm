@@ -26,7 +26,7 @@ import Generated.Types as GT
 import Json.Decode as D
 import Json.Encode as E
 import Model exposing (BucketWeights, EffortWeights)
-import Modern.Data exposing (Pr)
+import Modern.Data as Data exposing (Pr)
 import Score
 import WeightsPanel
 
@@ -43,56 +43,44 @@ score weights panel prs =
         custom =
             isCustom weights panel
     in
-    if not custom && weights.content.factorProduction == 1 && weights.content.factorTest == 1 then
+    List.map
+        (\pr ->
+            case pr.weighted of
+                Just info ->
+                    case info.breakdown of
+                        Just b ->
+                            let
+                                ( next, ( production, test, other ) ) =
+                                    Score.previewFromReport weights
+                                        { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
+                                        , complexity = WeightsPanel.liveComplexity panel
+                                        , content = WeightsPanel.effectiveContentFactors weights.content panel
+                                        , traceability = WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel
+                                        }
+                                        b
+                            in
+                            { pr
+                                | adjustedAddedPoints = Just (Data.AddedPoints production test other)
+                                , weighted =
+                                    if custom then
+                                        Just
+                                            { info
+                                                | breakdown = Just next
+                                                , pointsAdded = Just next.addedPoints
+                                                , pointsRemoved = Just next.removedPoints
+                                            }
+
+                                    else
+                                        pr.weighted
+                            }
+
+                        Nothing ->
+                            pr
+
+                Nothing ->
+                    pr
+        )
         prs
-
-    else
-        let
-            content : GT.ContentFactors
-            content =
-                WeightsPanel.effectiveContentFactors weights.content panel
-
-            rescore : GT.WeightedLocBreakdown -> ( GT.WeightedLocBreakdown, Float )
-            rescore =
-                Score.previewFromReport weights
-                    { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
-                    , complexity = WeightsPanel.liveComplexity panel
-                    , content = content
-                    , traceability = WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel
-                    }
-        in
-        List.map
-            (\pr ->
-                case pr.weighted of
-                    Just info ->
-                        case info.breakdown of
-                            Just b ->
-                                let
-                                    ( next, adjusted ) =
-                                        rescore b
-                                in
-                                { pr
-                                    | adjustedAddedPoints = Just adjusted
-                                    , weighted =
-                                        if custom then
-                                            Just
-                                                { info
-                                                    | breakdown = Just next
-                                                    , pointsAdded = Just next.addedPoints
-                                                    , pointsRemoved = Just next.removedPoints
-                                                }
-
-                                        else
-                                            pr.weighted
-                                }
-
-                            Nothing ->
-                                pr
-
-                    Nothing ->
-                        pr
-            )
-            prs
 
 
 {-| Whether the panel's effective scoring weights differ from the

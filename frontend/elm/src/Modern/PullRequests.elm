@@ -200,6 +200,7 @@ drawer pr search change =
 
       else
         text ""
+    , Maybe.map Ui.addedPointsTable pr.adjustedAddedPoints |> Maybe.withDefault (text "")
     , case pr.lines of
         Just totals ->
             Ui.card 12

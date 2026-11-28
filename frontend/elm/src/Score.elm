@@ -2,6 +2,7 @@ module Score exposing
     ( applyLiveWeights
     , applyShapeComplexity
     , points
+    , previewFromReport
     , redistributeContent
     , traceabilityPoints
     )
@@ -572,4 +573,94 @@ applyLiveWeights liveBuckets liveComplexity liveContentFactors liveFactorProduct
                 breakdown.traceabilityRelocatedCount
                 liveTraceabilityWeight
                 liveBuckets.bucketMove
+    }
+
+
+{-| Preview weights against the scanned score, not a replacement score
+reconstructed from the grid. For example, Rust's `apply_cross_pr_corrections`
+adjusts recorded bucket totals without updating this grid. Replay both
+sets of weights with complexity applied, and use the replay's relative
+change per novelty bucket. A bucket-only edit therefore scales only its
+recorded bucket. Zero-weight buckets have no scored baseline to scale;
+use the replayed points directly so they can start earning points.
+
+The content columns are a separate replay estimate: apply the change
+from the report-weight replay to the scanned content totals. This does
+not try to reconcile differences already present in the scanned report.
+
+-}
+previewFromReport :
+    EffortWeights
+    -> { buckets : BucketWeights, complexity : Maybe ComplexityWeights, content : ContentFactors, traceability : Float }
+    -> WeightedLocBreakdown
+    -> WeightedLocBreakdown
+previewFromReport report live scanned =
+    let
+        baseline : WeightedLocBreakdown
+        baseline =
+            applyLiveWeights report.buckets (Just report.complexity) Nothing report.content.factorProduction report.content.factorTest report.traceability.traceabilityWeight scanned
+
+        complexity : Maybe ComplexityWeights
+        complexity =
+            Just (Maybe.withDefault report.complexity live.complexity)
+
+        novelty : WeightedLocBreakdown
+        novelty =
+            applyLiveWeights live.buckets complexity Nothing live.content.factorProduction live.content.factorTest live.traceability scanned
+
+        content : WeightedLocBreakdown
+        content =
+            if report.content.factorComment == live.content.factorComment && report.content.factorDoc == live.content.factorDoc then
+                novelty
+
+            else
+                applyLiveWeights live.buckets complexity (Just live.content) live.content.factorProduction live.content.factorTest live.traceability scanned
+
+        bucket : (BucketWeights -> Float) -> (WeightedLocBreakdown -> Float) -> Float
+        bucket weight pick =
+            if weight report.buckets == 0 then
+                pick novelty
+
+            else if pick baseline > 0 then
+                pick scanned * (pick novelty / pick baseline)
+
+            else
+                -- Preserve scanned work not represented in the replay grid.
+                pick scanned * (weight live.buckets / weight report.buckets) + pick novelty
+
+        buckets : WeightedLocBreakdown
+        buckets =
+            { scanned
+                | formattingPoints = bucket .bucketFormatting .formattingPoints
+                , lowPoints = bucket .bucketLow .lowPoints
+                , mediumLowPoints = bucket .bucketMediumLow .mediumLowPoints
+                , mediumHighPoints = bucket .bucketMediumHigh .mediumHighPoints
+                , highPoints = bucket .bucketHigh .highPoints
+                , movePoints = bucket .bucketMove .movePoints
+                , copyPoints = bucket .bucketCopy .copyPoints
+                , newPoints = bucket .bucketNew .newPoints
+            }
+
+        contentDelta : (WeightedLocBreakdown -> Float) -> Float
+        contentDelta pick =
+            max 0 (pick scanned + (pick content - pick baseline))
+    in
+    { buckets
+        | addedPoints =
+            buckets.formattingPoints + buckets.lowPoints + buckets.mediumLowPoints + buckets.mediumHighPoints + buckets.highPoints + buckets.movePoints + buckets.copyPoints + buckets.newPoints
+        , productionPoints =
+            if live.content.factorProduction == 0 then
+                0
+
+            else
+                contentDelta .productionPoints
+        , testPoints =
+            if live.content.factorTest == 0 then
+                0
+
+            else
+                contentDelta .testPoints
+        , commentPoints = contentDelta .commentPoints
+        , docPoints = contentDelta .docPoints
+        , traceabilityPoints = max 0 (scanned.traceabilityPoints + (novelty.traceabilityPoints - baseline.traceabilityPoints))
     }

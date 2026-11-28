@@ -8,10 +8,8 @@ module Modern.Scoring exposing
 
 {-| What-if weights for the modern report UI.
 
-`score` re-scores every PR's weighted-change breakdown under the What-if
-panel's live weights with the same exact client-side replay the legacy
-report uses (`Score.applyLiveWeights`, resolved the same way as
-`WeightedBreakdownTable.view`). Untouched weights leave every PR as the
+`score` previews the What-if weights relative to the recorded PR scores
+using `Score.previewFromReport`. Untouched weights leave every PR as the
 generator scored it.
 
 "Save as my defaults" (`MODERN_HTML_UI_PLAN.md` D5) stores the panel's
@@ -51,13 +49,12 @@ score weights panel prs =
 
             rescore : GT.WeightedLocBreakdown -> GT.WeightedLocBreakdown
             rescore =
-                Score.applyLiveWeights
-                    (WeightsPanel.effectiveBuckets weights.buckets panel)
-                    (WeightsPanel.liveComplexity panel)
-                    (WeightsPanel.liveContentFactors panel)
-                    content.factorProduction
-                    content.factorTest
-                    (WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel)
+                Score.previewFromReport weights
+                    { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
+                    , complexity = WeightsPanel.liveComplexity panel
+                    , content = content
+                    , traceability = WeightsPanel.effectiveTraceabilityWeight weights.traceability.traceabilityWeight panel
+                    }
         in
         List.map
             (\pr ->

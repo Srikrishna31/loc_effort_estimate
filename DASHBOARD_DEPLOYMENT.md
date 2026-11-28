@@ -21,8 +21,8 @@ files already present in the repo.
 
 ## 1. Build
 
-The dashboard is gated behind the `dashboard` Cargo feature so the plain
-CLI build never pulls in `tokio`/`sqlx`/`axum`:
+The HTTP server is gated behind the `dashboard` Cargo feature. The plain
+CLI uses Tokio and SQLx for the shared SQLite cache but does not include Axum:
 
 ```bash
 cargo build --release --features dashboard

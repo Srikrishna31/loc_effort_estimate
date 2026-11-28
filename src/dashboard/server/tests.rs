@@ -726,7 +726,7 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
             ]}"#,
         )
         .create();
-    let _merged_diffstat = server
+    let merged_diffstat = server
         .mock("GET", "/repositories/ws/eve/pullrequests/1/diffstat")
         .match_query(mockito::Matcher::Any)
         .with_status(200)
@@ -761,34 +761,42 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     let scan = state.scan_ctx.scan.clone();
     let app = build_router(state);
 
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/scan")
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    for _ in 0..2 {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/scan")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
 
-    for _ in 0..200 {
-        if !scan.snapshot().run.running {
-            break;
+        for _ in 0..200 {
+            if !scan.snapshot().run.running {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let snapshot = scan.snapshot();
+        assert!(!snapshot.run.running, "scan should have finished by now");
+        assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
+        assert_eq!(snapshot.last.last_pr_count, Some(1));
     }
-
-    let snapshot = scan.snapshot();
-    assert!(!snapshot.run.running, "scan should have finished by now");
-    assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
-    assert_eq!(snapshot.last.last_pr_count, Some(1));
+    merged_diffstat.assert_async().await;
 
     let written = store::list_prs(&pool, "ws", None).await.unwrap();
     assert_eq!(written.len(), 1);
     assert_eq!(written[0].identity.pr_id, 1);
     assert_eq!(written[0].scan.lines_added, 20);
+    let (_, cached) = crate::cache::ScanCheckpoint::load(pool, "ws").await.unwrap();
+    assert_eq!(
+        crate::cache::cached_files(&cached, "ws/eve/1").unwrap()[0].lines_added,
+        20
+    );
 }
 
 #[tokio::test]

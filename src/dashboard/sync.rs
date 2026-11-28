@@ -4,14 +4,14 @@
 //! surface -- this is phase 2 of `DASHBOARD_DESIGN.md` §10: "confirms the
 //! join/merge-on-read logic against real scan data before any web code
 //! exists." `main.rs`'s scan pipeline stays synchronous/blocking
-//! throughout; `sync_rows_blocking` is the one place a small Tokio
-//! runtime gets spun up to drive the otherwise-async `store` functions,
+//! throughout; both the CLI and the server use the scan cache's SQLite
+//! pool to write the dashboard projection,
 //! matching the `spawn_blocking`-from-async shape planned for the real
 //! server in reverse (here it's "block on async" instead of "spawn
 //! blocking from async", since the caller is the sync CLI binary, not an
 //! async HTTP handler).
 use crate::rows::{Row, RowType};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::Utc;
 
 use super::store::{self, PrIdentity, PrLifecycle, PrRecord, PrScanStats};
@@ -57,27 +57,11 @@ fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
         .collect()
 }
 
-/// Accepts either a full sqlx connection URL (anything already containing
-/// `://`, left untouched) or a plain filesystem path (e.g.
-/// `"dashboard.sqlite"`), which is turned into a `sqlite://` URL with
-/// `mode=rwc` so the file is created on first run -- matching the
-/// `--dashboard-db` flag's documented "plain path or full URL" contract.
-pub(crate) fn normalize_database_url(input: &str) -> String {
-    if input.contains("://") {
-        input.to_string()
-    } else {
-        format!("sqlite://{input}?mode=rwc")
-    }
-}
-
 /// Replaces every `prs` row for `workspace` on an already-open `pool`
 /// with the `Pr`/`OpenPr` rows found in `rows` -- `pr_overrides` is never
 /// touched (see `store::replace_prs`). Returns the number of PR records
-/// written. Used directly (no extra runtime hop) by the async dashboard
-/// server's `POST /api/scan` handler (phase 5, `refresh.rs`), which is
-/// already on a Tokio task; `sync_rows`/`sync_rows_blocking` below stay
-/// around for the sync `main.rs` CLI path, which has no pool of its own
-/// to reuse.
+/// written. Both the server's `POST /api/scan` handler and the CLI reuse
+/// their existing scan-cache connection pool.
 pub(crate) async fn sync_rows_on_pool(
     pool: &sqlx::sqlite::SqlitePool,
     workspace: &str,
@@ -88,32 +72,6 @@ pub(crate) async fn sync_rows_on_pool(
     let count = records.len();
     store::replace_prs(pool, workspace, &records).await?;
     Ok(count)
-}
-
-/// Connects to (creating if absent) `database_url`, runs migrations, and
-/// replaces every `prs` row for `workspace` with the `Pr`/`OpenPr` rows
-/// found in `rows` -- `pr_overrides` is never touched (see
-/// `store::replace_prs`). Returns the number of PR records written.
-async fn sync_rows(database_url: &str, workspace: &str, rows: &[Row]) -> Result<usize> {
-    let pool = store::connect(database_url).await?;
-    store::migrate(&pool).await?;
-    sync_rows_on_pool(&pool, workspace, rows).await
-}
-
-/// Synchronous entry point for `main.rs` (which has no async runtime of
-/// its own): spins up a minimal current-thread Tokio runtime just long
-/// enough to drive `sync_rows`, then tears it down. Returns the number of
-/// PR records written.
-pub(crate) fn sync_rows_blocking(
-    database_url: &str,
-    workspace: &str,
-    rows: &[Row],
-) -> Result<usize> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .context("starting Tokio runtime for dashboard sync")?;
-    runtime.block_on(sync_rows(database_url, workspace, rows))
 }
 
 #[cfg(test)]
@@ -212,31 +170,17 @@ mod tests {
             ),
         ];
 
-        let count = sync_rows(&url, "aevainc", &rows).await.unwrap();
+        let pool = store::connect(&url).await.unwrap();
+        store::migrate(&pool).await.unwrap();
+        let count = sync_rows_on_pool(&pool, "aevainc", &rows).await.unwrap();
         assert_eq!(count, 1);
 
-        let pool = store::connect(&url).await.unwrap();
         let written = store::list_prs(&pool, "aevainc", None).await.unwrap();
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].identity.pr_id, 1);
         assert_eq!(written[0].scan.lines_added, 20);
 
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn sync_rows_blocking_round_trips() {
-        let (path, url) = temp_db_url("bb_loc_report_test_sync_rows_blocking.sqlite");
-        let rows = vec![pr_row(
-            "Bob",
-            "eve",
-            &pr_detail(7, PrState::Closed, 3, 1),
-            false,
-        )];
-
-        let count = sync_rows_blocking(&url, "aevainc", &rows).unwrap();
-        assert_eq!(count, 1);
-
+        pool.close().await;
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -28,6 +28,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=migrations");
 
     if env::var_os("CARGO_FEATURE_DASHBOARD").is_none() {
         return;

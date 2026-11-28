@@ -412,9 +412,17 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
     let scan = state.scan_ctx.scan.clone();
 
     tokio::spawn(async move {
-        let scan_result =
-            tokio::task::spawn_blocking(move || refresh::run_scan_with_client(&client, &config))
-                .await;
+        let cache_pool = pool.clone();
+        let cache_workspace = workspace.clone();
+        let scan_result = tokio::task::spawn_blocking(move || {
+            let runtime = tokio::runtime::Handle::current();
+            let (mut checkpoint, mut cache) =
+                runtime.block_on(crate::cache::ScanCheckpoint::load(cache_pool, &cache_workspace))?;
+            refresh::run_scan_with_client(&client, &config, &mut cache, |cache| {
+                runtime.block_on(checkpoint.save(cache))
+            })
+        })
+        .await;
         let rows = match scan_result {
             Ok(Ok(rows)) => rows,
             Ok(Err(e)) => {

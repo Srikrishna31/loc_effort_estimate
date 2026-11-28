@@ -6,7 +6,7 @@ C4Container
   System_Boundary(repo, "bb_loc_report repo") {
     Container(rust_cli, "Rust CLI", "Rust / Cargo binary", "Primary implementation. One-shot process: parse args, scan Bitbucket, emit a report file/stdout, exit. src/")
     Container(py_cli, "Python CLI", "Python package", "Secondary, functionally-mirrored implementation for environments without a Rust toolchain. python/bb_loc_report/")
-    ContainerDb(cache_file, "CLI scan caches", "JSON files beside the config", "Separate Rust and Python files. Automatically persist finished-PR diffstats and optional line stats or Rust weighted scores, keyed by workspace/repo/pr_id.")
+    ContainerDb(cache_file, "Standalone scan caches", "SQLite for Rust, JSON for Python", "Automatically persist finished-PR scan entries beside the config. Rust can use the dashboard database instead.")
     Container(config_file, "report_settings.yaml", "YAML file", "Workspace, repos, users, exclude/test/dest-branch patterns, module rules, comment-style overrides")
 
     Container(dashboard_srv, "Dashboard server (phases 1-7 built: read + edit + refresh + BI hardening + history/trends pages + Elm frontend + dynamic weight tuning)", "Rust (axum + tokio), same crate, 'dashboard' Cargo feature", "`bb_loc_report dashboard` subcommand. Long-running HTTP server: GET / (board), GET /history (?state=merged|closed-narrowable), and GET /trends (?bucket=week|month) all serve the same empty HTML mount -- DashboardMain.elm's own compiled bundle (frontend/elm/) fetches/renders everything client-side (Phase 6 Slices 6a/6b/6c moved this off server-rendered HTML + vanilla JS entirely). GET /api/prs (JSON, any/all states via ?state=, paginated via ?limit=&offset= with an X-Total-Count header, optionally gated by DASHBOARD_API_TOKEN -- Grafana's JSON API/Infinity datasource feed) + GET /api/version (build-version poll, prompts a refresh on server restart) + GET /api/weights (report-default EffortWeights, the weights panel's baseline) + GET /api/trends/monthly + GET /api/trends/loc(.xlsx) (per-user LOC velocity, incl. XLSX pivot download) + PATCH /api/prs/{workspace}/{repo}/{pr_id} (status/color/remarks override) + POST /api/scan + GET /api/scan/status (re-run the scan pipeline in the background) + POST /api/rescan (Phase 7 Tier 2: re-score one PR under reviewer-adjusted weights, reusing a raw-hunk cache when commits haven't moved) + POST /api/weights/save (Phase 7 Tier 2: 'save as defaults' -- surgically patches report_settings.yaml's effort_weights: block and records an append-only audit row), all against dashboard_db. Trusts an X-Forwarded-User header for attribution when present, else 'unknown' -- no app-side auth on any route. See DASHBOARD_DESIGN.md and ELM_FRONTEND_IMPLEMENTATION_PLAN.md.")
@@ -22,6 +22,7 @@ C4Container
   Rel(rust_cli, config_file, "reads")
   Rel(py_cli, config_file, "reads")
   Rel(rust_cli, cache_file, "reads/writes (per repo, flushed after each)")
+  Rel(rust_cli, dashboard_db, "With --dashboard-db: checkpoints scan_cache and syncs PR rows")
   Rel(py_cli, cache_file, "reads/writes (per repo, flushed after each)")
   Rel(rust_cli, bitbucket, "HTTPS/REST, Bearer token")
   Rel(py_cli, bitbucket, "HTTPS/REST, Bearer token")

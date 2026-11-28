@@ -19,7 +19,7 @@ sequenceDiagram
   Main->>Cfg: load_config(path)
   Cfg-->>Main: Config{workspace, repos, users, modules, ...}
   Main->>Main: build ExcludeMatcher/test_matcher/dest_branch_matcher (filters.rs)
-  Main->>Cache: load automatic cache beside config
+  Main->>Cache: load SQLite scan_cache from the automatic or dashboard database
   Cache-->>Main: Cache (JSON map, possibly empty)
   Main->>RU: resolve_users(client, workspace, config.users)
   RU->>BB: build_member_index() / resolve_user(uuid) as needed
@@ -65,7 +65,7 @@ sequenceDiagram
       Fetch->>Stats: fills PrDetail.files[].pre_pr_lines in place
       Fetch->>Cache: pre_pr_lines carried forward via the cached diffstat entry itself (no separate cache key)
     end
-    Scan->>Cache: flush_cache(cache) (per repo, success or failure)
+    Scan->>Cache: checkpoint changed scan entries (per repo, success or failure)
   end
   Scan-->>Main: results, pr_details (merged+closed)
   end

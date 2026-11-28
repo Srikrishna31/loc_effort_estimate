@@ -211,8 +211,7 @@ pub struct OutputArgs {
 
     /// add charts (lines added/removed, PR split, contribution share,
     /// new-vs-modified, avg lines/PR) to an .xlsx outfile's Delivered sheet
-    /// or an .html outfile's report; off by default since charts increase
-    /// file size and generation time
+    /// or a legacy .html report. Modern HTML always includes charts
     #[arg(long)]
     pub charts: bool,
 

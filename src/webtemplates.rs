@@ -280,10 +280,13 @@ mod tests {
 
     #[test]
     fn head_template_includes_theme_detect_script_unescaped() {
-        let html = HeadTemplate::render_static("LOC Report");
+        // The checked-out script can use CRLF (core.autocrlf on Windows).
+        let html = HeadTemplate::render_static("LOC Report").replace("\r\n", "\n");
         assert!(html.contains("localStorage.getItem('bb_loc_report_theme')"));
         assert!(html.contains("<script>\n  // Applied synchronously"));
-        assert!(html.contains("})();\n</script>\n</head>"));
+        let (script, after) = html.rsplit_once("</script>").unwrap();
+        assert!(script.trim_end().ends_with("})();"));
+        assert_eq!(after.trim(), "</head>");
     }
 
     #[test]

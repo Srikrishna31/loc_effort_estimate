@@ -137,5 +137,5 @@ sequenceDiagram
   DbSync-->>Main: count
   end
 
-  Main->>Emit: emit(rows, format, outfile, charts)
+  Main->>Emit: emit rows, output format, HTML UI and chart options
   Emit-->>User: table/stdout, or CSV/JSON/Markdown/HTML/XLSX file written to --outfile

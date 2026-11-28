@@ -26,7 +26,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-manifest="$repo_root/docs/architecture/diagram-manifest.json"
+cd "$repo_root"
+manifest="docs/architecture/diagram-manifest.json"
 
 mode="check"
 if [[ "${1:-}" == "--update" ]]; then
@@ -54,13 +55,13 @@ hash_sources() {
     if [[ $missing -eq 1 ]]; then
         return 2
     fi
-    ( cd "$repo_root" && cat "${files[@]}" | sha256sum | cut -d' ' -f1 )
+    # Ignore CRLF from Windows checkouts; the manifest records LF text.
+    cat "${files[@]}" | sed 's/\r$//' | sha256sum | cut -d' ' -f1
 }
 
 stale_count=0
 diagram_count=$(python3 -c "import json; print(len(json.load(open('$manifest'))['diagrams']))")
 
-updated_entries="[]"
 for i in $(seq 0 $((diagram_count - 1))); do
     name=$(python3 -c "import json; print(json.load(open('$manifest'))['diagrams'][$i]['file'])")
     reviewed_hash=$(python3 -c "import json; print(json.load(open('$manifest'))['diagrams'][$i]['reviewed_hash'])")

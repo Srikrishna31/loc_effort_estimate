@@ -3,6 +3,7 @@ module ScoreTest exposing
     , applyLiveWeightsSuite
     , applyShapeComplexitySuite
     , liveComplexityAndContentChainSuite
+    , previewFromReportSuite
     , redistributeContentSuite
     , suite
     )
@@ -143,6 +144,63 @@ baseWeights =
         , traceabilityTagPatterns = []
         }
     }
+
+
+previewFromReportSuite : Test
+previewFromReportSuite =
+    let
+        buckets : BucketWeights
+        buckets =
+            baseWeights.buckets
+
+        fixture : WeightedLocBreakdown
+        fixture =
+            { liveWeightsFixtureBreakdown
+                | addedPoints = 200
+                , formattingPoints = 0
+                , lowPoints = 0
+                , mediumLowPoints = 0
+                , mediumHighPoints = 0
+                , highPoints = 50
+                , movePoints = 0
+                , copyPoints = 0
+                , newPoints = 150
+            }
+
+        preview : BucketWeights -> WeightedLocBreakdown
+        preview edited =
+            Score.previewFromReport baseWeights
+                { buckets = edited, complexity = Nothing, content = baseWeights.content, traceability = baseWeights.traceability.traceabilityWeight }
+                fixture
+    in
+    describe "What-if preview against the scanned baseline"
+        [ test "increasing a zero-weight bucket adds complexity-adjusted points without replacing other scanned scores" <|
+            \_ ->
+                let
+                    first : WeightedLocBreakdown
+                    first =
+                        preview { buckets | bucketFormatting = 0.25 }
+
+                    second : WeightedLocBreakdown
+                    second =
+                        preview { buckets | bucketFormatting = 0.5 }
+                in
+                Expect.all
+                    [ \_ -> Expect.within (Expect.Absolute 1.0e-9) 227.3 first.addedPoints
+                    , \_ -> Expect.within (Expect.Absolute 1.0e-9) 254.6 second.addedPoints
+                    , \_ -> Expect.within (Expect.Absolute 1.0e-9) 54.6 second.formattingPoints
+                    , \_ -> Expect.equal ( 50, 150 ) ( second.highPoints, second.newPoints )
+                    ]
+                    ()
+        , test "editing a previously scored bucket scales the recorded bucket even when the grid disagrees" <|
+            \_ ->
+                let
+                    next : WeightedLocBreakdown
+                    next =
+                        preview { buckets | bucketNew = 0.5 }
+                in
+                Expect.equal ( 125, 75, 50 ) ( next.addedPoints, next.newPoints, next.highPoints )
+        ]
 
 
 suite : Test

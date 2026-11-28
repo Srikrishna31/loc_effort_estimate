@@ -9358,6 +9358,43 @@ var $elm$core$Result$map = F2(
 	});
 var $elm$core$Platform$Cmd$batch = _Platform_batch;
 var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
+var $author$project$WeightsPanel$effectiveBuckets = F2(
+	function (reportDefaults, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dl);
+	});
+var $author$project$WeightsPanel$effectiveContentFactors = F2(
+	function (reportDefaults, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dn);
+	});
+var $author$project$WeightsPanel$effectiveTraceabilityWeight = F2(
+	function (reportDefault, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.$7);
+	});
+var $author$project$WeightsPanel$effectiveComplexity = F2(
+	function (reportDefaults, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dm);
+	});
+var $elm$core$Basics$neq = _Utils_notEqual;
+var $author$project$Modern$Scoring$isCustom = F2(
+	function (weights, panel) {
+		var bucketValues = function (x) {
+			return _List_fromArray(
+				[x.eV, x.eX, x.eZ, x.eY, x.eW, x.e_, x.cs, x.e$]);
+		};
+		var b = A2($author$project$WeightsPanel$effectiveBuckets, weights.e0, panel);
+		return (!_Utils_eq(
+			bucketValues(b),
+			bucketValues(weights.e0))) || ((!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.j9.kd, panel),
+			weights.j9.kd)) || ((!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveComplexity, weights.cy, panel),
+			weights.cy)) || (!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveContentFactors, weights.bv, panel),
+			weights.bv))));
+	});
+var $author$project$WeightsPanel$liveComplexity = function (state) {
+	return state.dm;
+};
 var $elm$core$Basics$min = F2(
 	function (x, y) {
 		return (_Utils_cmp(x, y) < 0) ? x : y;
@@ -9520,60 +9557,145 @@ var $author$project$Score$applyLiveWeights = F7(
 				kb: A4($author$project$Score$traceabilityPoints, breakdown.ka, breakdown.kc, liveTraceabilityWeight, liveBuckets.e_)
 			});
 	});
-var $author$project$WeightsPanel$effectiveBuckets = F2(
-	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dl);
-	});
-var $author$project$WeightsPanel$effectiveContentFactors = F2(
-	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dn);
-	});
-var $author$project$WeightsPanel$effectiveTraceabilityWeight = F2(
-	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.$7);
-	});
-var $author$project$WeightsPanel$effectiveComplexity = F2(
-	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dm);
-	});
-var $elm$core$Basics$neq = _Utils_notEqual;
-var $author$project$Modern$Scoring$isCustom = F2(
-	function (weights, panel) {
-		var bucketValues = function (x) {
-			return _List_fromArray(
-				[x.eV, x.eX, x.eZ, x.eY, x.eW, x.e_, x.cs, x.e$]);
+var $author$project$Score$previewFromReport = F3(
+	function (report, live, scanned) {
+		var complexity = $elm$core$Maybe$Just(
+			A2($elm$core$Maybe$withDefault, report.cy, live.cy));
+		var novelty = A7($author$project$Score$applyLiveWeights, live.e0, complexity, $elm$core$Maybe$Nothing, live.bv.fW, live.bv.fX, live.j9, scanned);
+		var content = (_Utils_eq(report.bv.fU, live.bv.fU) && _Utils_eq(report.bv.fV, live.bv.fV)) ? novelty : A7(
+			$author$project$Score$applyLiveWeights,
+			live.e0,
+			complexity,
+			$elm$core$Maybe$Just(live.bv),
+			live.bv.fW,
+			live.bv.fX,
+			live.j9,
+			scanned);
+		var baseline = A7(
+			$author$project$Score$applyLiveWeights,
+			report.e0,
+			$elm$core$Maybe$Just(report.cy),
+			$elm$core$Maybe$Nothing,
+			report.bv.fW,
+			report.bv.fX,
+			report.j9.kd,
+			scanned);
+		var bucket = F2(
+			function (weight, pick) {
+				return (!weight(report.e0)) ? pick(novelty) : ((pick(baseline) > 0) ? (pick(scanned) * (pick(novelty) / pick(baseline))) : ((pick(scanned) * (weight(live.e0) / weight(report.e0))) + pick(novelty)));
+			});
+		var buckets = _Utils_update(
+			scanned,
+			{
+				fz: A2(
+					bucket,
+					function ($) {
+						return $.cs;
+					},
+					function ($) {
+						return $.fz;
+					}),
+				gg: A2(
+					bucket,
+					function ($) {
+						return $.eV;
+					},
+					function ($) {
+						return $.gg;
+					}),
+				gC: A2(
+					bucket,
+					function ($) {
+						return $.eW;
+					},
+					function ($) {
+						return $.gC;
+					}),
+				hh: A2(
+					bucket,
+					function ($) {
+						return $.eX;
+					},
+					function ($) {
+						return $.hh;
+					}),
+				hD: A2(
+					bucket,
+					function ($) {
+						return $.eY;
+					},
+					function ($) {
+						return $.hD;
+					}),
+				hX: A2(
+					bucket,
+					function ($) {
+						return $.eZ;
+					},
+					function ($) {
+						return $.hX;
+					}),
+				ip: A2(
+					bucket,
+					function ($) {
+						return $.e_;
+					},
+					function ($) {
+						return $.ip;
+					}),
+				iQ: A2(
+					bucket,
+					function ($) {
+						return $.e$;
+					},
+					function ($) {
+						return $.iQ;
+					})
+			});
+		var contentDelta = function (pick) {
+			return A2(
+				$elm$core$Basics$max,
+				0,
+				pick(scanned) + (pick(content) - pick(baseline)));
 		};
-		var b = A2($author$project$WeightsPanel$effectiveBuckets, weights.e0, panel);
-		return (!_Utils_eq(
-			bucketValues(b),
-			bucketValues(weights.e0))) || ((!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.j9.kd, panel),
-			weights.j9.kd)) || ((!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveComplexity, weights.cy, panel),
-			weights.cy)) || (!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveContentFactors, weights.bv, panel),
-			weights.bv))));
+		return _Utils_update(
+			buckets,
+			{
+				eE: ((((((buckets.gg + buckets.hh) + buckets.hX) + buckets.hD) + buckets.gC) + buckets.ip) + buckets.fz) + buckets.iQ,
+				fa: contentDelta(
+					function ($) {
+						return $.fa;
+					}),
+				fL: contentDelta(
+					function ($) {
+						return $.fL;
+					}),
+				ji: (!live.bv.fW) ? 0 : contentDelta(
+					function ($) {
+						return $.ji;
+					}),
+				jS: (!live.bv.fX) ? 0 : contentDelta(
+					function ($) {
+						return $.jS;
+					}),
+				kb: A2($elm$core$Basics$max, 0, scanned.kb + (novelty.kb - baseline.kb))
+			});
 	});
-var $author$project$WeightsPanel$liveComplexity = function (state) {
-	return state.dm;
-};
-var $author$project$WeightsPanel$liveContentFactors = function (state) {
-	return state.dn;
-};
 var $author$project$Modern$Scoring$score = F3(
 	function (weights, panel, prs) {
 		if (!A2($author$project$Modern$Scoring$isCustom, weights, panel)) {
 			return prs;
 		} else {
 			var content = A2($author$project$WeightsPanel$effectiveContentFactors, weights.bv, panel);
-			var rescore = A6(
-				$author$project$Score$applyLiveWeights,
-				A2($author$project$WeightsPanel$effectiveBuckets, weights.e0, panel),
-				$author$project$WeightsPanel$liveComplexity(panel),
-				$author$project$WeightsPanel$liveContentFactors(panel),
-				content.fW,
-				content.fX,
-				A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.j9.kd, panel));
+			var rescore = A2(
+				$author$project$Score$previewFromReport,
+				weights,
+				{
+					e0: A2($author$project$WeightsPanel$effectiveBuckets, weights.e0, panel),
+					cy: $author$project$WeightsPanel$liveComplexity(panel),
+					bv: content,
+					j9: A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.j9.kd, panel)
+				});
 			return A2(
 				$elm$core$List$map,
 				function (pr) {

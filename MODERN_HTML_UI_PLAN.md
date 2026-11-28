@@ -53,7 +53,7 @@ when browser storage is blocked. Elm owns HTML, SVG, interaction and state.
 | `ReportApp` | Shell, navigation and Back stack, theme, report filters, search state, drawers, keyboard shortcuts, and preference ports. |
 | `Modern.PageData` / `Modern.Data` | Reuse generated decoders and project rows into PRs, file details, modules and churn. Files are keyed by repository and PR number. |
 | `Modern.Stats` / `Modern.Format` | Totals, time series, shares, medians, scoring compositions and display formatting. |
-| `Modern.Scoring` | Replay scores when weights change; `ReportApp` holds the resulting list. Encode and decode versioned local defaults without replacing report detection thresholds. |
+| `Modern.Scoring` | Preview weight changes relative to the recorded scores through `Score.previewFromReport`; `ReportApp` holds the resulting list. Encode and decode versioned local defaults without replacing report detection thresholds. |
 | `Modern.Route` | Page and report drill-down destinations. |
 | `Modern.Ui` / `Modern.Chart` | Shared cards, tables, grouped monthly columns, horizontal and diverging bars, stacked compositions and sparklines. CSS controls sizing and print; exact chart values are available in labels or native tooltips. |
 | `Modern.Activity` | Overview, People, and individual contributor pages. |
@@ -118,3 +118,8 @@ and browser-local weight persistence. No live Bitbucket scan was run.
 
 Deferred: shrinking the payload, resolving generator-level score
 discrepancies, and adopting the modern palette in dashboard or XLSX.
+
+The What-if preview keeps the recorded novelty scores as its baseline. In
+particular, raising a zero-weight bucket uses the report's complexity-adjusted
+size units for that bucket without replacing other scanned points. The
+content-type preview still estimates changes from the embedded scoring grid.

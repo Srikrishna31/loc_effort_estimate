@@ -69,7 +69,7 @@ when browser storage is blocked. Elm owns HTML, SVG, interaction and state.
 | People | How contributors compare, with a sortable summary and heatmap for merged PRs, delivered lines, or opened PRs. Merged-work cells lead to the corresponding PRs; contributor details show trends, mixes and PRs. |
 | Modules | Which modules saw delivered and unmerged work. These are scan-time totals and do not change with UI filters. |
 | Pull requests | Merged, closed and open PRs, one row per PR, with search, sorting, and Summary / Line types / Weighted column groups. Files appear in a side panel only when a PR is selected. |
-| Effort | Novelty and content breakdowns, partial scores and top PRs. “What-if weights” previews changes locally; the top bar marks custom weights. Points are not hours or a productivity measure. |
+| Effort | Novelty and content breakdowns, partial scores and top PRs. The What-if comparison shows original, adjusted and change in points. The top bar marks custom weights. Points are not hours or a productivity measure. |
 | High-churn files | Changed lines relative to the prior file size; shown only if churn data was generated. |
 | Glossary | Searchable definitions, caveats and the original report coefficients. |
 
@@ -123,3 +123,11 @@ The What-if preview keeps the recorded novelty scores as its baseline. In
 particular, raising a zero-weight bucket uses the report's complexity-adjusted
 size units for that bucket without replacing other scanned points. The
 content-type preview still estimates changes from the embedded scoring grid.
+
+The **Adjusted added points** preview applies the Production and Test factor
+deltas to their estimated shares of each PR's live novelty total, at a neutral
+reference of `1.0`. It does not sum the separate content columns or change
+the original scan score. Saved defaults store slider values, not scores:
+reopening the report recalculates the preview from that report's data wherever
+the browser makes the saved preferences available. No CLI settings, future
+scan scores, dashboard scores or XLSX outputs change.

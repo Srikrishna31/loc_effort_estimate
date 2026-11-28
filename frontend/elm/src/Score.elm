@@ -588,12 +588,18 @@ The content columns are a separate replay estimate: apply the change
 from the report-weight replay to the scanned content totals. This does
 not try to reconcile differences already present in the scanned report.
 
+The second result is the adjusted, preview-only total. Allocate the live novelty score by
+the replayed content shares at neutral Production/Test multipliers, then
+apply just those two multipliers' deltas. Using shares rather than adding
+the absolute replayed content points preserves the corrected novelty
+baseline and never discounts more points than the PR earned.
+
 -}
 previewFromReport :
     EffortWeights
     -> { buckets : BucketWeights, complexity : Maybe ComplexityWeights, content : ContentFactors, traceability : Float }
     -> WeightedLocBreakdown
-    -> WeightedLocBreakdown
+    -> ( WeightedLocBreakdown, Float )
 previewFromReport report live scanned =
     let
         baseline : WeightedLocBreakdown
@@ -606,7 +612,7 @@ previewFromReport report live scanned =
 
         novelty : WeightedLocBreakdown
         novelty =
-            applyLiveWeights live.buckets complexity Nothing live.content.factorProduction live.content.factorTest live.traceability scanned
+            applyLiveWeights live.buckets complexity Nothing 1 1 live.traceability scanned
 
         content : WeightedLocBreakdown
         content =
@@ -614,7 +620,7 @@ previewFromReport report live scanned =
                 novelty
 
             else
-                applyLiveWeights live.buckets complexity (Just live.content) live.content.factorProduction live.content.factorTest live.traceability scanned
+                applyLiveWeights live.buckets complexity (Just live.content) 1 1 live.traceability scanned
 
         bucket : (BucketWeights -> Float) -> (WeightedLocBreakdown -> Float) -> Float
         bucket weight pick =
@@ -641,26 +647,47 @@ previewFromReport report live scanned =
                 , newPoints = bucket .bucketNew .newPoints
             }
 
-        contentDelta : (WeightedLocBreakdown -> Float) -> Float
-        contentDelta pick =
-            max 0 (pick scanned + (pick content - pick baseline))
-    in
-    { buckets
-        | addedPoints =
+        contentDelta : Float -> (WeightedLocBreakdown -> Float) -> Float
+        contentDelta factor pick =
+            max 0 (pick scanned + (factor * pick content - pick baseline))
+
+        added : Float
+        added =
             buckets.formattingPoints + buckets.lowPoints + buckets.mediumLowPoints + buckets.mediumHighPoints + buckets.highPoints + buckets.movePoints + buckets.copyPoints + buckets.newPoints
+
+        contentTotal : Float
+        contentTotal =
+            content.productionPoints + content.testPoints + content.commentPoints + content.docPoints
+
+        adjustment : Float
+        adjustment =
+            if contentTotal > 0 then
+                added
+                    * ((live.content.factorProduction - 1) * content.productionPoints
+                        + (live.content.factorTest - 1) * content.testPoints
+                      )
+                    / contentTotal
+
+            else
+                0
+    in
+    ( { buckets
+        | addedPoints = added
         , productionPoints =
             if live.content.factorProduction == 0 then
                 0
 
             else
-                contentDelta .productionPoints
+                contentDelta live.content.factorProduction .productionPoints
         , testPoints =
             if live.content.factorTest == 0 then
                 0
 
             else
-                contentDelta .testPoints
-        , commentPoints = contentDelta .commentPoints
-        , docPoints = contentDelta .docPoints
+                contentDelta live.content.factorTest .testPoints
+        , commentPoints = contentDelta 1 .commentPoints
+        , docPoints = contentDelta 1 .docPoints
         , traceabilityPoints = max 0 (scanned.traceabilityPoints + (novelty.traceabilityPoints - baseline.traceabilityPoints))
-    }
+      }
+    , max 0 (added + adjustment)
+    )

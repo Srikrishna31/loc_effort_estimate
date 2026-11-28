@@ -167,11 +167,15 @@ previewFromReportSuite =
                 , newPoints = 150
             }
 
-        preview : BucketWeights -> WeightedLocBreakdown
-        preview edited =
+        preview : BucketWeights -> ContentFactors -> ( WeightedLocBreakdown, Float )
+        preview edited content =
             Score.previewFromReport baseWeights
-                { buckets = edited, complexity = Nothing, content = baseWeights.content, traceability = baseWeights.traceability.traceabilityWeight }
+                { buckets = edited, complexity = Nothing, content = content, traceability = baseWeights.traceability.traceabilityWeight }
                 fixture
+
+        factors : ContentFactors
+        factors =
+            baseWeights.content
     in
     describe "What-if preview against the scanned baseline"
         [ test "increasing a zero-weight bucket adds complexity-adjusted points without replacing other scanned scores" <|
@@ -179,11 +183,11 @@ previewFromReportSuite =
                 let
                     first : WeightedLocBreakdown
                     first =
-                        preview { buckets | bucketFormatting = 0.25 }
+                        Tuple.first (preview { buckets | bucketFormatting = 0.25 } factors)
 
                     second : WeightedLocBreakdown
                     second =
-                        preview { buckets | bucketFormatting = 0.5 }
+                        Tuple.first (preview { buckets | bucketFormatting = 0.5 } factors)
                 in
                 Expect.all
                     [ \_ -> Expect.within (Expect.Absolute 1.0e-9) 227.3 first.addedPoints
@@ -197,9 +201,27 @@ previewFromReportSuite =
                 let
                     next : WeightedLocBreakdown
                     next =
-                        preview { buckets | bucketNew = 0.5 }
+                        Tuple.first (preview { buckets | bucketNew = 0.5 } factors)
                 in
                 Expect.equal ( 125, 75, 50 ) ( next.addedPoints, next.newPoints, next.highPoints )
+        , test "Test applies only the delta from its estimated share of the live novelty total" <|
+            \_ ->
+                -- The fixture has one quarter of its shaped grid in each content type.
+                [ preview buckets factors
+                , preview buckets { factors | factorTest = 2 }
+                , preview buckets { factors | factorTest = 0 }
+                , preview { buckets | bucketNew = 0.5 } { factors | factorTest = 2 }
+                ]
+                    |> List.map (Tuple.mapFirst .addedPoints)
+                    |> Expect.equal [ ( 200, 200 ), ( 200, 250 ), ( 200, 150 ), ( 125, 156.25 ) ]
+        , test "Production and Test adjustments compose without changing recorded novelty or removed points" <|
+            \_ ->
+                let
+                    ( breakdown, adjusted ) =
+                        preview buckets { factors | factorProduction = 2, factorTest = 0.5 }
+                in
+                Expect.equal ( 200, 225, fixture.removedPoints )
+                    ( breakdown.addedPoints, adjusted, breakdown.removedPoints )
         ]
 
 

@@ -9,13 +9,13 @@ module Modern.Scoring exposing
 {-| What-if weights for the modern report UI.
 
 `score` previews the What-if weights relative to the recorded PR scores
-using `Score.previewFromReport`. Untouched weights leave every PR as the
-generator scored it.
+using `Score.previewFromReport`. It keeps the adjusted total separate from
+the novelty breakdown. Untouched weights leave the breakdown as scanned.
 
 "Save as my defaults" (`MODERN_HTML_UI_PLAN.md` D5) stores the panel's
 Tier-1 edits in the browser under `savedKey`, as JSON written by
 `encodeSaved`; `decodeSaved` restores them into a fresh panel state when
-any report is opened in that browser. Only the scoring weights are saved
+the report is reopened in that storage scope. Only the scoring weights are saved
 (bucket weights, Traceability, Complexity, Content-type factors): the
 Tier-2 detection thresholds need a rescan, which a static report cannot
 do, so a restored panel always uses the opened report's own thresholds.
@@ -38,7 +38,12 @@ savedKey =
 
 score : EffortWeights -> WeightsPanel.State -> List Pr -> List Pr
 score weights panel prs =
-    if not (isCustom weights panel) then
+    let
+        custom : Bool
+        custom =
+            isCustom weights panel
+    in
+    if not custom && weights.content.factorProduction == 1 && weights.content.factorTest == 1 then
         prs
 
     else
@@ -47,7 +52,7 @@ score weights panel prs =
             content =
                 WeightsPanel.effectiveContentFactors weights.content panel
 
-            rescore : GT.WeightedLocBreakdown -> GT.WeightedLocBreakdown
+            rescore : GT.WeightedLocBreakdown -> ( GT.WeightedLocBreakdown, Float )
             rescore =
                 Score.previewFromReport weights
                     { buckets = WeightsPanel.effectiveBuckets weights.buckets panel
@@ -63,18 +68,22 @@ score weights panel prs =
                         case info.breakdown of
                             Just b ->
                                 let
-                                    next : GT.WeightedLocBreakdown
-                                    next =
+                                    ( next, adjusted ) =
                                         rescore b
                                 in
                                 { pr
-                                    | weighted =
-                                        Just
-                                            { info
-                                                | breakdown = Just next
-                                                , pointsAdded = Just next.addedPoints
-                                                , pointsRemoved = Just next.removedPoints
-                                            }
+                                    | adjustedAddedPoints = Just adjusted
+                                    , weighted =
+                                        if custom then
+                                            Just
+                                                { info
+                                                    | breakdown = Just next
+                                                    , pointsAdded = Just next.addedPoints
+                                                    , pointsRemoved = Just next.removedPoints
+                                                }
+
+                                        else
+                                            pr.weighted
                                 }
 
                             Nothing ->

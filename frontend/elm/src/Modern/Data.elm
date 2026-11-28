@@ -78,6 +78,7 @@ type alias Pr =
     , removed : Int
     , lines : Maybe LineMix
     , weighted : Maybe GT.WeightedLocInfo
+    , adjustedAddedPoints : Maybe Float
     , files : List FileChange
     }
 
@@ -247,6 +248,7 @@ prOf row =
             , removed = row.counts.total.removed
             , lines = Maybe.map (lineMixOf row.counts.lineStats) row.counts.breakdown
             , weighted = row.weightedLoc
+            , adjustedAddedPoints = Nothing
             , files = []
             }
         )

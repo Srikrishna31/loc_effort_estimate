@@ -1,15 +1,12 @@
 module Modern.Format exposing
-    ( compact
-    , date
+    ( date
     , dayNumber
     , days
     , decimal
     , int
     , monthLong
-    , monthShort
     , pct
     , signed
-    , truncate
     )
 
 {-| Display formatting for the modern report UI. All pure; no locale
@@ -75,38 +72,6 @@ decimal places x =
 
     else
         body
-
-
-{-| Short magnitude: `125309` -> `"125.3K"`, `1.5e6` -> `"1.5M"`,
-`812` -> `"812"`. A trailing `.0` is dropped (`10000` -> `"10K"`).
--}
-compact : Float -> String
-compact x =
-    let
-        a : Float
-        a =
-            abs x
-
-        sign : String
-        sign =
-            if x < 0 then
-                "−"
-
-            else
-                ""
-
-        scaled : Float -> String -> String
-        scaled divisor suffix =
-            sign ++ dropZeroDecimal (Round.round 1 (a / divisor)) ++ suffix
-    in
-    if a >= 999950 then
-        scaled 1000000 "M"
-
-    else if a >= 999.5 then
-        scaled 1000 "K"
-
-    else
-        sign ++ String.fromInt (round a)
 
 
 dropZeroDecimal : String -> String
@@ -189,7 +154,11 @@ date iso =
             String.fromInt d ++ " " ++ monthLong iso
 
         Nothing ->
-            iso
+            if String.isEmpty iso then
+                "—"
+
+            else
+                iso
 
 
 {-| Fractional days since 1970-01-01 for an ISO-8601 UTC timestamp
@@ -203,17 +172,18 @@ dayNumber iso =
         part : Int -> Int -> Maybe Int
         part from to =
             String.toInt (String.slice from to iso)
-
-        timeOfDay : Float
-        timeOfDay =
-            case ( part 11 13, part 14 16, part 17 19 ) of
-                ( Just h, Just m, Just s ) ->
-                    toFloat (h * 3600 + m * 60 + s) / 86400
-
-                _ ->
-                    0
     in
-    Maybe.map3 (\y m d -> toFloat (daysFromCivil y m d) + timeOfDay)
+    Maybe.map3
+        (\y m d ->
+            toFloat (daysFromCivil y m d)
+                + (case ( part 11 13, part 14 16, part 17 19 ) of
+                    ( Just h, Just minutes, Just s ) ->
+                        toFloat (h * 3600 + minutes * 60 + s) / 86400
+
+                    _ ->
+                        0
+                  )
+        )
         (part 0 4)
         (part 5 7)
         (part 8 10)
@@ -260,14 +230,3 @@ daysFromCivil y0 m d =
             yoe * 365 + yoe // 4 - yoe // 100 + doy
     in
     era * 146097 + doe - 719468
-
-
-{-| Shortens `s` to at most `n` characters, ending in an ellipsis when cut.
--}
-truncate : Int -> String -> String
-truncate n s =
-    if String.length s > n then
-        String.left (n - 1) s ++ "…"
-
-    else
-        s

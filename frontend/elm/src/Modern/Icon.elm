@@ -1,27 +1,15 @@
 module Modern.Icon exposing
     ( Icon
     , activity
-    , alert
     , back
     , book
     , box
-    , chevronDown
-    , chevronLeft
-    , chevronRight
-    , close
-    , compass
     , dashboard
-    , external
     , file
-    , flask
     , moon
     , panel
     , pullRequest
-    , rows
-    , sliders
     , sun
-    , trend
-    , user
     , users
     , view
     , viewSized
@@ -92,14 +80,6 @@ users =
         ]
 
 
-user : Icon
-user =
-    Icon
-        [ Svg.circle [ SA.cx "12", SA.cy "8", SA.r "4" ] []
-        , Svg.path [ SA.d "M4 21a8 8 0 0 1 16 0" ] []
-        ]
-
-
 box : Icon
 box =
     paths [ "M21 8 12 3 3 8v8l9 5 9-5z", "m3 8 9 5 9-5", "M12 13v8" ]
@@ -143,11 +123,6 @@ sun =
         ]
 
 
-sliders : Icon
-sliders =
-    paths [ "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" ]
-
-
 panel : Icon
 panel =
     Icon
@@ -156,59 +131,6 @@ panel =
         ]
 
 
-close : Icon
-close =
-    paths [ "M18 6 6 18M6 6l12 12" ]
-
-
-external : Icon
-external =
-    paths [ "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" ]
-
-
-chevronDown : Icon
-chevronDown =
-    paths [ "m6 9 6 6 6-6" ]
-
-
-chevronLeft : Icon
-chevronLeft =
-    paths [ "m15 18-6-6 6-6" ]
-
-
-chevronRight : Icon
-chevronRight =
-    paths [ "m9 18 6-6-6-6" ]
-
-
 back : Icon
 back =
     paths [ "M19 12H5", "m12 19-7-7 7-7" ]
-
-
-trend : Icon
-trend =
-    paths [ "M3 17l6-6 4 4 8-8", "M14 7h7v7" ]
-
-
-flask : Icon
-flask =
-    paths [ "M9 3h6M10 3v6L4 20h16L14 9V3" ]
-
-
-compass : Icon
-compass =
-    Icon
-        [ Svg.circle [ SA.cx "12", SA.cy "12", SA.r "9" ] []
-        , Svg.path [ SA.d "m15.5 8.5-2 5-5 2 2-5z" ] []
-        ]
-
-
-alert : Icon
-alert =
-    paths [ "M12 3 2 20h20z", "M12 10v4M12 17h.01" ]
-
-
-rows : Icon
-rows =
-    paths [ "M3 6h18M3 12h18M3 18h18" ]

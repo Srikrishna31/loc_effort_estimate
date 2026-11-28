@@ -1,4 +1,4 @@
-port module ReportApp exposing (Flags, Model, Msg, init, main, update, view)
+port module ReportApp exposing (Drawer, Flags, Model, Msg, main)
 
 {-| Entry point of the modern report UI (`--html-ui modern`, the default;
 see `MODERN_HTML_UI_PLAN.md`). Compiled to `templates/shared/report_app.js`
@@ -9,7 +9,8 @@ payload decoders with this one.
 
 JavaScript is limited to the mount script: everything here is Elm, and the
 one port, `persist`, only writes browser `localStorage` entries (the
-remembered theme, and later the saved what-if weights).
+remembered theme and saved what-if weights). A storage acknowledgment lets
+the report distinguish a saved preference from a session-only change.
 
 -}
 
@@ -80,6 +81,8 @@ type alias Model =
     , fileSearch : String
     , columns : PR.Columns
     , order : PR.Order
+    , heat : Activity.Heat
+    , peopleOrder : Activity.PeopleOrder
     , panel : WeightsPanel.State
     , saved : Maybe WeightsPanel.State
     , storageNote : String
@@ -90,12 +93,15 @@ type alias Model =
 init : Flags -> ( Model, Cmd Msg )
 init flags =
     let
+        decoded : Result String PageData
         decoded =
             PageData.decode flags.pageData
 
+        saved : Maybe WeightsPanel.State
         saved =
             Result.toMaybe decoded |> Maybe.andThen (\d -> Maybe.andThen (Scoring.decodeSaved d.weights.buckets) flags.savedWeights)
 
+        panel : WeightsPanel.State
         panel =
             Maybe.withDefault WeightsPanel.init saved
     in
@@ -110,6 +116,8 @@ init flags =
       , fileSearch = ""
       , columns = PR.Summary
       , order = PR.Latest
+      , heat = Activity.Merges
+      , peopleOrder = Activity.Added
       , panel = panel
       , saved = saved
       , storageNote = ""
@@ -129,6 +137,8 @@ type Msg
     | FileSearch String
     | SetColumns PR.Columns
     | SetOrder PR.Order
+    | Heat Activity.Heat
+    | SortPeople Activity.PeopleOrder
     | Inspect Data.Pr
     | Close
     | FocusSearch
@@ -232,6 +242,12 @@ update msg model =
         SetOrder order ->
             ( { model | order = order }, Cmd.none )
 
+        Heat metric ->
+            ( { model | heat = metric }, Cmd.none )
+
+        SortPeople order ->
+            ( { model | peopleOrder = order }, Cmd.none )
+
         SetColumns cols ->
             ( { model | columns = cols }, Cmd.none )
 
@@ -259,6 +275,7 @@ update msg model =
 
             else if result.key == Scoring.savedKey then
                 let
+                    saved : Maybe WeightsPanel.State
                     saved =
                         Result.toMaybe model.data |> Maybe.andThen (\d -> Maybe.andThen (Scoring.decodeSaved d.weights.buckets) result.value)
                 in
@@ -331,8 +348,8 @@ viewShell : Model -> PageData -> Html Msg
 viewShell model data =
     div []
         [ div
-            ([ HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ] ]
-                ++ (if model.drawer /= Nothing then
+            (HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ]
+                :: (if model.drawer /= Nothing then
                         [ HA.attribute "inert" "" ]
 
                     else
@@ -352,7 +369,9 @@ viewShell model data =
 
             Just Weights ->
                 drawerView "What-if weights"
-                    (EffortPage.panel data.weights model.panel (List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored) (model.saved /= Nothing) Adjust Save Restore Forget ++ [ p [ HA.attribute "role" "status" ] [ text model.storageNote ] ])
+                    (p [ HA.attribute "role" "status", HA.class "storage-note" ] [ text model.storageNote ]
+                        :: EffortPage.panel data.weights model.panel (List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored) (model.saved /= Nothing) Adjust Save Restore Forget
+                    )
         ]
 
 
@@ -398,6 +417,7 @@ viewTopBar model report =
 viewFilters : Stats.Filters -> Data.Report -> Html Msg
 viewFilters filters report =
     let
+        picker : String -> String -> List ( String, String ) -> (String -> Msg) -> Html Msg
         picker label current choices change =
             Html.label [ HA.class "chip" ]
                 [ text label
@@ -405,9 +425,11 @@ viewFilters filters report =
                     (List.map (\( key, name ) -> Html.option [ HA.value key, HA.selected (key == current) ] [ text name ]) choices)
                 ]
 
+        periods : List ( String, String )
         periods =
             List.map (\m -> ( m, Format.monthLong m )) report.months
 
+        all : Stats.Filters
         all =
             Stats.allFilters report
     in
@@ -492,18 +514,20 @@ viewSidebar model report =
 viewPage : Model -> PageData -> Html Msg
 viewPage model data =
     let
+        original : Data.Report
         original =
             data.report
 
+        report : Data.Report
         report =
             { original | prs = model.scored }
     in
     case model.route of
         Overview ->
-            Activity.overview Navigate model.filters report
+            Activity.overview Navigate Inspect model.filters report
 
         People ->
-            Activity.people Navigate model.filters report
+            Activity.people Navigate model.heat Heat model.peopleOrder SortPeople model.filters report
 
         Person u ->
             Activity.person Navigate Inspect model.filters report u

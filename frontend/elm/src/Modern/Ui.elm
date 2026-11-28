@@ -1,9 +1,9 @@
-module Modern.Ui exposing (action, addedPointsTable, card, grid, heading, kpis, listTable, metric, search, searchField)
+module Modern.Ui exposing (action, addedPointsCards, card, grid, heading, kpis, listTable, metric, search, searchField)
 
 import Html exposing (Html, button, div, h2, h3, p, span, text)
 import Html.Attributes as A
 import Html.Events exposing (onClick, onInput)
-import Modern.Data as Data exposing (AddedPoints)
+import Modern.Data exposing (AddedPoints)
 import Modern.Format as Format
 
 
@@ -58,24 +58,21 @@ searchField id label value change =
     Html.input [ A.id id, A.class "search", A.type_ "search", A.placeholder label, A.attribute "aria-label" label, A.value value, onInput change ] []
 
 
-addedPointsTable : AddedPoints -> Html msg
-addedPointsTable split =
+addedPointsCards : AddedPoints -> Html msg
+addedPointsCards split =
     let
-        row : ( String, Float ) -> List (Html msg)
-        row ( label, points ) =
-            [ text label, span [ A.class "num" ] [ text (Format.decimal 1 points) ] ]
+        pointsCard : String -> Float -> Html msg
+        pointsCard label points =
+            metric label (Format.decimal 1 points) "What-if contribution" Nothing
     in
     Html.section [ A.class "added-points-split" ]
         [ h3 [] [ text "Adjusted added points by content" ]
-        , p [ A.class "muted" ] [ text "Estimated split of the What-if total. Other includes comments, documentation and points without content data. Traceability is separate; displayed values are rounded." ]
-        , listTable [ "Content", "Adjusted points" ]
-            (List.map row
-                [ ( "Production", split.production )
-                , ( "Test", split.test )
-                , ( "Other", split.other )
-                , ( "Total", Data.addedPointsTotal split )
-                ]
-            )
+        , div [ A.class "grid added-points-cards" ]
+            [ pointsCard "Production added points" split.production
+            , pointsCard "Test added points" split.test
+            , pointsCard "Other added points" split.other
+            ]
+        , p [ A.class "muted" ] [ text "Other includes comments, documentation and points without content data. The estimates are rounded; traceability is separate." ]
         ]
 
 

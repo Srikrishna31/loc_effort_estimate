@@ -189,7 +189,19 @@ drawer pr search change =
             )
             |> Maybe.withDefault (text "")
         ]
-    , Ui.kpis [ Ui.metric "Lines added" (F.int pr.added) "This PR" Nothing, Ui.metric "Lines removed" (F.int pr.removed) "This PR" Nothing, Ui.metric "Added points" (Maybe.map (F.decimal 1) (Stats.points pr) |> Maybe.withDefault "—") "Effort proxy" Nothing ]
+    , Ui.kpis
+        ([ Ui.metric "Lines added" (F.int pr.added) "This PR" Nothing
+         , Ui.metric "Lines removed" (F.int pr.removed) "This PR" Nothing
+         , Ui.metric "Added points" (Maybe.map (F.decimal 1) (Stats.points pr) |> Maybe.withDefault "—") "Novelty buckets" Nothing
+         ]
+            ++ (case pr.adjustedAddedPoints of
+                    Just split ->
+                        [ Ui.metric "Adjusted added points" (F.decimal 1 (Data.addedPointsTotal split)) "What-if total" Nothing ]
+
+                    Nothing ->
+                        []
+               )
+        )
     , if Maybe.map .status pr.weighted == Just "partial" then
         div [ A.class "banner" ] [ text "Partial diff: these points may understate the change." ]
 
@@ -200,7 +212,7 @@ drawer pr search change =
 
       else
         text ""
-    , Maybe.map Ui.addedPointsTable pr.adjustedAddedPoints |> Maybe.withDefault (text "")
+    , Maybe.map Ui.addedPointsCards pr.adjustedAddedPoints |> Maybe.withDefault (text "")
     , case pr.lines of
         Just totals ->
             Ui.card 12

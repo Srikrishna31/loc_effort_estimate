@@ -133,7 +133,7 @@ addedPointsComparison weights sliders original merged =
                 , Ui.metric "Adjusted added points" (F.decimal 1 adjusted) "With the current What-if weights" Nothing
                 , Ui.metric "Change from scan" changeLabel "Adjusted minus original" Nothing
                 ]
-            , Ui.addedPointsTable split
+            , Ui.addedPointsCards split
             , div [ A.class "scoring-explanation" ]
                 [ Html.h4 [] [ text "How the weights change the total" ]
                 , noveltyFormula

@@ -9753,7 +9753,7 @@ var $author$project$ReportApp$init = function (flags) {
 		{
 			cw: 0,
 			aH: decoded,
-			T: $elm$core$Maybe$Nothing,
+			H: $elm$core$Maybe$Nothing,
 			a_: '',
 			_: A2(
 				$elm$core$Result$withDefault,
@@ -9772,7 +9772,7 @@ var $author$project$ReportApp$init = function (flags) {
 			dG: 0,
 			ay: panel,
 			bm: 0,
-			R: $author$project$Modern$Route$Overview,
+			S: $author$project$Modern$Route$Overview,
 			a2: saved,
 			a3: A2(
 				$elm$core$Result$withDefault,
@@ -10105,7 +10105,7 @@ var $author$project$ReportApp$keyboard = function (model) {
 			function (_v0) {
 				var key = _v0.a;
 				var tag = _v0.b;
-				return ((key === 'Escape') && (!_Utils_eq(model.T, $elm$core$Maybe$Nothing))) ? $elm$json$Json$Decode$succeed($author$project$ReportApp$Close) : (((key === '/') && (!A2(
+				return ((key === 'Escape') && (!_Utils_eq(model.H, $elm$core$Maybe$Nothing))) ? $elm$json$Json$Decode$succeed($author$project$ReportApp$Close) : (((key === '/') && (!A2(
 					$elm$core$List$member,
 					tag,
 					_List_fromArray(
@@ -10561,16 +10561,16 @@ var $author$project$ReportApp$update = F2(
 		switch (msg.$) {
 			case 0:
 				var route = msg.a;
-				return _Utils_eq(route, model.R) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
+				return _Utils_eq(route, model.S) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
 					_Utils_update(
 						model,
 						{
-							T: $elm$core$Maybe$Nothing,
+							H: $elm$core$Maybe$Nothing,
 							ak: A2(
 								$elm$core$List$take,
 								$author$project$ReportApp$historyLimit,
-								A2($elm$core$List$cons, model.R, model.ak)),
-							R: route,
+								A2($elm$core$List$cons, model.S, model.ak)),
+							S: route,
 							d2: ''
 						}),
 					A2(
@@ -10587,7 +10587,7 @@ var $author$project$ReportApp$update = F2(
 					return _Utils_Tuple2(
 						_Utils_update(
 							model,
-							{T: $elm$core$Maybe$Nothing, ak: rest, R: previous, d2: ''}),
+							{H: $elm$core$Maybe$Nothing, ak: rest, S: previous, d2: ''}),
 						A2(
 							$elm$core$Task$attempt,
 							function (_v3) {
@@ -10623,13 +10623,13 @@ var $author$project$ReportApp$update = F2(
 						{
 							_: filters,
 							ak: _List_Nil,
-							R: function () {
-								var _v4 = model.R;
+							S: function () {
+								var _v4 = model.S;
 								if (_v4.$ === 2) {
 									var u = _v4.a;
-									return A2($elm$core$Set$member, u, filters.eq) ? model.R : $author$project$Modern$Route$People;
+									return A2($elm$core$Set$member, u, filters.eq) ? model.S : $author$project$Modern$Route$People;
 								} else {
-									return model.R;
+									return model.S;
 								}
 							}()
 						}),
@@ -10682,7 +10682,7 @@ var $author$project$ReportApp$update = F2(
 					_Utils_update(
 						model,
 						{
-							T: $elm$core$Maybe$Just(
+							H: $elm$core$Maybe$Just(
 								$author$project$ReportApp$Details(pr)),
 							a_: ''
 						}),
@@ -10697,7 +10697,7 @@ var $author$project$ReportApp$update = F2(
 					_Utils_update(
 						model,
 						{
-							T: $elm$core$Maybe$Just($author$project$ReportApp$Weights)
+							H: $elm$core$Maybe$Just($author$project$ReportApp$Weights)
 						}),
 					A2(
 						$elm$core$Task$attempt,
@@ -10774,7 +10774,7 @@ var $author$project$ReportApp$update = F2(
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{T: $elm$core$Maybe$Nothing}),
+						{H: $elm$core$Maybe$Nothing}),
 					A2(
 						$elm$core$Task$attempt,
 						function (_v7) {
@@ -10790,7 +10790,14 @@ var $author$project$ReportApp$update = F2(
 							return $author$project$ReportApp$NoOp;
 						},
 						$elm$browser$Browser$Dom$focus(
-							(!_Utils_eq(model.T, $elm$core$Maybe$Nothing)) ? 'drawer-search' : 'report-search')));
+							function () {
+								var _v9 = model.H;
+								if ((!_v9.$) && (!_v9.a.$)) {
+									return 'drawer-search';
+								} else {
+									return 'report-search';
+								}
+							}())));
 			default:
 				return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 		}
@@ -10852,22 +10859,8 @@ var $author$project$ReportApp$viewFatal = function (error) {
 					]))
 			]));
 };
-var $author$project$ReportApp$Adjust = function (a) {
-	return {$: 16, a: a};
-};
 var $author$project$ReportApp$FileSearch = function (a) {
 	return {$: 6, a: a};
-};
-var $author$project$ReportApp$Forget = {$: 18};
-var $author$project$ReportApp$Restore = {$: 19};
-var $author$project$ReportApp$Save = {$: 17};
-var $author$project$Modern$Data$breakdownOf = function (pr) {
-	return A2(
-		$elm$core$Maybe$andThen,
-		function ($) {
-			return $.cr;
-		},
-		pr.cg);
 };
 var $elm$core$Tuple$second = function (_v0) {
 	var y = _v0.b;
@@ -10888,6 +10881,14 @@ var $author$project$Modern$Stats$Segment = F3(
 		return {gQ: key, gR: label, aP: value};
 	});
 var $elm$html$Html$a = _VirtualDom_node('a');
+var $author$project$Modern$Data$breakdownOf = function (pr) {
+	return A2(
+		$elm$core$Maybe$andThen,
+		function ($) {
+			return $.cr;
+		},
+		pr.cg);
+};
 var $elm$html$Html$h3 = _VirtualDom_node('h3');
 var $elm$html$Html$section = _VirtualDom_node('section');
 var $author$project$Modern$Ui$card = F4(
@@ -11931,6 +11932,50 @@ var $author$project$Modern$PullRequests$drawer = F3(
 			]);
 	});
 var $elm$html$Html$aside = _VirtualDom_node('aside');
+var $author$project$ReportApp$panelContents = F2(
+	function (title, content) {
+		return _List_fromArray(
+			[
+				A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('panel-head')
+					]),
+				_List_fromArray(
+					[
+						A2(
+						$elm$html$Html$h2,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$id('panel-title')
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text(title)
+							])),
+						A2(
+						$elm$html$Html$button,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$id('close-drawer'),
+								$elm$html$Html$Attributes$class('btn'),
+								$elm$html$Html$Events$onClick($author$project$ReportApp$Close)
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text('Close')
+							]))
+					])),
+				A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('panel-body')
+					]),
+				content)
+			]);
+	});
 var $author$project$ReportApp$drawerView = F2(
 	function (title, content) {
 		return A2(
@@ -11953,834 +11998,12 @@ var $author$project$ReportApp$drawerView = F2(
 							$elm$html$Html$Attributes$class('drawer'),
 							A2($elm$html$Html$Attributes$attribute, 'role', 'dialog'),
 							A2($elm$html$Html$Attributes$attribute, 'aria-modal', 'true'),
-							A2($elm$html$Html$Attributes$attribute, 'aria-labelledby', 'drawer-title')
+							A2($elm$html$Html$Attributes$attribute, 'aria-labelledby', 'panel-title')
 						]),
-					_List_fromArray(
-						[
-							A2(
-							$elm$html$Html$div,
-							_List_fromArray(
-								[
-									$elm$html$Html$Attributes$class('drawer-head')
-								]),
-							_List_fromArray(
-								[
-									A2(
-									$elm$html$Html$h2,
-									_List_fromArray(
-										[
-											$elm$html$Html$Attributes$id('drawer-title')
-										]),
-									_List_fromArray(
-										[
-											$elm$html$Html$text(title)
-										])),
-									A2(
-									$elm$html$Html$button,
-									_List_fromArray(
-										[
-											$elm$html$Html$Attributes$id('close-drawer'),
-											$elm$html$Html$Attributes$class('btn'),
-											$elm$html$Html$Events$onClick($author$project$ReportApp$Close)
-										]),
-									_List_fromArray(
-										[
-											$elm$html$Html$text('Close')
-										]))
-								])),
-							A2(
-							$elm$html$Html$div,
-							_List_fromArray(
-								[
-									$elm$html$Html$Attributes$class('drawer-body')
-								]),
-							content)
-						]))
+					A2($author$project$ReportApp$panelContents, title, content))
 				]));
 	});
 var $elm$html$Html$main_ = _VirtualDom_node('main');
-var $elm$json$Json$Encode$bool = _Json_wrap;
-var $elm$html$Html$Attributes$boolProperty = F2(
-	function (key, bool) {
-		return A2(
-			_VirtualDom_property,
-			key,
-			$elm$json$Json$Encode$bool(bool));
-	});
-var $elm$html$Html$Attributes$disabled = $elm$html$Html$Attributes$boolProperty('disabled');
-var $elm$virtual_dom$VirtualDom$map = _VirtualDom_map;
-var $elm$html$Html$map = $elm$virtual_dom$VirtualDom$map;
-var $author$project$WeightsPanel$Reset = {$: 6};
-var $author$project$WeightsPanel$SetCopyMatchThreshold = function (a) {
-	return {$: 5, a: a};
-};
-var $author$project$WeightsPanel$SetMoveMatchThreshold = function (a) {
-	return {$: 4, a: a};
-};
-var $author$project$WeightsPanel$classificationH3_ = function (canRescan) {
-	return A2(
-		$elm$html$Html$h3,
-		_List_Nil,
-		_List_fromArray(
-			[
-				$elm$html$Html$text(
-				canRescan ? 'Adjust Classification Thresholds' : 'Adjust Classification Thresholds (dashboard only)')
-			]));
-};
-var $author$project$WeightsPanel$complexityH3_ = A2(
-	$elm$html$Html$h3,
-	_List_Nil,
-	_List_fromArray(
-		[
-			$elm$html$Html$text('Adjust Complexity Multiplier')
-		]));
-var $author$project$WeightsPanel$SetComplexity = function (a) {
-	return {$: 2, a: a};
-};
-var $elm$html$Html$label = _VirtualDom_node('label');
-var $elm$html$Html$Attributes$max = $elm$html$Html$Attributes$stringProperty('max');
-var $elm$html$Html$Attributes$min = $elm$html$Html$Attributes$stringProperty('min');
-var $author$project$WeightsPanel$sliderMax = '5';
-var $elm$html$Html$Attributes$step = function (n) {
-	return A2($elm$html$Html$Attributes$stringProperty, 'step', n);
-};
-var $elm$core$String$toFloat = _String_toFloat;
-var $author$project$WeightsPanel$complexitySliderRow = F4(
-	function (current, label_, value, setter) {
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-row')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$label,
-					_List_Nil,
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label_)
-						])),
-					A2(
-					$elm$html$Html$input,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$type_('range'),
-							$elm$html$Html$Attributes$min('0'),
-							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
-							$elm$html$Html$Attributes$step('0.05'),
-							$elm$html$Html$Attributes$value(
-							$elm$core$String$fromFloat(value)),
-							$elm$html$Html$Events$onInput(
-							function (s) {
-								return $author$project$WeightsPanel$SetComplexity(
-									A2(
-										setter,
-										current,
-										A2(
-											$elm$core$Maybe$withDefault,
-											value,
-											$elm$core$String$toFloat(s))));
-							})
-						]),
-					_List_Nil),
-					A2(
-					$elm$html$Html$span,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('weights-panel-value')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(
-							A2($myrho$elm_round$Round$round, 2, value))
-						]))
-				]));
-	});
-var $author$project$WeightsPanel$contentFactorWarning = function (factors) {
-	return ((factors.fW !== 1.0) || (factors.fX !== 1.0)) ? _List_fromArray(
-		[
-			A2(
-			$elm$html$Html$p,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-warning')
-				]),
-			_List_fromArray(
-				[
-					$elm$html$Html$text('Production and Test Pts are scaled by these two factors and no longer sum to Added Points alongside Comment/Doc Pts -- that is the deliberate effect of tuning them away from 1.0, not a reconciliation bug.')
-				]))
-		]) : _List_Nil;
-};
-var $author$project$WeightsPanel$contentH3_ = A2(
-	$elm$html$Html$h3,
-	_List_Nil,
-	_List_fromArray(
-		[
-			$elm$html$Html$text('Adjust Content-Type Factors')
-		]));
-var $author$project$WeightsPanel$SetContentFactors = function (a) {
-	return {$: 3, a: a};
-};
-var $author$project$WeightsPanel$contentSliderRow = F4(
-	function (current, label_, value, setter) {
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-row')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$label,
-					_List_Nil,
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label_)
-						])),
-					A2(
-					$elm$html$Html$input,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$type_('range'),
-							$elm$html$Html$Attributes$min('0'),
-							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
-							$elm$html$Html$Attributes$step('0.05'),
-							$elm$html$Html$Attributes$value(
-							$elm$core$String$fromFloat(value)),
-							$elm$html$Html$Events$onInput(
-							function (s) {
-								return $author$project$WeightsPanel$SetContentFactors(
-									A2(
-										setter,
-										current,
-										A2(
-											$elm$core$Maybe$withDefault,
-											value,
-											$elm$core$String$toFloat(s))));
-							})
-						]),
-					_List_Nil),
-					A2(
-					$elm$html$Html$span,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('weights-panel-value')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(
-							A2($myrho$elm_round$Round$round, 2, value))
-						]))
-				]));
-	});
-var $author$project$WeightsPanel$effectiveCopyMatchThreshold = F2(
-	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.gY);
-	});
-var $author$project$WeightsPanel$effectiveMoveMatchThreshold = F2(
-	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.gZ);
-	});
-var $author$project$WeightsPanel$h3_ = A2(
-	$elm$html$Html$h3,
-	_List_Nil,
-	_List_fromArray(
-		[
-			$elm$html$Html$text('Adjust Novelty Bucket Weights')
-		]));
-var $author$project$WeightsPanel$classificationDisabledTooltip = 'Changes which bucket a line lands in, or whether a block counts as moved/copied -- this needs a real rescan, which only the dashboard (not this static report) can do. Open this PR from the dashboard to use it.';
-var $author$project$WeightsPanel$disabledTitleAttrs = function (canRescan) {
-	return canRescan ? _List_Nil : _List_fromArray(
-		[
-			$elm$html$Html$Attributes$title($author$project$WeightsPanel$classificationDisabledTooltip)
-		]);
-};
-var $author$project$WeightsPanel$matchThresholdSliderRow = F4(
-	function (canRescan, label_, value, toMsg) {
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-row')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$label,
-					_List_Nil,
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label_)
-						])),
-					A2(
-					$elm$html$Html$input,
-					_Utils_ap(
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$type_('range'),
-								$elm$html$Html$Attributes$min('0'),
-								$elm$html$Html$Attributes$max('1'),
-								$elm$html$Html$Attributes$step('0.01'),
-								$elm$html$Html$Attributes$value(
-								$elm$core$String$fromFloat(value)),
-								$elm$html$Html$Attributes$disabled(!canRescan),
-								$elm$html$Html$Events$onInput(
-								function (s) {
-									return toMsg(
-										A2(
-											$elm$core$Maybe$withDefault,
-											value,
-											$elm$core$String$toFloat(s)));
-								})
-							]),
-						$author$project$WeightsPanel$disabledTitleAttrs(canRescan)),
-					_List_Nil),
-					A2(
-					$elm$html$Html$span,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('weights-panel-value')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(
-							A2($myrho$elm_round$Round$round, 2, value))
-						]))
-				]));
-	});
-var $author$project$WeightsPanel$SetBuckets = function (a) {
-	return {$: 0, a: a};
-};
-var $author$project$WeightsPanel$sliderRow = F4(
-	function (current, label_, value, setter) {
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-row')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$label,
-					_List_Nil,
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label_)
-						])),
-					A2(
-					$elm$html$Html$input,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$type_('range'),
-							$elm$html$Html$Attributes$min('0'),
-							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
-							$elm$html$Html$Attributes$step('0.05'),
-							$elm$html$Html$Attributes$value(
-							$elm$core$String$fromFloat(value)),
-							$elm$html$Html$Events$onInput(
-							function (s) {
-								return $author$project$WeightsPanel$SetBuckets(
-									A2(
-										setter,
-										current,
-										A2(
-											$elm$core$Maybe$withDefault,
-											value,
-											$elm$core$String$toFloat(s))));
-							})
-						]),
-					_List_Nil),
-					A2(
-					$elm$html$Html$span,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('weights-panel-value')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(
-							A2($myrho$elm_round$Round$round, 2, value))
-						]))
-				]));
-	});
-var $author$project$WeightsPanel$thresholdSliderRow = F5(
-	function (canRescan, current, label_, value, setter) {
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel-row')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$label,
-					_List_Nil,
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label_)
-						])),
-					A2(
-					$elm$html$Html$input,
-					_Utils_ap(
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$type_('range'),
-								$elm$html$Html$Attributes$min('0'),
-								$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
-								$elm$html$Html$Attributes$step('0.05'),
-								$elm$html$Html$Attributes$value(
-								$elm$core$String$fromFloat(value)),
-								$elm$html$Html$Attributes$disabled(!canRescan),
-								$elm$html$Html$Events$onInput(
-								function (s) {
-									return $author$project$WeightsPanel$SetBuckets(
-										A2(
-											setter,
-											current,
-											A2(
-												$elm$core$Maybe$withDefault,
-												value,
-												$elm$core$String$toFloat(s))));
-								})
-							]),
-						$author$project$WeightsPanel$disabledTitleAttrs(canRescan)),
-					_List_Nil),
-					A2(
-					$elm$html$Html$span,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('weights-panel-value')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(
-							A2($myrho$elm_round$Round$round, 2, value))
-						]))
-				]));
-	});
-var $author$project$WeightsPanel$traceabilityH3_ = A2(
-	$elm$html$Html$h3,
-	_List_Nil,
-	_List_fromArray(
-		[
-			$elm$html$Html$text('Adjust Traceability Weight')
-		]));
-var $author$project$WeightsPanel$SetTraceabilityWeight = function (a) {
-	return {$: 1, a: a};
-};
-var $author$project$WeightsPanel$traceabilitySliderRow = function (value) {
-	return A2(
-		$elm$html$Html$div,
-		_List_fromArray(
-			[
-				$elm$html$Html$Attributes$class('weights-panel-row')
-			]),
-		_List_fromArray(
-			[
-				A2(
-				$elm$html$Html$label,
-				_List_Nil,
-				_List_fromArray(
-					[
-						$elm$html$Html$text('Traceability Weight')
-					])),
-				A2(
-				$elm$html$Html$input,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$type_('range'),
-						$elm$html$Html$Attributes$min('0'),
-						$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
-						$elm$html$Html$Attributes$step('0.05'),
-						$elm$html$Html$Attributes$value(
-						$elm$core$String$fromFloat(value)),
-						$elm$html$Html$Events$onInput(
-						function (s) {
-							return $author$project$WeightsPanel$SetTraceabilityWeight(
-								A2(
-									$elm$core$Maybe$withDefault,
-									value,
-									$elm$core$String$toFloat(s)));
-						})
-					]),
-				_List_Nil),
-				A2(
-				$elm$html$Html$span,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('weights-panel-value')
-					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(
-						A2($myrho$elm_round$Round$round, 2, value))
-					]))
-			]));
-};
-var $author$project$WeightsPanel$view = F9(
-	function (reportDefaults, reportDefaultComplexity, reportDefaultContentFactors, reportDefaultTraceabilityWeight, reportDefaultMoveMatchThreshold, reportDefaultCopyMatchThreshold, showCopy, canRescan, state) {
-		var currentTraceabilityWeight = A2($author$project$WeightsPanel$effectiveTraceabilityWeight, reportDefaultTraceabilityWeight, state);
-		var currentMoveMatchThreshold = A2($author$project$WeightsPanel$effectiveMoveMatchThreshold, reportDefaultMoveMatchThreshold, state);
-		var currentCopyMatchThreshold = A2($author$project$WeightsPanel$effectiveCopyMatchThreshold, reportDefaultCopyMatchThreshold, state);
-		var currentContentFactors = A2($author$project$WeightsPanel$effectiveContentFactors, reportDefaultContentFactors, state);
-		var currentComplexity = A2($author$project$WeightsPanel$effectiveComplexity, reportDefaultComplexity, state);
-		var current = A2($author$project$WeightsPanel$effectiveBuckets, reportDefaults, state);
-		var rows = _Utils_ap(
-			_List_fromArray(
-				[
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Formatting',
-					current.eV,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{eV: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Low',
-					current.eX,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{eX: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Medium-Low',
-					current.eZ,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{eZ: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Medium-High',
-					current.eY,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{eY: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'High',
-					current.eW,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{eW: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$sliderRow,
-					current,
-					'Move',
-					current.e_,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{e_: v});
-						}))
-				]),
-			_Utils_ap(
-				showCopy ? _List_fromArray(
-					[
-						A4(
-						$author$project$WeightsPanel$sliderRow,
-						current,
-						'Copy',
-						current.cs,
-						F2(
-							function (c, v) {
-								return _Utils_update(
-									c,
-									{cs: v});
-							}))
-					]) : _List_Nil,
-				_List_fromArray(
-					[
-						A4(
-						$author$project$WeightsPanel$sliderRow,
-						current,
-						'New',
-						current.e$,
-						F2(
-							function (c, v) {
-								return _Utils_update(
-									c,
-									{e$: v});
-							}))
-					])));
-		var contentRows = _Utils_ap(
-			_List_fromArray(
-				[
-					A4(
-					$author$project$WeightsPanel$contentSliderRow,
-					currentContentFactors,
-					'Production',
-					currentContentFactors.fW,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fW: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$contentSliderRow,
-					currentContentFactors,
-					'Test',
-					currentContentFactors.fX,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fX: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$contentSliderRow,
-					currentContentFactors,
-					'Comment',
-					currentContentFactors.fU,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fU: v});
-						})),
-					A4(
-					$author$project$WeightsPanel$contentSliderRow,
-					currentContentFactors,
-					'Doc',
-					currentContentFactors.fV,
-					F2(
-						function (c, v) {
-							return _Utils_update(
-								c,
-								{fV: v});
-						}))
-				]),
-			$author$project$WeightsPanel$contentFactorWarning(currentContentFactors));
-		var complexityRows = _List_fromArray(
-			[
-				A4(
-				$author$project$WeightsPanel$complexitySliderRow,
-				currentComplexity,
-				'Plain',
-				currentComplexity.ff,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{ff: v});
-					})),
-				A4(
-				$author$project$WeightsPanel$complexitySliderRow,
-				currentComplexity,
-				'Branching',
-				currentComplexity.fc,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{fc: v});
-					})),
-				A4(
-				$author$project$WeightsPanel$complexitySliderRow,
-				currentComplexity,
-				'Nested',
-				currentComplexity.fe,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{fe: v});
-					})),
-				A4(
-				$author$project$WeightsPanel$complexitySliderRow,
-				currentComplexity,
-				'Cap',
-				currentComplexity.fd,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{fd: v});
-					}))
-			]);
-		var classificationRows = _List_fromArray(
-			[
-				A5(
-				$author$project$WeightsPanel$thresholdSliderRow,
-				canRescan,
-				current,
-				'Low / Medium-Low cutoff',
-				current.jU,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{jU: v});
-					})),
-				A5(
-				$author$project$WeightsPanel$thresholdSliderRow,
-				canRescan,
-				current,
-				'Medium-Low / Medium-High cutoff',
-				current.jV,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{jV: v});
-					})),
-				A5(
-				$author$project$WeightsPanel$thresholdSliderRow,
-				canRescan,
-				current,
-				'Medium-High / High cutoff',
-				current.eh,
-				F2(
-					function (c, v) {
-						return _Utils_update(
-							c,
-							{eh: v});
-					})),
-				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Move match threshold', currentMoveMatchThreshold, $author$project$WeightsPanel$SetMoveMatchThreshold),
-				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Copy match threshold', currentCopyMatchThreshold, $author$project$WeightsPanel$SetCopyMatchThreshold)
-			]);
-		var adjusted = (!_Utils_eq(state.dl, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.$7, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dm, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dn, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.gZ, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.gY, $elm$core$Maybe$Nothing))))));
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('weights-panel')
-				]),
-			A2(
-				$elm$core$List$cons,
-				$author$project$WeightsPanel$h3_,
-				A2(
-					$elm$core$List$cons,
-					A2(
-						$elm$html$Html$p,
-						_List_Nil,
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Drag to recompute the tables, GRAND TOTAL rows, and charts below instantly. Session-only -- this never changes the report file, and resets if you reload the page.')
-							])),
-					_Utils_ap(
-						rows,
-						_Utils_ap(
-							A2(
-								$elm$core$List$cons,
-								$author$project$WeightsPanel$traceabilityH3_,
-								A2(
-									$elm$core$List$cons,
-									$author$project$WeightsPanel$traceabilitySliderRow(currentTraceabilityWeight),
-									_List_Nil)),
-							_Utils_ap(
-								A2($elm$core$List$cons, $author$project$WeightsPanel$complexityH3_, complexityRows),
-								_Utils_ap(
-									A2($elm$core$List$cons, $author$project$WeightsPanel$contentH3_, contentRows),
-									_Utils_ap(
-										A2(
-											$elm$core$List$cons,
-											$author$project$WeightsPanel$classificationH3_(canRescan),
-											classificationRows),
-										_List_fromArray(
-											[
-												A2(
-												$elm$html$Html$button,
-												_List_fromArray(
-													[
-														$elm$html$Html$Attributes$type_('button'),
-														$elm$html$Html$Attributes$disabled(!adjusted),
-														$elm$html$Html$Events$onClick($author$project$WeightsPanel$Reset)
-													]),
-												_List_fromArray(
-													[
-														$elm$html$Html$text('Reset to report defaults')
-													]))
-											])))))))));
-	});
-var $author$project$Modern$Effort$panel = F8(
-	function (w, state, copied, saved, change, save, restore, forget) {
-		return _List_fromArray(
-			[
-				A2(
-				$elm$html$Html$p,
-				_List_Nil,
-				_List_fromArray(
-					[
-						$elm$html$Html$text('Preview scoring locally. Saving remembers your Tier-1 choices in this browser; it does not modify the report or server. Detection settings require a new scan.')
-					])),
-				A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('drawer-actions')
-					]),
-				_List_fromArray(
-					[
-						A2(
-						$elm$html$Html$button,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('btn primary'),
-								$elm$html$Html$Events$onClick(save)
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Save as my defaults')
-							])),
-						A2(
-						$elm$html$Html$button,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('btn'),
-								$elm$html$Html$Attributes$disabled(!saved),
-								$elm$html$Html$Events$onClick(restore)
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Restore my defaults')
-							])),
-						A2(
-						$elm$html$Html$button,
-						_List_fromArray(
-							[
-								$elm$html$Html$Attributes$class('btn'),
-								$elm$html$Html$Attributes$disabled(!saved),
-								$elm$html$Html$Events$onClick(forget)
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Forget saved defaults')
-							]))
-					])),
-				A2(
-				$elm$html$Html$map,
-				change,
-				A9($author$project$WeightsPanel$view, w.e0, w.cy, w.bv, w.j9.kd, w.du.dv, w.cz.cC, copied, false, state))
-			]);
-	});
 var $elm$html$Html$Attributes$tabindex = function (n) {
 	return A2(
 		_VirtualDom_attribute,
@@ -12811,6 +12034,8 @@ var $author$project$Modern$Icon$back = $author$project$Modern$Icon$paths(
 		['M19 12H5', 'm12 19-7-7 7-7']));
 var $elm$svg$Svg$Attributes$height = _VirtualDom_attribute('height');
 var $elm$svg$Svg$Attributes$fill = _VirtualDom_attribute('fill');
+var $elm$virtual_dom$VirtualDom$map = _VirtualDom_map;
+var $elm$html$Html$map = $elm$virtual_dom$VirtualDom$map;
 var $elm$svg$Svg$Attributes$stroke = _VirtualDom_attribute('stroke');
 var $elm$svg$Svg$Attributes$strokeLinecap = _VirtualDom_attribute('stroke-linecap');
 var $elm$svg$Svg$Attributes$strokeLinejoin = _VirtualDom_attribute('stroke-linejoin');
@@ -14600,8 +13825,17 @@ var $author$project$Modern$Activity$Cycle = 3;
 var $author$project$Modern$Activity$Lines = 1;
 var $author$project$Modern$Activity$Name = 1;
 var $author$project$Modern$Activity$Openings = 2;
+var $elm$html$Html$label = _VirtualDom_node('label');
 var $elm$html$Html$option = _VirtualDom_node('option');
 var $elm$html$Html$select = _VirtualDom_node('select');
+var $elm$json$Json$Encode$bool = _Json_wrap;
+var $elm$html$Html$Attributes$boolProperty = F2(
+	function (key, bool) {
+		return A2(
+			_VirtualDom_property,
+			key,
+			$elm$json$Json$Encode$bool(bool));
+	});
 var $elm$html$Html$Attributes$selected = $elm$html$Html$Attributes$boolProperty('selected');
 var $elm$svg$Svg$Attributes$class = _VirtualDom_attribute('class');
 var $elm$core$List$minimum = function (list) {
@@ -15823,7 +15057,7 @@ var $author$project$ReportApp$viewPage = F2(
 		var report = _Utils_update(
 			original,
 			{bn: model.a3});
-		var _v0 = model.R;
+		var _v0 = model.S;
 		switch (_v0.$) {
 			case 0:
 				return A4($author$project$Modern$Activity$overview, $author$project$ReportApp$Navigate, $author$project$ReportApp$Inspect, model._, report);
@@ -16084,7 +15318,7 @@ var $author$project$Modern$Icon$view = function (icon) {
 };
 var $author$project$ReportApp$viewSidebar = F2(
 	function (model, report) {
-		var current = $author$project$Modern$Route$section(model.R);
+		var current = $author$project$Modern$Route$section(model.S);
 		var item = function (_v1) {
 			var s = _v1.a;
 			var route = _v1.b;
@@ -16466,6 +15700,832 @@ var $author$project$ReportApp$viewTopBar = F2(
 						]))
 				]));
 	});
+var $author$project$ReportApp$Adjust = function (a) {
+	return {$: 16, a: a};
+};
+var $author$project$ReportApp$Forget = {$: 18};
+var $author$project$ReportApp$Restore = {$: 19};
+var $author$project$ReportApp$Save = {$: 17};
+var $elm$html$Html$Attributes$disabled = $elm$html$Html$Attributes$boolProperty('disabled');
+var $author$project$WeightsPanel$Reset = {$: 6};
+var $author$project$WeightsPanel$SetCopyMatchThreshold = function (a) {
+	return {$: 5, a: a};
+};
+var $author$project$WeightsPanel$SetMoveMatchThreshold = function (a) {
+	return {$: 4, a: a};
+};
+var $author$project$WeightsPanel$classificationH3_ = function (canRescan) {
+	return A2(
+		$elm$html$Html$h3,
+		_List_Nil,
+		_List_fromArray(
+			[
+				$elm$html$Html$text(
+				canRescan ? 'Adjust Classification Thresholds' : 'Adjust Classification Thresholds (dashboard only)')
+			]));
+};
+var $author$project$WeightsPanel$complexityH3_ = A2(
+	$elm$html$Html$h3,
+	_List_Nil,
+	_List_fromArray(
+		[
+			$elm$html$Html$text('Adjust Complexity Multiplier')
+		]));
+var $author$project$WeightsPanel$SetComplexity = function (a) {
+	return {$: 2, a: a};
+};
+var $elm$html$Html$Attributes$max = $elm$html$Html$Attributes$stringProperty('max');
+var $elm$html$Html$Attributes$min = $elm$html$Html$Attributes$stringProperty('min');
+var $author$project$WeightsPanel$sliderMax = '5';
+var $elm$html$Html$Attributes$step = function (n) {
+	return A2($elm$html$Html$Attributes$stringProperty, 'step', n);
+};
+var $elm$core$String$toFloat = _String_toFloat;
+var $author$project$WeightsPanel$complexitySliderRow = F4(
+	function (current, label_, value, setter) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-row')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$label,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label_)
+						])),
+					A2(
+					$elm$html$Html$input,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$type_('range'),
+							$elm$html$Html$Attributes$min('0'),
+							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
+							$elm$html$Html$Attributes$step('0.05'),
+							$elm$html$Html$Attributes$value(
+							$elm$core$String$fromFloat(value)),
+							$elm$html$Html$Events$onInput(
+							function (s) {
+								return $author$project$WeightsPanel$SetComplexity(
+									A2(
+										setter,
+										current,
+										A2(
+											$elm$core$Maybe$withDefault,
+											value,
+											$elm$core$String$toFloat(s))));
+							})
+						]),
+					_List_Nil),
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('weights-panel-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							A2($myrho$elm_round$Round$round, 2, value))
+						]))
+				]));
+	});
+var $author$project$WeightsPanel$contentFactorWarning = function (factors) {
+	return ((factors.fW !== 1.0) || (factors.fX !== 1.0)) ? _List_fromArray(
+		[
+			A2(
+			$elm$html$Html$p,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-warning')
+				]),
+			_List_fromArray(
+				[
+					$elm$html$Html$text('Production and Test Pts are scaled by these two factors and no longer sum to Added Points alongside Comment/Doc Pts -- that is the deliberate effect of tuning them away from 1.0, not a reconciliation bug.')
+				]))
+		]) : _List_Nil;
+};
+var $author$project$WeightsPanel$contentH3_ = A2(
+	$elm$html$Html$h3,
+	_List_Nil,
+	_List_fromArray(
+		[
+			$elm$html$Html$text('Adjust Content-Type Factors')
+		]));
+var $author$project$WeightsPanel$SetContentFactors = function (a) {
+	return {$: 3, a: a};
+};
+var $author$project$WeightsPanel$contentSliderRow = F4(
+	function (current, label_, value, setter) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-row')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$label,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label_)
+						])),
+					A2(
+					$elm$html$Html$input,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$type_('range'),
+							$elm$html$Html$Attributes$min('0'),
+							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
+							$elm$html$Html$Attributes$step('0.05'),
+							$elm$html$Html$Attributes$value(
+							$elm$core$String$fromFloat(value)),
+							$elm$html$Html$Events$onInput(
+							function (s) {
+								return $author$project$WeightsPanel$SetContentFactors(
+									A2(
+										setter,
+										current,
+										A2(
+											$elm$core$Maybe$withDefault,
+											value,
+											$elm$core$String$toFloat(s))));
+							})
+						]),
+					_List_Nil),
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('weights-panel-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							A2($myrho$elm_round$Round$round, 2, value))
+						]))
+				]));
+	});
+var $author$project$WeightsPanel$effectiveCopyMatchThreshold = F2(
+	function (reportDefault, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.gY);
+	});
+var $author$project$WeightsPanel$effectiveMoveMatchThreshold = F2(
+	function (reportDefault, state) {
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.gZ);
+	});
+var $author$project$WeightsPanel$h3_ = A2(
+	$elm$html$Html$h3,
+	_List_Nil,
+	_List_fromArray(
+		[
+			$elm$html$Html$text('Adjust Novelty Bucket Weights')
+		]));
+var $author$project$WeightsPanel$classificationDisabledTooltip = 'Changes which bucket a line lands in, or whether a block counts as moved/copied -- this needs a real rescan, which only the dashboard (not this static report) can do. Open this PR from the dashboard to use it.';
+var $author$project$WeightsPanel$disabledTitleAttrs = function (canRescan) {
+	return canRescan ? _List_Nil : _List_fromArray(
+		[
+			$elm$html$Html$Attributes$title($author$project$WeightsPanel$classificationDisabledTooltip)
+		]);
+};
+var $author$project$WeightsPanel$matchThresholdSliderRow = F4(
+	function (canRescan, label_, value, toMsg) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-row')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$label,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label_)
+						])),
+					A2(
+					$elm$html$Html$input,
+					_Utils_ap(
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$type_('range'),
+								$elm$html$Html$Attributes$min('0'),
+								$elm$html$Html$Attributes$max('1'),
+								$elm$html$Html$Attributes$step('0.01'),
+								$elm$html$Html$Attributes$value(
+								$elm$core$String$fromFloat(value)),
+								$elm$html$Html$Attributes$disabled(!canRescan),
+								$elm$html$Html$Events$onInput(
+								function (s) {
+									return toMsg(
+										A2(
+											$elm$core$Maybe$withDefault,
+											value,
+											$elm$core$String$toFloat(s)));
+								})
+							]),
+						$author$project$WeightsPanel$disabledTitleAttrs(canRescan)),
+					_List_Nil),
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('weights-panel-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							A2($myrho$elm_round$Round$round, 2, value))
+						]))
+				]));
+	});
+var $author$project$WeightsPanel$SetBuckets = function (a) {
+	return {$: 0, a: a};
+};
+var $author$project$WeightsPanel$sliderRow = F4(
+	function (current, label_, value, setter) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-row')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$label,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label_)
+						])),
+					A2(
+					$elm$html$Html$input,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$type_('range'),
+							$elm$html$Html$Attributes$min('0'),
+							$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
+							$elm$html$Html$Attributes$step('0.05'),
+							$elm$html$Html$Attributes$value(
+							$elm$core$String$fromFloat(value)),
+							$elm$html$Html$Events$onInput(
+							function (s) {
+								return $author$project$WeightsPanel$SetBuckets(
+									A2(
+										setter,
+										current,
+										A2(
+											$elm$core$Maybe$withDefault,
+											value,
+											$elm$core$String$toFloat(s))));
+							})
+						]),
+					_List_Nil),
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('weights-panel-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							A2($myrho$elm_round$Round$round, 2, value))
+						]))
+				]));
+	});
+var $author$project$WeightsPanel$thresholdSliderRow = F5(
+	function (canRescan, current, label_, value, setter) {
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel-row')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$label,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label_)
+						])),
+					A2(
+					$elm$html$Html$input,
+					_Utils_ap(
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$type_('range'),
+								$elm$html$Html$Attributes$min('0'),
+								$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
+								$elm$html$Html$Attributes$step('0.05'),
+								$elm$html$Html$Attributes$value(
+								$elm$core$String$fromFloat(value)),
+								$elm$html$Html$Attributes$disabled(!canRescan),
+								$elm$html$Html$Events$onInput(
+								function (s) {
+									return $author$project$WeightsPanel$SetBuckets(
+										A2(
+											setter,
+											current,
+											A2(
+												$elm$core$Maybe$withDefault,
+												value,
+												$elm$core$String$toFloat(s))));
+								})
+							]),
+						$author$project$WeightsPanel$disabledTitleAttrs(canRescan)),
+					_List_Nil),
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('weights-panel-value')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(
+							A2($myrho$elm_round$Round$round, 2, value))
+						]))
+				]));
+	});
+var $author$project$WeightsPanel$traceabilityH3_ = A2(
+	$elm$html$Html$h3,
+	_List_Nil,
+	_List_fromArray(
+		[
+			$elm$html$Html$text('Adjust Traceability Weight')
+		]));
+var $author$project$WeightsPanel$SetTraceabilityWeight = function (a) {
+	return {$: 1, a: a};
+};
+var $author$project$WeightsPanel$traceabilitySliderRow = function (value) {
+	return A2(
+		$elm$html$Html$div,
+		_List_fromArray(
+			[
+				$elm$html$Html$Attributes$class('weights-panel-row')
+			]),
+		_List_fromArray(
+			[
+				A2(
+				$elm$html$Html$label,
+				_List_Nil,
+				_List_fromArray(
+					[
+						$elm$html$Html$text('Traceability Weight')
+					])),
+				A2(
+				$elm$html$Html$input,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$type_('range'),
+						$elm$html$Html$Attributes$min('0'),
+						$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
+						$elm$html$Html$Attributes$step('0.05'),
+						$elm$html$Html$Attributes$value(
+						$elm$core$String$fromFloat(value)),
+						$elm$html$Html$Events$onInput(
+						function (s) {
+							return $author$project$WeightsPanel$SetTraceabilityWeight(
+								A2(
+									$elm$core$Maybe$withDefault,
+									value,
+									$elm$core$String$toFloat(s)));
+						})
+					]),
+				_List_Nil),
+				A2(
+				$elm$html$Html$span,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('weights-panel-value')
+					]),
+				_List_fromArray(
+					[
+						$elm$html$Html$text(
+						A2($myrho$elm_round$Round$round, 2, value))
+					]))
+			]));
+};
+var $author$project$WeightsPanel$view = F9(
+	function (reportDefaults, reportDefaultComplexity, reportDefaultContentFactors, reportDefaultTraceabilityWeight, reportDefaultMoveMatchThreshold, reportDefaultCopyMatchThreshold, showCopy, canRescan, state) {
+		var currentTraceabilityWeight = A2($author$project$WeightsPanel$effectiveTraceabilityWeight, reportDefaultTraceabilityWeight, state);
+		var currentMoveMatchThreshold = A2($author$project$WeightsPanel$effectiveMoveMatchThreshold, reportDefaultMoveMatchThreshold, state);
+		var currentCopyMatchThreshold = A2($author$project$WeightsPanel$effectiveCopyMatchThreshold, reportDefaultCopyMatchThreshold, state);
+		var currentContentFactors = A2($author$project$WeightsPanel$effectiveContentFactors, reportDefaultContentFactors, state);
+		var currentComplexity = A2($author$project$WeightsPanel$effectiveComplexity, reportDefaultComplexity, state);
+		var current = A2($author$project$WeightsPanel$effectiveBuckets, reportDefaults, state);
+		var rows = _Utils_ap(
+			_List_fromArray(
+				[
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'Formatting',
+					current.eV,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{eV: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'Low',
+					current.eX,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{eX: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'Medium-Low',
+					current.eZ,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{eZ: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'Medium-High',
+					current.eY,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{eY: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'High',
+					current.eW,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{eW: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$sliderRow,
+					current,
+					'Move',
+					current.e_,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{e_: v});
+						}))
+				]),
+			_Utils_ap(
+				showCopy ? _List_fromArray(
+					[
+						A4(
+						$author$project$WeightsPanel$sliderRow,
+						current,
+						'Copy',
+						current.cs,
+						F2(
+							function (c, v) {
+								return _Utils_update(
+									c,
+									{cs: v});
+							}))
+					]) : _List_Nil,
+				_List_fromArray(
+					[
+						A4(
+						$author$project$WeightsPanel$sliderRow,
+						current,
+						'New',
+						current.e$,
+						F2(
+							function (c, v) {
+								return _Utils_update(
+									c,
+									{e$: v});
+							}))
+					])));
+		var contentRows = _Utils_ap(
+			_List_fromArray(
+				[
+					A4(
+					$author$project$WeightsPanel$contentSliderRow,
+					currentContentFactors,
+					'Production',
+					currentContentFactors.fW,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fW: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$contentSliderRow,
+					currentContentFactors,
+					'Test',
+					currentContentFactors.fX,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fX: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$contentSliderRow,
+					currentContentFactors,
+					'Comment',
+					currentContentFactors.fU,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fU: v});
+						})),
+					A4(
+					$author$project$WeightsPanel$contentSliderRow,
+					currentContentFactors,
+					'Doc',
+					currentContentFactors.fV,
+					F2(
+						function (c, v) {
+							return _Utils_update(
+								c,
+								{fV: v});
+						}))
+				]),
+			$author$project$WeightsPanel$contentFactorWarning(currentContentFactors));
+		var complexityRows = _List_fromArray(
+			[
+				A4(
+				$author$project$WeightsPanel$complexitySliderRow,
+				currentComplexity,
+				'Plain',
+				currentComplexity.ff,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{ff: v});
+					})),
+				A4(
+				$author$project$WeightsPanel$complexitySliderRow,
+				currentComplexity,
+				'Branching',
+				currentComplexity.fc,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{fc: v});
+					})),
+				A4(
+				$author$project$WeightsPanel$complexitySliderRow,
+				currentComplexity,
+				'Nested',
+				currentComplexity.fe,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{fe: v});
+					})),
+				A4(
+				$author$project$WeightsPanel$complexitySliderRow,
+				currentComplexity,
+				'Cap',
+				currentComplexity.fd,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{fd: v});
+					}))
+			]);
+		var classificationRows = _List_fromArray(
+			[
+				A5(
+				$author$project$WeightsPanel$thresholdSliderRow,
+				canRescan,
+				current,
+				'Low / Medium-Low cutoff',
+				current.jU,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{jU: v});
+					})),
+				A5(
+				$author$project$WeightsPanel$thresholdSliderRow,
+				canRescan,
+				current,
+				'Medium-Low / Medium-High cutoff',
+				current.jV,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{jV: v});
+					})),
+				A5(
+				$author$project$WeightsPanel$thresholdSliderRow,
+				canRescan,
+				current,
+				'Medium-High / High cutoff',
+				current.eh,
+				F2(
+					function (c, v) {
+						return _Utils_update(
+							c,
+							{eh: v});
+					})),
+				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Move match threshold', currentMoveMatchThreshold, $author$project$WeightsPanel$SetMoveMatchThreshold),
+				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Copy match threshold', currentCopyMatchThreshold, $author$project$WeightsPanel$SetCopyMatchThreshold)
+			]);
+		var adjusted = (!_Utils_eq(state.dl, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.$7, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dm, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dn, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.gZ, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.gY, $elm$core$Maybe$Nothing))))));
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-panel')
+				]),
+			A2(
+				$elm$core$List$cons,
+				$author$project$WeightsPanel$h3_,
+				A2(
+					$elm$core$List$cons,
+					A2(
+						$elm$html$Html$p,
+						_List_Nil,
+						_List_fromArray(
+							[
+								$elm$html$Html$text('Drag to recompute the tables, GRAND TOTAL rows, and charts below instantly. Session-only -- this never changes the report file, and resets if you reload the page.')
+							])),
+					_Utils_ap(
+						rows,
+						_Utils_ap(
+							A2(
+								$elm$core$List$cons,
+								$author$project$WeightsPanel$traceabilityH3_,
+								A2(
+									$elm$core$List$cons,
+									$author$project$WeightsPanel$traceabilitySliderRow(currentTraceabilityWeight),
+									_List_Nil)),
+							_Utils_ap(
+								A2($elm$core$List$cons, $author$project$WeightsPanel$complexityH3_, complexityRows),
+								_Utils_ap(
+									A2($elm$core$List$cons, $author$project$WeightsPanel$contentH3_, contentRows),
+									_Utils_ap(
+										A2(
+											$elm$core$List$cons,
+											$author$project$WeightsPanel$classificationH3_(canRescan),
+											classificationRows),
+										_List_fromArray(
+											[
+												A2(
+												$elm$html$Html$button,
+												_List_fromArray(
+													[
+														$elm$html$Html$Attributes$type_('button'),
+														$elm$html$Html$Attributes$disabled(!adjusted),
+														$elm$html$Html$Events$onClick($author$project$WeightsPanel$Reset)
+													]),
+												_List_fromArray(
+													[
+														$elm$html$Html$text('Reset to report defaults')
+													]))
+											])))))))));
+	});
+var $author$project$Modern$Effort$panel = F8(
+	function (w, state, copied, saved, change, save, restore, forget) {
+		return _List_fromArray(
+			[
+				A2(
+				$elm$html$Html$p,
+				_List_Nil,
+				_List_fromArray(
+					[
+						$elm$html$Html$text('Preview scoring locally. Saving remembers your Tier-1 choices in this browser; it does not modify the report or server. Detection settings require a new scan.')
+					])),
+				A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('drawer-actions')
+					]),
+				_List_fromArray(
+					[
+						A2(
+						$elm$html$Html$button,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$class('btn primary'),
+								$elm$html$Html$Events$onClick(save)
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text('Save as my defaults')
+							])),
+						A2(
+						$elm$html$Html$button,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$class('btn'),
+								$elm$html$Html$Attributes$disabled(!saved),
+								$elm$html$Html$Events$onClick(restore)
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text('Restore my defaults')
+							])),
+						A2(
+						$elm$html$Html$button,
+						_List_fromArray(
+							[
+								$elm$html$Html$Attributes$class('btn'),
+								$elm$html$Html$Attributes$disabled(!saved),
+								$elm$html$Html$Events$onClick(forget)
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text('Forget saved defaults')
+							]))
+					])),
+				A2(
+				$elm$html$Html$map,
+				change,
+				A9($author$project$WeightsPanel$view, w.e0, w.cy, w.bv, w.j9.kd, w.du.dv, w.cz.cC, copied, false, state))
+			]);
+	});
+var $author$project$ReportApp$weightsDock = F2(
+	function (model, data) {
+		var hasCopiedLines = A2(
+			$elm$core$List$any,
+			A2(
+				$elm$core$Basics$composeR,
+				$author$project$Modern$Data$breakdownOf,
+				A2(
+					$elm$core$Basics$composeR,
+					$elm$core$Maybe$map(
+						function (b) {
+							return b.fh > 0;
+						}),
+					$elm$core$Maybe$withDefault(false))),
+			model.a3);
+		return A2(
+			$elm$html$Html$aside,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('weights-dock'),
+					A2($elm$html$Html$Attributes$attribute, 'aria-labelledby', 'panel-title')
+				]),
+			A2(
+				$author$project$ReportApp$panelContents,
+				'What-if weights',
+				A2(
+					$elm$core$List$cons,
+					A2(
+						$elm$html$Html$p,
+						_List_fromArray(
+							[
+								A2($elm$html$Html$Attributes$attribute, 'role', 'status'),
+								$elm$html$Html$Attributes$class('storage-note')
+							]),
+						_List_fromArray(
+							[
+								$elm$html$Html$text(model.aM)
+							])),
+					A8(
+						$author$project$Modern$Effort$panel,
+						data.ko,
+						model.ay,
+						hasCopiedLines,
+						!_Utils_eq(model.a2, $elm$core$Maybe$Nothing),
+						$author$project$ReportApp$Adjust,
+						$author$project$ReportApp$Save,
+						$author$project$ReportApp$Restore,
+						$author$project$ReportApp$Forget))));
+	});
 var $author$project$ReportApp$viewShell = F2(
 	function (model, data) {
 		return A2(
@@ -16483,80 +16543,72 @@ var $author$project$ReportApp$viewShell = F2(
 									_Utils_Tuple2('shell', true),
 									_Utils_Tuple2('collapsed', model.a4)
 								])),
-						(!_Utils_eq(model.T, $elm$core$Maybe$Nothing)) ? _List_fromArray(
-							[
-								A2($elm$html$Html$Attributes$attribute, 'inert', '')
-							]) : _List_Nil),
+						function () {
+							var _v0 = model.H;
+							if ((!_v0.$) && (!_v0.a.$)) {
+								return _List_fromArray(
+									[
+										A2($elm$html$Html$Attributes$attribute, 'inert', '')
+									]);
+							} else {
+								return _List_Nil;
+							}
+						}()),
 					_List_fromArray(
 						[
 							A2($author$project$ReportApp$viewTopBar, model, data.jr),
 							A2($author$project$ReportApp$viewSidebar, model, data.jr),
 							A2(
-							$elm$html$Html$main_,
+							$elm$html$Html$div,
 							_List_fromArray(
 								[
-									$elm$html$Html$Attributes$class('main'),
-									$elm$html$Html$Attributes$id('report-page'),
-									$elm$html$Html$Attributes$tabindex(-1)
+									$elm$html$Html$Attributes$classList(
+									_List_fromArray(
+										[
+											_Utils_Tuple2('report-layout', true),
+											_Utils_Tuple2(
+											'with-weights',
+											_Utils_eq(
+												model.H,
+												$elm$core$Maybe$Just($author$project$ReportApp$Weights)))
+										]))
 								]),
 							_List_fromArray(
 								[
-									$author$project$ReportApp$viewBack(model),
-									A2($author$project$ReportApp$viewPage, model, data)
+									function () {
+									var _v1 = model.H;
+									if ((!_v1.$) && (_v1.a.$ === 1)) {
+										var _v2 = _v1.a;
+										return A2($author$project$ReportApp$weightsDock, model, data);
+									} else {
+										return $elm$html$Html$text('');
+									}
+								}(),
+									A2(
+									$elm$html$Html$main_,
+									_List_fromArray(
+										[
+											$elm$html$Html$Attributes$class('main'),
+											$elm$html$Html$Attributes$id('report-page'),
+											$elm$html$Html$Attributes$tabindex(-1)
+										]),
+									_List_fromArray(
+										[
+											$author$project$ReportApp$viewBack(model),
+											A2($author$project$ReportApp$viewPage, model, data)
+										]))
 								]))
 						])),
 					function () {
-					var _v0 = model.T;
-					if (_v0.$ === 1) {
-						return $elm$html$Html$text('');
+					var _v3 = model.H;
+					if ((!_v3.$) && (!_v3.a.$)) {
+						var pr = _v3.a.a;
+						return A2(
+							$author$project$ReportApp$drawerView,
+							pr.ei,
+							A3($author$project$Modern$PullRequests$drawer, pr, model.a_, $author$project$ReportApp$FileSearch));
 					} else {
-						if (!_v0.a.$) {
-							var pr = _v0.a.a;
-							return A2(
-								$author$project$ReportApp$drawerView,
-								pr.ei,
-								A3($author$project$Modern$PullRequests$drawer, pr, model.a_, $author$project$ReportApp$FileSearch));
-						} else {
-							var _v1 = _v0.a;
-							return A2(
-								$author$project$ReportApp$drawerView,
-								'What-if weights',
-								A2(
-									$elm$core$List$cons,
-									A2(
-										$elm$html$Html$p,
-										_List_fromArray(
-											[
-												A2($elm$html$Html$Attributes$attribute, 'role', 'status'),
-												$elm$html$Html$Attributes$class('storage-note')
-											]),
-										_List_fromArray(
-											[
-												$elm$html$Html$text(model.aM)
-											])),
-									A8(
-										$author$project$Modern$Effort$panel,
-										data.ko,
-										model.ay,
-										A2(
-											$elm$core$List$any,
-											A2(
-												$elm$core$Basics$composeR,
-												$author$project$Modern$Data$breakdownOf,
-												A2(
-													$elm$core$Basics$composeR,
-													$elm$core$Maybe$map(
-														function (b) {
-															return b.fh > 0;
-														}),
-													$elm$core$Maybe$withDefault(false))),
-											model.a3),
-										!_Utils_eq(model.a2, $elm$core$Maybe$Nothing),
-										$author$project$ReportApp$Adjust,
-										$author$project$ReportApp$Save,
-										$author$project$ReportApp$Restore,
-										$author$project$ReportApp$Forget)));
-						}
+						return $elm$html$Html$text('');
 					}
 				}()
 				]));

@@ -58,7 +58,7 @@ when browser storage is blocked. Elm owns HTML, SVG, interaction and state.
 | `Modern.Ui` / `Modern.Chart` | Shared cards, tables, grouped monthly columns, horizontal and diverging bars, stacked compositions and sparklines. CSS controls sizing and print; exact chart values are available in labels or native tooltips. |
 | `Modern.Activity` | Overview, People, and individual contributor pages. |
 | `Modern.PullRequests` | PR table and searchable file drawer. |
-| `Modern.Effort` | Scoring charts and What-if drawer using the shared `WeightsPanel`. |
+| `Modern.Effort` | Scoring charts and a non-modal What-if panel using the shared `WeightsPanel`. The panel docks left of the report on wide screens and stacks above it on narrow screens. |
 | `Modern.Reference` | Modules, High-churn files, and Glossary. |
 
 ## Reading the modern report

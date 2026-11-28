@@ -301,11 +301,12 @@ update msg model =
             ( model
             , Task.attempt (\_ -> NoOp)
                 (Browser.Dom.focus
-                    (if model.drawer /= Nothing then
-                        "drawer-search"
+                    (case model.drawer of
+                        Just (Details _) ->
+                            "drawer-search"
 
-                     else
-                        "report-search"
+                        _ ->
+                            "report-search"
                     )
                 )
             )
@@ -349,41 +350,67 @@ viewShell model data =
     div []
         [ div
             (HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ]
-                :: (if model.drawer /= Nothing then
-                        [ HA.attribute "inert" "" ]
+                :: (case model.drawer of
+                        Just (Details _) ->
+                            [ HA.attribute "inert" "" ]
 
-                    else
-                        []
+                        _ ->
+                            []
                    )
             )
             [ viewTopBar model data.report
             , viewSidebar model data.report
-            , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ] [ viewBack model, viewPage model data ]
+            , div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.drawer == Just Weights ) ] ]
+                [ case model.drawer of
+                    Just Weights ->
+                        weightsDock model data
+
+                    _ ->
+                        text ""
+                , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ] [ viewBack model, viewPage model data ]
+                ]
             ]
         , case model.drawer of
-            Nothing ->
-                text ""
-
             Just (Details pr) ->
                 drawerView pr.title (PR.drawer pr model.fileSearch FileSearch)
 
-            Just Weights ->
-                drawerView "What-if weights"
-                    (p [ HA.attribute "role" "status", HA.class "storage-note" ] [ text model.storageNote ]
-                        :: EffortPage.panel data.weights model.panel (List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored) (model.saved /= Nothing) Adjust Save Restore Forget
-                    )
+            _ ->
+                text ""
         ]
+
+
+weightsDock : Model -> PageData -> Html Msg
+weightsDock model data =
+    let
+        hasCopiedLines : Bool
+        hasCopiedLines =
+            List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored
+    in
+    Html.aside [ HA.class "weights-dock", HA.attribute "aria-labelledby" "panel-title" ]
+        (panelContents "What-if weights"
+            (p [ HA.attribute "role" "status", HA.class "storage-note" ] [ text model.storageNote ]
+                :: EffortPage.panel data.weights model.panel hasCopiedLines (model.saved /= Nothing) Adjust Save Restore Forget
+            )
+        )
 
 
 drawerView : String -> List (Html Msg) -> Html Msg
 drawerView title content =
     div []
         [ div [ HA.class "scrim", onClick Close ] []
-        , Html.aside [ HA.class "drawer", HA.attribute "role" "dialog", HA.attribute "aria-modal" "true", HA.attribute "aria-labelledby" "drawer-title" ]
-            [ div [ HA.class "drawer-head" ] [ h2 [ HA.id "drawer-title" ] [ text title ], button [ HA.id "close-drawer", HA.class "btn", onClick Close ] [ text "Close" ] ]
-            , div [ HA.class "drawer-body" ] content
-            ]
+        , Html.aside [ HA.class "drawer", HA.attribute "role" "dialog", HA.attribute "aria-modal" "true", HA.attribute "aria-labelledby" "panel-title" ]
+            (panelContents title content)
         ]
+
+
+panelContents : String -> List (Html Msg) -> List (Html Msg)
+panelContents title content =
+    [ div [ HA.class "panel-head" ]
+        [ h2 [ HA.id "panel-title" ] [ text title ]
+        , button [ HA.id "close-drawer", HA.class "btn", onClick Close ] [ text "Close" ]
+        ]
+    , div [ HA.class "panel-body" ] content
+    ]
 
 
 viewTopBar : Model -> Data.Report -> Html Msg

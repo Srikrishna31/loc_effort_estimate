@@ -129,8 +129,8 @@ deltas to their estimated shares of each PR's live novelty total, at a neutral
 reference of `1.0`. It does not sum the separate content columns or change
 the original scan score. The comparison shows the formula, effective shape
 multipliers after Cap, a worked example, and the current novelty-to-adjusted
-total. The adjusted total also shows its estimated Production, Test and
-Other contributions (including comments, documentation and points without
+total. Separate cards show the adjusted total's estimated Production, Test
+and Other contributions (including comments, documentation and points without
 content data), both on Effort and in scored PR details. These contributions
 sum to the preview total; the separate scanned artifact scores are unchanged.
 Saved defaults store slider values, not scores:

@@ -10910,9 +10910,6 @@ var $author$project$Modern$Stats$Segment = F3(
 		return {gS: key, gT: label, aP: value};
 	});
 var $elm$html$Html$a = _VirtualDom_node('a');
-var $author$project$Modern$Data$addedPointsTotal = function (split) {
-	return (split.ji + split.jS) + split.dI;
-};
 var $elm$core$Basics$negate = function (n) {
 	return -n;
 };
@@ -11188,117 +11185,91 @@ var $author$project$Modern$Format$decimal = F2(
 			body)) ? ('−' + body) : body;
 	});
 var $elm$html$Html$h3 = _VirtualDom_node('h3');
-var $elm$core$List$isEmpty = function (xs) {
-	if (!xs.b) {
-		return true;
-	} else {
-		return false;
-	}
+var $elm$html$Html$button = _VirtualDom_node('button');
+var $elm$virtual_dom$VirtualDom$Normal = function (a) {
+	return {$: 0, a: a};
 };
-var $elm$html$Html$Attributes$scope = $elm$html$Html$Attributes$stringProperty('scope');
-var $elm$html$Html$table = _VirtualDom_node('table');
-var $elm$html$Html$tbody = _VirtualDom_node('tbody');
-var $elm$html$Html$td = _VirtualDom_node('td');
-var $elm$html$Html$th = _VirtualDom_node('th');
-var $elm$html$Html$thead = _VirtualDom_node('thead');
-var $elm$html$Html$tr = _VirtualDom_node('tr');
-var $author$project$Modern$Ui$listTable = F2(
-	function (labels, rows) {
-		return $elm$core$List$isEmpty(rows) ? A2(
-			$elm$html$Html$p,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('empty')
-				]),
-			_List_fromArray(
-				[
-					$elm$html$Html$text('No matching entries.')
-				])) : A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('table-wrap')
-				]),
-			_List_fromArray(
-				[
-					A2(
-					$elm$html$Html$table,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('data')
-						]),
-					_List_fromArray(
-						[
-							A2(
-							$elm$html$Html$thead,
-							_List_Nil,
-							_List_fromArray(
-								[
-									A2(
-									$elm$html$Html$tr,
-									_List_Nil,
-									A2(
-										$elm$core$List$map,
-										function (l) {
-											return A2(
-												$elm$html$Html$th,
-												_List_fromArray(
-													[
-														$elm$html$Html$Attributes$scope('col')
-													]),
-												_List_fromArray(
-													[
-														$elm$html$Html$text(l)
-													]));
-										},
-										labels))
-								])),
-							A2(
-							$elm$html$Html$tbody,
-							_List_Nil,
-							A2(
-								$elm$core$List$map,
-								function (cells) {
-									return A2(
-										$elm$html$Html$tr,
-										_List_Nil,
-										A2(
-											$elm$core$List$map,
-											function (c) {
-												return A2(
-													$elm$html$Html$td,
-													_List_Nil,
-													_List_fromArray(
-														[c]));
-											},
-											cells));
-								},
-								rows))
-						]))
-				]));
+var $elm$virtual_dom$VirtualDom$on = _VirtualDom_on;
+var $elm$html$Html$Events$on = F2(
+	function (event, decoder) {
+		return A2(
+			$elm$virtual_dom$VirtualDom$on,
+			event,
+			$elm$virtual_dom$VirtualDom$Normal(decoder));
 	});
-var $elm$html$Html$section = _VirtualDom_node('section');
+var $elm$html$Html$Events$onClick = function (msg) {
+	return A2(
+		$elm$html$Html$Events$on,
+		'click',
+		$elm$json$Json$Decode$succeed(msg));
+};
 var $elm$html$Html$span = _VirtualDom_node('span');
-var $author$project$Modern$Ui$addedPointsTable = function (split) {
-	var row = function (_v0) {
-		var label = _v0.a;
-		var points = _v0.b;
-		return _List_fromArray(
+var $author$project$Modern$Ui$metric = F4(
+	function (label, value, foot, link) {
+		var body = _List_fromArray(
 			[
-				$elm$html$Html$text(label),
 				A2(
 				$elm$html$Html$span,
 				_List_fromArray(
 					[
-						$elm$html$Html$Attributes$class('num')
+						$elm$html$Html$Attributes$class('label')
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text(
-						A2($author$project$Modern$Format$decimal, 1, points))
+						$elm$html$Html$text(label)
+					])),
+				A2(
+				$elm$html$Html$span,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('value')
+					]),
+				_List_fromArray(
+					[
+						$elm$html$Html$text(value)
+					])),
+				A2(
+				$elm$html$Html$span,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('foot')
+					]),
+				_List_fromArray(
+					[
+						$elm$html$Html$text(foot)
 					]))
 			]);
-	};
+		if (!link.$) {
+			var msg = link.a;
+			return A2(
+				$elm$html$Html$button,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('card kpi'),
+						$elm$html$Html$Events$onClick(msg)
+					]),
+				body);
+		} else {
+			return A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('card kpi')
+					]),
+				body);
+		}
+	});
+var $elm$html$Html$section = _VirtualDom_node('section');
+var $author$project$Modern$Ui$addedPointsCards = function (split) {
+	var pointsCard = F2(
+		function (label, points) {
+			return A4(
+				$author$project$Modern$Ui$metric,
+				label,
+				A2($author$project$Modern$Format$decimal, 1, points),
+				'What-if contribution',
+				$elm$core$Maybe$Nothing);
+		});
 	return A2(
 		$elm$html$Html$section,
 		_List_fromArray(
@@ -11315,6 +11286,18 @@ var $author$project$Modern$Ui$addedPointsTable = function (split) {
 						$elm$html$Html$text('Adjusted added points by content')
 					])),
 				A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$class('grid added-points-cards')
+					]),
+				_List_fromArray(
+					[
+						A2(pointsCard, 'Production added points', split.ji),
+						A2(pointsCard, 'Test added points', split.jS),
+						A2(pointsCard, 'Other added points', split.dI)
+					])),
+				A2(
 				$elm$html$Html$p,
 				_List_fromArray(
 					[
@@ -11322,25 +11305,12 @@ var $author$project$Modern$Ui$addedPointsTable = function (split) {
 					]),
 				_List_fromArray(
 					[
-						$elm$html$Html$text('Estimated split of the What-if total. Other includes comments, documentation and points without content data. Traceability is separate; displayed values are rounded.')
-					])),
-				A2(
-				$author$project$Modern$Ui$listTable,
-				_List_fromArray(
-					['Content', 'Adjusted points']),
-				A2(
-					$elm$core$List$map,
-					row,
-					_List_fromArray(
-						[
-							_Utils_Tuple2('Production', split.ji),
-							_Utils_Tuple2('Test', split.jS),
-							_Utils_Tuple2('Other', split.dI),
-							_Utils_Tuple2(
-							'Total',
-							$author$project$Modern$Data$addedPointsTotal(split))
-						])))
+						$elm$html$Html$text('Other includes comments, documentation and points without content data. The estimates are rounded; traceability is separate.')
+					]))
 			]));
+};
+var $author$project$Modern$Data$addedPointsTotal = function (split) {
+	return (split.ji + split.jS) + split.dI;
 };
 var $author$project$Modern$Data$breakdownOf = function (pr) {
 	return A2(
@@ -11572,83 +11542,99 @@ var $author$project$Modern$Format$int = function (n) {
 	var grouped = $author$project$Modern$Format$groupThousands(digits);
 	return (n < 0) ? ('−' + grouped) : grouped;
 };
+var $elm$core$List$isEmpty = function (xs) {
+	if (!xs.b) {
+		return true;
+	} else {
+		return false;
+	}
+};
 var $author$project$Modern$Ui$kpis = $elm$html$Html$div(
 	_List_fromArray(
 		[
 			$elm$html$Html$Attributes$class('grid kpis')
 		]));
-var $elm$html$Html$button = _VirtualDom_node('button');
-var $elm$virtual_dom$VirtualDom$Normal = function (a) {
-	return {$: 0, a: a};
-};
-var $elm$virtual_dom$VirtualDom$on = _VirtualDom_on;
-var $elm$html$Html$Events$on = F2(
-	function (event, decoder) {
-		return A2(
-			$elm$virtual_dom$VirtualDom$on,
-			event,
-			$elm$virtual_dom$VirtualDom$Normal(decoder));
-	});
-var $elm$html$Html$Events$onClick = function (msg) {
-	return A2(
-		$elm$html$Html$Events$on,
-		'click',
-		$elm$json$Json$Decode$succeed(msg));
-};
-var $author$project$Modern$Ui$metric = F4(
-	function (label, value, foot, link) {
-		var body = _List_fromArray(
-			[
-				A2(
-				$elm$html$Html$span,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('label')
-					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(label)
-					])),
-				A2(
-				$elm$html$Html$span,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('value')
-					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(value)
-					])),
-				A2(
-				$elm$html$Html$span,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('foot')
-					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(foot)
-					]))
-			]);
-		if (!link.$) {
-			var msg = link.a;
-			return A2(
-				$elm$html$Html$button,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('card kpi'),
-						$elm$html$Html$Events$onClick(msg)
-					]),
-				body);
-		} else {
-			return A2(
-				$elm$html$Html$div,
-				_List_fromArray(
-					[
-						$elm$html$Html$Attributes$class('card kpi')
-					]),
-				body);
-		}
+var $elm$html$Html$Attributes$scope = $elm$html$Html$Attributes$stringProperty('scope');
+var $elm$html$Html$table = _VirtualDom_node('table');
+var $elm$html$Html$tbody = _VirtualDom_node('tbody');
+var $elm$html$Html$td = _VirtualDom_node('td');
+var $elm$html$Html$th = _VirtualDom_node('th');
+var $elm$html$Html$thead = _VirtualDom_node('thead');
+var $elm$html$Html$tr = _VirtualDom_node('tr');
+var $author$project$Modern$Ui$listTable = F2(
+	function (labels, rows) {
+		return $elm$core$List$isEmpty(rows) ? A2(
+			$elm$html$Html$p,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('empty')
+				]),
+			_List_fromArray(
+				[
+					$elm$html$Html$text('No matching entries.')
+				])) : A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('table-wrap')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$table,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('data')
+						]),
+					_List_fromArray(
+						[
+							A2(
+							$elm$html$Html$thead,
+							_List_Nil,
+							_List_fromArray(
+								[
+									A2(
+									$elm$html$Html$tr,
+									_List_Nil,
+									A2(
+										$elm$core$List$map,
+										function (l) {
+											return A2(
+												$elm$html$Html$th,
+												_List_fromArray(
+													[
+														$elm$html$Html$Attributes$scope('col')
+													]),
+												_List_fromArray(
+													[
+														$elm$html$Html$text(l)
+													]));
+										},
+										labels))
+								])),
+							A2(
+							$elm$html$Html$tbody,
+							_List_Nil,
+							A2(
+								$elm$core$List$map,
+								function (cells) {
+									return A2(
+										$elm$html$Html$tr,
+										_List_Nil,
+										A2(
+											$elm$core$List$map,
+											function (c) {
+												return A2(
+													$elm$html$Html$td,
+													_List_Nil,
+													_List_fromArray(
+														[c]));
+											},
+											cells));
+								},
+								rows))
+						]))
+				]));
 	});
 var $author$project$Modern$Stats$sumBy = function (f) {
 	return A2(
@@ -11887,33 +11873,54 @@ var $author$project$Modern$PullRequests$drawer = F3(
 								pr.er)))
 					])),
 				$author$project$Modern$Ui$kpis(
-				_List_fromArray(
-					[
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Lines added',
-						$author$project$Modern$Format$int(pr.cj),
-						'This PR',
-						$elm$core$Maybe$Nothing),
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Lines removed',
-						$author$project$Modern$Format$int(pr.dV),
-						'This PR',
-						$elm$core$Maybe$Nothing),
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Added points',
-						A2(
-							$elm$core$Maybe$withDefault,
-							'—',
+				_Utils_ap(
+					_List_fromArray(
+						[
+							A4(
+							$author$project$Modern$Ui$metric,
+							'Lines added',
+							$author$project$Modern$Format$int(pr.cj),
+							'This PR',
+							$elm$core$Maybe$Nothing),
+							A4(
+							$author$project$Modern$Ui$metric,
+							'Lines removed',
+							$author$project$Modern$Format$int(pr.dV),
+							'This PR',
+							$elm$core$Maybe$Nothing),
+							A4(
+							$author$project$Modern$Ui$metric,
+							'Added points',
 							A2(
-								$elm$core$Maybe$map,
-								$author$project$Modern$Format$decimal(1),
-								$author$project$Modern$Stats$points(pr))),
-						'Effort proxy',
-						$elm$core$Maybe$Nothing)
-					])),
+								$elm$core$Maybe$withDefault,
+								'—',
+								A2(
+									$elm$core$Maybe$map,
+									$author$project$Modern$Format$decimal(1),
+									$author$project$Modern$Stats$points(pr))),
+							'Novelty buckets',
+							$elm$core$Maybe$Nothing)
+						]),
+					function () {
+						var _v0 = pr.ck;
+						if (!_v0.$) {
+							var split = _v0.a;
+							return _List_fromArray(
+								[
+									A4(
+									$author$project$Modern$Ui$metric,
+									'Adjusted added points',
+									A2(
+										$author$project$Modern$Format$decimal,
+										1,
+										$author$project$Modern$Data$addedPointsTotal(split)),
+									'What-if total',
+									$elm$core$Maybe$Nothing)
+								]);
+						} else {
+							return _List_Nil;
+						}
+					}())),
 				_Utils_eq(
 				A2(
 					$elm$core$Maybe$map,
@@ -11942,11 +11949,11 @@ var $author$project$Modern$PullRequests$drawer = F3(
 				A2(
 				$elm$core$Maybe$withDefault,
 				$elm$html$Html$text(''),
-				A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsTable, pr.ck)),
+				A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsCards, pr.ck)),
 				function () {
-				var _v0 = pr.dj;
-				if (!_v0.$) {
-					var totals = _v0.a;
+				var _v1 = pr.dj;
+				if (!_v1.$) {
+					var totals = _v1.a;
 					return A4(
 						$author$project$Modern$Ui$card,
 						12,
@@ -14617,7 +14624,7 @@ var $author$project$Modern$Effort$addedPointsComparison = F4(
 								$elm$core$Maybe$Nothing),
 								A4($author$project$Modern$Ui$metric, 'Change from scan', changeLabel, 'Adjusted minus original', $elm$core$Maybe$Nothing)
 							])),
-						$author$project$Modern$Ui$addedPointsTable(split),
+						$author$project$Modern$Ui$addedPointsCards(split),
 						A2(
 						$elm$html$Html$div,
 						_List_fromArray(

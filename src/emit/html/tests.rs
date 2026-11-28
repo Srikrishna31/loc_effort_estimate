@@ -834,6 +834,7 @@ fn modern_html_mounts_report_app_only() {
         false,
         HtmlUi::Modern,
         &EffortWeights::default(),
+        None,
     );
     assert!(text.starts_with("<!DOCTYPE html>"));
     let mount_idx = text.find("<div id=\"report-root\"></div>").unwrap();
@@ -859,11 +860,11 @@ fn legacy_html_is_unchanged_by_the_dispatch() {
     let weights = EffortWeights::default();
     for charts in [false, true] {
         assert_eq!(
-            render_html(&rows, charts, HtmlUi::Legacy, &weights),
+            render_html(&rows, charts, HtmlUi::Legacy, &weights, Some(&[])),
             render_legacy_html(&rows, charts, &weights)
         );
     }
-    let text = render_html(&rows, false, HtmlUi::Legacy, &weights);
+    let text = render_html(&rows, false, HtmlUi::Legacy, &weights, None);
     assert!(text.contains("id=\"app-root\""));
     assert!(!text.contains("id=\"report-root\""));
     assert!(!text.contains("Elm.ReportApp.init"));
@@ -873,17 +874,103 @@ fn legacy_html_is_unchanged_by_the_dispatch() {
 fn modern_html_embeds_the_same_payload_with_charts_always_on() {
     let rows = broad_rows();
     let weights = EffortWeights::default();
-    let modern = page_data(&render_html(&rows, false, HtmlUi::Modern, &weights));
+    let modern = page_data(&render_html(&rows, false, HtmlUi::Modern, &weights, None));
     let legacy = page_data(&render_legacy_html(&rows, true, &weights));
     assert_eq!(modern, legacy);
     assert_eq!(modern["charts"], true);
 }
 
 #[test]
+fn modern_html_embeds_scored_ranges_without_source_text() {
+    use crate::bitbucket::DiffstatFile;
+    use crate::comments::CommentStyleTable;
+    use crate::filters::ExcludeMatcher;
+    use crate::stats::PrDetail;
+    use crate::weighted_loc::{
+        ComparisonMode, CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput,
+        score_pr_diff,
+    };
+    use std::collections::HashMap;
+
+    let weights = EffortWeights::default();
+    let matcher = ExcludeMatcher::new(&[]).unwrap();
+    let summary = score_pr_diff(
+        &DiffAnalysisInput {
+            diff_text: concat!(
+                "diff --git a/a.rs b/a.rs\n",
+                "--- /dev/null\n",
+                "+++ b/a.rs\n",
+                "@@ -0,0 +1,2 @@\n",
+                "+fn example_source_marker() {}\n",
+                "+const EXAMPLE: u8 = 123;\n",
+            )
+            .to_string(),
+            source_commit_hash: "source".to_string(),
+            dest_commit_hash: "base".to_string(),
+            comparison_mode: ComparisonMode::DirectDiff,
+            original_snapshots: HashMap::new(),
+            completeness: Default::default(),
+        },
+        &CommentStyleTable::built_in(),
+        &ComplexityStyleTable::built_in(),
+        &CompiledTagPatterns::new(&[]).unwrap(),
+        &matcher,
+        &matcher,
+        &weights,
+    )
+    .unwrap();
+    let expected = summary.result.added_points;
+    let pr = PrDetail {
+        id: 7,
+        title: "Add a module".to_string(),
+        created_on: "2026-03-01".to_string(),
+        merged_on: "2026-03-02".to_string(),
+        state: crate::pr_state::PrState::Merged,
+        source_commit_hash: "source".to_string(),
+        dest_commit_hash: "base".to_string(),
+        url: String::new(),
+        total: Default::default(),
+        new: Default::default(),
+        modified: Default::default(),
+        production: Default::default(),
+        test: Default::default(),
+        files: vec![DiffstatFile {
+            path: "a.rs".to_string(),
+            status: "added".to_string(),
+            lines_added: 2,
+            lines_removed: 0,
+            old_path: None,
+            pre_pr_lines: None,
+        }],
+        line_stats: None,
+        weighted_loc: Some(summary),
+    };
+    let details = HashMap::from([(
+        "user".to_string(),
+        HashMap::from([("repo".to_string(), vec![pr])]),
+    )]);
+    let evidence = evidence::collect(&details, &weights);
+    let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
+    assert!(!doc.contains("example_source_marker"));
+    let payload = page_data(&doc);
+    let pr = &payload["file_evidence"][0];
+    assert_eq!(pr["repo"], "repo");
+    assert_eq!(pr["pr_id"], 7);
+    let ranges = pr["files"]["a.rs"].as_array().unwrap();
+    assert_eq!(ranges.len(), 1);
+    let range = &ranges[0];
+    assert_eq!(range["start"], 1);
+    assert_eq!(range["end"], 2);
+    assert_eq!(range["bucket"], "New");
+    assert!(expected > 0.0);
+    assert!((range["points"].as_f64().unwrap() - expected).abs() < 1e-9);
+}
+
+#[test]
 fn modern_html_escapes_script_close_in_payload() {
     let mut rows = sample_rows();
     rows[0].identity.user = "Fix </script><script>alert(1)</script>".to_string();
-    let text = render_html(&rows, false, HtmlUi::Modern, &EffortWeights::default());
+    let text = render_html(&rows, false, HtmlUi::Modern, &EffortWeights::default(), None);
     assert!(!text.contains("</script><script>alert(1)"));
     assert_eq!(
         page_data_rows(&text)[0]["identity"]["user"],

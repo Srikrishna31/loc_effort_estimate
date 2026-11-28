@@ -1188,6 +1188,21 @@ pub(crate) enum Bucket {
     New,
 }
 
+impl BucketWeights {
+    pub(crate) fn weight(&self, bucket: Bucket) -> f64 {
+        match bucket {
+            Bucket::Formatting => self.bucket_formatting,
+            Bucket::Low => self.bucket_low,
+            Bucket::MediumLow => self.bucket_medium_low,
+            Bucket::MediumHigh => self.bucket_medium_high,
+            Bucket::High => self.bucket_high,
+            Bucket::Move => self.bucket_move,
+            Bucket::Copy => self.bucket_copy,
+            Bucket::New => self.bucket_new,
+        }
+    }
+}
+
 /// Aggregate points/count for one `Bucket` across an entire PR.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct CategoryTotals {

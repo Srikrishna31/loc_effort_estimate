@@ -20,6 +20,7 @@ use crate::cli::{HtmlUi, OutputFormat};
 use crate::progress::status;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
+pub(crate) use html::evidence;
 use anyhow::Result;
 use std::fs;
 
@@ -30,6 +31,7 @@ pub fn emit(
     charts: bool,
     html_ui: HtmlUi,
     weights: &EffortWeights,
+    evidence: Option<&[evidence::PrEvidence<'_>]>,
 ) -> Result<()> {
     match fmt {
         OutputFormat::Xlsx => {
@@ -59,7 +61,7 @@ pub fn emit(
             write_text(&text, outfile)?;
         }
         OutputFormat::Html => {
-            let text = html::render_html(rows, charts, html_ui, weights);
+            let text = html::render_html(rows, charts, html_ui, weights, evidence);
             write_text(&text, outfile)?;
         }
     }

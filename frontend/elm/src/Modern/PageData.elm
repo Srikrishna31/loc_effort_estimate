@@ -16,6 +16,7 @@ import Json.Decode as D exposing (Decoder)
 import Legend
 import Model exposing (EffortWeights)
 import Modern.Data as Data
+import Modern.FileEvidence as FileEvidence
 import Notices
 
 
@@ -24,6 +25,7 @@ type alias PageData =
     , weights : EffortWeights
     , legends : Legend.Legends
     , notices : Notices.Notices
+    , fileEvidence : Maybe FileEvidence.Index
     }
 
 
@@ -35,11 +37,12 @@ decode text =
 
 decoder : Decoder PageData
 decoder =
-    D.map4 PageData
+    D.map5 PageData
         (D.field "rows" (D.map Data.fromRows (D.list GT.rowDecoder)))
         (D.field "weights" GT.effortWeightsDecoder)
         (optionalField "legends" Legend.decoder emptyLegends)
         (optionalField "notices" Notices.decoder emptyNotices)
+        (optionalField "file_evidence" (D.map Just FileEvidence.decoder) Nothing)
 
 
 optionalField : String -> Decoder a -> a -> Decoder a

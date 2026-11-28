@@ -240,22 +240,6 @@ fn span_line_count(tokens: &[Token]) -> u64 {
         .len() as u64
 }
 
-/// `BucketWeights`'s per-bucket accessor -- duplicated from
-/// `summary/stages/edits.rs`'s own `bucket_weight` for the same
-/// module-boundary reason as `substantive_count` above.
-fn bucket_weight(bucket: Bucket, weights: &EffortWeights) -> f64 {
-    match bucket {
-        Bucket::Formatting => weights.buckets.bucket_formatting,
-        Bucket::Low => weights.buckets.bucket_low,
-        Bucket::MediumLow => weights.buckets.bucket_medium_low,
-        Bucket::MediumHigh => weights.buckets.bucket_medium_high,
-        Bucket::High => weights.buckets.bucket_high,
-        Bucket::Move => weights.buckets.bucket_move,
-        Bucket::Copy => weights.buckets.bucket_copy,
-        Bucket::New => weights.buckets.bucket_new,
-    }
-}
-
 fn pr_mut<'a>(
     pr_details: &'a mut HashMap<String, HashMap<String, Vec<PrDetail>>>,
     locator: &CrossPrSpanLocator,
@@ -367,8 +351,9 @@ fn correct_new_side(
 
     if let Some(residual) = residual {
         let residual_bucket = residual.score.category.unwrap_or(Bucket::Low);
-        let residual_points =
-            residual.score.size_units * bucket_weight(residual_bucket, weights) * complexity_multiplier;
+        let residual_points = residual.score.size_units
+            * weights.buckets.weight(residual_bucket)
+            * complexity_multiplier;
         summary.result.added_points += residual_points;
         {
             let totals = summary.result.by_category.entry(residual_bucket).or_default();

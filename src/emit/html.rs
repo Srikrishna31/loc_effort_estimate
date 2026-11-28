@@ -51,18 +51,20 @@ use crate::cli::HtmlUi;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
 
+pub(crate) mod evidence;
+
 /// Renders an `.html` outfile in the UI `--html-ui` selected. Both UIs
-/// embed the identical `#page-data` payload; they differ only in the
-/// document head, the mount point, and which Elm bundle boots from it.
+/// embed the same base payload. Modern HTML can also carry range evidence.
 pub(super) fn render_html(
     rows: &[Row],
     charts: bool,
     ui: HtmlUi,
     weights: &EffortWeights,
+    evidence: Option<&[evidence::PrEvidence<'_>]>,
 ) -> String {
     match ui {
         HtmlUi::Legacy => render_legacy_html(rows, charts, weights),
-        HtmlUi::Modern => render_modern_html(rows, weights),
+        HtmlUi::Modern => render_modern_html(rows, weights, evidence),
     }
 }
 
@@ -72,13 +74,21 @@ pub(super) fn render_html(
 /// payload text plus the browser-saved theme/weights preferences to
 /// `Elm.ReportApp.init`). Charts are always rendered client-side, so the
 /// payload's `charts` field is always `true` here regardless of `--charts`.
-fn render_modern_html(rows: &[Row], weights: &EffortWeights) -> String {
+fn render_modern_html(
+    rows: &[Row],
+    weights: &EffortWeights,
+    evidence: Option<&[evidence::PrEvidence<'_>]>,
+) -> String {
     let mut doc = String::new();
     doc.push_str(&crate::webtemplates::ModernHeadTemplate::render_static(
         "LOC Report",
     ));
     doc.push_str("<body>\n<div id=\"report-root\"></div>\n");
-    doc.push_str(&render_elm_page_data_script(rows, weights, true));
+    let mut payload = page_data_payload(rows, weights, true);
+    if let Some(evidence) = evidence {
+        payload["file_evidence"] = serde_json::json!(evidence);
+    }
+    doc.push_str(&embed_page_data(&payload));
     doc.push_str(&crate::webtemplates::ReportAppScript::render_static());
     doc.push_str(&crate::webtemplates::ReportMountScript::render_static());
     doc.push_str("</body>\n</html>\n");
@@ -170,7 +180,11 @@ fn render_legacy_html(rows: &[Row], charts: bool, weights: &EffortWeights) -> St
 /// no presence gate left to decide whether this payload is worth paying
 /// for: a single Elm app is always responsible for the entire body.
 fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights, charts: bool) -> String {
-    let payload = serde_json::json!({
+    embed_page_data(&page_data_payload(rows, weights, charts))
+}
+
+fn page_data_payload(rows: &[Row], weights: &EffortWeights, charts: bool) -> serde_json::Value {
+    serde_json::json!({
         "rows": rows,
         "weights": weights,
         "charts": charts,
@@ -186,8 +200,11 @@ fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights, charts: bo
             "weighted_loc": weighted_loc_legend(),
             "weighted_breakdown_orientation": &weighted_loc_breakdown_orientation()[1..],
         },
-    });
-    let json = serde_json::to_string(&payload).unwrap_or_default();
+    })
+}
+
+fn embed_page_data(payload: &serde_json::Value) -> String {
+    let json = serde_json::to_string(payload).unwrap_or_default();
     let json = json.replace("</", "<\\/");
     format!("<script type=\"application/json\" id=\"page-data\">{json}</script>\n")
 }

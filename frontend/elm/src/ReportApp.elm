@@ -24,6 +24,7 @@ import Json.Decode as Decode
 import Modern.Activity as Activity
 import Modern.Data as Data
 import Modern.Effort as EffortPage
+import Modern.FileEvidence as FileEvidence
 import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
 import Modern.PageData as PageData exposing (PageData)
@@ -140,6 +141,7 @@ type Msg
     | Heat Activity.Heat
     | SortPeople Activity.PeopleOrder
     | Inspect Data.Pr
+    | SelectFile (Maybe String)
     | Close
     | FocusSearch
     | NoOp
@@ -152,7 +154,7 @@ type Msg
 
 
 type Drawer
-    = Details Data.Pr
+    = Details Data.Pr (Maybe String)
     | Weights
 
 
@@ -163,7 +165,12 @@ keyboard model =
             |> Decode.andThen
                 (\( key, tag ) ->
                     if key == "Escape" && model.drawer /= Nothing then
-                        Decode.succeed Close
+                        case model.drawer of
+                            Just (Details _ (Just _)) ->
+                                Decode.succeed (SelectFile Nothing)
+
+                            _ ->
+                                Decode.succeed Close
 
                     else if key == "/" && not (List.member tag [ "INPUT", "SELECT", "TEXTAREA" ]) then
                         Decode.succeed FocusSearch
@@ -252,7 +259,26 @@ update msg model =
             ( { model | columns = cols }, Cmd.none )
 
         Inspect pr ->
-            ( { model | drawer = Just (Details pr), fileSearch = "" }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+            ( { model | drawer = Just (Details pr Nothing), fileSearch = "" }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+
+        SelectFile selected ->
+            case model.drawer of
+                Just (Details pr _) ->
+                    ( { model | drawer = Just (Details pr selected) }
+                    , Task.attempt (\_ -> NoOp)
+                        (Browser.Dom.focus
+                            (case selected of
+                                Just _ ->
+                                    "file-evidence-title"
+
+                                Nothing ->
+                                    "drawer-search"
+                            )
+                        )
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
 
         WhatIf ->
             ( { model | drawer = Just Weights }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
@@ -302,7 +328,7 @@ update msg model =
             , Task.attempt (\_ -> NoOp)
                 (Browser.Dom.focus
                     (case model.drawer of
-                        Just (Details _) ->
+                        Just (Details _ _) ->
                             "drawer-search"
 
                         _ ->
@@ -351,7 +377,7 @@ viewShell model data =
         [ div
             (HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ]
                 :: (case model.drawer of
-                        Just (Details _) ->
+                        Just (Details _ _) ->
                             [ HA.attribute "inert" "" ]
 
                         _ ->
@@ -371,8 +397,18 @@ viewShell model data =
                 ]
             ]
         , case model.drawer of
-            Just (Details pr) ->
-                drawerView pr.title (PR.drawer pr model.fileSearch FileSearch)
+            Just (Details pr selected) ->
+                drawerView pr.title
+                    (case selected of
+                        Nothing ->
+                            PR.drawer pr model.fileSearch FileSearch (SelectFile << Just)
+
+                        Just path ->
+                            [ button [ HA.class "linklike", onClick (SelectFile Nothing) ] [ text "← Back to PR files" ]
+                            , Html.h3 [ HA.id "file-evidence-title", HA.tabindex -1, HA.class "file-evidence-title" ] [ text path ]
+                            , FileEvidence.view data.fileEvidence ( pr.repo, pr.id ) path
+                            ]
+                    )
 
             _ ->
                 text ""

@@ -167,7 +167,7 @@ previewFromReportSuite =
                 , newPoints = 150
             }
 
-        preview : BucketWeights -> ContentFactors -> ( WeightedLocBreakdown, Float )
+        preview : BucketWeights -> ContentFactors -> ( WeightedLocBreakdown, ( Float, Float, Float ) )
         preview edited content =
             Score.previewFromReport baseWeights
                 { buckets = edited, complexity = Nothing, content = content, traceability = baseWeights.traceability.traceabilityWeight }
@@ -213,15 +213,36 @@ previewFromReportSuite =
                 , preview { buckets | bucketNew = 0.5 } { factors | factorTest = 2 }
                 ]
                     |> List.map (Tuple.mapFirst .addedPoints)
-                    |> Expect.equal [ ( 200, 200 ), ( 200, 250 ), ( 200, 150 ), ( 125, 156.25 ) ]
+                    |> Expect.equal
+                        [ ( 200, ( 50, 50, 100 ) )
+                        , ( 200, ( 50, 100, 100 ) )
+                        , ( 200, ( 50, 0, 100 ) )
+                        , ( 125, ( 31.25, 62.5, 62.5 ) )
+                        ]
         , test "Production and Test adjustments compose without changing recorded novelty or removed points" <|
             \_ ->
                 let
                     ( breakdown, adjusted ) =
                         preview buckets { factors | factorProduction = 2, factorTest = 0.5 }
                 in
-                Expect.equal ( 200, 225, fixture.removedPoints )
+                Expect.equal ( 200, ( 100, 25, 100 ), fixture.removedPoints )
                     ( breakdown.addedPoints, adjusted, breakdown.removedPoints )
+        , test "points without replayable content remain in Other" <|
+            \_ ->
+                let
+                    complexity : ComplexityWeights
+                    complexity =
+                        baseWeights.complexity
+
+                    cappedReport : EffortWeights
+                    cappedReport =
+                        { baseWeights | complexity = { complexity | complexityCap = 0 } }
+                in
+                Score.previewFromReport cappedReport
+                    { buckets = buckets, complexity = Nothing, content = { factors | factorTest = 2 }, traceability = cappedReport.traceability.traceabilityWeight }
+                    fixture
+                    |> Tuple.second
+                    |> Expect.equal ( 0, 0, 200 )
         ]
 
 

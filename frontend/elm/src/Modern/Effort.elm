@@ -82,9 +82,22 @@ addedPointsComparison weights sliders original merged =
             scanned =
                 original |> Stats.ofState Merged |> List.filterMap Data.breakdownOf |> Stats.sumBy .addedPoints
 
+            split : Data.AddedPoints
+            split =
+                merged
+                    |> List.filterMap .adjustedAddedPoints
+                    |> List.foldl
+                        (\pr running ->
+                            { production = running.production + pr.production
+                            , test = running.test + pr.test
+                            , other = running.other + pr.other
+                            }
+                        )
+                        (Data.AddedPoints 0 0 0)
+
             adjusted : Float
             adjusted =
-                Stats.sumBy (\pr -> Maybe.withDefault (Stats.points pr |> Maybe.withDefault 0) pr.adjustedAddedPoints) merged
+                Data.addedPointsTotal split
 
             novelty : Float
             novelty =
@@ -120,6 +133,7 @@ addedPointsComparison weights sliders original merged =
                 , Ui.metric "Adjusted added points" (F.decimal 1 adjusted) "With the current What-if weights" Nothing
                 , Ui.metric "Change from scan" changeLabel "Adjusted minus original" Nothing
                 ]
+            , Ui.addedPointsTable split
             , div [ A.class "scoring-explanation" ]
                 [ Html.h4 [] [ text "How the weights change the total" ]
                 , noveltyFormula

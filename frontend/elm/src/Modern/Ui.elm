@@ -1,8 +1,10 @@
-module Modern.Ui exposing (action, card, grid, heading, kpis, listTable, metric, search, searchField)
+module Modern.Ui exposing (action, addedPointsTable, card, grid, heading, kpis, listTable, metric, search, searchField)
 
 import Html exposing (Html, button, div, h2, h3, p, span, text)
 import Html.Attributes as A
 import Html.Events exposing (onClick, onInput)
+import Modern.Data as Data exposing (AddedPoints)
+import Modern.Format as Format
 
 
 action : String -> msg -> Html msg
@@ -54,6 +56,27 @@ search =
 searchField : String -> String -> String -> (String -> msg) -> Html msg
 searchField id label value change =
     Html.input [ A.id id, A.class "search", A.type_ "search", A.placeholder label, A.attribute "aria-label" label, A.value value, onInput change ] []
+
+
+addedPointsTable : AddedPoints -> Html msg
+addedPointsTable split =
+    let
+        row : ( String, Float ) -> List (Html msg)
+        row ( label, points ) =
+            [ text label, span [ A.class "num" ] [ text (Format.decimal 1 points) ] ]
+    in
+    Html.section [ A.class "added-points-split" ]
+        [ h3 [] [ text "Adjusted added points by content" ]
+        , p [ A.class "muted" ] [ text "Estimated split of the What-if total. Other includes comments, documentation and points without content data. Traceability is separate; displayed values are rounded." ]
+        , listTable [ "Content", "Adjusted points" ]
+            (List.map row
+                [ ( "Production", split.production )
+                , ( "Test", split.test )
+                , ( "Other", split.other )
+                , ( "Total", Data.addedPointsTotal split )
+                ]
+            )
+        ]
 
 
 listTable : List String -> List (List (Html msg)) -> Html msg

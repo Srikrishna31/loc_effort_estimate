@@ -84,9 +84,6 @@ def parse_args():
         "--outfile, the plain table format is printed to stdout",
     )
     p.add_argument(
-        "--cache", default=None, help="path to a JSON cache file for PR diffstats"
-    )
-    p.add_argument(
         "--list-members",
         action="store_true",
         help="list workspace members (display_name + uuid) and exit; "

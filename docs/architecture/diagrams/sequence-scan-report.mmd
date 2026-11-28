@@ -19,7 +19,7 @@ sequenceDiagram
   Main->>Cfg: load_config(path)
   Cfg-->>Main: Config{workspace, repos, users, modules, ...}
   Main->>Main: build ExcludeMatcher/test_matcher/dest_branch_matcher (filters.rs)
-  Main->>Cache: load_cache(--cache path)
+  Main->>Cache: load automatic cache beside config
   Cache-->>Main: Cache (JSON map, possibly empty)
   Main->>RU: resolve_users(client, workspace, config.users)
   RU->>BB: build_member_index() / resolve_user(uuid) as needed
@@ -110,8 +110,8 @@ sequenceDiagram
   note over Main,Emit: Pass 2 - open-PR scan ("Open/WIP PRs" table, unless --no-open-prs)
   Main->>Scan: scan_all_open_repos(... separate results/pr_details maps ...)
   Scan->>BB: list pullrequests (state=OPEN [+ BBQL author q])
-  Scan->>Fetch: fetch_diffstats / fetch_line_stats (same cache, same code path)
-  Fetch->>Cache: cache hit/miss per PR, same as Pass 1
+  Scan->>Fetch: fetch_diffstats / fetch_line_stats with fresh in-memory cache
+  Fetch->>BB: fetch current open PR changes
   Scan-->>Main: open_results, open_pr_details
   Main->>Build: build_open_rows(uuid_to_name, open_results, open_pr_details, file_details)
   Build-->>Main: Vec<Row> (OpenPr/OpenFile/OpenSubtotal/OpenTotal/OpenGrandTotal, appended)

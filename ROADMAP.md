@@ -866,9 +866,9 @@ globally via one shared pool, not multiplied per repo — see
 ### 4.3 Retry/resume on partial failure — ✅ implemented
 **What:** If a run fails partway through (network error, Ctrl-C), persist
 enough state to resume from where it left off on the next run, beyond
-what the existing `--cache` file already provides.
+what the automatic CLI cache provides.
 
-**Why:** `--cache` already makes re-runs fast (completed PRs' diffstats/
+**Why:** the cache already makes re-runs fast (completed PRs' diffstats/
 line-stats are skipped on the next run), so a naive re-run already
 "resumes" at the PR level for free. The gap was coarser: `save_cache`
 was called exactly **once, at the very end of the whole multi-repo scan**
@@ -892,7 +892,7 @@ cache already being fully populated for those repos.
   `tests/test_main_integration.py::TestMainEndToEnd::test_cache_flushed_per_repo_survives_a_later_repo_crashing`.
 
 A crash is still just "re-run the same command" — no new checkpoint file
-or resume-state tracking was added; the existing `--cache` file is now
+or resume-state tracking was added; the CLI cache is
 simply kept up to date as the run progresses instead of only at the end.
 
 **Effort:** 🟢 small — turned out to be exactly the "tighten existing

@@ -215,10 +215,8 @@ def scan_repo_open(
 ):
     """Scan one repo's still-open (not merged, not closed) pull requests
     for the tracked users -- a wholly separate pass from `scan_repo`'s
-    merged+closed scan, sharing only the diffstat/line-stats fetch helpers
-    and the cache (cache key is state-agnostic: "{workspace}/{repo}/
-    {pr_id}", so a PR already cached from the merged+closed pass, or vice
-    versa, never needs refetching). Mirrors the Rust
+    merged+closed scan. The CLI supplies a separate in-memory cache so the
+    results of an earlier run are never used for an open PR. Mirrors the Rust
     `scan::scan_all_open_repos`.
     """
     repo_start = time.perf_counter()

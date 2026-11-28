@@ -25,7 +25,7 @@ every output format) is identical between the two; `--weighted-loc`,
 [§ Python version](#python-version).
 
 See [`LINE_STATS.md`](./LINE_STATS.md) for how `--line-stats` classifies
-diff lines, [`CACHE.md`](./CACHE.md) for exactly what `--cache` stores and
+diff lines, [`CACHE.md`](./CACHE.md) for how the automatic cache works and
 when a run treats an entry as a hit vs. a miss,
 [`WEIGHTED_LOC_PLAN_UPDATED.md`](./WEIGHTED_LOC_PLAN_UPDATED.md) for the
 binding design behind `--weighted-loc`'s scoring model,
@@ -315,7 +315,6 @@ Python versions; flags marked **Rust-only** have no Python equivalent (see
 | `--since DATE` | ISO date, overrides `since` from config |
 | `--until DATE` | ISO date, overrides `until` from config |
 | `--outfile PATH` | Write output to this file; its extension picks the format (`.csv`, `.json`, `.xlsx`, `.md`/`.markdown`, `.html`/`.htm`, `.txt`). With no `--outfile`, the plain table format is printed to stdout. An unsupported or missing extension is an error. |
-| `--cache PATH` | Path to a JSON file used to cache diffstats (and, Rust-only, `--line-stats`/`--weighted-loc` results) across runs — see [`CACHE.md`](./CACHE.md) |
 | `--list-members` | List workspace members (`display_name` + `username` + `uuid`) and exit, instead of generating a report |
 | `--filter TEXT` | With `--list-members`, only show members whose display name or username contains this substring (case-insensitive) |
 | `--exclude PATTERN` | Glob pattern of file paths to drop from LOC totals; repeatable, appended on top of `exclude_patterns` from config |
@@ -354,14 +353,11 @@ bb_loc_report --config report_settings.yaml
 # CSV report, filtered to a custom date range
 bb_loc_report --config report_settings.yaml --since 2025-01-01 --until 2025-12-31 --outfile report.csv
 
-# JSON report
+# JSON report (automatically reuses finished PR work on repeat runs)
 bb_loc_report --config report_settings.yaml --outfile report.json
 
 # Excel report (bold header row, shaded subtotal/total rows)
 bb_loc_report --config report_settings.yaml --outfile report.xlsx
-
-# Speed up repeat runs by caching diffstats
-bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
 
 # Find a user's UUID to put in the config
 bb_loc_report --config report_settings.yaml --list-members --filter bhargav
@@ -576,6 +572,11 @@ module totals are for the whole report. File detail, churn and scoring require t
 scan options. On Effort, **What-if weights** changes scoring locally; you can save, restore or
 forget your browser defaults. This does not edit the HTML, config or dashboard. Browser storage
 for local files depends on browser settings and the file URL. Ctrl+P prints the current page.
+
+The Rust CLI automatically persists completed PR work in `<config filename>.cache.json`
+beside the config (for example, `report_settings.yaml.cache.json`). The Python CLI
+uses its own `<config filename>.python.cache.json`. Repeat the same command to reuse
+the cache. Open PR details are fetched fresh. See [CACHE.md](CACHE.md).
 
 Generate with `--weighted-loc --file-details --outfile report.html` to include
 scoring evidence in the modern report. Open a PR and click a file path to see

@@ -52,7 +52,7 @@ pub(crate) fn resolve_effort_weights(config: &Config) -> EffortWeights {
 /// `--line-stats`/module-summary rows, none of which
 /// `sync::rows_to_pr_records` keeps anyway (it only looks at `Pr`/
 /// `OpenPr` rows), so there's no point paying for them here. No on-disk
-/// cache: each refresh is a one-off, in-memory-cached pass (a `--cache`
+/// cache: each refresh is a one-off, in-memory-cached pass (the automatic CLI
 /// file is a plain-CLI-only concept; nothing here reuses or needs one).
 ///
 /// Split out from `run_scan_blocking` so tests can pass a

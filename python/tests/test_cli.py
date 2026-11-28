@@ -52,7 +52,6 @@ class TestParseArgs:
         assert args.since is None
         assert args.until is None
         assert args.outfile is None
-        assert args.cache is None
         assert args.list_members is False
         assert args.filter is None
         assert args.exclude is None
@@ -73,7 +72,6 @@ class TestParseArgs:
                 "--since", "2026-01-01",
                 "--until", "2026-06-30",
                 "--outfile", "report.xlsx",
-                "--cache", "cache.json",
             ],
             monkeypatch,
         )
@@ -81,7 +79,12 @@ class TestParseArgs:
         assert args.since == "2026-01-01"
         assert args.until == "2026-06-30"
         assert args.outfile == "report.xlsx"
-        assert args.cache == "cache.json"
+
+    @pytest.mark.parametrize("args", [["--cache", "old.json"], ["--no-cache"]])
+    def test_cache_flags_are_not_accepted(self, args, monkeypatch):
+        with pytest.raises(SystemExit) as exc:
+            _parse(args, monkeypatch)
+        assert exc.value.code == 2
 
     def test_list_members_and_filter(self, monkeypatch):
         args = _parse(["--list-members", "--filter", "bhargav"], monkeypatch)

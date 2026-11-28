@@ -1,6 +1,6 @@
-# `--cache`: on-disk diffstat/line-stats/weighted-loc cache
+# Automatic CLI cache
 
-This document explains what the `--cache PATH` flag actually stores, when a
+This document explains what the CLI cache stores, when a
 run treats a stored entry as a hit versus a miss, and what happens to the
 file across repeated runs — including partial failures. It's a companion
 to the main [README](./README.md), not a replacement — read that first for
@@ -16,11 +16,20 @@ exist in the Python implementation) — called out explicitly in §3.
 
 ## 1. What gets cached, and the key format
 
-Without `--cache PATH`, nothing is persisted: `load_cache`/`save_cache`
-are no-ops when no path is given (`src/cache.rs:61-79`), so every run
-starts from zero and discards everything in memory when it exits.
+Both CLIs automatically write beside the resolved configuration file. For
+`--config configs/team.yml`, Rust uses `configs/team.yml.cache.json` and Python
+uses `configs/team.yml.python.cache.json`. The two are separate because Rust
+retains additional scan data. The config directory must be writable, regardless
+of the output path. Neither `--cache` nor `--no-cache` is accepted. An old custom
+cache file is left where it is; the first run initializes the automatic cache if
+it does not exist.
 
-With `--cache PATH`, the file is a flat JSON object:
+The CLI persists results for **merged and closed PRs**. It fetches open PR
+details fresh each run: an old open diff should not be used after new commits
+or after the PR merges. The cache does not replace the authenticated Bitbucket
+PR listing, and dashboard storage is unchanged.
+
+The cache file is a flat JSON object:
 
 ```json
 {
@@ -111,14 +120,12 @@ interrupted (Ctrl-C, a crash, or a repo that exhausts its retries),
 every repo that had already completed before that point is safely on
 disk, and only the repo(s) not yet reached need to be re-fetched.
 
-**Deletion:** the cache file is **never deleted or truncated by this
-tool, on success or on failure.** There is no cleanup call anywhere in
-`main()`/`run()` — confirmed by reading both end to end. Each flush
-(`save_cache`, `src/cache.rs:73-79`) simply serializes the current
-in-memory map and overwrites the file at `PATH`, which only ever grows
-new/updated entries over time. It behaves like a durable, long-lived
-build cache, not a temp/lock file — if you want to force a full
-re-fetch, delete the file (or point `--cache` at a new path) yourself.
+**Replacement:** each flush writes a temporary file beside the cache and
+replaces the previous checkpoint only after serialization succeeds. The cache
+is kept across runs, including on failure. To force a fresh fetch, move or
+delete the cache file while the CLI is idle. Avoid running multiple processes
+against the same config at once: the last process to save can replace the
+other's checkpoint.
 
 ## 5. What "resume" does and doesn't mean here
 
@@ -147,19 +154,19 @@ above:
 
 ```bash
 # First run: nothing cached yet, fetches everything
-bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
+bb_loc_report --config report_settings.yaml
 
 # Re-run after a crash/interruption: repos already flushed are cache
 # hits; only the interrupted repo (and anything after it) re-fetches
-bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
+bb_loc_report --config report_settings.yaml
 
 # Turning on a new flag reuses the diffstat already cached, only
 # fetches the new per-PR data this flag needs
-bb_loc_report --config report_settings.yaml --cache diffstat_cache.json --line-stats
+bb_loc_report --config report_settings.yaml --line-stats
 
-# Force a full re-fetch: delete the cache file, or point at a new one
-rm diffstat_cache.json
-bb_loc_report --config report_settings.yaml --cache diffstat_cache.json
+# Force a full re-fetch: move the automatic cache aside first
+mv report_settings.yaml.cache.json report_settings.yaml.cache.backup.json
+bb_loc_report --config report_settings.yaml
 ```
 
 | Question | Answer |

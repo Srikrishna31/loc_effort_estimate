@@ -1,5 +1,6 @@
 import json
 import sys
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import requests
@@ -66,6 +67,53 @@ def _run_main(args, monkeypatch):
 
 
 class TestMainEndToEnd:
+    @responses.activate
+    def test_repeat_run_reuses_finished_diffs_but_refreshes_open_diffs(self, tmp_path, monkeypatch):
+        config_path = str(tmp_path / "report_settings.yaml")
+        outfile = tmp_path / "report.json"
+        _config_yaml(config_path)
+        pr_list = f"{API_ROOT}/repositories/{WORKSPACE}/{REPO}/pullrequests"
+
+        def list_prs(request):
+            state = parse_qs(urlsplit(request.url).query)["state"]
+            is_open = state == ["OPEN"]
+            pr = {
+                "id": 2 if is_open else 1,
+                "state": "OPEN" if is_open else "MERGED",
+                "updated_on": "2026-01-01T00:00:00Z",
+                "title": "Work in progress" if is_open else "Delivered work",
+                "author": {"uuid": "{alice-uuid}", "display_name": "Alice"},
+                "destination": {"branch": {"name": "main"}},
+            }
+            return 200, {}, json.dumps({"values": [pr]})
+
+        responses.add_callback(responses.GET, pr_list, callback=list_prs)
+        finished_diff = responses.add(
+            responses.GET,
+            f"{pr_list}/1/diffstat",
+            json={"values": [{"status": "added", "lines_added": 20, "new": {"path": "a.py"}}]},
+        )
+        open_diff = responses.add(
+            responses.GET,
+            f"{pr_list}/2/diffstat",
+            json={"values": [{"status": "added", "lines_added": 3, "new": {"path": "b.py"}}]},
+        )
+        args = ["--config", config_path, "--outfile", str(outfile), "--quiet"]
+        _run_main(args, monkeypatch)
+        assert open_diff.call_count == 1
+
+        responses.replace(
+            responses.GET,
+            f"{pr_list}/2/diffstat",
+            json={"values": [{"status": "added", "lines_added": 8, "new": {"path": "b.py"}}]},
+        )
+        _run_main(args, monkeypatch)
+        assert finished_diff.call_count == 1
+        rows = json.loads(outfile.read_text(encoding="utf-8"))
+        assert next(r for r in rows if r["row_type"] == "open_pr")["lines_added"] == 8
+        cached = json.loads((tmp_path / "report_settings.yaml.python.cache.json").read_text(encoding="utf-8"))
+        assert list(cached) == [f"{WORKSPACE}/{REPO}/1"]
+
     @responses.activate
     def test_default_table_output_to_stdout(self, tmp_path, monkeypatch, capsys):
         config_path = str(tmp_path / "report_settings.yaml")
@@ -340,7 +388,7 @@ class TestMainEndToEnd:
         would have written from a single end-of-run call.
         """
         config_path = str(tmp_path / "report_settings.yaml")
-        cache_path = str(tmp_path / "cache.json")
+        cache_path = tmp_path / "report_settings.yaml.python.cache.json"
         _config_yaml(config_path, repos=["good", "bad"])
         responses.add(
             responses.GET,
@@ -370,8 +418,15 @@ class TestMainEndToEnd:
         )
 
         with pytest.raises(requests.HTTPError):
-            _run_main(["--config", config_path, "--cache", cache_path, "--quiet"], monkeypatch)
+            _run_main(["--config", config_path, "--quiet"], monkeypatch)
 
         with open(cache_path) as f:
             cache = json.load(f)
         assert f"{WORKSPACE}/good/1" in cache
+
+        # The same run still lists PRs but must not fetch the cached
+        # diffstat on retry.
+        responses.remove(responses.GET, f"{API_ROOT}/repositories/{WORKSPACE}/good/pullrequests/1/diffstat")
+        with pytest.raises(requests.HTTPError) as error:
+            _run_main(["--config", config_path, "--quiet"], monkeypatch)
+        assert error.value.response.url.startswith(f"{API_ROOT}/repositories/{WORKSPACE}/bad/pullrequests")

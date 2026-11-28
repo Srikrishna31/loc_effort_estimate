@@ -20,12 +20,13 @@ Usage:
 import os
 import sys
 import time
+from pathlib import Path
 
 import requests
 
 from .bitbucket import BitbucketClient
 from .build_rows import build_rows
-from .cache import load_cache, save_cache
+from .cache import load_cache, path_for_config, save_cache
 from .cli import parse_args, resolve_output_format
 from .comments import build_comment_style_tables
 from .config import load_config
@@ -87,7 +88,11 @@ def main():
     since = to_utc_dt(args.since or config.get("since"))
     until = to_utc_dt(args.until or config.get("until"))
 
-    cache = load_cache(args.cache)
+    cache_path = path_for_config(args.config)
+    if args.outfile and Path(args.outfile).resolve() == cache_path:
+        print(f"ERROR: output path '{args.outfile}' is reserved for the automatic cache", file=sys.stderr)
+        sys.exit(1)
+    cache = load_cache(cache_path)
 
     # Step 1: resolve users to stable UUIDs so we match PR authors
     # reliably (needs the `account` scope on the token).
@@ -95,6 +100,8 @@ def main():
     if not uuid_to_name:
         print("ERROR: no users could be resolved, aborting", file=sys.stderr)
         sys.exit(1)
+    if not cache_path.exists():
+        save_cache(cache_path, cache)
 
     results = new_results()
     pr_rows = new_pr_rows()
@@ -129,35 +136,35 @@ def main():
             # a repo that fails outright) never discards completed repos'
             # (or a failed repo's already-fetched PRs') diffstats, which
             # were already paid for with real API calls.
-            save_cache(args.cache, cache)
+            save_cache(cache_path, cache)
 
     open_results = new_open_results()
     open_pr_rows = new_open_pr_rows()
     if not args.no_open_prs:
+        # Open PRs change and may later merge. Do not reuse or persist
+        # their diffs in the finished-PR cache.
+        open_cache = {}
         for repo in repos:
-            try:
-                scan_repo_open(
-                    client,
-                    workspace,
-                    repo,
-                    tracked_uuids,
-                    uuid_to_name,
-                    raw_uuid_idents,
-                    since,
-                    until,
-                    exclude_patterns,
-                    test_file_patterns,
-                    dest_branch_patterns,
-                    comment_styles,
-                    comment_special_filenames,
-                    cache,
-                    open_results,
-                    open_pr_rows,
-                    args.file_details,
-                    args.line_stats,
-                )
-            finally:
-                save_cache(args.cache, cache)
+            scan_repo_open(
+                client,
+                workspace,
+                repo,
+                tracked_uuids,
+                uuid_to_name,
+                raw_uuid_idents,
+                since,
+                until,
+                exclude_patterns,
+                test_file_patterns,
+                dest_branch_patterns,
+                comment_styles,
+                comment_special_filenames,
+                open_cache,
+                open_results,
+                open_pr_rows,
+                args.file_details,
+                args.line_stats,
+            )
 
     # Any UUID with zero matching merged PRs never got a display_name from
     # an author object. Try one best-effort lookup (needs the 'account'

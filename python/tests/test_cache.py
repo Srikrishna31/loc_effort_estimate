@@ -1,9 +1,11 @@
 import json
+import pytest
 
 from bb_loc_report.cache import (
     cached_files,
     cached_line_stats,
     load_cache,
+    path_for_config,
     save_cache,
     store_cache_files,
     store_cache_line_stats,
@@ -11,23 +13,30 @@ from bb_loc_report.cache import (
 
 
 class TestLoadSaveCache:
-    def test_load_cache_none_path_returns_empty_dict(self):
-        assert load_cache(None) == {}
+    def test_path_for_config_keeps_the_full_name(self, tmp_path):
+        config = tmp_path / "report settings.yml"
+        config.touch()
+        assert path_for_config(str(config)) == tmp_path / "report settings.yml.python.cache.json"
 
     def test_load_cache_missing_file_returns_empty_dict(self, tmp_path):
-        assert load_cache(str(tmp_path / "missing.json")) == {}
+        assert load_cache(tmp_path / "missing.json") == {}
 
     def test_save_then_load_round_trips(self, tmp_path):
         p = tmp_path / "cache.json"
         cache = {"ws/repo/1": {"v": 2, "files": [{"path": "a.py"}]}}
-        save_cache(str(p), cache)
+        p.write_text('{"old": []}', encoding="utf-8")
+        save_cache(p, cache)
         assert json.loads(p.read_text()) == cache
-        assert load_cache(str(p)) == cache
+        assert load_cache(p) == cache
+        assert list(tmp_path.glob("*.tmp")) == []
 
-    def test_save_cache_none_path_is_a_noop(self, tmp_path):
-        # Just confirm it doesn't raise, and no file materializes anywhere
-        # obvious.
-        save_cache(None, {"a": 1})
+    def test_interrupted_serialization_keeps_previous_cache(self, tmp_path):
+        p = tmp_path / "cache.json"
+        save_cache(p, {"old": []})
+        with pytest.raises(TypeError):
+            save_cache(p, {"bad": object()})
+        assert load_cache(p) == {"old": []}
+        assert list(tmp_path.glob("*.tmp")) == []
 
 
 class TestCachedFiles:

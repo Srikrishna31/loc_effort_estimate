@@ -143,17 +143,13 @@ pub struct Args {
     pub dashboard_db: Option<String>,
 }
 
-/// Config file path, diffstat cache path, and repo scan concurrency --
+/// Config file path and repo scan concurrency --
 /// how this run talks to Bitbucket/disk, as opposed to what it fetches
 /// or how it's shaped.
 #[derive(Debug, clap::Args)]
 pub struct ConnectionArgs {
     #[arg(long, default_value = "report_settings.yaml")]
     pub config: String,
-
-    /// path to a JSON cache file for PR diffstats
-    #[arg(long)]
-    pub cache: Option<String>,
 
     /// scan this many repos concurrently; default 1 (fully sequential,
     /// identical to every prior release). Diffstat/diff HTTP fetches
@@ -416,7 +412,6 @@ mod tests {
         assert_eq!(args.filters.since, None);
         assert_eq!(args.filters.until, None);
         assert_eq!(args.output.outfile, None);
-        assert_eq!(args.connection.cache, None);
         assert!(!args.discovery.list_members);
         assert_eq!(args.discovery.filter, None);
         assert!(args.filters.exclude.is_empty());
@@ -454,14 +449,20 @@ mod tests {
             "2026-06-30",
             "--outfile",
             "report.xlsx",
-            "--cache",
-            "cache.json",
         ]);
         assert_eq!(args.connection.config, "custom.yaml");
         assert_eq!(args.filters.since.as_deref(), Some("2026-01-01"));
         assert_eq!(args.filters.until.as_deref(), Some("2026-06-30"));
         assert_eq!(args.output.outfile.as_deref(), Some("report.xlsx"));
-        assert_eq!(args.connection.cache.as_deref(), Some("cache.json"));
+    }
+
+    #[test]
+    fn does_not_accept_cache_flags() {
+        for args in [vec!["--cache", "old.json"], vec!["--no-cache"]] {
+            let err =
+                Args::try_parse_from(std::iter::once("bb_loc_report").chain(args)).unwrap_err();
+            assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
     }
 
     #[test]

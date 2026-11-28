@@ -3,6 +3,8 @@ python/__pycache__/
 *.pyc
 *.xlsx
 *.csv
+*.cache.json
+*.cache.json.*.tmp
 .~lock.*#
 
 # Elm frontend (see ELM_FRONTEND_PLAN.md / ELM_FRONTEND_IMPLEMENTATION_PLAN.md).

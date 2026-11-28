@@ -3,11 +3,12 @@ use crate::bitbucket::DiffstatFile;
 use crate::comments::LineCounts;
 use crate::comments::LineStatsFile;
 use crate::weighted_loc::{RepoTreeIndex, WeightedLocSummary};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::io::{self, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
 
 /// On-disk cache entry. Stores the *raw* (unfiltered) per-file diffstat
 /// entries rather than a pre-summed total, so changing `exclude_patterns`
@@ -68,24 +69,92 @@ pub(crate) struct WeightedLocCacheEntry {
 
 pub type Cache = HashMap<String, CacheEntry>;
 
-pub fn load_cache(path: Option<&str>) -> Result<Cache> {
-    let Some(path) = path else {
-        return Ok(Cache::new());
-    };
-    if !Path::new(path).exists() {
-        return Ok(Cache::new());
-    }
-    let text = fs::read_to_string(path)?;
-    let raw: Cache = serde_json::from_str(&text)?;
-    Ok(raw)
+/// Append to the config's full name so `report.yml` and `report.yaml`
+/// do not share a cache. Resolve the actual config file first so callers
+/// can use relative, absolute, or symlinked paths to it.
+pub(crate) fn path_for_config(config: &Path) -> Result<PathBuf> {
+    let mut path = config
+        .canonicalize()
+        .with_context(|| format!("locating config '{}'", config.display()))?
+        .into_os_string();
+    path.push(".cache.json");
+    Ok(PathBuf::from(path))
 }
 
-pub fn save_cache(path: Option<&str>, cache: &Cache) -> Result<()> {
-    if let Some(path) = path {
-        let text = serde_json::to_string(cache)?;
-        fs::write(path, text)?;
+/// Do not let an output file overwrite the automatically reserved cache.
+pub(crate) fn reject_output_path(cache_path: &Path, output: &Path) -> Result<()> {
+    let output_path = output.canonicalize().or_else(|_| {
+        let parent = output.parent().filter(|p| !p.as_os_str().is_empty());
+        parent
+            .unwrap_or_else(|| Path::new("."))
+            .canonicalize()
+            .map(|p| p.join(output.file_name().unwrap_or_default()))
+    });
+    if let Ok(output_path) = output_path {
+        let same_path = if cfg!(windows) {
+            output_path
+                .as_os_str()
+                .eq_ignore_ascii_case(cache_path.as_os_str())
+        } else {
+            output_path == cache_path
+        };
+        anyhow::ensure!(
+            !same_path,
+            "output path '{}' is reserved for the automatic cache",
+            output.display()
+        );
     }
     Ok(())
+}
+
+pub fn load_cache(path: &Path) -> Result<Cache> {
+    match fs::File::open(path) {
+        Ok(file) => serde_json::from_reader(BufReader::new(file)).with_context(|| {
+            format!(
+                "reading cache '{}' (move it aside to rebuild)",
+                path.display()
+            )
+        }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Cache::new()),
+        Err(err) => Err(err).with_context(|| format!("opening cache '{}'", path.display())),
+    }
+}
+
+pub fn save_cache(path: &Path, cache: &Cache) -> Result<()> {
+    // Same-directory replace: an interrupted checkpoint must not leave
+    // the automatic cache half-written. create_new also avoids clobbering
+    // a temporary file left by another process.
+    let (temp_path, file) = loop {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(
+            ".{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        let temp_path = PathBuf::from(name);
+        match fs::File::create_new(&temp_path) {
+            Ok(file) => break (temp_path, file),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("creating cache checkpoint for '{}'", path.display()));
+            }
+        }
+    };
+    let result = (|| -> Result<()> {
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, cache)?;
+        writer.flush()?;
+        drop(writer);
+        fs::rename(&temp_path, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result.with_context(|| format!("saving cache '{}'", path.display()))
 }
 
 /// Returns the raw per-file diffstat entries for `cache_key` if present in
@@ -316,28 +385,31 @@ mod tests {
     }
 
     #[test]
-    fn load_with_no_path_returns_empty_cache() {
-        let cache = load_cache(None).unwrap();
-        assert!(cache.is_empty());
-    }
-
-    #[test]
     fn load_with_nonexistent_path_returns_empty_cache() {
-        let cache = load_cache(Some("/nonexistent/bb_loc_report_cache.json")).unwrap();
+        let cache = load_cache(Path::new("/nonexistent/bb_loc_report_cache.json")).unwrap();
         assert!(cache.is_empty());
     }
 
     #[test]
-    fn save_with_no_path_is_a_noop() {
-        let mut cache = Cache::new();
-        store_cache_files(&mut cache, "ws/repo/1".to_string(), vec![file("a.rs")]);
-        save_cache(None, &cache).unwrap();
+    fn cache_path_uses_the_full_config_name_and_the_config_directory() {
+        let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("report_settings.yaml");
+        let path = path_for_config(&config).unwrap();
+        assert_eq!(path.parent(), config.canonicalize().unwrap().parent());
+        assert_eq!(path.file_name().unwrap(), "report_settings.yaml.cache.json");
+        assert!(
+            reject_output_path(&path, &config.with_file_name("report_settings.yaml.cache.json"))
+                .is_err()
+        );
+        assert!(reject_output_path(&path, &config.with_file_name("report.json")).is_ok());
     }
 
     #[test]
-    fn save_then_load_round_trips() {
-        let path = std::env::temp_dir().join("bb_loc_report_test_cache.json");
-        let path_str = path.to_str().unwrap();
+    fn save_replaces_an_existing_checkpoint() {
+        let path = std::env::temp_dir().join(format!(
+            "bb_loc_report_cache_test_{}.json",
+            std::process::id()
+        ));
+        save_cache(&path, &Cache::new()).unwrap();
 
         let mut cache = Cache::new();
         store_cache_files(
@@ -345,9 +417,9 @@ mod tests {
             "aevainc/eve/101".to_string(),
             vec![file("src/a.rs"), file("src/b.rs")],
         );
-        save_cache(Some(path_str), &cache).unwrap();
+        save_cache(&path, &cache).unwrap();
 
-        let loaded = load_cache(Some(path_str)).unwrap();
+        let loaded = load_cache(&path).unwrap();
         let files = cached_files(&loaded, "aevainc/eve/101").unwrap();
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].path, "src/a.rs");
@@ -617,19 +689,21 @@ mod tests {
 
     #[test]
     fn repo_tree_index_survives_save_then_load() {
-        let path = std::env::temp_dir().join("bb_loc_report_test_tree_index_cache.json");
-        let path_str = path.to_str().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "bb_loc_report_tree_cache_test_{}.json",
+            std::process::id()
+        ));
 
         let mut cache = Cache::new();
         store_repo_tree_index(&mut cache, "ws", "repo", "abc123", sample_repo_tree_index());
-        save_cache(Some(path_str), &cache).unwrap();
+        save_cache(&path, &cache).unwrap();
 
-        let loaded = load_cache(Some(path_str)).unwrap();
+        let loaded = load_cache(&path).unwrap();
         assert_eq!(
             cached_repo_tree_index(&loaded, "ws", "repo", "abc123"),
             Some(sample_repo_tree_index())
         );
 
-        let _ = std::fs::remove_file(path_str);
+        let _ = fs::remove_file(path);
     }
 }

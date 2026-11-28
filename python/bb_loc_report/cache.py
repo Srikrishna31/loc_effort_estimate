@@ -3,19 +3,40 @@ results, keyed by "workspace/repo/pr_id".
 """
 import json
 import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
-def load_cache(path: str | None) -> dict:
-    if path and os.path.exists(path):
-        with open(path) as f:
-            return json.load(f)
-    return {}
+def path_for_config(config: str) -> Path:
+    path = Path(config).resolve(strict=True)
+    return path.with_name(path.name + ".python.cache.json")
 
 
-def save_cache(path: str | None, cache: dict):
-    if path:
-        with open(path, "w") as f:
+def load_cache(path: Path) -> dict:
+    try:
+        with path.open(encoding="utf-8") as f:
+            cache = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise ValueError(f"Reading cache '{path}' (move it aside to rebuild): {e}") from e
+    if not isinstance(cache, dict):
+        raise ValueError(f"Reading cache '{path}' (move it aside to rebuild): expected an object")
+    return cache
+
+
+def save_cache(path: Path, cache: dict):
+    temp_path = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False
+        ) as f:
+            temp_path = Path(f.name)
             json.dump(cache, f)
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 def cached_files(cache: dict, cache_key: str) -> list[dict] | None:

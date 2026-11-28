@@ -145,12 +145,25 @@ fn run() -> Result<()> {
     let weighted_loc = WeightedLocConfig::new(args.features.weighted_loc, effort_weights)
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
 
-    let mut cache = cache::load_cache(args.connection.cache.as_deref())?;
+    let cache_path = cache::path_for_config(std::path::Path::new(&args.connection.config))?;
+    for output in [
+        args.output.outfile.as_deref(),
+        args.features.weighted_loc_detail.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        cache::reject_output_path(&cache_path, std::path::Path::new(output))?;
+    }
+    let mut cache = cache::load_cache(&cache_path)?;
 
     let (mut uuid_to_name, mut raw_uuid_idents) = resolve_users(&client, &config)?;
     if uuid_to_name.is_empty() {
         eprintln!("ERROR: no users could be resolved, aborting");
         std::process::exit(1);
+    }
+    if !cache_path.try_exists()? {
+        cache::save_cache(&cache_path, &cache)?;
     }
 
     // results[uuid][repo] = RepoStats (merged + closed totals)
@@ -188,7 +201,7 @@ fn run() -> Result<()> {
         &weighted_loc,
         &pool,
         args.connection.repo_concurrency,
-        |cache| cache::save_cache(args.connection.cache.as_deref(), cache),
+        |cache| cache::save_cache(&cache_path, cache),
     )?;
 
     // Global, post-scan cross-PR move detection (opt-in --cross-pr-move-detect,
@@ -217,7 +230,7 @@ fn run() -> Result<()> {
     // ordering requirement. Same `requires = "weighted_loc"` CLI
     // guarantee as cross-pr-move-detect above.
     if args.features.copy_detect {
-        run_copy_detect(
+        let result = run_copy_detect(
             &client,
             &config.scope.workspace,
             &mut pr_details,
@@ -226,7 +239,9 @@ fn run() -> Result<()> {
             &pool,
             &mut cache,
             &resolved_by_cross_pr_move,
-        )?;
+        );
+        cache::save_cache(&cache_path, &cache)?;
+        result?;
     }
 
     // Any UUID with zero matching merged PRs never got a display_name from
@@ -277,6 +292,9 @@ fn run() -> Result<()> {
         // are completely unaffected either way.
         let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
         let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
+        // Open diffs can change between runs, and can later become merged
+        // PRs. Keep them out of the finished-PR checkpoint.
+        let mut open_cache = cache::Cache::new();
 
         scan_all_open_repos(
             &client,
@@ -291,13 +309,13 @@ fn run() -> Result<()> {
             &test_matcher,
             dest_branch_matcher.as_ref(),
             &comment_styles,
-            &mut cache,
+            &mut open_cache,
             &mut open_results,
             &mut open_pr_details,
             args.features.line_stats,
             &pool,
             args.connection.repo_concurrency,
-            |cache| cache::save_cache(args.connection.cache.as_deref(), cache),
+            |_| Ok(()),
         )?;
 
         rows.extend(build_open_rows(

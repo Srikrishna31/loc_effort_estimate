@@ -518,9 +518,9 @@ during phase 1/2:
 - **One DB file per config, or one shared DB across configs?** If
   someone runs the dashboard against two different `report_settings.yaml`
   files, should they get two separate SQLite files (simplest, matches
-  "one cache file per `--cache` path" precedent) or one DB with a
+  "one CLI cache file per config" precedent) or one DB with a
   workspace-scoped view? Recommend one file per config to start,
-  consistent with how `--cache` already works.
+  consistent with how the automatic CLI cache works.
 - **`--bind` default and exposure.** Default to loopback-only
   (`127.0.0.1`) so "local on-demand" doesn't accidentally become
   network-exposed before anyone's thought about auth (§0/§8) — require

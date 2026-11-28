@@ -617,8 +617,8 @@ fn match_prs_in_repo(
 /// `results`/`pr_details` maps, keeping the two scans' data completely
 /// separate so the main Report table and Delivered/Module summaries are
 /// unaffected either way. Shares `fetch_diffstats`/`fetch_line_stats`
-/// (and their cache) with the merged/closed scan, since a PR's cache key
-/// is just `{workspace}/{repo}/{pr_id}` regardless of state.
+/// with the merged/closed scan. The CLI passes a separate in-memory cache
+/// to avoid reusing or persisting stale open PR diffs.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_all_open_repos(
     client: &BitbucketClient,

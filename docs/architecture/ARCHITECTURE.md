@@ -68,7 +68,7 @@ One full `bb_loc_report` run, start to finish: config/user resolution, the
 merged+closed scan pass (list → match → fetch diffstats, cache-first,
 thread-pooled → optional `--line-stats` diff fetch → fold into running
 totals → flush cache per repo), the separate open-PR scan pass (same
-machinery, disjoint result maps), row building (`build_rows`/
+machinery, disjoint result maps and a fresh in-memory cache), row building (`build_rows`/
 `build_open_rows`/`build_module_rows`), and `emit::emit`.
 
 ## Why these particular diagrams

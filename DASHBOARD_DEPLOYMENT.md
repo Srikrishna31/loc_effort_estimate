@@ -71,7 +71,7 @@ BB_API_TOKEN=xxxx target/release/bb_loc_report dashboard \
   meant to be a connection-string change only — nothing else here
   changes for that.
 - **One SQLite file per `report_settings.yaml`/workspace**, matching the
-  existing `--cache`-per-config precedent (§11 of the design doc). Do
+  existing one-CLI-cache-per-config precedent (§11 of the design doc). Do
   not point two different configs at the same DB file.
 - **Back it up like any single-writer SQLite file**: stop the server (or
   at minimum avoid a backup mid-write), copy the `.sqlite` file, resume.

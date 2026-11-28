@@ -3,6 +3,8 @@ module Modern.Reference exposing (churn, glossary, modules)
 import Coefficients
 import Html exposing (Html, div, text)
 import Html.Attributes as A
+import Legend
+import Model exposing (EffortWeights)
 import Modern.Chart as Chart
 import Modern.Data as Data
 import Modern.Format as F
@@ -15,12 +17,15 @@ import Set
 modules : Data.Report -> Html msg
 modules report =
     let
+        ranked : List Data.ModuleSummary
         ranked =
             report.modules |> List.filter (not << .noActivity) |> List.sortBy (negate << .added << .delivered)
 
+        names : List String
         names =
             List.filter .noActivity report.modules |> List.map .name
 
+        row : Data.ModuleSummary -> List (Html msg)
         row m =
             List.map text [ m.name, F.int m.delivered.prs, F.int m.delivered.files, F.int m.delivered.added, F.int m.delivered.removed, F.signed m.delivered.net, F.int m.closed.prs ]
     in
@@ -45,12 +50,15 @@ modules report =
 churn : Stats.Filters -> Data.Report -> Html msg
 churn filters report =
     let
+        keys : Set.Set ( String, Int )
         keys =
             Stats.scoped filters report.prs |> List.map (\p -> ( p.repo, p.id )) |> Set.fromList
 
+        ranked : List Data.ChurnFile
         ranked =
             report.churn |> List.filter (\c -> not (Stats.filtersActive report filters) || Maybe.withDefault False (Maybe.map (\id -> Set.member ( c.repo, id ) keys) c.prId)) |> List.sortBy (.churnPct >> Maybe.withDefault -1 >> negate)
 
+        row : Data.ChurnFile -> List (Html msg)
         row c =
             List.map text [ c.path, c.repo, Maybe.map String.fromInt c.prId |> Maybe.withDefault "—", c.user, Maybe.map (\p -> F.decimal 1 p ++ "%") c.churnPct |> Maybe.withDefault "N/A", Maybe.map F.int c.prePrLines |> Maybe.withDefault "N/A", F.int c.added, F.int c.removed ]
     in
@@ -60,20 +68,22 @@ churn filters report =
 glossary : String -> (String -> msg) -> PageData -> Html msg
 glossary query change data =
     let
+        l : Legend.Legends
         l =
             data.legends
 
-        w =
-            data.weights
-
+        groups : List ( String, List Legend.Column )
         groups =
             [ ( "Pull requests", l.reportAndOpenPrs ), ( "Delivered work", l.delivered ), ( "Velocity", l.locVelocity ), ( "Modules", l.module_ ), ( "Churn", l.churn ), ( "Weighted change", l.weightedBreakdown ), ( "Method notes", List.map (Tuple.pair "Scoring") (data.notices.weightedLoc ++ data.notices.weightedBreakdownOrientation) ) ]
 
+        group : ( String, List Legend.Column ) -> Maybe (Html msg)
         group ( name, entries ) =
             let
+                matches : List Legend.Column
                 matches =
                     List.filter (\( label, definition ) -> String.contains (String.toLower query) (String.toLower (name ++ " " ++ label ++ " " ++ definition))) entries
 
+                term : Legend.Column -> List (Html msg)
                 term ( label, meaning ) =
                     [ Html.dt [] [ text label ], Html.dd [] [ text meaning ] ]
             in
@@ -88,6 +98,11 @@ glossary query change data =
         , Ui.search "Find a definition" query change
         , Ui.grid (List.filterMap group groups)
         , if query == "" then
+            let
+                w : EffortWeights
+                w =
+                    data.weights
+            in
             Ui.card 12 "Report coefficients" "Original scan settings, before local adjustments." [ Coefficients.view w.buckets w.complexity w.content w.traceability.traceabilityWeight w ]
 
           else

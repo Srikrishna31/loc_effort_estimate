@@ -6,7 +6,7 @@ import Html.Events exposing (onClick, onInput)
 import Modern.Chart as Chart
 import Modern.Data as Data exposing (Pr, PrState(..))
 import Modern.Format as F
-import Modern.Route as R exposing (PrQuery, PrTab(..))
+import Modern.Route exposing (PrQuery, PrTab(..))
 import Modern.Stats as Stats
 import Modern.Ui as Ui
 
@@ -27,6 +27,7 @@ type Order
 view : { a | navigate : PrQuery -> msg, inspect : Pr -> msg, columns : Columns, changeColumns : Columns -> msg, search : String, changeSearch : String -> msg, order : Order, changeOrder : Order -> msg } -> PrQuery -> List Pr -> Html msg
 view ui query prs =
     let
+        tabState : PrTab -> PrState
         tabState tab =
             case tab of
                 MergedTab ->
@@ -38,18 +39,23 @@ view ui query prs =
                 OpenTab ->
                     Open
 
+        refined : List Pr
         refined =
             List.filter (\p -> Maybe.withDefault True (Maybe.map ((==) p.user) query.user) && Maybe.withDefault True (Maybe.map ((==) (Data.scopeMonth p)) query.month)) prs
 
+        inTab : PrTab -> List Pr
         inTab tab =
             Stats.ofState (tabState tab) refined
 
+        matches : Pr -> Bool
         matches p =
             String.contains (String.toLower ui.search) (String.toLower (String.join " " [ p.title, p.user, p.repo, "#" ++ String.fromInt p.id ]))
 
+        rows : List Pr
         rows =
             inTab query.tab |> List.filter matches |> sort ui.order
 
+        columns : Columns
         columns =
             if query.tab == OpenTab && ui.columns == Weighted then
                 Summary
@@ -57,12 +63,15 @@ view ui query prs =
             else
                 ui.columns
 
+        tabs : List (Html msg)
         tabs =
-            List.map (\t -> button [ A.attribute "aria-selected" (bool (t == query.tab)), onClick (ui.navigate { query | tab = t }) ] [ text (Data.prStateLabel (tabState t)), span [ A.class "badge" ] [ text (F.int (List.length (inTab t))) ] ]) [ MergedTab, ClosedTab, OpenTab ]
+            List.map (\t -> button [ A.attribute "aria-pressed" (bool (t == query.tab)), onClick (ui.navigate { query | tab = t }) ] [ text (Data.prStateLabel (tabState t)), span [ A.class "badge" ] [ text (F.int (List.length (inTab t))) ] ]) [ MergedTab, ClosedTab, OpenTab ]
 
+        chip : String -> msg -> Html msg
         chip label msg =
             button [ A.class "chip active", onClick msg ] [ text (label ++ " ×") ]
 
+        choices : List ( Columns, String )
         choices =
             if query.tab == OpenTab then
                 [ ( Summary, "Summary" ), ( LineTypes, "Line types" ) ]
@@ -70,6 +79,7 @@ view ui query prs =
             else
                 [ ( Summary, "Summary" ), ( LineTypes, "Line types" ), ( Weighted, "Weighted" ) ]
 
+        labels : List String
         labels =
             case columns of
                 Summary ->
@@ -81,6 +91,7 @@ view ui query prs =
                 Weighted ->
                     [ "Added points", "Removed points", "Score status" ]
 
+        cells : Pr -> List (Html msg)
         cells p =
             case columns of
                 Summary ->
@@ -92,13 +103,14 @@ view ui query prs =
                 Weighted ->
                     List.map text [ Maybe.map (F.decimal 1) (Stats.points p) |> Maybe.withDefault "—", p.weighted |> Maybe.andThen .pointsRemoved |> Maybe.map (F.decimal 1) |> Maybe.withDefault "—", Maybe.map .status p.weighted |> Maybe.withDefault "Not scored" ]
 
+        row : Pr -> List (Html msg)
         row p =
             Ui.action ("#" ++ String.fromInt p.id ++ " " ++ p.title) (ui.inspect p) :: text p.repo :: text p.user :: cells p
     in
     div []
         [ Ui.heading "Pull requests" "One row per PR. Open a title for file-level evidence."
         , div [ A.class "card flush" ]
-            [ div [ A.class "tabs" ] tabs
+            [ div [ A.class "tabs", A.attribute "role" "group", A.attribute "aria-label" "Pull request state" ] tabs
             , div [ A.class "toolbar" ]
                 [ Ui.search "Search title, ID, repo or person" ui.search ui.changeSearch
                 , Maybe.map (\u -> chip u (ui.navigate { query | user = Nothing })) query.user |> Maybe.withDefault (text "")
@@ -160,14 +172,22 @@ sort order =
 
 drawer : Pr -> String -> (String -> msg) -> List (Html msg)
 drawer pr search change =
-    let
-        files =
-            pr.files |> List.filter (\f -> String.contains (String.toLower search) (String.toLower f.path)) |> List.sortBy (\f -> negate (f.added + f.removed))
-    in
     [ div [ A.class "meta" ]
         [ span [ A.class ("pill " ++ Data.prStateLabel pr.state) ] [ text (Data.prStateLabel pr.state) ]
         , text (String.join " · " [ pr.repo ++ " #" ++ String.fromInt pr.id, pr.user, "Opened " ++ F.date pr.created ])
-        , Maybe.map (\url -> Html.a [ A.href url, A.target "_blank", A.rel "noopener noreferrer" ] [ text "Open original PR ↗" ]) pr.url |> Maybe.withDefault (text "")
+        , Maybe.map (\d -> text ("Completed " ++ F.date d)) pr.completed |> Maybe.withDefault (text "")
+        , Maybe.map (\url -> Html.a [ A.href url, A.target "_blank", A.rel "noopener noreferrer" ] [ text "Open original PR ↗" ])
+            (Maybe.andThen
+                (\url ->
+                    if String.startsWith "https://" url || String.startsWith "http://" url then
+                        Just url
+
+                    else
+                        Nothing
+                )
+                pr.url
+            )
+            |> Maybe.withDefault (text "")
         ]
     , Ui.kpis [ Ui.metric "Lines added" (F.int pr.added) "This PR" Nothing, Ui.metric "Lines removed" (F.int pr.removed) "This PR" Nothing, Ui.metric "Added points" (Maybe.map (F.decimal 1) (Stats.points pr) |> Maybe.withDefault "—") "Effort proxy" Nothing ]
     , if Maybe.map .status pr.weighted == Just "partial" then
@@ -180,12 +200,30 @@ drawer pr search change =
 
       else
         text ""
+    , case pr.lines of
+        Just totals ->
+            Ui.card 12
+                "Added lines by file type"
+                "Raw lines, before scoring"
+                [ Chart.composition "ct"
+                    [ Stats.Segment "production" "Production" (toFloat totals.productionAdded)
+                    , Stats.Segment "test" "Test" (toFloat totals.testAdded)
+                    ]
+                ]
+
+        Nothing ->
+            text ""
     , Html.section []
         [ Html.h3 [] [ text ("Files · " ++ String.fromInt (List.length pr.files)) ]
         , if List.isEmpty pr.files then
             text "No file rows supplied. Generate with --file-details for file-level changes."
 
           else
+            let
+                files : List Data.FileChange
+                files =
+                    pr.files |> List.filter (\f -> String.contains (String.toLower search) (String.toLower f.path)) |> List.sortBy (\f -> negate (f.added + f.removed))
+            in
             div [] [ Ui.searchField "drawer-search" "Filter file paths" search change, Ui.listTable [ "Path", "Status", "Added", "Removed" ] (List.map (\f -> List.map text [ f.path, f.status, F.int f.added, F.int f.removed ]) files) ]
         ]
     ]

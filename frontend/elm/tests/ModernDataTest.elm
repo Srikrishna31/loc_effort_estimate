@@ -33,6 +33,7 @@ suite =
         [ test "PR numbers are repository-local; file rows do not contribute to delivered totals" <|
             \_ ->
                 let
+                    report : Data.Report
                     report =
                         Data.fromRows [ row "a" GT.Pr, row "b" GT.Pr, row "a" GT.File, row "b" GT.File, row "a" GT.GrandTotal ]
                 in
@@ -41,9 +42,11 @@ suite =
         , test "opening and merging belong to different periods" <|
             \_ ->
                 let
+                    report : Data.Report
                     report =
                         Data.fromRows [ row "a" GT.Pr ]
 
+                    series : Stats.Monthly
                     series =
                         Stats.monthly report.months report.prs
                 in

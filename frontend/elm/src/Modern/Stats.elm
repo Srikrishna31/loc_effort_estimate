@@ -8,7 +8,6 @@ module Modern.Stats exposing
     , contentSegments
     , cycleDays
     , filtersActive
-    , inPeriod
     , median
     , monthly
     , monthsIn

@@ -165,7 +165,7 @@ fromRows rows =
 
 
 {-| Walks the rows in order, attaching each `File`/`OpenFile` row to the
-PR it belongs to (matched by state family and PR id, not just position,
+PR it belongs to (matched by repository and PR id, not just position,
 so an out-of-order file row can never land on the wrong PR).
 -}
 collectPrs : List Row -> List Pr
@@ -209,25 +209,21 @@ prOf row =
         ident : GT.PrIdentity
         ident =
             row.identity
-
-        state : PrState
-        state =
-            if ident.rowType == GT.OpenPr then
-                Open
-
-            else
-                case ident.prState of
-                    Just "closed" ->
-                        Closed
-
-                    Just "open" ->
-                        Open
-
-                    _ ->
-                        Merged
     in
     Maybe.map
         (\id ->
+            let
+                state : PrState
+                state =
+                    if ident.rowType == GT.OpenPr then
+                        Open
+
+                    else if ident.prState == Just "closed" then
+                        Closed
+
+                    else
+                        Merged
+            in
             { id = id
             , title = Maybe.withDefault "(untitled)" ident.title
             , user = ident.user

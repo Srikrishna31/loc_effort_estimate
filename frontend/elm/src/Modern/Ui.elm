@@ -29,6 +29,7 @@ card width title description body =
 metric : String -> String -> String -> Maybe msg -> Html msg
 metric label value foot link =
     let
+        body : List (Html msg)
         body =
             [ span [ A.class "label" ] [ text label ], span [ A.class "value" ] [ text value ], span [ A.class "foot" ] [ text foot ] ]
     in

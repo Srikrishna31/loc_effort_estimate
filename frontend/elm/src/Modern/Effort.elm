@@ -3,7 +3,7 @@ module Modern.Effort exposing (panel, view)
 import Html exposing (Html, div, p, text)
 import Html.Attributes as A
 import Html.Events exposing (onClick)
-import Model exposing (EffortWeights, WeightedLocBreakdown)
+import Model exposing (BucketWeights, ComplexityWeights, EffortWeights, WeightedLocBreakdown)
 import Modern.Chart as Chart
 import Modern.Data as Data exposing (Pr, PrState(..))
 import Modern.Format as F
@@ -13,17 +13,17 @@ import Set
 import WeightsPanel
 
 
-view : msg -> (Pr -> msg) -> List Pr -> List Pr -> Html msg
-view open inspect original scoped =
+view : EffortWeights -> WeightsPanel.State -> msg -> (Pr -> msg) -> List Pr -> List Pr -> Html msg
+view weights sliders open inspect original scoped =
     if List.isEmpty (List.filterMap Data.breakdownOf scoped) then
         Ui.heading "Effort" "No scored breakdowns in this selection. Change the filters or generate the report with --weighted-loc."
 
     else
-        viewScores open inspect original scoped
+        viewScores weights sliders open inspect original scoped
 
 
-viewScores : msg -> (Pr -> msg) -> List Pr -> List Pr -> Html msg
-viewScores open inspect original scoped =
+viewScores : EffortWeights -> WeightsPanel.State -> msg -> (Pr -> msg) -> List Pr -> List Pr -> Html msg
+viewScores weights sliders open inspect original scoped =
     let
         merged : List Pr
         merged =
@@ -61,7 +61,7 @@ viewScores open inspect original scoped =
         [ Ui.heading "Effort" "Weighted change points describe the shape of a diff. They are not hours or a measure of a person's productivity."
         , Html.button [ A.class "btn primary", onClick open ] [ text "What-if weights" ]
         , Ui.kpis [ card "Added points" (F.decimal 1 (tally .addedPoints)) "Novelty buckets · scored merged PRs", card "Removed points" (F.decimal 1 (tally .removedPoints)) "Scored merged PRs", card "Moved lines" (F.int (tally .movedLines)) "Raw lines, not points", card "Partial scores" (F.int partial) "All PR states in scope" ]
-        , addedPointsComparison original merged
+        , addedPointsComparison weights sliders original merged
         , Ui.grid
             [ Ui.card 6 "Novelty mix" "Share of added points" [ Chart.composition "nv" (Stats.noveltySegments merged) ]
             , Ui.card 6 "Content mix" "Share of content-type points; traceability is separate." [ Chart.composition "ct" (Stats.contentSegments merged) ]
@@ -71,8 +71,8 @@ viewScores open inspect original scoped =
         ]
 
 
-addedPointsComparison : List Pr -> List Pr -> Html msg
-addedPointsComparison original merged =
+addedPointsComparison : EffortWeights -> WeightsPanel.State -> List Pr -> List Pr -> Html msg
+addedPointsComparison weights sliders original merged =
     if List.isEmpty merged then
         text ""
 
@@ -85,6 +85,10 @@ addedPointsComparison original merged =
             adjusted : Float
             adjusted =
                 Stats.sumBy (\pr -> Maybe.withDefault (Stats.points pr |> Maybe.withDefault 0) pr.adjustedAddedPoints) merged
+
+            novelty : Float
+            novelty =
+                merged |> List.filterMap Stats.points |> List.sum
 
             delta : Float
             delta =
@@ -110,13 +114,78 @@ addedPointsComparison original merged =
         in
         Ui.card 12
             "What-if total · Preview only"
-            "Scored merged PRs in the current filters. Adjusted points apply Production and Test factors to their estimated shares of the novelty total. The original report score is unchanged."
+            "Scored merged PRs in the current filters. The original report score is unchanged."
             [ Ui.kpis
                 [ Ui.metric "Original added points" (F.decimal 1 scanned) "From the scan" Nothing
                 , Ui.metric "Adjusted added points" (F.decimal 1 adjusted) "With the current What-if weights" Nothing
                 , Ui.metric "Change from scan" changeLabel "Adjusted minus original" Nothing
                 ]
+            , div [ A.class "scoring-explanation" ]
+                [ Html.h4 [] [ text "How the weights change the total" ]
+                , noveltyFormula
+                    (WeightsPanel.effectiveBuckets weights.buckets sliders)
+                    (WeightsPanel.effectiveComplexity weights.complexity sliders)
+                , p []
+                    [ text "Added Points sums the novelty buckets. Complexity changes how many points each bucket earns, not which bucket a change belongs to. A bucket’s share grows when it gains points faster than the total."
+                    ]
+                , p []
+                    [ Html.strong [] [ text "Adjusted Added Points: " ]
+                    , text "live novelty points + Production/Test adjustment. The adjustment applies each factor’s change from 1.0 to its estimated share of the novelty points."
+                    ]
+                , p [ A.class "scoring-equation" ]
+                    [ Html.code []
+                        [ text (F.decimal 1 novelty ++ " novelty points · " ++ signedDecimal 1 (adjusted - novelty) ++ " content adjustment → " ++ F.decimal 1 adjusted ++ " adjusted points") ]
+                    ]
+                ]
             ]
+
+
+noveltyFormula : BucketWeights -> ComplexityWeights -> Html msg
+noveltyFormula buckets complexity =
+    let
+        effective : Float -> Float
+        effective =
+            min complexity.complexityCap
+
+        fmt : Float -> String
+        fmt =
+            F.decimal 2
+
+        multiplier : String -> Float -> Html msg
+        multiplier shape configured =
+            Html.li []
+                [ Html.strong [] [ text (shape ++ ": ") ]
+                , text
+                    (fmt configured
+                        ++ (if effective configured < configured then
+                                " → " ++ fmt (effective configured) ++ " (capped)"
+
+                            else
+                                ""
+                           )
+                    )
+                ]
+
+        exampleSize : Float
+        exampleSize =
+            10
+    in
+    div []
+        [ p [ A.class "scoring-equation" ]
+            [ Html.code [] [ text "Novelty points = size units × novelty weight × min(shape multiplier, Cap)" ] ]
+        , p []
+            [ text ("Cap (" ++ fmt complexity.complexityCap ++ ") limits each shape’s multiplier, not the total. Effective multipliers:")
+            ]
+        , Html.ul [ A.class "scoring-multipliers" ]
+            [ multiplier "Plain" complexity.complexityPlain
+            , multiplier "Branching" complexity.complexityBranch
+            , multiplier "Nested" complexity.complexityNested
+            ]
+        , p [ A.class "scoring-example" ]
+            [ Html.strong [] [ text "Live example — High novelty, Nested: " ]
+            , text ("10 size units × " ++ fmt buckets.bucketHigh ++ " × " ++ fmt (effective complexity.complexityNested) ++ " = " ++ fmt (exampleSize * buckets.bucketHigh * effective complexity.complexityNested) ++ " points.")
+            ]
+        ]
 
 
 panel : EffortWeights -> WeightsPanel.State -> Bool -> Bool -> (WeightsPanel.Msg -> msg) -> msg -> msg -> msg -> List (Html msg)

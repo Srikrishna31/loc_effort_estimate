@@ -127,7 +127,9 @@ content-type preview still estimates changes from the embedded scoring grid.
 The **Adjusted added points** preview applies the Production and Test factor
 deltas to their estimated shares of each PR's live novelty total, at a neutral
 reference of `1.0`. It does not sum the separate content columns or change
-the original scan score. Saved defaults store slider values, not scores:
+the original scan score. The comparison shows the formula, effective shape
+multipliers after Cap, a worked example, and the current novelty-to-adjusted
+total. Saved defaults store slider values, not scores:
 reopening the report recalculates the preview from that report's data wherever
 the browser makes the saved preferences available. No CLI settings, future
 scan scores, dashboard scores or XLSX outputs change.

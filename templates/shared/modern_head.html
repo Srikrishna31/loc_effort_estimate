@@ -278,10 +278,9 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
   position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 96vw); z-index: 50; background: var(--surface);
   border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: slide .2s ease-out;
 }
-.drawer.narrow { width: min(560px, 96vw); }
-.drawer-head { padding: 18px 22px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
-.drawer-head h2 { font-size: 17px; line-height: 1.35; }
-.drawer-body { padding: 18px 22px 40px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.panel-head { padding: 18px 22px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.panel-head h2 { font-size: 17px; line-height: 1.35; }
+.panel-body { padding: 18px 22px 40px; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
 .drawer .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin-top: 6px; align-items: center; }
 .mini-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .mini-kpis div { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
@@ -294,6 +293,27 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 @keyframes fade { from { opacity: 0; } }
 
 /* ---------- What-if panel (WeightsPanel.elm markup) ---------- */
+.report-layout { min-width: 0; }
+.report-layout.with-weights { display: grid; grid-template-columns: minmax(280px, min(36%, 380px)) minmax(0, 1fr); align-items: start; }
+.weights-dock {
+  display: flex; flex-direction: column; min-width: 0;
+  position: sticky; top: 72px; max-height: calc(100dvh - 88px); margin: 16px 0 16px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.weights-dock .panel-head, .weights-dock .panel-body { padding: 14px 16px; }
+.weights-dock .panel-head { flex: none; }
+.weights-dock .panel-body { min-height: 0; gap: 12px; }
+.weights-dock .weights-panel-row { grid-template-columns: minmax(0, 1fr) minmax(64px, 1fr) 36px; gap: 8px; }
+.weights-dock .weights-panel > h3:first-child + p { display: none; } /* The dock explains local persistence instead. */
+.with-weights .main { container-type: inline-size; }
+.with-weights .kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+@container (max-width: 680px) {
+  .with-weights .bento > .card { grid-column: span 12; }
+}
+@media screen and (max-width: 1050px) {
+  .report-layout.with-weights { grid-template-columns: minmax(0, 1fr); }
+  .weights-dock { position: static; max-height: min(58dvh, 520px); margin: 16px; }
+}
 .weights-panel h3, .weights-panel h4 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 18px 0 6px; }
 .weights-panel-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 48px; gap: 12px; align-items: center; padding: 3px 0; }
 .weights-panel-row input[type="range"] { width: 100%; accent-color: var(--primary); }
@@ -334,8 +354,9 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media print {
-  .topbar .filters, .top-actions, .sidebar, .scrim, .drawer, .tip, .no-print { display: none !important; }
+  .topbar .filters, .top-actions, .sidebar, .scrim, .drawer, .weights-dock, .tip, .no-print { display: none !important; }
   .shell { display: block; }
+  .report-layout.with-weights { display: block; }
   .topbar { position: static; }
   .card { box-shadow: none; break-inside: avoid; }
   .table-wrap { max-height: none; overflow: visible; }
@@ -350,8 +371,6 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .heat-cell[data-level="3"], .heat-cell[data-level="4"], .heat-cell[data-level="5"] {color:white}
 .app[data-theme="dark"] .heat-cell[data-level="3"], .app[data-theme="dark"] .heat-cell[data-level="4"], .app[data-theme="dark"] .heat-cell[data-level="5"] {color:#0B1120}
 .storage-note:empty {display:none}
-.drawer .weights-panel > h3:first-child + p {display:none} /* Session-only hint in the shared legacy panel; the drawer explains persistence. */
-.drawer-head {justify-content:space-between}
 .months-plot {display:flex;overflow:auto;gap:4px;margin:14px 0}
 .month-group {flex:1;min-width:44px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px}
 .month-group:hover {background:var(--surface-2)}
@@ -360,7 +379,7 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .stack + .legend {margin:10px 0}
 .heat-cell {width:100%;border:1px solid var(--border);border-radius:5px;padding:6px;cursor:pointer;color:var(--text)}
 .heat-cell:focus-visible {outline-offset:0}
-.drawer-body section {min-width:0}
+.panel-body section {min-width:0}
 .data td {font-variant-numeric:tabular-nums}
 @media(max-width:700px) {
  .shell {display:flex;flex-direction:column}

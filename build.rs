@@ -10,14 +10,14 @@
 //! adds a third: `frontend/elm/src/ReportApp.elm` ->
 //! `templates/shared/report_app.js`, the default `--html-ui modern` program.
 //!
-//! Only runs for `cargo build --features dashboard` -- both bundles are
-//! dashboard-only, so a plain `cargo build` stays free of any Elm
+//! Only compiles Elm for `cargo build --features dashboard`. A plain
+//! `cargo build` uses the committed report bundles and stays free of any Elm
 //! requirement. Once the `dashboard` feature IS enabled, the pinned `elm`
 //! compiler is a hard requirement: this panics (failing the build) if it
 //! can't be found, rather than silently reusing stale committed output.
 //!
 //! Only reruns when `frontend/elm/elm.json` or a `.elm` source file
-//! changes, not on every build -- both bundles share the same source
+//! changes, not on every build -- all three bundles share the same source
 //! tree, so one `rerun-if-changed` sweep covers both; there's no way for
 //! only one entry module's own dependency closure to have changed without
 //! "some `.elm` file under `frontend/elm/src/` changed" also being true.
@@ -76,7 +76,7 @@ fn main() {
 }
 
 /// Runs `elm make <entry> --optimize --output=<out>` from `elm_dir`,
-/// panicking (failing the build) on a non-zero exit -- shared by both of
+/// panicking (failing the build) on a non-zero exit -- shared by all of
 /// this build script's bundles (see module doc comment) rather than
 /// duplicated per-entry-module.
 fn compile_elm(elm_bin: &Path, elm_dir: &Path, entry: &str, out: &Path) {
@@ -105,11 +105,12 @@ fn compile_elm(elm_bin: &Path, elm_dir: &Path, entry: &str, out: &Path) {
 /// the reproducibility rationale in ELM_FRONTEND_PLAN.md: don't assume
 /// whatever `elm` happens to be on a machine's PATH is the right version.
 fn find_elm(manifest_dir: &Path) -> Option<PathBuf> {
-    let pinned = manifest_dir.join(".elm-toolchain/bin/elm");
+    let executable = format!("elm{}", env::consts::EXE_SUFFIX);
+    let pinned = manifest_dir.join(".elm-toolchain/bin").join(&executable);
     if pinned.is_file() {
         return Some(pinned);
     }
-    which_on_path("elm")
+    which_on_path(&executable)
 }
 
 fn which_on_path(bin: &str) -> Option<PathBuf> {

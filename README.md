@@ -327,7 +327,8 @@ Python versions; flags marked **Rust-only** have no Python equivalent (see
 | `--weighted-loc` *(Rust-only)* | Fetch each PR's diff and compute a lexical/heuristic "Weighted Change Score" instead of relying on raw added/removed counts alone — see [§ Weighted Change Score](#weighted-change-score---weighted-loc) |
 | `--weighted-loc-detail PATH` *(Rust-only)* | With `--weighted-loc`, additionally write full per-PR scoring detail to this path as JSON, for manual calibration review |
 | `--bucket week\|month` *(Rust-only)* | Time-bucket granularity for the "LOC Velocity by User" section; default `month` |
-| `--charts` | With an `.xlsx` or `.html` `--outfile`, add charts covering the Delivered summary (see below); off by default |
+| `--charts` | Add charts to XLSX or legacy HTML; modern HTML always includes charts. |
+| `--html-ui modern\|legacy` | Select the standalone HTML viewer. Default: `modern`. Ignored for other formats. |
 | `--no-module-summary` | Skip the "Module Summary" section/sheet even when `modules` is configured. The module summary is built and rendered **by default** whenever `modules` is present; this is the opt-out for a single run |
 | `--no-open-prs` | Skip fetching/rendering the "Open/WIP PRs" section/sheet. Open PRs are scanned and rendered **by default**; this is the opt-out for a single run (e.g. to save the extra API calls when only merged/closed history is wanted) |
 | `--repo-concurrency N` *(Rust-only)* | Scan this many repos concurrently; default `1` (sequential). Diffstat/diff HTTP fetches always share one global worker pool regardless of this setting |
@@ -379,6 +380,9 @@ bb_loc_report --config report_settings.yaml --outfile report.md
 
 # Standalone styled HTML report
 bb_loc_report --config report_settings.yaml --outfile report.html
+
+# Original single-page layout, for comparison
+bb_loc_report --config report_settings.yaml --html-ui legacy --charts --outfile report-legacy.html
 ```
 
 ### Sample table output
@@ -555,14 +559,25 @@ needed:
 Charts are off by default since they increase file size and generation
 time; without `--charts`, the Delivered sheet is data-only.
 
-An `.html` `--outfile` renders the same seven charts as inline SVG (no JS, no
-external resources, so the HTML report stays a single self-contained
-file) when `--charts` is passed — same titles, same data (GRAND TOTAL
-excluded), visually matching the XLSX versions (same accent colors).
+With `--html-ui legacy`, an `.html` `--outfile` renders the same seven
+charts when `--charts` is passed. The modern HTML viewer has its own
+charts and always shows them when the corresponding data is available.
+Both are self-contained offline reports; the compiled Elm and data are
+embedded in the file.
 A `.md`/`.markdown` `--outfile` has no chart support, since plain Markdown
 tables have no native way to embed a chart.
 
 ### Markdown and HTML output
+
+**Modern HTML (default).** Open the file directly; no server or internet connection is needed.
+Start on Overview, select a month or contributor, then open a pull request to inspect its files.
+Use the in-app Back control to return. Person and period filters apply to activity and PRs;
+module totals are for the whole report. File detail, churn and scoring require the corresponding
+scan options. On Effort, **What-if weights** changes scoring locally; you can save, restore or
+forget your browser defaults. This does not edit the HTML, config or dashboard. Browser storage
+for local files depends on browser settings and the file URL. Ctrl+P prints the current page.
+
+The section-by-section description below refers to Markdown and **legacy HTML**.
 
 A `.md`/`.markdown` `--outfile` and an `.html`/`.htm` `--outfile` both
 mirror the XLSX workbook's structure as sections in a single document,
@@ -980,13 +995,14 @@ needed.
 ### Elm frontend (`frontend/elm/`)
 
 A plain `cargo build` (no features) never needs this. **`cargo build
---features dashboard` does**: `build.rs` compiles two separate Elm
+--features dashboard` does**: `build.rs` compiles three separate Elm
 programs into their own checked-in bundles under `templates/shared/`
 (same packaging role as the other `templates/shared/*.js` files) as part
 of the build, and **hard-fails the build if `elm` can't be found** — it
 does not silently fall back to reusing a stale bundle:
 
-- `frontend/elm/src/Main.elm` -> `templates/shared/app.js`: the
+- `frontend/elm/src/ReportApp.elm` -> `templates/shared/report_app.js`: the modern static report. See [the design and implementation record](MODERN_HTML_UI_PLAN.md).
+- `frontend/elm/src/Main.elm` -> `templates/shared/app.js`: the legacy
   single-file static `--outfile *.html` report's Elm app (served via
   `src/webtemplates.rs`), covering every chart/table/gallery the report
   renders (Monthly Trends, Weighted Change Breakdown, Delivered Charts,

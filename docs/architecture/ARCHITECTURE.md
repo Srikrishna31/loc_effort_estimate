@@ -92,6 +92,16 @@ flow, which is the part of the codebase that changes most often; the
 dashboard (not yet built) is deliberately out of scope for #4/#5 and only
 appears as "PLANNED" boxes in #1/#2.
 
+## Standalone HTML report
+
+The Rust emitter packages a self-contained file with the same `#page-data`
+schema for either viewer. `--html-ui modern` (the default) includes
+`ReportApp.elm`'s bundle and stylesheet; `--html-ui legacy` includes the
+unchanged `Main.elm` viewer. Elm owns in-app navigation, charts, filters
+and scoring controls; the modern bootstrap only mounts the app and bridges
+browser-local preferences. The HTTP dashboard and XLSX output use separate
+paths. See [the plan and implementation record](../../MODERN_HTML_UI_PLAN.md).
+
 ## Rendering
 
 Diagrams are rendered to SVG via
@@ -148,7 +158,8 @@ hash taken over those files' concatenated contents *as of the last time a
 human confirmed the diagram still matched them* (`reviewed_hash`).
 
 [`scripts/check-architecture-sync.sh`](../../scripts/check-architecture-sync.sh)
-recomputes each diagram's hash from the current working tree and compares
+recomputes each diagram's hash from the current working tree (normalizing
+CRLF to LF) and compares
 it to `reviewed_hash`:
 
 - **Match** → that diagram is still "current" as far as this check can

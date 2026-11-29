@@ -88,6 +88,11 @@ fn run() -> Result<()> {
         }
     };
 
+    anyhow::ensure!(
+        !args.features.embed_source
+            || (fmt == cli::OutputFormat::Html && args.output.html_ui == cli::HtmlUi::Modern),
+        "--embed-source requires a modern HTML outfile"
+    );
     let config = config::load_config(&args.connection.config)?;
 
     let token = std::env::var("BB_API_TOKEN").ok();
@@ -145,8 +150,9 @@ fn run() -> Result<()> {
         Some(over) => over.apply_to(EffortWeights::default()),
         None => EffortWeights::default(),
     };
-    let weighted_loc = WeightedLocConfig::new(args.features.weighted_loc, effort_weights)
+    let mut weighted_loc = WeightedLocConfig::new(args.features.weighted_loc, effort_weights)
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
+    weighted_loc.require_diff_fingerprint = args.features.embed_source;
 
     let (cache_path, legacy_cache_path) =
         cache::paths_for_config(std::path::Path::new(&args.connection.config))?;
@@ -383,16 +389,33 @@ fn run() -> Result<()> {
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
 
-    status(&format!(
-        "Total time: {}",
-        format_duration(start.elapsed().as_secs_f64())
-    ));
-
     let file_evidence = (fmt == cli::OutputFormat::Html
         && args.output.html_ui == cli::HtmlUi::Modern
         && args.features.file_details
         && args.features.weighted_loc)
-        .then(|| emit::evidence::collect(&pr_details, &weighted_loc.weights));
+        .then(|| {
+            let mut evidence = emit::evidence::collect(
+                &pr_details,
+                &weighted_loc.weights,
+                args.features.embed_source,
+            );
+            if args.features.embed_source {
+                status("Fetching matching diff source for the HTML report ...");
+                emit::evidence::attach_source(
+                    &mut evidence,
+                    &client,
+                    &config.scope.workspace,
+                    &test_matcher,
+                    &pool,
+                );
+            }
+            evidence
+        });
+
+    status(&format!(
+        "Total time: {}",
+        format_duration(start.elapsed().as_secs_f64())
+    ));
 
     emit::emit(
         &rows,

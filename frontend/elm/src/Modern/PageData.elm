@@ -11,12 +11,14 @@ test fixtures): a missing field decodes to empty lists, never a failure.
 
 -}
 
+import Dict
 import Generated.Types as GT
 import Json.Decode as D exposing (Decoder)
 import Legend
 import Model exposing (EffortWeights)
 import Modern.Data as Data
 import Modern.FileEvidence as FileEvidence
+import Modern.SourceReview as SourceReview
 import Notices
 
 
@@ -26,6 +28,7 @@ type alias PageData =
     , legends : Legend.Legends
     , notices : Notices.Notices
     , fileEvidence : Maybe FileEvidence.Index
+    , sourceReview : SourceReview.Index
     }
 
 
@@ -37,12 +40,13 @@ decode text =
 
 decoder : Decoder PageData
 decoder =
-    D.map5 PageData
+    D.map6 PageData
         (D.field "rows" (D.map Data.fromRows (D.list GT.rowDecoder)))
         (D.field "weights" GT.effortWeightsDecoder)
         (optionalField "legends" Legend.decoder emptyLegends)
         (optionalField "notices" Notices.decoder emptyNotices)
         (optionalField "file_evidence" (D.map Just FileEvidence.decoder) Nothing)
+        (optionalField "file_evidence" SourceReview.decoder Dict.empty)
 
 
 optionalField : String -> Decoder a -> a -> Decoder a

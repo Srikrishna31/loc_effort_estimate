@@ -199,7 +199,7 @@ fn bridge_gap(
 /// `(old_start, new_start)`. A `,len` of 0 (new/deleted file) keeps
 /// `start` as git reports it (often 0); callers must not assume `start
 /// >= 1` universally.
-fn parse_hunk_header(line: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_hunk_header(line: &str) -> Option<(u32, u32)> {
     let rest = line.strip_prefix("@@ -")?;
     let (old_part, rest) = rest.split_once(' ')?;
     let rest = rest.strip_prefix('+')?;

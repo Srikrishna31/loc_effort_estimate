@@ -38,6 +38,7 @@ pub(crate) use summary::{hash_weights, score_pr_diff};
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
 
 pub(crate) use tokenize::{Lang, Token, TokenKind, lang_for_path, tokenize};
+pub(crate) use diff_blocks::parse_hunk_header;
 
 pub(crate) use classify::{
     ArtifactCategory, ContentKind, classify_c_style_span, classify_span, content_factor,
@@ -71,7 +72,7 @@ pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals, ChangeEvidence,
     ComparisonIdentity, ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams,
     DiffAnalysisInput, ExcludedCounts, InputCompleteness, MoveConfidence, MoveDetectParams,
-    MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts,
+    MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts, diff_fingerprint,
     ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
 };
 
@@ -116,6 +117,8 @@ pub use types::{BucketWeights, ComplexityWeights, ContentFactors, TraceabilityCo
 /// 4-raw-param alternative).
 #[derive(Debug)]
 pub(crate) struct WeightedLocConfig {
+    /// Source exports need proof their fetched diff matches the scored one.
+    pub(crate) require_diff_fingerprint: bool,
     /// `--weighted-loc` itself; always `false` on scan paths that must
     /// never run `fetch_weighted_loc` regardless of the CLI flag (Open/
     /// WIP PRs only -- see `Self::disabled`). `dashboard::refresh` is
@@ -146,6 +149,7 @@ impl WeightedLocConfig {
             CompiledTagPatterns::new(&weights.traceability.traceability_tag_patterns)?;
         let config_fingerprint = hash_weights(&weights);
         Ok(Self {
+            require_diff_fingerprint: false,
             enabled,
             complexity_styles: ComplexityStyleTable::built_in(),
             tag_patterns,
@@ -163,6 +167,7 @@ impl WeightedLocConfig {
         let weights = EffortWeights::default();
         let config_fingerprint = hash_weights(&weights);
         Self {
+            require_diff_fingerprint: false,
             enabled: false,
             complexity_styles: ComplexityStyleTable::built_in(),
             tag_patterns: CompiledTagPatterns::default(),

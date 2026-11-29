@@ -428,6 +428,7 @@ pub(crate) fn fetch_weighted_loc(
         let cache_key = format!("{workspace}/{repo}/{}", mp.meta.pr_id);
         if let Some(summary) =
             cache::cached_weighted_loc(cache, &cache_key, config.config_fingerprint)
+            && (!config.require_diff_fingerprint || summary.provenance.diff_fingerprint.is_some())
         {
             apply_weighted_loc(
                 results,

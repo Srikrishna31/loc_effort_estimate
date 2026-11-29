@@ -488,6 +488,7 @@ mod tests {
             result: ScoringResult::default(),
             provenance: ScoringProvenance {
                 evidence: Vec::new(),
+                diff_fingerprint: None,
                 comparison: ComparisonIdentity {
                     source_commit_hash: "src".into(),
                     dest_commit_hash: "dst".into(),

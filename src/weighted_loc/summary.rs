@@ -253,6 +253,7 @@ pub(crate) fn score_pr_diff(
         },
         provenance: ScoringProvenance {
             evidence: acc.totals.evidence,
+            diff_fingerprint: Some(super::diff_fingerprint(&input.diff_text)),
             comparison: ComparisonIdentity {
                 source_commit_hash: input.source_commit_hash.clone(),
                 dest_commit_hash: input.dest_commit_hash.clone(),
@@ -297,6 +298,7 @@ fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> Weighted
         },
         provenance: ScoringProvenance {
             evidence: Vec::new(),
+            diff_fingerprint: Some(super::diff_fingerprint(&input.diff_text)),
             comparison: ComparisonIdentity {
                 source_commit_hash: input.source_commit_hash.clone(),
                 dest_commit_hash: input.dest_commit_hash.clone(),

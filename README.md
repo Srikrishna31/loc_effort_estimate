@@ -583,8 +583,15 @@ Generate with `--weighted-loc --file-details --outfile report.html` to include
 scoring evidence in the modern report. Open a PR and click a file path to see
 its scored line ranges, novelty buckets, weights, and original Added Points.
 The scorer charges a whole change range, not each individual line in it.
-This view does not embed source text or show removed points, traceability, or
-What-if adjustments. Older HTML reports lack the range evidence.
+To also show changed source and diff context, add `--embed-source`. Clicking
+a file with matching source opens a full-width diff review with Original,
+What-if and Change columns. Per-line points are allocations of range scores
+by token count, not independently scored lines. The PR remainder shows
+anything that can't be tied to displayed source. Removed points and
+traceability are not included. The flag adds a diff request per scored PR with
+file evidence; if the fetched diff doesn't match the scored version, the
+range-only view remains available. The source is embedded in the HTML, not
+saved in the scan cache. Treat that HTML as source code when sharing it.
 
 The section-by-section description below refers to Markdown and **legacy HTML**.
 

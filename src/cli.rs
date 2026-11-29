@@ -263,6 +263,11 @@ pub struct FeatureFlags {
     #[arg(long)]
     pub weighted_loc: bool,
 
+    /// Embed changed source lines and diff context in modern HTML.
+    /// The resulting report contains source code; share it accordingly.
+    #[arg(long, requires_all = ["weighted_loc", "file_details", "outfile"])]
+    pub embed_source: bool,
+
     /// with --weighted-loc: write the full per-PR scoring detail (retained
     /// evidence list, by-category/by-artifact breakdown, raw counts,
     /// completeness/limitations, comparison identity) to this path as JSON
@@ -522,6 +527,35 @@ mod tests {
     fn weighted_loc_detail_defaults_to_none_when_absent() {
         let args = Args::parse_from(["bb_loc_report"]);
         assert!(args.features.weighted_loc_detail.is_none());
+    }
+
+    #[test]
+    fn embedding_source_requires_weighted_html_file_details() {
+        for missing in ["--weighted-loc", "--file-details", "--outfile"] {
+            let mut args = vec!["bb_loc_report", "--embed-source"];
+            args.extend(
+                ["--weighted-loc", "--file-details"]
+                    .into_iter()
+                    .filter(|flag| *flag != missing),
+            );
+            if missing != "--outfile" {
+                args.extend(["--outfile", "report.html"]);
+            }
+            assert!(
+                Args::try_parse_from(args).is_err(),
+                "accepted without {missing}"
+            );
+        }
+        let args = Args::try_parse_from([
+            "bb_loc_report",
+            "--embed-source",
+            "--weighted-loc",
+            "--file-details",
+            "--outfile",
+            "report.html",
+        ])
+        .unwrap();
+        assert!(args.features.embed_source);
     }
 
     #[test]

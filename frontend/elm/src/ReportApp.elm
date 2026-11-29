@@ -21,6 +21,7 @@ import Html exposing (Html, button, div, h1, h2, header, main_, nav, p, span, te
 import Html.Attributes as HA
 import Html.Events exposing (onClick, onInput)
 import Json.Decode as Decode
+import Model as ScoreModel
 import Modern.Activity as Activity
 import Modern.Data as Data
 import Modern.Effort as EffortPage
@@ -32,6 +33,7 @@ import Modern.PullRequests as PR
 import Modern.Reference as Reference
 import Modern.Route as Route exposing (Route(..), Section(..))
 import Modern.Scoring as Scoring
+import Modern.SourceReview as SourceReview
 import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
 import Set
@@ -80,6 +82,9 @@ type alias Model =
     , drawer : Maybe Drawer
     , search : String
     , fileSearch : String
+    , sourceFile : Maybe ( Data.Pr, String )
+    , scoredOnly : Bool
+    , sourceLimit : Int
     , columns : PR.Columns
     , order : PR.Order
     , heat : Activity.Heat
@@ -115,6 +120,9 @@ init flags =
       , drawer = Nothing
       , search = ""
       , fileSearch = ""
+      , sourceFile = Nothing
+      , scoredOnly = False
+      , sourceLimit = 250
       , columns = PR.Summary
       , order = PR.Latest
       , heat = Activity.Merges
@@ -142,6 +150,9 @@ type Msg
     | SortPeople Activity.PeopleOrder
     | Inspect Data.Pr
     | SelectFile (Maybe String)
+    | BackToFiles
+    | ToggleScoredLines
+    | ShowMoreSource
     | Close
     | FocusSearch
     | NoOp
@@ -172,6 +183,9 @@ keyboard model =
                             _ ->
                                 Decode.succeed Close
 
+                    else if key == "Escape" && model.sourceFile /= Nothing then
+                        Decode.succeed BackToFiles
+
                     else if key == "/" && not (List.member tag [ "INPUT", "SELECT", "TEXTAREA" ]) then
                         Decode.succeed FocusSearch
 
@@ -192,18 +206,29 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Navigate route ->
-            if route == model.route then
+            if route == model.route && model.sourceFile == Nothing then
                 ( model, Cmd.none )
 
             else
-                ( { model | route = route, search = "", drawer = Nothing, history = List.take historyLimit (model.route :: model.history) }
+                ( { model
+                    | route = route
+                    , search = ""
+                    , drawer = Nothing
+                    , sourceFile = Nothing
+                    , history =
+                        if route == model.route then
+                            model.history
+
+                        else
+                            List.take historyLimit (model.route :: model.history)
+                  }
                 , Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0)
                 )
 
         Back ->
             case model.history of
                 previous :: rest ->
-                    ( { model | route = previous, search = "", drawer = Nothing, history = rest }, Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0) )
+                    ( { model | route = previous, search = "", drawer = Nothing, sourceFile = Nothing, history = rest }, Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0) )
 
                 [] ->
                     ( model, Cmd.none )
@@ -264,7 +289,27 @@ update msg model =
         SelectFile selected ->
             case model.drawer of
                 Just (Details pr _) ->
-                    ( { model | drawer = Just (Details pr selected) }
+                    let
+                        review : Maybe ( Data.Pr, String )
+                        review =
+                            Maybe.map2 Tuple.pair
+                                (Just pr)
+                                (Maybe.andThen
+                                    (\path ->
+                                        if Result.map (\d -> SourceReview.hasFile d.sourceReview pr path) model.data |> Result.withDefault False then
+                                            Just path
+
+                                        else
+                                            Nothing
+                                    )
+                                    selected
+                                )
+                    in
+                    ( if review == Nothing then
+                        { model | drawer = Just (Details pr selected) }
+
+                      else
+                        { model | drawer = Nothing, sourceFile = review, scoredOnly = False, sourceLimit = 250 }
                     , Task.attempt (\_ -> NoOp)
                         (Browser.Dom.focus
                             (case selected of
@@ -279,6 +324,22 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        BackToFiles ->
+            case model.sourceFile of
+                Just ( pr, _ ) ->
+                    ( { model | sourceFile = Nothing, drawer = Just (Details (currentPr model.scored pr) Nothing) }
+                    , Task.attempt (\_ -> NoOp) (Browser.Dom.focus "drawer-search")
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ToggleScoredLines ->
+            ( { model | scoredOnly = not model.scoredOnly, sourceLimit = 250 }, Cmd.none )
+
+        ShowMoreSource ->
+            ( { model | sourceLimit = model.sourceLimit + 250 }, Cmd.none )
 
         WhatIf ->
             ( { model | drawer = Just Weights }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
@@ -393,7 +454,14 @@ viewShell model data =
 
                     _ ->
                         text ""
-                , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ] [ viewBack model, viewPage model data ]
+                , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ]
+                    (case model.sourceFile of
+                        Just ( pr, path ) ->
+                            [ viewSourceReview model data pr path ]
+
+                        Nothing ->
+                            [ viewBack model, viewPage model data ]
+                    )
                 ]
             ]
         , case model.drawer of
@@ -412,6 +480,65 @@ viewShell model data =
 
             _ ->
                 text ""
+        ]
+
+
+currentPr : List Data.Pr -> Data.Pr -> Data.Pr
+currentPr prs pr =
+    prs
+        |> List.filter (\candidate -> candidate.repo == pr.repo && candidate.id == pr.id)
+        |> List.head
+        |> Maybe.withDefault pr
+
+
+viewSourceReview : Model -> PageData -> Data.Pr -> String -> Html Msg
+viewSourceReview model data pr path =
+    let
+        original : Data.Pr
+        original =
+            currentPr data.report.prs pr
+
+        factors : ScoreModel.ContentFactors
+        factors =
+            WeightsPanel.effectiveContentFactors data.weights.content model.panel
+
+        panel : WeightsPanel.State
+        panel =
+            model.panel
+
+        neutral : Data.Pr
+        neutral =
+            if factors.factorProduction == 1 && factors.factorTest == 1 then
+                currentPr model.scored pr
+
+            else
+                Scoring.score data.weights
+                    { panel | liveContentFactors_ = Just { factors | factorProduction = 1, factorTest = 1 } }
+                    [ original ]
+                    |> List.head
+                    |> Maybe.withDefault original
+    in
+    div []
+        [ button [ HA.class "linklike", onClick BackToFiles ] [ text "← Back to PR files" ]
+        , h2 [ HA.id "file-evidence-title", HA.tabindex -1, HA.class "file-evidence-title" ] [ text path ]
+        , p [ HA.class "muted" ] [ text (pr.repo ++ " #" ++ String.fromInt pr.id ++ " · " ++ pr.title) ]
+        , button [ HA.class "btn primary", onClick WhatIf ] [ text "What-if weights" ]
+        , SourceReview.view
+            { index = data.sourceReview
+            , evidence = FileEvidence.forPr data.fileEvidence ( pr.repo, pr.id )
+            , original = original
+            , live = currentPr model.scored pr
+            , neutral = neutral
+            , path = path
+            , scoredOnly = model.scoredOnly
+            , limit = model.sourceLimit
+            }
+            ToggleScoredLines
+            ShowMoreSource
+        , Html.details [ HA.class "source-range-details" ]
+            [ Html.summary [] [ text "Original scoring ranges" ]
+            , FileEvidence.view data.fileEvidence ( pr.repo, pr.id ) path
+            ]
         ]
 
 

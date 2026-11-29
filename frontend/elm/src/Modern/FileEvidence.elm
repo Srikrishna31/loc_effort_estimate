@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, decoder, view)
+module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -24,6 +24,7 @@ type alias Range =
     , weight : Float
     , complexity : Float
     , points : Float
+    , wholeFileMove : Bool
     }
 
 
@@ -41,7 +42,7 @@ decoder =
 rangeList : Decoder (List Range)
 rangeList =
     D.list
-        (D.map7 Range
+        (D.map8 Range
             (D.field "start" D.int)
             (D.field "end" D.int)
             (D.field "bucket" D.string)
@@ -49,7 +50,13 @@ rangeList =
             (D.field "weight" D.float)
             (D.field "complexity" D.float)
             (D.field "points" D.float)
+            (D.oneOf [ D.field "whole_file_move" D.bool, D.succeed False ])
         )
+
+
+forPr : Maybe Index -> ( String, Int ) -> Dict String (List Range)
+forPr index pr =
+    index |> Maybe.andThen (Dict.get pr) |> Maybe.withDefault Dict.empty
 
 
 view : Maybe Index -> ( String, Int ) -> String -> Html msg
@@ -63,7 +70,7 @@ view evidence pr path =
                 Just ranges ->
                     Html.div []
                         [ Html.p [] [ text "Scanned Added Points by range. Line numbers usually refer to the new side of the scored diff; rename evidence can summarize reused content across a whole file. Points apply to the range as a whole. Overlapping entries can represent separate contributions." ]
-                        , Html.p [ A.class "muted" ] [ text "These values use the original scan weights, not What-if settings. Removed points and traceability are not shown here." ]
+                        , Html.p [ A.class "muted" ] [ text "These values use the original scan weights, not What-if settings. Regenerate with --embed-source for live line previews when diff text is available. Removed points and traceability are not shown here." ]
                         , Ui.listTable [ "Lines", "Bucket", "Size units", "Weight", "Complexity", "Added points" ]
                             (List.map rangeRow ranges)
                         , Html.p [] [ Html.strong [] [ text "Recorded range subtotal: " ], text (F.decimal 3 (List.sum (List.map .points ranges))) ]

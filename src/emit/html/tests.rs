@@ -881,8 +881,8 @@ fn modern_html_embeds_the_same_payload_with_charts_always_on() {
 }
 
 #[test]
-fn modern_html_embeds_scored_ranges_without_source_text() {
-    use crate::bitbucket::DiffstatFile;
+fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
+    use crate::bitbucket::{BitbucketClient, DiffstatFile};
     use crate::comments::CommentStyleTable;
     use crate::filters::ExcludeMatcher;
     use crate::stats::PrDetail;
@@ -894,17 +894,17 @@ fn modern_html_embeds_scored_ranges_without_source_text() {
 
     let weights = EffortWeights::default();
     let matcher = ExcludeMatcher::new(&[]).unwrap();
+    let diff = concat!(
+        "diff --git a/a.rs b/a.rs\n",
+        "--- /dev/null\n",
+        "+++ b/a.rs\n",
+        "@@ -0,0 +1,2 @@\n",
+        "+fn example_source_marker() {}\n",
+        "+const EXAMPLE: &str = \"</script>\";\n",
+    );
     let summary = score_pr_diff(
         &DiffAnalysisInput {
-            diff_text: concat!(
-                "diff --git a/a.rs b/a.rs\n",
-                "--- /dev/null\n",
-                "+++ b/a.rs\n",
-                "@@ -0,0 +1,2 @@\n",
-                "+fn example_source_marker() {}\n",
-                "+const EXAMPLE: u8 = 123;\n",
-            )
-            .to_string(),
+            diff_text: diff.to_string(),
             source_commit_hash: "source".to_string(),
             dest_commit_hash: "base".to_string(),
             comparison_mode: ComparisonMode::DirectDiff,
@@ -949,11 +949,12 @@ fn modern_html_embeds_scored_ranges_without_source_text() {
         "user".to_string(),
         HashMap::from([("repo".to_string(), vec![pr])]),
     )]);
-    let evidence = evidence::collect(&details, &weights);
+    let mut evidence = evidence::collect(&details, &weights, false);
     let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
     assert!(!doc.contains("example_source_marker"));
     let payload = page_data(&doc);
     let pr = &payload["file_evidence"][0];
+    assert!(pr.get("source").is_none());
     assert_eq!(pr["repo"], "repo");
     assert_eq!(pr["pr_id"], 7);
     let ranges = pr["files"]["a.rs"].as_array().unwrap();
@@ -964,6 +965,33 @@ fn modern_html_embeds_scored_ranges_without_source_text() {
     assert_eq!(range["bucket"], "New");
     assert!(expected > 0.0);
     assert!((range["points"].as_f64().unwrap() - expected).abs() < 1e-9);
+
+    let mut server = mockito::Server::new();
+    let endpoint = "/repositories/ws/repo/pullrequests/7/diff";
+    let mock = server.mock("GET", endpoint).with_body(diff).create();
+    let client = BitbucketClient::for_tests("test-token", &server.url()).unwrap();
+    let pool = threadpool::ThreadPool::new(1);
+    evidence::attach_source(&mut evidence, &client, "ws", &matcher, &pool);
+    mock.assert();
+    let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
+    let embedded = page_data(&doc);
+    let rows = &embedded["file_evidence"][0]["source"]["a.rs"]["rows"];
+    assert_eq!(rows[1]["new"], 1);
+    assert!(rows[1]["tokens"].as_u64().unwrap() > 0);
+    assert_eq!(rows[2]["text"], "const EXAMPLE: &str = \"</script>\";");
+    assert!(!doc.contains("</script>\\\";"));
+    mock.remove();
+
+    let mock = server
+        .mock("GET", endpoint)
+        .with_body(diff.replace("example_source_marker", "different_source"))
+        .create();
+    let mut evidence = evidence::collect(&details, &weights, true);
+    evidence::attach_source(&mut evidence, &client, "ws", &matcher, &pool);
+    mock.assert();
+    let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
+    assert!(!doc.contains("different_source"));
+    assert!(page_data(&doc)["file_evidence"][0].get("source").is_none());
 }
 
 #[test]

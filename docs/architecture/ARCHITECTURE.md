@@ -105,6 +105,8 @@ Dashboard overrides and the raw diff cache used for rescores are separate tables
 The Rust emitter packages a self-contained file with the same base
 `#page-data` schema for either viewer. Modern HTML can also include
 scored line ranges when weighted scoring and file details are enabled.
+`--embed-source` adds only the changed lines and diff context, after
+verifying the retrieved diff against the scored input's fingerprint.
 `--html-ui modern` (the default) includes
 `ReportApp.elm`'s bundle and stylesheet; `--html-ui legacy` includes the
 unchanged `Main.elm` viewer. Elm owns in-app navigation, charts, filters

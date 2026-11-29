@@ -11,7 +11,8 @@ so that people can compare the two with the same scan options.
   when the data is available; `--charts` still controls legacy HTML and XLSX.
 - Both report variants embed the existing rows, weights, legends and notices
   in `#page-data`. Modern HTML optionally adds scored file ranges when both
-  `--weighted-loc` and `--file-details` are enabled. Source text is not embedded.
+  `--weighted-loc` and `--file-details` are enabled. Source text is only
+  embedded if the user explicitly adds `--embed-source`.
 - Navigation is in Elm, with an in-app Back button. The report does not need
   a server, URL routing or any external assets.
 - The initial theme follows the OS unless the viewer previously selected
@@ -119,6 +120,21 @@ and browser-local weight persistence. No live Bitbucket scan was run.
 
 Deferred: shrinking the payload, resolving generator-level score
 discrepancies, and adopting the modern palette in dashboard or XLSX.
+
+### File score review
+
+1. Keep the range-only report as the default. An opt-in source report pairs
+   retained ranges with changed lines and context from a matching diff.
+   The scan-cache entry retains a SHA-256 fingerprint, not source text.
+2. Allocate each fully matched range to its added lines by significant
+   token count. Never allocate an ambiguous whole-file move or partial
+   range over an arbitrary subset of its lines.
+3. Use the PR preview's novelty totals per bucket to update line weights,
+   then allocate Production/Test adjustments to available lines of that type.
+   Display the difference between attributed lines and the authoritative
+   PR total as a separate remainder.
+4. Render a full-width diff review in Elm with the existing docked weights
+   panel, a scored-lines filter, and batched row rendering for large files.
 
 The What-if preview keeps the recorded novelty scores as its baseline. In
 particular, raising a zero-weight bucket uses the report's complexity-adjusted

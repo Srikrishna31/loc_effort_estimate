@@ -1531,12 +1531,23 @@ pub(crate) struct ScoringResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ScoringProvenance {
     pub evidence: Vec<ChangeEvidence>,
+    /// Identifies the exact scored input without storing its contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_fingerprint: Option<String>,
     pub comparison: ComparisonIdentity,
     pub algorithm_version: u32,
     /// Hash of the effective `EffortWeights` used, so a cached summary
     /// can be invalidated when config changes even if the diff didn't
     /// (Phase 10's cache key).
     pub config_fingerprint: u64,
+}
+
+pub(crate) fn diff_fingerprint(text: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Raw counts, move-volume figures, and completeness/limitation caveats

@@ -58,7 +58,9 @@ use weighted_loc::{
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("ERROR: {e}");
+        // The alternate format includes underlying causes (e.g. a TLS
+        // failure or TCP reset underneath reqwest's send error).
+        eprintln!("ERROR: {e:#}");
         std::process::exit(1);
     }
 }

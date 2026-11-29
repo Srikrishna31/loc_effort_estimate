@@ -1,0 +1,5 @@
+flowchart TD
+    Settings["Load settings"] --> Completed["Scan completed PRs"]
+    Completed --> Open["Scan open PRs (optional)"]
+    Open --> Rows["Assemble report rows"]
+    Rows --> Output["Write report"]

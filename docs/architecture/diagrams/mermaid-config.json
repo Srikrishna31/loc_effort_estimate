@@ -1,6 +1,4 @@
 {
   "htmlLabels": false,
-  "flowchart": { "htmlLabels": false },
-  "class": { "htmlLabels": false },
-  "er": { "htmlLabels": false }
+  "deterministicIds": true
 }

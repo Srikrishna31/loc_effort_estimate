@@ -37,10 +37,8 @@ for the design of the on-demand, editable PR-tracking web dashboard
 (`bb_loc_report dashboard`, behind the `dashboard` Cargo feature, now fully
 implemented — see [§ Dashboard](#dashboard-optional---features-dashboard)),
 and [`DASHBOARD_DEPLOYMENT.md`](./DASHBOARD_DEPLOYMENT.md) for how to build,
-configure, and run that dashboard in practice. For diagrams of the
-architecture (C4 context/container/component, a core-domain
-class diagram, and a scan→report sequence diagram, checked for staleness by
-a pre-commit hook via `scripts/check-architecture-sync.sh`), see
+configure, and run that dashboard in practice. For the system overview and the
+report generation, cache reuse, and dashboard diagrams, see
 [`docs/architecture/ARCHITECTURE.md`](./docs/architecture/ARCHITECTURE.md).
 
 ---

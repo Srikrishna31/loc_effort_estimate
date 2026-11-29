@@ -3,24 +3,14 @@
 # docs/architecture/diagrams/svg/, via mermaid-cli (mmdc, run through npx so
 # no global install is required).
 #
-# Two fixups are applied on top of plain `mmdc` output, both verified against
-# a real headless-Chrome screenshot during development (see
-# docs/architecture/ARCHITECTURE.md "Rendering notes"):
-#   1. mermaid-config.json disables HTML (<foreignObject>) labels for
-#      class/flowchart/er diagrams, so class-core.mmd's node text survives
-#      SVG viewers that don't implement inline HTML inside SVG (several
-#      common ones don't).
-#   2. mmdc's SVG output omits `xml:space="preserve"` on the root <svg>,
-#      which some strict SVG rasterizers need to keep the single leading
-#      space between wrapped <tspan> words -- without it, wrapped C4/class
-#      labels render with words run together. This script patches it in
-#      after rendering.
+# Mermaid's HTML labels aren't supported by all SVG viewers. The config
+# uses SVG text and deterministic IDs; the post-processing preserves
+# whitespace in text spans for stricter SVG viewers.
 #
 # Usage: scripts/render-diagrams.sh [--check]
 #   --check   Render into a temp directory and diff against the committed
 #             svg/ output instead of overwriting it; exits non-zero (and
-#             prints which files differ) if anything is stale. Used by
-#             scripts/check-architecture-sync.sh.
+#             prints which files differ) if anything is stale.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,7 +40,7 @@ for mmd in "${mmd_files[@]}"; do
     name="$(basename "${mmd%.mmd}")"
     out_svg="$out_dir/$name.svg"
     echo "Rendering $name.mmd -> ${out_svg#"$repo_root"/}"
-    npx -y @mermaid-js/mermaid-cli -i "$mmd" -o "$out_svg" -b white -c "$config_file"
+    npx -y @mermaid-js/mermaid-cli@11.17.0 -i "$mmd" -o "$out_svg" -b white -c "$config_file"
     # Patch in xml:space="preserve" on the root <svg> tag if mmdc didn't
     # already add one (see header comment).
     if ! grep -q 'xml:space="preserve"' <<<"$(head -c 2000 "$out_svg")"; then

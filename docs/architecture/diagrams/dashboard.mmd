@@ -1,0 +1,5 @@
+flowchart TD
+    Browser["Browser UI"] -->|Read and edit| Server["Dashboard server"]
+    Server -->|Read rows and save edits| Database[("SQLite")]
+    Server -->|Manual refresh| Refresh["Refresh job"]
+    Refresh -->|Update PR rows| Database

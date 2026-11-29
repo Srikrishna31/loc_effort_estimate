@@ -1,0 +1,5 @@
+flowchart TD
+    Completed["Merged or closed PR"] --> Hit{"Usable cached data?"}
+    Hit -->|Yes| Reuse["Reuse data"]
+    Hit -->|No| Fresh["Fetch or recompute"]
+    Fresh --> Save["Checkpoint per repository"]

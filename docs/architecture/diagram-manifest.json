@@ -1,123 +1,61 @@
 {
-  "_comment": "Maps each architecture diagram to the source files it documents, plus a sha256 over the concatenated contents of those files as of the last time the diagram was reviewed/updated. scripts/check-architecture-sync.sh recomputes each hash and fails if it no longer matches -- i.e. one of the listed files changed since the diagram was last looked at. Update a diagram's `reviewed_hash` (by re-running scripts/check-architecture-sync.sh --update after confirming the diagram still matches the code, or editing it by hand) whenever you touch its files. Add new files to a diagram's `sources` list as the code evolves; a file not listed here is not tracked for that diagram.",
+  "_comment": "Maps each diagram to the source files it documents. Review the diagram when a listed file changes, then run scripts/check-architecture-sync.sh --update to record the new hash.",
   "diagrams": [
     {
-      "file": "diagrams/c4-context.mmd",
-      "description": "System context: users, bb_loc_report (incl. its built dashboard server -- read + editable overrides + refresh + Grafana-ready pagination/token gate, phase 1-6), Bitbucket Cloud API, filesystem, planned Grafana integration.",
+      "file": "diagrams/system-overview.mmd",
+      "description": "Bitbucket Cloud input and the standalone report and dashboard outputs.",
       "sources": [
+        "Cargo.toml",
         "src/main.rs",
         "src/config.rs",
         "src/bitbucket/mod.rs",
-        "Cargo.toml",
-        "DASHBOARD_DESIGN.md"
+        "python/bb_loc_report/__main__.py"
       ],
-      "reviewed_hash": "325566ee3093fbd46d8c5bad150620eda860a6979dfb6852cb112cdb918cc902"
+      "reviewed_hash": "f83fab5d9b73305bffefb11fb9db21226fb38e08f2f31e3ae999ee2db5a84441"
     },
     {
-      "file": "diagrams/c4-container.mmd",
-      "description": "Containers: Rust CLI, Python CLI, cache file, config file, dashboard store + dashboard server (built, phase 1-6: read + editable overrides + in-app refresh + paginated/token-gated GET /api/prs for Grafana).",
+      "file": "diagrams/report-generation.mmd",
+      "description": "Rust CLI settings, PR scan passes, row assembly and output.",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
-        "src/config.rs",
+        "src/resolve_users.rs",
+        "src/scan.rs",
+        "src/build_rows.rs",
+        "src/open_rows.rs",
+        "src/emit/mod.rs",
+        "src/emit/html.rs",
+        "src/emit/html/evidence/source.rs"
+      ],
+      "reviewed_hash": "9703c6accccbf6cbf298ad08873a085d2c64887597794d2dad54eb4216386917"
+    },
+    {
+      "file": "diagrams/cache-reuse.mmd",
+      "description": "Rust scan cache hit and miss behavior, and SQLite checkpoints.",
+      "sources": [
+        "src/main.rs",
+        "src/scan.rs",
+        "src/fetch.rs",
         "src/cache.rs",
         "src/cache/sqlite.rs",
         "src/database.rs",
-        "migrations/0007_add_scan_cache.sql",
-        "src/dashboard/mod.rs",
-        "src/dashboard/store.rs",
-        "src/dashboard/sync.rs",
+        "src/dashboard/server.rs",
+        "migrations/0007_add_scan_cache.sql"
+      ],
+      "reviewed_hash": "b8013a8a4a829c086d43ed9aea8542cf4bdf1bb1413be2e8ca7cfa51322a305b"
+    },
+    {
+      "file": "diagrams/dashboard.mmd",
+      "description": "Browser reads and edits, background refresh and SQLite storage.",
+      "sources": [
+        "frontend/elm/src/DashboardMain.elm",
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs",
-        "migrations/0001_init.sql",
-        "Cargo.toml",
-        "DASHBOARD_DESIGN.md"
-      ],
-      "reviewed_hash": "4736b8d38a047a7a475b84c01814497d65a728263b49e1b7687b2e35342ee304"
-    },
-    {
-      "file": "diagrams/c4-component-rust-cli.mmd",
-      "description": "Component breakdown of the Rust CLI binary (every top-level src/ module and how they call each other).",
-      "sources": [
-        "src/main.rs",
-        "src/cli.rs",
-        "src/config.rs",
-        "src/resolve_users.rs",
-        "src/filters.rs",
-        "src/bitbucket/mod.rs",
-        "src/bitbucket/prs.rs",
-        "src/bitbucket/retry.rs",
-        "src/bitbucket/pagination.rs",
-        "src/bitbucket/users.rs",
-        "src/scan.rs",
-        "src/fetch.rs",
-        "src/summarize.rs",
-        "src/comments/mod.rs",
-        "src/comments/styles.rs",
-        "src/stats.rs",
-        "src/pr_state.rs",
-        "src/cache.rs",
-        "src/build_rows.rs",
-        "src/open_rows.rs",
-        "src/module_stats.rs",
-        "src/monthly_stats.rs",
-        "src/row_builders.rs",
-        "src/rows.rs",
-        "src/emit/mod.rs",
-        "src/emit/html.rs",
-        "src/emit/html/evidence.rs",
-        "src/emit/html/evidence/source.rs",
-        "src/progress.rs",
-        "src/dateutil.rs",
-        "src/dashboard/mod.rs",
-        "src/dashboard/sync.rs",
         "src/dashboard/store.rs",
-        "src/dashboard/server.rs",
-        "src/dashboard/refresh.rs"
-      ],
-      "reviewed_hash": "c030b6aae470f0e386fd34a9da022805a1e151c7827074dc442fa5b49ffd43b7"
-    },
-    {
-      "file": "diagrams/class-core.mmd",
-      "description": "Class/struct diagram of the core domain types (Config, PrState, PrDetail, Stats, RepoStats, CacheEntry, Row/RowType, matchers) and the module functions that produce/consume them.",
-      "sources": [
-        "src/rows.rs",
-        "src/stats.rs",
-        "src/cache.rs",
-        "src/pr_state.rs",
-        "src/config.rs",
-        "src/filters.rs",
-        "src/bitbucket/mod.rs",
-        "src/scan.rs",
-        "src/fetch.rs",
-        "src/build_rows.rs",
-        "src/open_rows.rs",
-        "src/module_stats.rs",
-        "src/monthly_stats.rs"
-      ],
-      "reviewed_hash": "1bf913cd8995f92f6453356eb5fa386abfca83520bd421d1fa45277835a817f0"
-    },
-    {
-      "file": "diagrams/sequence-scan-report.mmd",
-      "description": "End-to-end sequence diagram for one `bb_loc_report` run: config/user resolution, the merged+closed scan pass, the open-PR scan pass, row building, optional --dashboard-db sync, and emit.",
-      "sources": [
-        "src/main.rs",
-        "src/config.rs",
-        "src/resolve_users.rs",
-        "src/scan.rs",
-        "src/fetch.rs",
-        "src/cache.rs",
-        "src/bitbucket/mod.rs",
-        "src/stats.rs",
-        "src/build_rows.rs",
-        "src/open_rows.rs",
-        "src/module_stats.rs",
-        "src/monthly_stats.rs",
-        "src/emit/mod.rs",
         "src/dashboard/sync.rs",
-        "src/dashboard/store.rs"
+        "migrations/0001_init.sql"
       ],
-      "reviewed_hash": "e3701dcb3430bfb243087c96bb1ffe3f9a58c486701eb0505f8069ddee760905"
+      "reviewed_hash": "46c0aacf11aabe32e1048ab7ca888480fcd76a67c81f203d3e9ffc390de43d5b"
     }
   ]
 }

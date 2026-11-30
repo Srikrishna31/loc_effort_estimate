@@ -29,8 +29,26 @@ For HTML, both viewers are self-contained and read the same base
 `#page-data` payload. The default modern viewer uses `ReportApp.elm`;
 `--html-ui legacy` selects `Main.elm`. Modern reports with weighted scoring
 and file detail can include scored line ranges. `--embed-source` also embeds
-changed lines and diff context after checking the diff fingerprint. See the
+changed lines and diff context after checking the diff fingerprint. The
+modern What-if panel previews weight changes using the embedded scores;
+it does not fetch diffs or change the generated report. See the
 [modern HTML implementation record](../../MODERN_HTML_UI_PLAN.md).
+
+### Weighted scoring: when can the CLI revise a PR's score?
+
+![The CLI gets per-PR scores, optionally detects moves across PRs and then copies from untouched code, and uses the resulting scores in the report.](diagrams/svg/weighted-scoring.svg)
+[Mermaid source](diagrams/weighted-scoring.mmd)
+
+With `--weighted-loc`, the Rust CLI reuses compatible scores for merged
+and closed PRs or computes them from the diff and pre-PR snapshots. The
+open-PR report pass does not compute weighted scores.
+
+Both follow-up passes are optional and require `--weighted-loc`. After all
+repositories finish, `--cross-pr-move-detect` looks for moves between PRs.
+`--copy-detect` looks for copies from untouched code, skipping spans the
+move pass already matched. The CLI applies each pass's corrections to the
+in-memory scores before building rows, not to the cached per-PR scores.
+See the [weighted scoring design](../../WEIGHTED_LOC_PLAN_UPDATED.md).
 
 ## Cache reuse: when does a scan need fresh data?
 
@@ -60,9 +78,26 @@ remarks are saved separately from scanned rows, so a refresh preserves them.
 
 A manual refresh runs the shared Rust scanner in the background and writes
 updated PR rows to SQLite. The CLI can also populate those rows when invoked
-with `--dashboard-db`. The dashboard's raw diff cache for rescoring is
-separate from both the scan cache and the saved PR rows. See the
+with `--dashboard-db`. Dashboard trends and the LOC trends XLSX export read
+stored PR data without starting a scan. See the
 [deployment guide](../../DASHBOARD_DEPLOYMENT.md) for setup and operation.
+
+### Dashboard rescoring: what does Apply do to an existing PR?
+
+![Applying weights reuses matching cached inputs or fetches them from Bitbucket, then recalculates and saves the PR score.](diagrams/svg/dashboard-rescore.svg)
+[Mermaid source](diagrams/dashboard-rescore.mmd)
+
+Unlike the standalone HTML preview, dashboard **Apply** sends one rescore
+request per loaded PR. The server reuses cached diff text and pre-PR
+snapshots only when the cache entry's commit hashes match the PR row.
+On a miss, it fetches those inputs from Bitbucket and caches them after
+successful scoring. Changing weights does not invalidate the raw inputs
+in `raw_hunk_cache`, which is separate from `scan_cache`. A rescore updates
+the PR's weighted score without a workspace refresh or changes to the
+saved status and remarks.
+
+**Save as defaults** is a separate action: it updates the YAML and records
+an audit entry, but does not rescore any PRs.
 
 ## Rendering
 

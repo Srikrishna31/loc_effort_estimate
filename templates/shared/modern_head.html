@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-/* Modern report UI stylesheet (MODERN_HTML_UI_PLAN.md section 6).
+/* Shared modern report and dashboard stylesheet.
    Every colour is a custom property on `.app`, the Elm app's root element
-   (ReportApp.elm sets its `data-theme`), so the light/dark switch never
+   (Modern.Shell sets its `data-theme`), so the light/dark switch never
    needs to touch <html>. Semantic tokens carry one meaning everywhere
    (added is always teal, merged always violet, ...). People get a stable
    Okabe-Ito colour; ordered data (novelty buckets, heatmap) uses a
@@ -92,7 +92,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .brand .sub { font-size: 12px; color: var(--muted); }
 .shell.collapsed .brand-text { display: none; }
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.top-actions { display: flex; gap: 8px; align-items: center; }
+.top-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 .sidebar {
   position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto;
   border-right: 1px solid var(--border); background: var(--surface); padding: 12px 10px;
@@ -102,8 +102,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
   display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; width: 100%;
   color: var(--text-2); font-weight: 500; white-space: nowrap; border: 0; background: none; cursor: pointer; text-align: left;
 }
+.app a.nav-item { color: var(--text-2); text-decoration: none; }
 .nav-item:hover { background: var(--surface-2); }
-.nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary-text); }
+.app .nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary-text); }
 .nav-item svg { width: 18px; height: 18px; flex: none; }
 .nav-item .badge { margin-left: auto; }
 .shell.collapsed .nav-label, .shell.collapsed .nav-item .badge, .shell.collapsed .nav-section { display: none; }
@@ -122,6 +123,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
   border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); cursor: pointer; white-space: nowrap;
 }
 .btn:hover { background: var(--surface-2); }
+.app a.btn { color: var(--text); text-decoration: none; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.icon { width: 32px; padding: 0; justify-content: center; }
@@ -142,9 +144,10 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .chip .x { border: 0; background: none; cursor: pointer; padding: 0 0 0 2px; color: inherit; opacity: .7; }
 .badge { display: inline-block; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; background: var(--surface); padding: 5px 12px; cursor: pointer; font-size: 13px; white-space: nowrap; }
-.seg button + button { border-left: 1px solid var(--border-strong); }
-.seg button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
+.seg button, .app .seg a { border: 0; background: var(--surface); padding: 5px 12px; cursor: pointer; font-size: 13px; white-space: nowrap; color: var(--text); }
+.seg > * + *, .app .seg a + a { border-left: 1px solid var(--border-strong); }
+.app .seg a:focus-visible { outline-offset: -2px; }
+.seg button[aria-pressed="true"], .app .seg a[aria-current="page"] { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
 .search {
   height: 32px; padding: 0 10px 0 30px; border: 1px solid var(--border-strong); border-radius: 8px; min-width: 240px;
   background: var(--surface) no-repeat 9px 50%/14px;
@@ -265,6 +268,48 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--primary); }
 
+/* Live table controls: the filter popover sits outside the table scroller. */
+.dashboard-table .table-wrap:focus-visible { outline-offset: -2px; }
+.dashboard-table thead { position: sticky; top: 0; z-index: 2; }
+.dashboard-table table.data thead th { position: static; }
+.dashboard-table table.data .sticky-col { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.dashboard-table .col-label { color: inherit; font-weight: inherit; }
+.dashboard-table table.data .filter-row th { padding-block: 4px; background: var(--surface-2); }
+.dashboard-table td input,
+.dashboard-table .filter-panel input[type="text"] {
+  padding: 4px 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px;
+}
+.dashboard-table td input[type="color"] { width: 36px; height: 28px; padding: 2px; cursor: pointer; }
+.dashboard-table .filter-btn,
+.dashboard-table .filter-actions button { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.dashboard-table .filter-btn:hover, .dashboard-table .filter-actions button:hover { background: var(--surface-3); }
+.dashboard-table .filter-btn.filter-active { background: var(--primary-soft); color: var(--primary-text); border-color: var(--primary); }
+.dashboard-table .filter-panel {
+  position: fixed; z-index: 40; background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 10px; width: min(280px, calc(100vw - 16px));
+}
+.dashboard-table .filter-panel input[type="text"] { width: 100%; }
+.dashboard-table .filter-controls, .dashboard-table .filter-actions { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; }
+.dashboard-table .filter-controls a { cursor: pointer; }
+.dashboard-table .filter-list { max-height: min(220px, 40vh); overflow: auto; padding-block: 6px; }
+.dashboard-table .filter-list label { display: block; }
+.dashboard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.dashboard-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.dashboard-scan:empty { display: none; }
+.dashboard-scan p { margin: 0; overflow-wrap: anywhere; }
+.scan-progress { flex: 1 1 240px; min-width: 0; }
+.scan-progress progress { display: block; width: min(100%, 360px); height: 10px; margin-top: 5px; accent-color: var(--primary); }
+.dashboard-weights summary { cursor: pointer; font-weight: 600; }
+.dashboard-weights .weights-panel { max-width: 660px; margin-bottom: 12px; }
+.dashboard-weights .weights-panel-row { grid-template-columns: minmax(104px, 170px) minmax(0, 1fr) 36px; }
+.dashboard-weights .weights-panel button { padding: 4px 10px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
+.dashboard-weights .weights-panel button:disabled { opacity: .5; }
+.dashboard-weights[open] { max-height: min(58dvh, 520px); overflow: auto; }
+@media screen and (min-width: 1051px) {
+  .dashboard-rows:has(> .dashboard-weights[open]) { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; }
+  .dashboard-weights[open] { max-height: 70vh; }
+}
+
 /* ---------- Composition bars ---------- */
 .stack { display: flex; height: 28px; border-radius: 6px; overflow: hidden; gap: 2px; }
 .stack > div { min-width: 2px; }
@@ -365,7 +410,7 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 /* ---------- Responsive, motion and print ---------- */
 @media (max-width: 900px) {
   .shell { --sidebar: 64px; }
-  .nav-label, .nav-item .badge, .nav-section, .brand-text { display: none; }
+  .nav-label, .nav-item .badge, .nav-section, .brand-text, .sidebar-toggle { display: none; }
   .main { padding: 16px; }
   .stack-rows { grid-template-columns: 110px minmax(0, 1fr) 56px; }
 }
@@ -391,8 +436,10 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .app[data-theme="dark"] .heat-cell[data-level="3"], .app[data-theme="dark"] .heat-cell[data-level="4"], .app[data-theme="dark"] .heat-cell[data-level="5"] {color:#0B1120}
 .storage-note:empty {display:none}
 .months-plot {display:flex;overflow:auto;gap:4px;margin:14px 0}
-.month-group {flex:1;min-width:44px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px}
-.month-group:hover {background:var(--surface-2)}
+.month-group {flex:1;min-width:44px;border:0;background:transparent;color:var(--muted);font-size:11px}
+button.month-group {cursor:pointer}
+button.month-group:hover {background:var(--surface-2)}
+div.month-group {min-width:84px;text-align:center}
 .month-bars {height:126px;display:flex;align-items:flex-end;justify-content:center;gap:2px;border-bottom:1px solid var(--axis);margin-bottom:6px}
 .month-bars span {width:22%;max-width:18px;border-radius:3px 3px 0 0}
 .stack + .legend {margin:10px 0}
@@ -405,7 +452,7 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
  .topbar {position:static;height:auto;flex-wrap:wrap;padding:8px}
  .brand {min-width:0}.brand-text {display:block}
  .sidebar {position:static;height:auto;flex-direction:row;overflow-x:auto;padding:4px}
- .sidebar .nav-item {width:auto}.sidebar .nav-item svg,.sidebar .spacer,.sidebar .nav-section,.sidebar .spacer + button {display:none}
+ .sidebar .nav-item {width:auto}.sidebar .nav-item svg,.sidebar .spacer,.sidebar .nav-section {display:none}
  .sidebar .nav-label {display:inline}.main {padding:10px}
  .mini-kpis {grid-template-columns:1fr 1fr}
 }

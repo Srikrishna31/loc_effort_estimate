@@ -91,13 +91,8 @@ view state rows =
     viewPoints state (points rows)
 
 
-{-| `view`'s own chart, minus the CLI-report-specific `List Row -> List
-Point` extraction step -- `DashboardMain.elm`'s `/trends` page (Phase 6
-Slice 6c) calls this directly with `Point`s built straight from
-`GT.MonthlyTrendInfo`/`GET /api/trends/monthly`, since it has no `Model.Row`
-of its own to filter (that type is the CLI-report program's, a separate
-compiled Elm app -- see `DashboardMain.elm`'s own module doc comment on why
-the two share no `Model`/`Msg`).
+{-| The legacy report chart, separate from the row-to-point projection.
+The modern report and dashboard use `Modern.Chart` instead.
 -}
 viewPoints : State -> List Point -> Html Msg
 viewPoints state data =

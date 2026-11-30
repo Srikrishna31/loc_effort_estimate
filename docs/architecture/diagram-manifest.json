@@ -11,7 +11,7 @@
         "src/bitbucket/mod.rs",
         "python/bb_loc_report/__main__.py"
       ],
-      "reviewed_hash": "f83fab5d9b73305bffefb11fb9db21226fb38e08f2f31e3ae999ee2db5a84441"
+      "reviewed_hash": "05b429ac099abff3a1ef1e3d812bce3af7f82f67aa48f50a7c91debf61eaec1a"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -28,7 +28,7 @@
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "d447f22361b19072445839073f21466957aa0c168c3b3a8b506a2143becc1105"
+      "reviewed_hash": "5b1fe6e56be4a005bd6b3cadc191d0a0a6c9d735637182f93b8dcde49550709e"
     },
     {
       "file": "diagrams/weighted-scoring.mmd",
@@ -41,7 +41,7 @@
         "src/weighted_loc/cross_pr_move.rs",
         "src/weighted_loc/copy_detect.rs"
       ],
-      "reviewed_hash": "9385031f87a091db00b94bf600138160808d8a673986853058e740818aeca4bd"
+      "reviewed_hash": "90c928b79a9b797b6acb01d3615112111cb0b7b255727d95df42a0057d6ef94b"
     },
     {
       "file": "diagrams/cache-reuse.mmd",
@@ -56,20 +56,21 @@
         "src/dashboard/server.rs",
         "migrations/0007_add_scan_cache.sql"
       ],
-      "reviewed_hash": "b8013a8a4a829c086d43ed9aea8542cf4bdf1bb1413be2e8ca7cfa51322a305b"
+      "reviewed_hash": "d5b9ca85aedea4632ebaa07ec6364e2465ab6bafcdbe5b11824206bd3170b4ea"
     },
     {
       "file": "diagrams/dashboard.mmd",
       "description": "Browser reads and edits, background refresh and SQLite storage.",
       "sources": [
         "frontend/elm/src/DashboardMain.elm",
+        "frontend/elm/src/Dashboard/Scan.elm",
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs",
         "src/dashboard/store.rs",
         "src/dashboard/sync.rs",
         "migrations/0001_init.sql"
       ],
-      "reviewed_hash": "46c0aacf11aabe32e1048ab7ca888480fcd76a67c81f203d3e9ffc390de43d5b"
+      "reviewed_hash": "941ba44e24bc9d84faa586077385367f0ba6f70211b0a2d4a2133b7fcdda6baa"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -82,7 +83,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "f37669ed53ffbf53c98b9b5d29cdfe6e9f2c292853d957badc87a4f24c69649f"
+      "reviewed_hash": "1093b2579d376a30fd0752b936cca247bfd2307950eaed1c3307f9958256d032"
     }
   ]
 }

@@ -24,11 +24,8 @@ use askama::Template;
 
 /// `<!DOCTYPE html>` through `</head>` (no `<body>`): full stylesheet
 /// (light palette plus the `[data-theme="dark"]` override), the
-/// synchronous pre-paint theme-detection script, and the page title.
-/// Shared verbatim by the CLI report and every dashboard page -- the
-/// dashboard pages simply don't contain the elements (KPI cards, charts,
-/// TOC, legend/coefficients tables) that some of this CSS targets, so
-/// the extra rules are inert there rather than conflicting.
+/// synchronous pre-paint theme-detection script, and the page title for
+/// the legacy CLI report.
 #[derive(Template)]
 #[template(path = "shared/head.html")]
 pub(crate) struct HeadTemplate<'a> {
@@ -45,9 +42,8 @@ pub(crate) struct HeadTemplate<'a> {
 #[template(path = "shared/head_theme_detect.js", escape = "none")]
 struct HeadThemeDetectScript;
 
-/// The dark/light switch button, pushed right after a page's `<h1>`.
-/// Static: the CLI report and every dashboard page use the identical
-/// markup, consumed entirely by `ThemeToggleScript`'s click wiring.
+/// The old server-rendered dark/light switch button, kept as a template
+/// fixture. The Elm apps supply their own theme control.
 #[derive(Template)]
 #[template(path = "shared/theme_toggle_button.html")]
 pub(crate) struct ThemeToggleButton;
@@ -87,12 +83,10 @@ pub(crate) struct ElmAppScript;
 #[template(path = "shared/elm_mount.js", escape = "none")]
 pub(crate) struct ElmMountScript;
 
-/// `<!DOCTYPE html>` through `</head>` for the modern report UI
-/// (`--html-ui modern`, MODERN_HTML_UI_PLAN.md): the modern stylesheet and
-/// the page title, nothing else. Unlike `HeadTemplate` there is no
-/// pre-paint theme script -- the theme is resolved inside the Elm app
-/// (`ReportApp.elm`) from the flags `report_mount.js` passes it, and
-/// applied to the app's own root element.
+/// `<!DOCTYPE html>` through `</head>` for the modern report and dashboard:
+/// the shared inline stylesheet and the page title. Unlike `HeadTemplate`,
+/// the Elm apps resolve the theme from their mount flags and apply it to
+/// their root elements through `Modern.Shell`.
 #[derive(Template)]
 #[template(path = "shared/modern_head.html")]
 pub(crate) struct ModernHeadTemplate<'a> {
@@ -131,12 +125,9 @@ pub(crate) struct DashboardAppScript;
 
 /// Boots `Elm.DashboardMain.init()` into `#dashboard-app-root`
 /// (`dashboard::server::render_dashboard_shell`), passing it the
-/// `data-workspace`/`data-version` attributes that same mount `<div>`
-/// carries plus the theme already applied to `<html data-theme>` -- see
-/// `templates/shared/dashboard_mount.js`'s own doc comment for why this
-/// needs no `#page-data`-shaped JSON payload the way `ElmMountScript`
-/// does. `dashboard`-feature-gated for the same reason as
-/// `DashboardAppScript` above.
+/// mount's route metadata and the browser theme preferences. The app
+/// fetches its data over HTTP instead of reading an embedded `#page-data`
+/// payload. `dashboard`-feature-gated like `DashboardAppScript`.
 #[cfg(feature = "dashboard")]
 #[derive(Template)]
 #[template(path = "shared/dashboard_mount.js", escape = "none")]

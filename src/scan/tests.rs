@@ -160,6 +160,7 @@ fn scan_all_repos_flushes_cache_after_each_repo_even_when_a_later_repo_fails() {
     let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
 
     let mut flush_snapshots: Vec<Cache> = Vec::new();
+    let mut completed = 0;
     let repos = vec!["good".to_string(), "bad".to_string()];
 
     let outcome = scan_all_repos(
@@ -187,12 +188,14 @@ fn scan_all_repos_flushes_cache_after_each_repo_even_when_a_later_repo_fails() {
             flush_snapshots.push(c.clone());
             Ok(())
         },
+        || completed += 1,
     );
 
     assert!(
         outcome.is_err(),
         "the bad repo's failure must still propagate"
     );
+    assert_eq!(completed, 1, "failed repositories do not count as complete");
     assert_eq!(
         flush_snapshots.len(),
         2,
@@ -276,6 +279,7 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
     let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
 
     let mut flush_count = 0usize;
+    let mut completed = 0;
     let repos = vec!["r1".to_string(), "r2".to_string()];
 
     scan_all_repos(
@@ -303,10 +307,12 @@ fn repo_concurrency_above_one_merges_every_repos_results_and_cache() {
             flush_count += 1;
             Ok(())
         },
+        || completed += 1,
     )
     .unwrap();
 
     assert_eq!(flush_count, 2, "cache still flushed once per repo");
+    assert_eq!(completed, 2);
     assert!(cache.contains_key("ws/r1/1"));
     assert!(cache.contains_key("ws/r2/2"));
 
@@ -407,6 +413,7 @@ fn open_pr_scan_path_never_produces_a_weighted_loc_score() {
         &ThreadPool::new(1),
         1,
         |_c| Ok(()),
+        || {},
     )
     .unwrap();
 
@@ -536,6 +543,7 @@ fn repo_concurrency_above_one_scores_weighted_loc_consistently_across_repos() {
             &ThreadPool::new(4),
             repo_concurrency,
             |_c| Ok(()),
+            || {},
         )
         .unwrap();
         pr_details
@@ -751,6 +759,7 @@ fn cross_pr_move_detect_flag_off_is_byte_identical_flag_on_resolves_the_move() {
             &ThreadPool::new(2),
             1,
             |_c| Ok(()),
+            || {},
         )
         .unwrap();
 
@@ -1024,6 +1033,7 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
             &ThreadPool::new(2),
             1,
             |_c| Ok(()),
+            || {},
         )
         .unwrap();
 

@@ -12,6 +12,7 @@ module Table exposing
     , textColumn
     , update
     , view
+    , viewModern
     )
 
 {-| A generic sortable/filterable data table -- Phase 5's replacement for
@@ -514,8 +515,25 @@ cells (`viewRow`) are already in `msg` directly (an `editableColumn`'s
 need no lift at all.
 -}
 view : (Msg -> msg) -> Config a msg -> State -> List a -> Html msg
-view toMsg config state allRows =
+view =
+    viewWith Nothing
+
+
+{-| Same table controls, with the modern table styles and a scroll region.
+The fixed filter panel is a sibling of that region so it isn't clipped.
+-}
+viewModern : String -> (Msg -> msg) -> Config a msg -> State -> List a -> Html msg
+viewModern regionLabel =
+    viewWith (Just regionLabel)
+
+
+viewWith : Maybe String -> (Msg -> msg) -> Config a msg -> State -> List a -> Html msg
+viewWith regionLabel toMsg config state allRows =
     let
+        modern : Bool
+        modern =
+            regionLabel /= Nothing
+
         visible : List a
         visible =
             filteredAndSorted config state allRows
@@ -528,15 +546,24 @@ view toMsg config state allRows =
 
                 Just fn ->
                     [ viewGrandTotalRow config (fn visible) ]
+
+        table : Html msg
+        table =
+            Html.table [ HA.classList [ ( "data-table", True ), ( "data", modern ) ] ]
+                [ Html.thead []
+                    [ Html.map toMsg (viewHeaderRow modern config state)
+                    , Html.map toMsg (viewFilterRow config state allRows)
+                    ]
+                , Html.tbody [] (List.map (viewRow config) visible ++ grandTotalRow)
+                ]
     in
     Html.div []
-        [ Html.table [ HA.class "data-table" ]
-            [ Html.thead []
-                [ Html.map toMsg (viewHeaderRow config state)
-                , Html.map toMsg (viewFilterRow config state allRows)
-                ]
-            , Html.tbody [] (List.map (viewRow config) visible ++ grandTotalRow)
-            ]
+        [ case regionLabel of
+            Just label ->
+                Html.div [ HA.class "table-wrap", HA.tabindex 0, HA.attribute "role" "region", HA.attribute "aria-label" label ] [ table ]
+
+            Nothing ->
+                table
         , Html.map toMsg (viewOpenPanel state)
         ]
 
@@ -562,8 +589,8 @@ viewGrandTotalRow config cells =
         )
 
 
-viewHeaderRow : Config a msg -> State -> Html Msg
-viewHeaderRow config state =
+viewHeaderRow : Bool -> Config a msg -> State -> Html Msg
+viewHeaderRow modern config state =
     Html.tr []
         (config.columns
             |> List.indexedMap
@@ -580,14 +607,33 @@ viewHeaderRow config state =
 
                             else
                                 ""
+
+                        label : Html Msg
+                        label =
+                            if modern then
+                                Html.button [ HA.type_ "button", HA.class "col-label linklike", HE.onClick (SortBy i) ] [ Html.text col.label ]
+
+                            else
+                                Html.span [ HA.class "col-label", HE.onClick (SortBy i) ] [ Html.text col.label ]
+
+                        sortAttrs : List (Html.Attribute Msg)
+                        sortAttrs =
+                            if modern && state.sortCol == Just i then
+                                [ HA.attribute "aria-sort"
+                                    (if state.ascending then
+                                        "ascending"
+
+                                     else
+                                        "descending"
+                                    )
+                                ]
+
+                            else
+                                []
                     in
                     Html.th
-                        (stickyAttrs col)
-                        [ Html.span
-                            [ HA.class "col-label", HE.onClick (SortBy i) ]
-                            [ Html.text col.label ]
-                        , Html.span [ HA.class "sort-arrow" ] [ Html.text arrow ]
-                        ]
+                        (stickyAttrs col ++ sortAttrs)
+                        [ label, Html.span [ HA.class "sort-arrow", HA.attribute "aria-hidden" "true" ] [ Html.text arrow ] ]
                 )
         )
 

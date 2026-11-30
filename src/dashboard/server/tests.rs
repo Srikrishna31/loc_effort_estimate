@@ -342,6 +342,7 @@ async fn dashboard_html_renders_an_elm_shell_and_escapes_the_workspace() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(html.contains(".shell { display: grid;"));
     assert!(html.contains("id=\"dashboard-app-root\""));
     assert!(html.contains("Elm.DashboardMain.init"));
     assert!(html.contains("&lt;script&gt;"));
@@ -667,7 +668,41 @@ async fn scan_status_starts_idle() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let status: refresh::ScanStatus = serde_json::from_slice(&body).unwrap();
     assert!(!status.run.running);
+    assert!(status.run.progress.is_none());
     assert!(status.last.last_result.is_none());
+}
+
+#[tokio::test]
+async fn scan_status_reports_live_progress_with_no_cache() {
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
+    assert!(state.scan_ctx.scan.try_start(3));
+    let response = build_router(state)
+        .oneshot(
+            Request::builder()
+                .uri("/api/scan/status")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[axum::http::header::CACHE_CONTROL],
+        "no-store"
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let status: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status["running"], true);
+    assert_eq!(
+        status["progress"],
+        serde_json::json!({
+            "phase": "preparing",
+            "completed_repository_passes": 0,
+            "total_repository_passes": 6,
+        })
+    );
 }
 
 #[tokio::test]
@@ -677,7 +712,7 @@ async fn post_scan_rejects_a_second_concurrent_request() {
     let state = test_state(pool, "aevainc", "http://127.0.0.1:1").await;
     // Simulate a scan already in progress, without actually running
     // one, to exercise the §5 in-progress guard deterministically.
-    assert!(state.scan_ctx.scan.try_start());
+    assert!(state.scan_ctx.scan.try_start(1));
     let app = build_router(state);
 
     let response = app

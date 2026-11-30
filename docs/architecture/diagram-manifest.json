@@ -14,20 +14,21 @@
       "reviewed_hash": "f83fab5d9b73305bffefb11fb9db21226fb38e08f2f31e3ae999ee2db5a84441"
     },
     {
-      "file": "diagrams/report-generation.mmd",
-      "description": "Rust CLI settings, PR scan passes, row assembly and output.",
+      "file": "diagrams/sequence-scan-report.mmd",
+      "description": "Sequence of a Rust CLI run: settings, PR scan passes, row assembly and output.",
       "sources": [
         "src/main.rs",
         "src/cli.rs",
         "src/resolve_users.rs",
         "src/scan.rs",
+        "src/fetch.rs",
         "src/build_rows.rs",
         "src/open_rows.rs",
         "src/emit/mod.rs",
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "9703c6accccbf6cbf298ad08873a085d2c64887597794d2dad54eb4216386917"
+      "reviewed_hash": "d447f22361b19072445839073f21466957aa0c168c3b3a8b506a2143becc1105"
     },
     {
       "file": "diagrams/cache-reuse.mmd",

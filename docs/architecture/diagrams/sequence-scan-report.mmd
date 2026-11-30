@@ -1,0 +1,14 @@
+sequenceDiagram
+    actor User
+    participant CLI as Report CLI
+    participant BB as Bitbucket Cloud
+
+    User->>CLI: Run report
+    CLI->>CLI: Load settings
+    CLI->>BB: List merged and closed PRs
+    CLI->>BB: Fetch details on cache misses
+    opt Open PRs enabled
+        CLI->>BB: List open PRs and fetch fresh details
+    end
+    CLI->>CLI: Assemble report rows
+    CLI-->>User: Write report

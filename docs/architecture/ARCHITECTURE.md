@@ -16,8 +16,8 @@ but does not run the dashboard.
 
 ## Report generation: how does a CLI run become a report?
 
-![The CLI loads settings, scans merged and closed PRs, optionally scans open PRs, assembles rows and writes the report.](diagrams/svg/report-generation.svg)
-[Mermaid source](diagrams/report-generation.mmd)
+![The CLI loads settings, scans merged and closed PRs, optionally scans open PRs, assembles rows and writes the report.](diagrams/svg/sequence-scan-report.svg)
+[Mermaid source](diagrams/sequence-scan-report.mmd)
 
 `src/main.rs` loads config, resolves users and uses `src/scan.rs` to list and
 match PRs. Merged and closed PRs feed the completed-work sections. A separate

@@ -17,7 +17,7 @@ the report distinguish a saved preference from a session-only change.
 import Browser
 import Browser.Dom
 import Browser.Events
-import Html exposing (Html, button, div, h1, h2, header, main_, nav, p, span, text)
+import Html exposing (Html, button, div, h2, main_, p, span, text)
 import Html.Attributes as HA
 import Html.Events exposing (onClick, onInput)
 import Json.Decode as Decode
@@ -33,6 +33,7 @@ import Modern.PullRequests as PR
 import Modern.Reference as Reference
 import Modern.Route as Route exposing (Route(..), Section(..))
 import Modern.Scoring as Scoring
+import Modern.Shell as Shell
 import Modern.SourceReview as SourceReview
 import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
@@ -413,7 +414,7 @@ usePanel panel model =
 
 view : Model -> Html Msg
 view model =
-    div [ HA.class "app", HA.attribute "data-theme" (Theme.toString model.theme) ]
+    Shell.root model.theme
         [ case model.data of
             Ok data ->
                 viewShell model data
@@ -435,35 +436,48 @@ viewFatal error =
 viewShell : Model -> PageData -> Html Msg
 viewShell model data =
     div []
-        [ div
-            (HA.classList [ ( "shell", True ), ( "collapsed", model.sidebarCollapsed ) ]
-                :: (case model.drawer of
-                        Just (Details _ _) ->
-                            [ HA.attribute "inert" "" ]
+        [ Shell.view
+            { title = "LOC Report"
+            , subtitle = String.join ", " data.report.repos
+            , navLabel = "Report sections"
+            , groups = navGroups model.route data.report
+            , theme = model.theme
+            , toggleTheme = ToggleTheme
+            , collapsed = model.sidebarCollapsed
+            , toggleSidebar = ToggleSidebar
+            }
+            (case model.drawer of
+                Just (Details _ _) ->
+                    [ HA.attribute "inert" "" ]
+
+                _ ->
+                    []
+            )
+            { controls = viewFilters model.filters data.report
+            , actions =
+                if Scoring.isCustom data.weights model.panel then
+                    [ button [ HA.class "chip warn", onClick WhatIf ] [ text "Custom weights" ] ]
+
+                else
+                    []
+            , body =
+                div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.drawer == Just Weights ) ] ]
+                    [ case model.drawer of
+                        Just Weights ->
+                            weightsDock model data
 
                         _ ->
-                            []
-                   )
-            )
-            [ viewTopBar model data.report
-            , viewSidebar model data.report
-            , div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.drawer == Just Weights ) ] ]
-                [ case model.drawer of
-                    Just Weights ->
-                        weightsDock model data
+                            text ""
+                    , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ]
+                        (case model.sourceFile of
+                            Just ( pr, path ) ->
+                                [ viewSourceReview model data pr path ]
 
-                    _ ->
-                        text ""
-                , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ]
-                    (case model.sourceFile of
-                        Just ( pr, path ) ->
-                            [ viewSourceReview model data pr path ]
-
-                        Nothing ->
-                            [ viewBack model, viewPage model data ]
-                    )
-                ]
-            ]
+                            Nothing ->
+                                [ viewBack model, viewPage model data ]
+                        )
+                    ]
+            }
         , case model.drawer of
             Just (Details pr selected) ->
                 drawerView pr.title
@@ -576,34 +590,6 @@ panelContents title content =
     ]
 
 
-viewTopBar : Model -> Data.Report -> Html Msg
-viewTopBar model report =
-    header [ HA.class "topbar" ]
-        [ div [ HA.class "brand" ]
-            [ div [ HA.class "brand-mark" ] []
-            , div [ HA.class "brand-text" ] [ h1 [] [ text "LOC Report" ], div [ HA.class "sub" ] [ text (String.join ", " report.repos) ] ]
-            ]
-        , viewFilters model.filters report
-        , div [ HA.class "top-actions" ]
-            [ if model.data |> Result.map (\d -> Scoring.isCustom d.weights model.panel) |> Result.withDefault False then
-                button [ HA.class "chip warn", onClick WhatIf ] [ text "Custom weights" ]
-
-              else
-                text ""
-            , iconButton
-                (case model.theme of
-                    Theme.Dark ->
-                        Icon.sun
-
-                    Theme.Light ->
-                        Icon.moon
-                )
-                "Toggle light/dark theme"
-                ToggleTheme
-            ]
-        ]
-
-
 viewFilters : Stats.Filters -> Data.Report -> Html Msg
 viewFilters filters report =
     let
@@ -653,11 +639,6 @@ viewFilters filters report =
         ]
 
 
-iconButton : Icon -> String -> msg -> Html msg
-iconButton icon label msg =
-    button [ HA.class "btn icon ghost", HA.title label, HA.attribute "aria-label" label, onClick msg ] [ Icon.view icon ]
-
-
 navEntries : List ( Section, Route, Icon )
 navEntries =
     [ ( OverviewSection, Overview, Icon.dashboard )
@@ -669,36 +650,20 @@ navEntries =
     ]
 
 
-viewSidebar : Model -> Data.Report -> Html Msg
-viewSidebar model report =
+navGroups : Route -> Data.Report -> List ( String, List (Shell.Item Msg) )
+navGroups route report =
     let
         current : Section
         current =
-            Route.section model.route
+            Route.section route
 
-        item : ( Section, Route, Icon ) -> Html Msg
-        item ( s, route, icon ) =
-            button
-                ([ HA.class "nav-item", onClick (Navigate route), HA.title (Route.sectionTitle s) ]
-                    ++ (if s == current then
-                            [ HA.attribute "aria-current" "page" ]
-
-                        else
-                            []
-                       )
-                )
-                [ Icon.view icon, span [ HA.class "nav-label" ] [ text (Route.sectionTitle s) ] ]
+        item : ( Section, Route, Icon ) -> Shell.Item Msg
+        item ( section, destination, icon ) =
+            { label = Route.sectionTitle section, icon = icon, target = Shell.Navigate (Navigate destination), current = section == current }
     in
-    nav [ HA.class "sidebar", HA.attribute "aria-label" "Report sections" ]
-        (div [ HA.class "nav-section" ] [ text "Report" ]
-            :: List.map item (List.filter (\( s, _, _ ) -> s /= ChurnSection || not (List.isEmpty report.churn)) navEntries)
-            ++ [ div [ HA.class "nav-section" ] [ text "Reference" ]
-               , item ( GlossarySection, Glossary, Icon.book )
-               , div [ HA.class "spacer" ] []
-               , button [ HA.class "nav-item", onClick ToggleSidebar, HA.attribute "aria-label" "Toggle sidebar" ]
-                    [ Icon.view Icon.panel, span [ HA.class "nav-label" ] [ text "Collapse" ] ]
-               ]
-        )
+    [ ( "Report", List.map item (List.filter (\( s, _, _ ) -> s /= ChurnSection || not (List.isEmpty report.churn)) navEntries) )
+    , ( "Reference", [ item ( GlossarySection, Glossary, Icon.book ) ] )
+    ]
 
 
 viewPage : Model -> PageData -> Html Msg

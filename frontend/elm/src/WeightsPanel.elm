@@ -496,7 +496,13 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
     div [ HA.class "weights-panel" ]
         (h3_
             :: p []
-                [ text "Drag to recompute the tables, GRAND TOTAL rows, and charts below instantly. Session-only -- this never changes the report file, and resets if you reload the page."
+                [ text
+                    (if canRescan then
+                        "Preview supported weight changes in this table. Apply rescans the loaded PRs, including any classification changes. Saving server defaults is a separate action."
+
+                     else
+                        "Drag to recompute the tables, GRAND TOTAL rows, and charts below instantly. Session-only -- this never changes the report file, and resets if you reload the page."
+                    )
                 ]
             :: rows
             ++ (traceabilityH3_ :: traceabilitySliderRow currentTraceabilityWeight :: [])
@@ -505,7 +511,14 @@ view reportDefaults reportDefaultComplexity reportDefaultContentFactors reportDe
             ++ (classificationH3_ canRescan :: classificationRows)
             ++ [ button
                     [ HA.type_ "button", HA.disabled (not adjusted), onClick Reset ]
-                    [ text "Reset to report defaults" ]
+                    [ text
+                        (if canRescan then
+                            "Reset to server defaults"
+
+                         else
+                            "Reset to report defaults"
+                        )
+                    ]
                ]
         )
 

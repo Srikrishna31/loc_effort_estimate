@@ -397,7 +397,11 @@ async fn patch_pr(
 /// success or failure is written back into `state.scan_ctx.scan` and, on success,
 /// into the store via `sync::sync_rows_on_pool`.
 async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
-    if !state.scan_ctx.scan.try_start() {
+    if !state
+        .scan_ctx
+        .scan
+        .try_start(state.scan_ctx.config.scope.repos.len())
+    {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({"error": "a scan is already in progress"})),
@@ -414,13 +418,18 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
     tokio::spawn(async move {
         let cache_pool = pool.clone();
         let cache_workspace = workspace.clone();
+        let progress = scan.clone();
         let scan_result = tokio::task::spawn_blocking(move || {
             let runtime = tokio::runtime::Handle::current();
             let (mut checkpoint, mut cache) =
                 runtime.block_on(crate::cache::ScanCheckpoint::load(cache_pool, &cache_workspace))?;
-            refresh::run_scan_with_client(&client, &config, &mut cache, |cache| {
-                runtime.block_on(checkpoint.save(cache))
-            })
+            refresh::run_scan_with_client(
+                &client,
+                &config,
+                &mut cache,
+                |cache| runtime.block_on(checkpoint.save(cache)),
+                &progress,
+            )
         })
         .await;
         let rows = match scan_result {
@@ -451,7 +460,11 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
 /// `GET /api/scan/status` (§6): a point-in-time snapshot of the same
 /// `refresh::ScanHandle` state `POST /api/scan` guards/updates.
 async fn get_scan_status(State(state): State<Arc<AppState>>) -> Response {
-    Json(state.scan_ctx.scan.snapshot()).into_response()
+    (
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(state.scan_ctx.scan.snapshot()),
+    )
+        .into_response()
 }
 
 /// `POST /api/rescan` body (Phase 7 Tier 2): identifies the PR to
@@ -811,7 +824,7 @@ fn render_dashboard_shell(
         "trends" => "Monthly Trends",
         _ => "Dashboard",
     };
-    let mut out = crate::webtemplates::HeadTemplate::render_static(title);
+    let mut out = crate::webtemplates::ModernHeadTemplate::render_static(title);
     out.push_str("<body>\n");
     out.push_str(&format!(
         "<div id=\"dashboard-app-root\" data-workspace=\"{}\" data-version=\"{}\" data-page=\"{}\"",

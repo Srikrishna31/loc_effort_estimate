@@ -22,7 +22,7 @@ so that people can compare the two with the same scan options.
   rerun diff detection or classification. Save, restore and forget operate
   in browser storage. The generated report, YAML and dashboard are not
   modified. Reset to report defaults always uses the scan’s original settings.
-- Dashboard and XLSX output are unchanged. The two weighted-points
+- The initial rollout left Dashboard and XLSX output unchanged. The two weighted-points
   discrepancies identified in the prototype remain separate investigations.
 
 ## Architecture
@@ -119,7 +119,8 @@ including desktop and 390 px layouts, both themes, contributor drill-down
 and browser-local weight persistence. No live Bitbucket scan was run.
 
 Deferred: shrinking the payload, resolving generator-level score
-discrepancies, and adopting the modern palette in dashboard or XLSX.
+discrepancies, and adopting the modern palette in XLSX. Dashboard adoption
+is tracked in [Modern dashboard UI](./MODERN_DASHBOARD_UI_PLAN.md).
 
 ### File score review
 

@@ -233,6 +233,7 @@ fn run() -> Result<()> {
         &pool,
         args.connection.repo_concurrency,
         |cache| runtime.block_on(checkpoint.save(cache)),
+        || {},
     )?;
 
     // Global, post-scan cross-PR move detection (opt-in --cross-pr-move-detect,
@@ -347,6 +348,7 @@ fn run() -> Result<()> {
             &pool,
             args.connection.repo_concurrency,
             |_| Ok(()),
+            || {},
         )?;
 
         rows.extend(build_open_rows(

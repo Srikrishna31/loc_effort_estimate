@@ -62,6 +62,7 @@ pub(crate) fn run_scan_with_client(
     config: &Config,
     cache: &mut Cache,
     checkpoint: impl FnMut(&Cache) -> Result<()>,
+    scan: &ScanHandle,
 ) -> Result<Vec<Row>> {
     let since = to_utc_dt(config.scope.since.as_deref())?;
     let until = to_utc_dt(config.scope.until.as_deref())?;
@@ -109,6 +110,7 @@ pub(crate) fn run_scan_with_client(
     let weighted_loc = WeightedLocConfig::new(true, resolve_effort_weights(config))
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
 
+    scan.set_phase(ScanPhase::MergedClosed);
     scan_all_repos(
         client,
         &config.scope.workspace,
@@ -134,8 +136,10 @@ pub(crate) fn run_scan_with_client(
         &pool,
         1,
         checkpoint,
+        || scan.repository_completed(),
     )?;
 
+    scan.set_phase(ScanPhase::BuildingHistory);
     // Best-effort display-name lookup for any UUID with zero matching
     // merged PRs (so it never got a display_name off an author object) --
     // same fallback `main.rs::run` applies.
@@ -162,6 +166,7 @@ pub(crate) fn run_scan_with_client(
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
     let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
 
+    scan.set_phase(ScanPhase::Open);
     scan_all_open_repos(
         client,
         &config.scope.workspace,
@@ -182,8 +187,10 @@ pub(crate) fn run_scan_with_client(
         &pool,
         1,
         |_cache| Ok(()),
+        || scan.repository_completed(),
     )?;
 
+    scan.set_phase(ScanPhase::Saving);
     rows.extend(build_open_rows(
         &uuid_to_name,
         &open_results,
@@ -194,12 +201,32 @@ pub(crate) fn run_scan_with_client(
     Ok(rows)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ScanPhase {
+    Preparing,
+    MergedClosed,
+    BuildingHistory,
+    Open,
+    Saving,
+}
+
+/// Count real work, not elapsed time: each repository has a merged/closed
+/// pass and an open pass. Setup, row assembly, and saving have no known total.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ScanProgress {
+    pub(crate) phase: ScanPhase,
+    pub(crate) completed_repository_passes: usize,
+    pub(crate) total_repository_passes: usize,
+}
+
 /// Whether a scan is running right now, and when the current (or most
 /// recent) one started.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ScanRunState {
     pub(crate) running: bool,
     pub(crate) started_at: Option<String>,
+    pub(crate) progress: Option<ScanProgress>,
 }
 
 /// The outcome of the last scan to finish, if any.
@@ -215,8 +242,8 @@ pub(crate) struct ScanLastResult {
 
 /// A snapshot of the in-process refresh state, as served by
 /// `GET /api/scan/status` (§6). Both sub-structs are `#[serde(flatten)]`ed
-/// so the JSON wire shape (consumed by the board's poll loop and any
-/// external BI tool) is unchanged by this internal split.
+/// to preserve the original flat status fields. `progress` is populated
+/// only while the current scan is running.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ScanStatus {
     #[serde(flatten)]
@@ -252,20 +279,38 @@ impl ScanHandle {
     /// it untouched and returns `false` if a scan is already running (the
     /// caller must reject the request instead of starting a second
     /// concurrent scan).
-    pub(crate) fn try_start(&self) -> bool {
+    pub(crate) fn try_start(&self, repository_count: usize) -> bool {
         let mut status = self.lock();
         if status.run.running {
             return false;
         }
         status.run.running = true;
         status.run.started_at = Some(chrono::Utc::now().to_rfc3339());
+        status.run.progress = Some(ScanProgress {
+            phase: ScanPhase::Preparing,
+            completed_repository_passes: 0,
+            total_repository_passes: 2 * repository_count,
+        });
         status.last.last_error = None;
         true
+    }
+
+    fn set_phase(&self, phase: ScanPhase) {
+        if let Some(progress) = &mut self.lock().run.progress {
+            progress.phase = phase;
+        }
+    }
+
+    fn repository_completed(&self) {
+        if let Some(progress) = &mut self.lock().run.progress {
+            progress.completed_repository_passes += 1;
+        }
     }
 
     pub(crate) fn finish_ok(&self, pr_count: usize) {
         let mut status = self.lock();
         status.run.running = false;
+        status.run.progress = None;
         status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
         status.last.last_result = Some("ok".to_string());
         status.last.last_pr_count = Some(pr_count);
@@ -275,6 +320,7 @@ impl ScanHandle {
     pub(crate) fn finish_err(&self, error: &anyhow::Error) {
         let mut status = self.lock();
         status.run.running = false;
+        status.run.progress = None;
         status.last.finished_at = Some(chrono::Utc::now().to_rfc3339());
         status.last.last_result = Some("error".to_string());
         status.last.last_error = Some(error.to_string());
@@ -403,7 +449,30 @@ mod tests {
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
         let config = test_config("ws", &["eve"]);
 
-        let rows = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(())).unwrap();
+        let scan = ScanHandle::new();
+        assert!(scan.try_start(1));
+        let rows = run_scan_with_client(
+            &client,
+            &config,
+            &mut Cache::new(),
+            |_| {
+                assert_eq!(
+                    scan.snapshot().run.progress.unwrap().phase,
+                    ScanPhase::MergedClosed
+                );
+                Ok(())
+            },
+            &scan,
+        )
+        .unwrap();
+        assert_eq!(
+            scan.snapshot().run.progress,
+            Some(ScanProgress {
+                phase: ScanPhase::Saving,
+                completed_repository_passes: 2,
+                total_repository_passes: 2,
+            })
+        );
 
         let pr_rows: Vec<&Row> = rows
             .iter()
@@ -438,52 +507,80 @@ mod tests {
             ..base
         };
         let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
-        let err = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(())).unwrap_err();
+        let scan = ScanHandle::new();
+        assert!(scan.try_start(1));
+        let err = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(()), &scan)
+            .unwrap_err();
         assert!(err.to_string().contains("no users could be resolved"));
+        assert_eq!(
+            scan.snapshot().run.progress.unwrap().phase,
+            ScanPhase::Preparing
+        );
     }
 
     #[test]
     fn scan_handle_rejects_a_second_start_while_running() {
         let handle = ScanHandle::new();
-        assert!(handle.try_start());
+        assert!(handle.try_start(3));
+        handle.set_phase(ScanPhase::MergedClosed);
+        handle.repository_completed();
         assert!(
-            !handle.try_start(),
+            !handle.try_start(1),
             "a second concurrent start must be rejected"
         );
 
         let snapshot = handle.snapshot();
         assert!(snapshot.run.running);
         assert!(snapshot.run.started_at.is_some());
+        assert_eq!(
+            snapshot.run.progress,
+            Some(ScanProgress {
+                phase: ScanPhase::MergedClosed,
+                completed_repository_passes: 1,
+                total_repository_passes: 6,
+            })
+        );
     }
 
     #[test]
     fn scan_handle_finish_ok_records_result_and_frees_the_guard() {
         let handle = ScanHandle::new();
-        assert!(handle.try_start());
+        assert!(handle.try_start(2));
+        handle.repository_completed();
         handle.finish_ok(3);
 
         let snapshot = handle.snapshot();
         assert!(!snapshot.run.running);
+        assert!(snapshot.run.progress.is_none());
         assert_eq!(snapshot.last.last_result.as_deref(), Some("ok"));
         assert_eq!(snapshot.last.last_pr_count, Some(3));
         assert!(snapshot.last.last_error.is_none());
         assert!(snapshot.last.finished_at.is_some());
 
         // The guard is free again -- a subsequent scan may start.
-        assert!(handle.try_start());
+        assert!(handle.try_start(0));
+        assert_eq!(
+            handle.snapshot().run.progress,
+            Some(ScanProgress {
+                phase: ScanPhase::Preparing,
+                completed_repository_passes: 0,
+                total_repository_passes: 0,
+            })
+        );
     }
 
     #[test]
     fn scan_handle_finish_err_records_the_error_and_frees_the_guard() {
         let handle = ScanHandle::new();
-        assert!(handle.try_start());
+        assert!(handle.try_start(1));
         handle.finish_err(&anyhow::anyhow!("boom"));
 
         let snapshot = handle.snapshot();
         assert!(!snapshot.run.running);
+        assert!(snapshot.run.progress.is_none());
         assert_eq!(snapshot.last.last_result.as_deref(), Some("error"));
         assert_eq!(snapshot.last.last_error.as_deref(), Some("boom"));
         assert!(snapshot.last.last_pr_count.is_none());
-        assert!(handle.try_start());
+        assert!(handle.try_start(1));
     }
 }

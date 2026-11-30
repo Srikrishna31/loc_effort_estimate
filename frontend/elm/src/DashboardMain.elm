@@ -7,78 +7,26 @@ port module DashboardMain exposing
     , Msg
     , Page
     , Rows
-    , ScanState
     , Weights
     , main
     )
 
-{-| Phase 6's Elm frontend for the dashboard's board (`GET /`, Slice 6a),
-history (`GET /history`, Slice 6b), and trends (`GET /trends`, Slice 6c)
-pages: all three routes now drop the same empty mount plus
-`workspace`/`version`/`theme`/`page`/`stateFilter`/`bucket` flags
-(`dashboard_mount.js`) instead of `dashboard::server`'s former
-server-rendered `table.data-table` + `EDIT_SCRIPT`/`REFRESH_SCRIPT`
-(board), `render_history_html` (history), or `render_trends_html`
-(trends). `page` (`"board"`/`"history"`/`"trends"`, see `Page`),
-`stateFilter` (`?state=merged`/`?state=closed` off the original request,
-`/history` only), and `bucket` (`?bucket=week`/`?bucket=month`, `/trends`
-only) are the flag-level differences -- board/history share everything
-else (fetch-from-`/api/prs`, editable cells, `Table.elm`): their rows are
-the same `GT.DashboardPrRow` shape, just scoped to a different
-`pr_state`. Trends is a different shape entirely (no editable rows at
-all -- a `MonthlyTrends.elm` chart over `GET /api/trends/monthly` plus a
-plain LOC-velocity pivot table over `GET /api/trends/loc`), but is still
-folded into this same program rather than a second compiled one, per the
-same "one page-mode branch, not two Elm apps" precedent Slice 6b set for
-history. This is still a **separate** compiled Elm program from the CLI
-report's `Main.elm` (its own `frontend/elm/src/DashboardMain.elm` ->
-`templates/shared/dashboard_app.js` bundle, `build.rs`) -- the two apps
-share no `Model`/`Msg` (a dashboard row is live, editable, server-fetched;
-a CLI report row is a static, already-computed `Model.Row`), but do
-share `Table.elm`/`ThemeToggle.elm` (nothing report-specific in either)
-and now also `MonthlyTrends.elm`'s chart-rendering half (`viewPoints`,
-deliberately split from its CLI-report-specific `view`/`points`, which
-stay `Model.Row`-shaped) -- see that module's own doc comment.
+{-| The live dashboard: Board (`/`), History (`/history`), and Trends
+(`/trends`). Rust supplies page and query flags; Elm fetches live data
+from the JSON API. `ReportApp` uses the same `Modern.Shell`, theme, and
+presentation components but keeps its own model and embedded snapshot.
+See `MODERN_DASHBOARD_UI_PLAN.md`.
 
-Unlike `Main.elm` (which gets its one `Row` array inlined into
-`#page-data` since the CLI has no server to ask), this app fetches its
-own rows from the JSON API that already exists (`GET /api/prs`) rather
-than having the server inline them -- Phase 6's whole point is "JSON API
-+ Elm frontend" rather than "server-rendered HTML", so either page's own
-initial load is just its first API call, exactly like any refresh
-after it. The board always asks for `?state=open`; history asks for
-whatever `?state=` the page itself was loaded with (`stateFilter`), or,
-unfiltered, asks for everything and filters out `open` rows client-side
-(see `rowsForPage`) -- there's no single `?state=` value meaning "not
-open" to ask the API for instead. `workspace` (page title), `version`
-(this page's own "stale build" baseline, see `checkVersionInterval`),
-`page`, and `stateFilter` are passed as flags, all static per-process
-(or per-request, for the latter two) values not worth a round trip.
+The Board and History share the editable table. Native `change` events
+commit edits without PATCHing each keystroke, and unrelated renders do
+not disturb an input while its unchanged model value is being edited.
+Refresh starts a scan. All pages show its progress and refetch their
+data after success. A separate version poll detects a stale client.
 
-Editable cells (`DASHBOARD_DESIGN.md` §7 -- status text/color/remarks)
-are `Table.editableColumn`s whose cell is a plain `<input>` that `PATCH`es
-on the native `change` event (`onChangeString`, not `onInput`) -- same
-"commit on change, not on every keystroke" semantics `EDIT_SCRIPT`'s
-delegated listener always had, and (unlike `onInput`) safe against
-`elm/virtual-dom` fighting whatever the user is still mid-typing in some
-other row's cell when an unrelated `Msg` (e.g. `CheckVersion`'s own timer
-tick) triggers a re-render -- that other input's `value` attribute string
-is unchanged between the two renders, so the diff never touches its live
-DOM node at all.
-
-The Refresh button (§5/§6) replaces `REFRESH_SCRIPT`'s poll-then-
-`location.reload()` with a poll-then-refetch (`fetchRows`): same
-`POST /api/scan` + poll `GET /api/scan/status` driver, but landing back
-in this same running Elm program's own model instead of a full page
-reload. `checkVersionInterval`'s periodic `GET /api/version` poll (phase
-6 task 3/4) is this app's one genuinely new piece of behavior with no
-`EDIT_SCRIPT`/`REFRESH_SCRIPT` precedent: a mismatch against the
-`version` flag this page loaded with means the server has restarted onto
-a different build since, so the client's own bundle/expectations may be
-stale -- shown as a banner rather than silently misbehaving.
 -}
 
 import Browser
+import Dashboard.Scan as Scan
 import Dict exposing (Dict)
 import Generated.Types as GT
 import Html exposing (Html)
@@ -87,11 +35,15 @@ import Html.Events as HE
 import Http
 import Json.Decode as Decode
 import Json.Encode as Encode
-import MonthlyTrends
+import Modern.Chart as Chart
+import Modern.Format as Format
+import Modern.Icon as Icon
+import Modern.Shell as Shell
+import Modern.Theme as Theme exposing (Theme)
+import Modern.Ui as Ui
 import Round
 import Score
 import Table
-import ThemeToggle
 import Time
 import Url
 import WeightsPanel
@@ -113,7 +65,8 @@ main =
 type alias Flags =
     { workspace : String
     , version : String
-    , theme : String
+    , savedTheme : Maybe String
+    , systemDark : Bool
     , page : String
     , stateFilter : Maybe String
     , bucket : String
@@ -192,9 +145,7 @@ type alias LocTrendRow =
 see this module's doc comment), `store::LocTrendRow` has no existing Elm
 counterpart -- `GT.LocVelocityInfo` is a different, CLI-report-specific
 shape (no `user_name` field; that report already splits LOC velocity into
-one `Model.Row` per user instead, see `LocVelocity.elm`). A plain 4-field
-flattened record is not worth a codegen round trip for, same precedent as
-`scanStatusDecoder`.
+one `Model.Row` per user instead, see `LocVelocity.elm`).
 -}
 locTrendRowDecoder : Decode.Decoder LocTrendRow
 locTrendRowDecoder =
@@ -203,16 +154,6 @@ locTrendRowDecoder =
         (Decode.field "user_name" Decode.string)
         (Decode.field "lines_added" Decode.int)
         (Decode.field "lines_removed" Decode.int)
-
-
-{-| Mirrors `REFRESH_SCRIPT`'s own three-way `polling`/`disabled`/
-`statusEl.textContent` state machine, now a real type instead of three
-DOM properties read back out of the button/span.
--}
-type ScanState
-    = ScanIdle
-    | ScanRunning
-    | ScanErrored String
 
 
 {-| The report-default `EffortWeights` `GET /api/weights` serves
@@ -263,11 +204,11 @@ type alias Model =
     , weights : Weights
     , weightsPanel : WeightsPanel.State
     , monthlyTrend : MonthlyTrendRows
-    , monthlyTrendState : MonthlyTrends.State
     , locTrend : LocTrendRows
     , table : Table.State
-    , themeToggle : ThemeToggle.State
-    , scan : ScanState
+    , theme : Theme
+    , sidebarCollapsed : Bool
+    , scan : Scan.State
     , patchError : Maybe String
     , staleServer : Bool
     , rescanState : RescanState
@@ -283,14 +224,8 @@ init flags =
         page =
             pageFromFlag flags.page
 
-        initialCmd : Cmd Msg
-        initialCmd =
-            case page of
-                Trends ->
-                    Cmd.batch [ fetchMonthlyTrend, fetchLocTrend flags.bucket ]
-
-                _ ->
-                    Cmd.batch [ fetchRowsFor page flags.stateFilter, fetchWeights ]
+        ( scan, scanCmd ) =
+            Scan.init
     in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
@@ -301,36 +236,41 @@ init flags =
       , weights = Loading
       , weightsPanel = WeightsPanel.init
       , monthlyTrend = Loading
-      , monthlyTrendState = MonthlyTrends.init
       , locTrend = Loading
       , table = Table.init
-      , themeToggle = ThemeToggle.init flags.theme
-      , scan = ScanIdle
+      , theme = Theme.initial flags.savedTheme flags.systemDark
+      , sidebarCollapsed = False
+      , scan = scan
       , patchError = Nothing
       , staleServer = False
       , rescanState = RescanIdle
       , saveWeightsConfirm = False
       , saveWeightsState = SaveIdle
       }
-    , initialCmd
+    , Cmd.batch
+        [ loadPage page flags.stateFilter flags.bucket
+        , if page == Trends then
+            Cmd.none
+
+          else
+            fetchWeights
+        , Cmd.map ScanMsg scanCmd
+        ]
     )
 
 
 type Msg
     = GotRows (Result Http.Error (List GT.DashboardPrRow))
     | TableMsg Table.Msg
-    | ThemeToggleMsg ThemeToggle.Msg
+    | ToggleTheme
+    | ToggleSidebar
     | EditField String Int String String
     | GotPatchResult (Result Http.Error GT.DashboardPrRow)
-    | ClickedRefresh
-    | PostedScan (Result String ())
-    | PollTick
-    | GotScanStatus (Result Http.Error ScanStatusResponse)
+    | ScanMsg Scan.Msg
     | CheckVersion
     | GotVersion (Result Http.Error String)
     | GotMonthlyTrend (Result Http.Error (List GT.MonthlyTrendInfo))
     | GotLocTrend (Result Http.Error (List LocTrendRow))
-    | MonthlyTrendsMsg MonthlyTrends.Msg
     | GotWeights (Result Http.Error GT.EffortWeights)
     | WeightsPanelMsg WeightsPanel.Msg
     | ClickedApplyWeights
@@ -368,10 +308,7 @@ fetchRowsFor page stateFilter =
                 ( History, Nothing ) ->
                     ""
 
-                -- Unreachable: `Trends` never calls this (`init`/
-                -- `GotScanStatus` route it to `fetchMonthlyTrend`/
-                -- `fetchLocTrend` instead), but `Page` is a 3-constructor
-                -- type now, so this match still has to be exhaustive.
+                -- `loadPage` uses the trends endpoints instead.
                 ( Trends, _ ) ->
                     ""
     in
@@ -562,72 +499,14 @@ patchField workspace repo prId field value =
         }
 
 
-{-| `POST /api/scan` (§5/§6): a `409` ("a scan is already in progress")
-needs its own message rather than folding into a generic `Http.Error`,
-the one case `Http.expectJson`/`expectWhatever` can't distinguish from
-any other non-2xx status without reading the body -- mirrors
-`REFRESH_SCRIPT`'s own explicit `res.status === 409` branch.
--}
-expectScanStart : Http.Expect Msg
-expectScanStart =
-    Http.expectStringResponse PostedScan
-        (\response ->
-            case response of
-                Http.GoodStatus_ _ _ ->
-                    Ok ()
+loadPage : Page -> Maybe String -> String -> Cmd Msg
+loadPage page stateFilter bucket =
+    case page of
+        Trends ->
+            Cmd.batch [ fetchMonthlyTrend, fetchLocTrend bucket ]
 
-                Http.BadStatus_ meta body ->
-                    if meta.statusCode == 409 then
-                        Err "a scan is already in progress"
-
-                    else
-                        Err ("failed to start scan (" ++ String.fromInt meta.statusCode ++ "): " ++ body)
-
-                Http.BadUrl_ u ->
-                    Err ("bad URL: " ++ u)
-
-                Http.Timeout_ ->
-                    Err "timed out starting scan"
-
-                Http.NetworkError_ ->
-                    Err "network error starting scan"
-        )
-
-
-startScan : Cmd Msg
-startScan =
-    Http.post
-        { url = "/api/scan"
-        , body = Http.emptyBody
-        , expect = expectScanStart
-        }
-
-
-type alias ScanStatusResponse =
-    { running : Bool
-    , lastResult : Maybe String
-    , lastError : Maybe String
-    }
-
-
-{-| Hand-written rather than routed through `elm_codegen.rs` -- this is a
-plain 6-field flattened record (`refresh::ScanStatus`) this app only
-reads 3 fields of, not worth a codegen round trip for.
--}
-scanStatusDecoder : Decode.Decoder ScanStatusResponse
-scanStatusDecoder =
-    Decode.map3 ScanStatusResponse
-        (Decode.field "running" Decode.bool)
-        (Decode.field "last_result" (Decode.nullable Decode.string))
-        (Decode.field "last_error" (Decode.nullable Decode.string))
-
-
-pollScanStatus : Cmd Msg
-pollScanStatus =
-    Http.get
-        { url = "/api/scan/status"
-        , expect = Http.expectJson GotScanStatus scanStatusDecoder
-        }
+        _ ->
+            fetchRowsFor page stateFilter
 
 
 versionDecoder : Decode.Decoder String
@@ -685,13 +564,16 @@ update msg model =
             in
             ( { model | table = next }, Cmd.map TableMsg cmd )
 
-        ThemeToggleMsg toggleMsg ->
+        ToggleTheme ->
             let
-                next : ThemeToggle.State
+                next : Theme
                 next =
-                    ThemeToggle.toggle toggleMsg model.themeToggle
+                    Theme.toggle model.theme
             in
-            ( { model | themeToggle = next }, setTheme (ThemeToggle.themeString next) )
+            ( { model | theme = next }, setTheme (Theme.toString next) )
+
+        ToggleSidebar ->
+            ( { model | sidebarCollapsed = not model.sidebarCollapsed }, Cmd.none )
 
         EditField repo prId field value ->
             ( model, patchField model.workspace repo prId field value )
@@ -702,38 +584,21 @@ update msg model =
         GotPatchResult (Err e) ->
             ( { model | patchError = Just (httpErrorToString e) }, Cmd.none )
 
-        ClickedRefresh ->
-            if model.scan == ScanRunning then
-                ( model, Cmd.none )
+        ScanMsg scanMsg ->
+            let
+                ( scan, cmd, refresh ) =
+                    Scan.update scanMsg model.scan
+            in
+            ( { model | scan = scan }
+            , Cmd.batch
+                [ Cmd.map ScanMsg cmd
+                , if refresh then
+                    loadPage model.page model.stateFilter model.bucket
 
-            else
-                ( { model | scan = ScanRunning }, startScan )
-
-        PostedScan (Ok ()) ->
-            ( { model | scan = ScanRunning }, Cmd.none )
-
-        PostedScan (Err e) ->
-            ( { model | scan = ScanErrored e }, Cmd.none )
-
-        PollTick ->
-            ( model, pollScanStatus )
-
-        GotScanStatus (Ok status) ->
-            if status.running then
-                ( model, Cmd.none )
-
-            else
-                case status.lastResult of
-                    Just "error" ->
-                        ( { model | scan = ScanErrored (Maybe.withDefault "unknown error" status.lastError) }
-                        , Cmd.none
-                        )
-
-                    _ ->
-                        ( { model | scan = ScanIdle }, fetchRowsFor model.page model.stateFilter )
-
-        GotScanStatus (Err e) ->
-            ( { model | scan = ScanErrored (httpErrorToString e) }, Cmd.none )
+                  else
+                    Cmd.none
+                ]
+            )
 
         CheckVersion ->
             ( model, checkVersion )
@@ -757,9 +622,6 @@ update msg model =
 
         GotLocTrend (Err e) ->
             ( { model | locTrend = LoadFailed e }, Cmd.none )
-
-        MonthlyTrendsMsg trendMsg ->
-            ( { model | monthlyTrendState = MonthlyTrends.update trendMsg model.monthlyTrendState }, Cmd.none )
 
         GotWeights (Ok w) ->
             ( { model | weights = Loaded w }, Cmd.none )
@@ -875,21 +737,9 @@ httpErrorToString err =
             "bad response: " ++ body
 
 
-{-| Scan-status polling only runs while a scan is actually in flight
-(mirrors `REFRESH_SCRIPT`'s own `setTimeout(poll, 1000)` loop, started on
-click and stopped once `s.running` goes `false`); the version check is
-a flat interval for the whole page lifetime.
--}
 subscriptions : Model -> Sub Msg
-subscriptions model =
-    Sub.batch
-        [ if model.scan == ScanRunning then
-            Time.every 1000 (always PollTick)
-
-          else
-            Sub.none
-        , Time.every 15000 (always CheckVersion)
-        ]
+subscriptions _ =
+    Time.every 15000 (always CheckVersion)
 
 
 {-| `Html.Events.on "change"` rather than `onInput` -- see the module
@@ -906,6 +756,7 @@ viewStatusCell : GT.DashboardPrRow -> Html Msg
 viewStatusCell row =
     Html.input
         [ HA.type_ "text"
+        , HA.attribute "aria-label" (editLabel "Status" row)
         , HA.value (Maybe.withDefault "" row.overlay.statusText)
         , onChangeString (EditField row.identity.repo row.identity.prId "status_text")
         ]
@@ -916,6 +767,7 @@ viewColorCell : GT.DashboardPrRow -> Html Msg
 viewColorCell row =
     Html.input
         [ HA.type_ "color"
+        , HA.attribute "aria-label" (editLabel "Status color" row)
         , HA.value (Maybe.withDefault "#ffffff" row.overlay.statusColor)
         , onChangeString (EditField row.identity.repo row.identity.prId "status_color")
         ]
@@ -926,10 +778,16 @@ viewRemarksCell : GT.DashboardPrRow -> Html Msg
 viewRemarksCell row =
     Html.input
         [ HA.type_ "text"
+        , HA.attribute "aria-label" (editLabel "Remarks" row)
         , HA.value (Maybe.withDefault "" row.overlay.remarks)
         , onChangeString (EditField row.identity.repo row.identity.prId "remarks")
         ]
         []
+
+
+editLabel : String -> GT.DashboardPrRow -> String
+editLabel field row =
+    field ++ " for " ++ row.identity.repo ++ " #" ++ String.fromInt row.identity.prId
 
 
 {-| A row's scored `WeightedLocBreakdown`, if its last scan had one --
@@ -1057,8 +915,8 @@ viewWeightsPanel model rows =
                 showCopy =
                     List.any (\r -> breakdownOf r |> Maybe.map (\b -> b.copiedLines > 0) |> Maybe.withDefault False) rows
             in
-            Html.details []
-                [ Html.summary [] [ Html.text "Adjust Weighted LOC Weights" ]
+            Html.details [ HA.class "card dashboard-weights no-print" ]
+                [ Html.summary [] [ Html.text "Scoring weights" ]
                 , Html.map WeightsPanelMsg
                     (WeightsPanel.view
                         w.buckets
@@ -1121,14 +979,15 @@ viewApplyWeightsControls model rowCount =
                             ++ String.fromInt done.failed
                             ++ " failed -- see the browser console/network tab for details."
     in
-    Html.p []
+    Html.div [ HA.class "dashboard-actions" ]
         [ Html.button
             [ HA.type_ "button"
+            , HA.class "btn"
             , HA.disabled running
             , HE.onClick ClickedApplyWeights
             ]
             [ Html.text ("Apply (rescan " ++ String.fromInt rowCount ++ " PR(s))") ]
-        , Html.text (" " ++ statusText)
+        , Html.span [ HA.attribute "role" "status" ] [ Html.text statusText ]
         ]
 
 
@@ -1159,29 +1018,30 @@ viewSaveWeightsControls model =
 
                 SaveSucceeded saved ->
                     Html.text
-                        (" Saved as the new report defaults (by " ++ saved.updatedBy ++ " at " ++ saved.updatedAt ++ ").")
+                        ("Saved as server defaults (by " ++ saved.updatedBy ++ " at " ++ saved.updatedAt ++ ").")
 
                 SaveFailed e ->
                     Html.text (" Failed to save: " ++ e)
     in
     if model.saveWeightsConfirm then
-        Html.p [ HA.class "dashboard-patch-error" ]
-            [ Html.text "This changes the weight defaults for every future scan/report that reads this server's own config file, not just the PRs on this page. Continue?"
-            , Html.text " "
-            , Html.button [ HA.type_ "button", HE.onClick ConfirmSaveWeights ] [ Html.text "Yes, save as defaults" ]
-            , Html.text " "
-            , Html.button [ HA.type_ "button", HE.onClick CancelSaveWeights ] [ Html.text "Cancel" ]
+        Html.div [ HA.class "callout warn" ]
+            [ Html.p [] [ Html.text "This changes the defaults for future scans and reports that use this server's config file, not just the PRs on this page. Continue?" ]
+            , Html.div [ HA.class "dashboard-actions" ]
+                [ Html.button [ HA.type_ "button", HA.class "btn primary", HE.onClick ConfirmSaveWeights ] [ Html.text "Yes, save server defaults" ]
+                , Html.button [ HA.type_ "button", HA.class "btn", HE.onClick CancelSaveWeights ] [ Html.text "Cancel" ]
+                ]
             ]
 
     else
-        Html.p []
+        Html.div [ HA.class "dashboard-actions" ]
             [ Html.button
                 [ HA.type_ "button"
+                , HA.class "btn"
                 , HA.disabled saving
                 , HE.onClick ClickedSaveWeights
                 ]
-                [ Html.text "Save as defaults" ]
-            , resultText
+                [ Html.text "Save as server defaults" ]
+            , Html.span [ HA.attribute "role" "status" ] [ resultText ]
             ]
 
 
@@ -1256,40 +1116,14 @@ tableConfig page =
 viewVersionBanner : Model -> Html Msg
 viewVersionBanner model =
     if model.staleServer then
-        Html.p [ HA.class "dashboard-version-banner" ]
-            [ Html.text "A new version of this dashboard is available -- "
-            , Html.a [ HA.href "/" ] [ Html.text "reload" ]
-            , Html.text " to pick it up."
+        Html.p [ HA.class "callout warn", HA.attribute "role" "status" ]
+            [ Html.text "A new dashboard version is available. "
+            , Html.a [ HA.href "" ] [ Html.text "Reload this page" ]
+            , Html.text " to use it."
             ]
 
     else
         Html.text ""
-
-
-viewRefreshControls : Model -> Html Msg
-viewRefreshControls model =
-    let
-        statusText : String
-        statusText =
-            case model.scan of
-                ScanIdle ->
-                    ""
-
-                ScanRunning ->
-                    "Scanning..."
-
-                ScanErrored e ->
-                    "Last scan failed: " ++ e
-    in
-    Html.p []
-        [ Html.button
-            [ HA.type_ "button"
-            , HA.disabled (model.scan == ScanRunning)
-            , HE.onClick ClickedRefresh
-            ]
-            [ Html.text "Refresh" ]
-        , Html.text (" " ++ statusText)
-        ]
 
 
 viewPatchError : Model -> Html Msg
@@ -1299,132 +1133,98 @@ viewPatchError model =
             Html.text ""
 
         Just e ->
-            Html.p [ HA.class "dashboard-patch-error" ] [ Html.text ("Update failed: " ++ e) ]
+            Html.p [ HA.class "callout warn", HA.attribute "role" "alert" ] [ Html.text ("Update failed: " ++ e) ]
+
+
+messageCard : String -> Html Msg
+messageCard message =
+    Html.p [ HA.class "card muted", HA.attribute "role" "status" ] [ Html.text message ]
 
 
 viewRows : Model -> Html Msg
 viewRows model =
     case model.rows of
         Loading ->
-            Html.p [] [ Html.text "Loading..." ]
+            messageCard "Loading pull requests…"
 
         LoadFailed e ->
-            Html.p [] [ Html.text ("Failed to load PRs: " ++ httpErrorToString e) ]
+            Html.p [ HA.class "callout warn", HA.attribute "role" "alert" ] [ Html.text ("Failed to load PRs: " ++ httpErrorToString e) ]
 
         Loaded rows ->
-            Html.div []
+            Html.div [ HA.class "grid dashboard-rows" ]
                 [ viewWeightsPanel model rows
-                , Table.view TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows)
+                , if List.isEmpty rows then
+                    messageCard
+                        (if model.page == Board then
+                            "No open pull requests to show."
+
+                         else
+                            "No pull requests to show for this history filter."
+                        )
+
+                  else
+                    Html.div [ HA.class "card flush dashboard-table" ]
+                        [ Table.viewModern "Pull requests" TableMsg (tableConfig model.page) model.table (scoredRowsFor model.weights model.weightsPanel rows) ]
                 ]
 
 
-{-| Each page links forward to the other two -- the same reciprocal nav
-`render_history_html`/`render_trends_html` used to render as a fixed
-"&larr; Back to board" `<p>`, now one function's page-mode branch.
--}
-viewNav : Model -> Html Msg
-viewNav model =
-    case model.page of
-        Board ->
-            Html.p []
-                [ Html.a [ HA.href "/history" ] [ Html.text "View merged/closed history \u{2192}" ]
-                , Html.text " | "
-                , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
-                ]
+filterLinks : String -> selected -> List ( String, String, selected ) -> Html msg
+filterLinks label selected =
+    let
+        link ( name, href, value ) =
+            Html.a
+                ([ HA.href href ]
+                    ++ (if value == selected then
+                            [ HA.attribute "aria-current" "page" ]
 
-        History ->
-            Html.p []
-                [ Html.a [ HA.href "/" ] [ Html.text "\u{2190} Back to board" ]
-                , Html.text " | "
-                , Html.a [ HA.href "/trends" ] [ Html.text "View monthly trends \u{2192}" ]
-                ]
-
-        Trends ->
-            Html.p []
-                [ Html.a [ HA.href "/" ] [ Html.text "\u{2190} Back to board" ]
-                , Html.text " | "
-                , Html.a [ HA.href "/history" ] [ Html.text "View merged/closed history \u{2192}" ]
-                ]
+                        else
+                            []
+                       )
+                )
+                [ Html.text name ]
+    in
+    List.map link >> Html.nav [ HA.class "seg", HA.attribute "aria-label" label ]
 
 
-{-| History-only: the same "all"/"merged"/"closed" tabs
-`render_history_html` used to render as plain `<a>`/`<strong>` links to
-`/history`/`/history?state=merged`/`/history?state=closed` -- a full
-page navigation either way (not an in-page `Msg`), since each lands on
-a fresh `?state=` flag this program re-reads from its own mount node on
-the next load.
--}
 viewHistoryFilter : Model -> Html Msg
 viewHistoryFilter model =
-    let
-        tab : String -> String -> Maybe String -> Html Msg
-        tab label href filter =
-            if model.stateFilter == filter then
-                Html.strong [] [ Html.text label ]
-
-            else
-                Html.a [ HA.href href ] [ Html.text label ]
-    in
-    Html.p []
-        [ Html.text "Filter: "
-        , tab "all" "/history" Nothing
-        , Html.text " "
-        , tab "merged" "/history?state=merged" (Just "merged")
-        , Html.text " "
-        , tab "closed" "/history?state=closed" (Just "closed")
+    filterLinks "Pull request state"
+        model.stateFilter
+        [ ( "All", "/history", Nothing )
+        , ( "Merged", "/history?state=merged", Just "merged" )
+        , ( "Closed", "/history?state=closed", Just "closed" )
         ]
 
 
-{-| Trends-only: the same "month"/"week" granularity tabs
-`render_loc_trends_section` used to render as plain `<a>`/`<strong>`
-links to `/trends`/`/trends?bucket=week` -- a full page navigation
-either way, same rationale as `viewHistoryFilter`'s own tabs (this
-program re-reads `data-bucket` fresh off its mount node on the next
-load, no in-page `Msg` for it). The XLSX download link rides along here
-since it's the same bucket-scoped control.
--}
 viewBucketFilter : Model -> Html Msg
 viewBucketFilter model =
-    let
-        tab : String -> String -> String -> Html Msg
-        tab label href bucket =
-            if model.bucket == bucket then
-                Html.strong [] [ Html.text label ]
-
-            else
-                Html.a [ HA.href href ] [ Html.text label ]
-    in
-    Html.p []
-        [ Html.text "Granularity: "
-        , tab "month" "/trends?bucket=month" "month"
-        , Html.text " "
-        , tab "week" "/trends?bucket=week" "week"
-        , Html.text " | "
-        , Html.a [ HA.href ("/api/trends/loc.xlsx?bucket=" ++ model.bucket) ] [ Html.text "Download as XLSX" ]
+    Html.div [ HA.class "dashboard-actions no-print" ]
+        [ filterLinks "LOC velocity time bucket"
+            model.bucket
+            [ ( "Month", "/trends?bucket=month", "month" )
+            , ( "Week", "/trends?bucket=week", "week" )
+            ]
+        , Html.a [ HA.class "btn", HA.href ("/api/trends/loc.xlsx?bucket=" ++ model.bucket) ] [ Html.text "Download as XLSX" ]
         ]
 
 
-{-| "Opened vs. merged PRs by month": `MonthlyTrends.elm`'s own chart
-(`viewPoints`), fed `Point`s built straight from `GT.MonthlyTrendInfo`
-(already wire-compatible with `GET /api/trends/monthly`, see this
-module's doc comment) -- empty/loading/error states mirror `viewRows`'s
-own three-way match on its `Remote`.
--}
 viewMonthlyTrendChart : Model -> Html Msg
 viewMonthlyTrendChart model =
     case model.monthlyTrend of
         Loading ->
-            Html.p [] [ Html.text "Loading..." ]
+            Html.p [ HA.class "muted", HA.attribute "role" "status" ] [ Html.text "Loading monthly trends…" ]
 
         LoadFailed e ->
-            Html.p [] [ Html.text ("Failed to load monthly trends: " ++ httpErrorToString e) ]
+            Html.p [ HA.class "callout warn", HA.attribute "role" "alert" ] [ Html.text ("Failed to load monthly trends: " ++ httpErrorToString e) ]
 
         Loaded [] ->
-            Html.p [] [ Html.text "No dated PR data yet -- run a scan, then reload this page." ]
+            Html.p [ HA.class "empty" ] [ Html.text "No dated PR data yet. Run a scan from the Board, then reload this page." ]
 
         Loaded infos ->
-            Html.map MonthlyTrendsMsg
-                (MonthlyTrends.viewPoints model.monthlyTrendState (List.map MonthlyTrends.toPoint infos))
+            Chart.monthlySummary (List.map .month infos)
+                [ ( "Opened", "var(--opened)", List.map .openedPrs infos )
+                , ( "Merged", "var(--merged)", List.map .mergedPrs infos )
+                ]
 
 
 {-| Consecutive-dedup, in row order -- same helper `LocVelocity.elm`'s
@@ -1511,7 +1311,7 @@ locTrendCells rows =
 viewLocTrendTable : List LocTrendRow -> Html Msg
 viewLocTrendTable rows =
     if List.isEmpty rows then
-        Html.p [] [ Html.text "No merged, dated PR data yet -- run a scan, then reload this page." ]
+        Html.p [ HA.class "empty" ] [ Html.text "No dated, merged PRs yet. Run a scan from the Board, then reload this page." ]
 
     else
         let
@@ -1527,28 +1327,34 @@ viewLocTrendTable rows =
             cells =
                 locTrendCells rows
 
-            cellText : String -> String -> String
-            cellText bucket user =
+            cell : String -> String -> Html Msg
+            cell bucket user =
                 let
                     ( added, removed ) =
                         Dict.get ( bucket, user ) cells |> Maybe.withDefault ( 0, 0 )
                 in
-                "+" ++ String.fromInt added ++ " / -" ++ String.fromInt removed
+                Html.td [ HA.class "num" ]
+                    [ Html.span [ HA.class "plus" ] [ Html.text ("+" ++ Format.int added) ]
+                    , Html.text " / "
+                    , Html.span [ HA.class "minus" ] [ Html.text ("−" ++ Format.int removed) ]
+                    ]
         in
-        Html.table [ HA.class "data-table" ]
-            [ Html.thead []
-                [ Html.tr [] (Html.th [] [ Html.text "User" ] :: List.map (\b -> Html.th [] [ Html.text b ]) buckets)
-                ]
-            , Html.tbody []
-                (List.map
-                    (\user ->
-                        Html.tr []
-                            (Html.td [] [ Html.text user ]
-                                :: List.map (\b -> Html.td [] [ Html.text (cellText b user) ]) buckets
-                            )
+        Html.div [ HA.class "table-wrap", HA.tabindex 0, HA.attribute "role" "region", HA.attribute "aria-label" "LOC velocity by user" ]
+            [ Html.table [ HA.class "data" ]
+                [ Html.thead []
+                    [ Html.tr []
+                        (Html.th [ HA.class "first", HA.scope "col" ] [ Html.text "User" ]
+                            :: List.map (\b -> Html.th [ HA.class "num", HA.scope "col" ] [ Html.text b ]) buckets
+                        )
+                    ]
+                , Html.tbody []
+                    (List.map
+                        (\user ->
+                            Html.tr [] (Html.th [ HA.class "first", HA.scope "row" ] [ Html.text user ] :: List.map (\b -> cell b user) buckets)
+                        )
+                        users
                     )
-                    users
-                )
+                ]
             ]
 
 
@@ -1556,10 +1362,10 @@ viewLocTrendSection : Model -> Html Msg
 viewLocTrendSection model =
     case model.locTrend of
         Loading ->
-            Html.p [] [ Html.text "Loading..." ]
+            Html.p [ HA.class "muted", HA.attribute "role" "status" ] [ Html.text "Loading LOC velocity…" ]
 
         LoadFailed e ->
-            Html.p [] [ Html.text ("Failed to load LOC trends: " ++ httpErrorToString e) ]
+            Html.p [ HA.class "callout warn", HA.attribute "role" "alert" ] [ Html.text ("Failed to load LOC trends: " ++ httpErrorToString e) ]
 
         Loaded rows ->
             viewLocTrendTable rows
@@ -1567,46 +1373,71 @@ viewLocTrendSection model =
 
 viewTrends : Model -> Html Msg
 viewTrends model =
-    Html.div []
-        [ Html.h2 [] [ Html.text "Opened vs. merged PRs by month" ]
-        , viewMonthlyTrendChart model
-        , Html.h2 [] [ Html.text "LOC velocity by user" ]
-        , viewBucketFilter model
-        , viewLocTrendSection model
+    Ui.grid
+        [ Ui.card 12 "Opened vs. merged PRs by month" "Opened by creation month; merged by completion month." [ viewMonthlyTrendChart model ]
+        , Ui.card 12 "LOC velocity by user" "Added and removed lines from merged pull requests." [ viewBucketFilter model, viewLocTrendSection model ]
         ]
+
+
+navGroups : Page -> List ( String, List (Shell.Item Msg) )
+navGroups current =
+    let
+        item : Page -> String -> Icon.Icon -> String -> Shell.Item Msg
+        item page label icon href =
+            { label = label, icon = icon, target = Shell.Link href, current = page == current }
+    in
+    [ ( "Dashboard"
+      , [ item Board "Board" Icon.dashboard "/"
+        , item History "History" Icon.pullRequest "/history"
+        , item Trends "Trends" Icon.activity "/trends"
+        ]
+      )
+    ]
 
 
 view : Model -> Html Msg
 view model =
     let
-        title : String
-        title =
+        heading : Html Msg
+        heading =
             case model.page of
                 Board ->
-                    "Dashboard"
+                    Ui.heading "Open pull requests" "Track work in progress and update PR status, color, or remarks."
 
                 History ->
-                    "PR History"
+                    Ui.heading "Pull request history" "Browse merged or closed pull requests and update their notes."
 
                 Trends ->
-                    "Monthly Trends"
+                    Ui.heading "Trends" "Follow pull request activity and delivered lines over time."
 
         body : List (Html Msg)
         body =
             case model.page of
                 Board ->
-                    [ viewRefreshControls model, viewPatchError model, viewRows model ]
+                    [ viewPatchError model, viewRows model ]
 
                 History ->
-                    [ viewHistoryFilter model, viewPatchError model, viewRows model ]
+                    [ Html.div [ HA.class "dashboard-actions no-print" ] [ viewHistoryFilter model ], viewPatchError model, viewRows model ]
 
                 Trends ->
                     [ viewTrends model ]
     in
-    Html.div [] <|
-        [ Html.map ThemeToggleMsg (ThemeToggle.view model.themeToggle)
-        , Html.h1 [] [ Html.text (title ++ " -- " ++ model.workspace) ]
-        , viewVersionBanner model
-        , viewNav model
+    Shell.root model.theme
+        [ Shell.view
+            { title = "LOC Dashboard"
+            , subtitle = model.workspace
+            , navLabel = "Dashboard pages"
+            , groups = navGroups model.page
+            , theme = model.theme
+            , toggleTheme = ToggleTheme
+            , collapsed = model.sidebarCollapsed
+            , toggleSidebar = ToggleSidebar
+            }
+            []
+            { controls = Html.text ""
+            , actions = []
+            , body =
+                Html.main_ [ HA.class "main" ]
+                    (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
+            }
         ]
-            ++ body

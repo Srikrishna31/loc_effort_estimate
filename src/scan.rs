@@ -36,6 +36,7 @@ use threadpool::ThreadPool;
 /// pool" answer to its own open question). `repo_concurrency` (normally
 /// `--repo-concurrency`, default 1) is how many repos run at once; see
 /// `run_repo_scans` for exactly what changes once it's above 1.
+/// `repo_completed` runs after each successful repository and its checkpoint.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_all_repos(
     client: &BitbucketClient,
@@ -59,6 +60,7 @@ pub(crate) fn scan_all_repos(
     pool: &ThreadPool,
     repo_concurrency: usize,
     flush_cache: impl FnMut(&Cache) -> Result<()>,
+    repo_completed: impl FnMut(),
 ) -> Result<()> {
     run_repo_scans(
         scan_repo,
@@ -83,6 +85,7 @@ pub(crate) fn scan_all_repos(
         pool,
         repo_concurrency,
         flush_cache,
+        repo_completed,
     )
 }
 
@@ -283,6 +286,7 @@ fn run_repo_scans(
     pool: &ThreadPool,
     repo_concurrency: usize,
     mut flush_cache: impl FnMut(&Cache) -> Result<()>,
+    mut repo_completed: impl FnMut(),
 ) -> Result<()> {
     let chunk_size = repo_concurrency.max(1);
 
@@ -312,6 +316,7 @@ fn run_repo_scans(
             );
             flush_cache(cache)?;
             scan_result?;
+            repo_completed();
             continue;
         }
 
@@ -389,8 +394,10 @@ fn run_repo_scans(
                 pr_details.entry(uuid).or_default().extend(repo_map);
             }
             flush_cache(cache)?;
-            if first_err.is_none() {
-                first_err = outcome.result.err();
+            match outcome.result {
+                Ok(()) => repo_completed(),
+                Err(err) if first_err.is_none() => first_err = Some(err),
+                Err(_) => {}
             }
         }
         if let Some(err) = first_err {
@@ -640,6 +647,7 @@ pub(crate) fn scan_all_open_repos(
     pool: &ThreadPool,
     repo_concurrency: usize,
     flush_cache: impl FnMut(&Cache) -> Result<()>,
+    repo_completed: impl FnMut(),
 ) -> Result<()> {
     // Weighted-loc is a merged+closed-PR-only feature for now, same as
     // High-Churn Files below (see `WeightedLocConfig::disabled`'s doc
@@ -673,6 +681,7 @@ pub(crate) fn scan_all_open_repos(
         pool,
         repo_concurrency,
         flush_cache,
+        repo_completed,
     )
 }
 

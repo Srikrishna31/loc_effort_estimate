@@ -1,4 +1,4 @@
-module Modern.Chart exposing (Change, bars, changes, composition, monthly, spark)
+module Modern.Chart exposing (Change, bars, changes, composition, monthly, monthlySummary, spark)
 
 {-| CSS supplies the plot dimensions; the labels remain ordinary selectable
 text at every viewport width. Each chart prints its data, not just a colour key.
@@ -141,6 +141,16 @@ composition prefix segments =
 
 monthly : List String -> List ( String, String, List Int ) -> (String -> msg) -> Html msg
 monthly months series drill =
+    monthlyWith months series (Just drill)
+
+
+monthlySummary : List String -> List ( String, String, List Int ) -> Html msg
+monthlySummary months series =
+    monthlyWith months series Nothing
+
+
+monthlyWith : List String -> List ( String, String, List Int ) -> Maybe (String -> msg) -> Html msg
+monthlyWith months series drill =
     let
         maximum : Int
         maximum =
@@ -156,11 +166,24 @@ monthly months series drill =
                 description : String
                 description =
                     F.monthLong month ++ ": " ++ String.join ", " (List.map (\( l, _, v ) -> l ++ " " ++ F.int v) values)
+
+                attrs : List (Html.Attribute msg)
+                attrs =
+                    [ A.class "month-group", A.title description, A.attribute "aria-label" description ]
+
+                body : List (Html msg)
+                body =
+                    [ span [ A.class "month-bars" ] (List.map (\( _, color, v ) -> span [ A.style "height" (percent v maximum), A.style "background" color ] []) values)
+                    , span [] [ text (F.monthLong month) ]
+                    ]
             in
-            button [ A.class "month-group", A.title description, A.attribute "aria-label" description, onClick (drill month) ]
-                [ span [ A.class "month-bars" ] (List.map (\( _, color, v ) -> span [ A.style "height" (percent v maximum), A.style "background" color ] []) values)
-                , span [] [ text (F.monthLong month) ]
-                ]
+            case drill of
+                Just select ->
+                    button (onClick (select month) :: attrs) body
+
+                Nothing ->
+                    div (A.attribute "role" "img" :: attrs)
+                        (body ++ List.map (\( label, _, value ) -> div [] [ text (label ++ " " ++ F.int value) ]) values)
     in
     div []
         [ div [ A.class "legend" ] (List.map (\( l, c, _ ) -> span [] [ span [ A.class "swatch", A.style "background" c ] [], text l ]) series)

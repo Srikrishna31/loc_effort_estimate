@@ -933,9 +933,10 @@ There are two ways to populate the SQLite database:
 
 2. **Via the server's on-demand re-scan** — once the server is running,
    `POST /api/scan` re-runs the full scan pipeline on a background thread
-   and writes the results into the same store. `GET /api/scan/status`
-   polls progress. This is the "refresh" action in the UI; `BB_API_TOKEN`
-   must be set at server startup for it to work.
+   and writes the results into the same store. The Board's **Refresh**
+   starts the scan. All dashboard pages show the current phase and progress
+   (two passes per repository: merged/closed and open), then reload their
+   data after a successful scan. `BB_API_TOKEN` must be set at server startup.
 
 ### Run the server
 
@@ -958,15 +959,19 @@ BB_API_TOKEN=xxxx bb_loc_report dashboard \
 
 ### Routes
 
+The Board, History, and Trends share the modern standalone report's layout
+and theme controls. The dashboard still uses live server data; the standalone
+report still works offline. See [Modern dashboard UI](./MODERN_DASHBOARD_UI_PLAN.md).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/` | Open/WIP board — HTML table of open PRs, each row directly editable (status text, color, remarks) via inline fetch calls. |
+| `GET` | `/` | Open/WIP board — sortable, filterable table with editable status text, color, and remarks. |
 | `GET` | `/history` | Merged/closed history — same table scoped to non-open PRs; `?state=merged\|closed` narrows to one state. |
 | `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
 | `GET` | `/api/prs` | JSON feed of all PRs (any state via `?state=open\|merged\|closed`), paginated with `?limit=&offset=` and an `X-Total-Count` response header (Grafana/Infinity datasource compatible). Optionally gated by `DASHBOARD_API_TOKEN` — if set, requires `Authorization: Bearer <token>`; unset by default. |
 | `PATCH` | `/api/prs/{workspace}/{repo}/{pr_id}` | Partial-update a PR's `status_text`, `status_color`, or `remarks` override. Fields omitted from the JSON body are left unchanged. |
 | `POST` | `/api/scan` | Triggers a background re-scan; rejects a second concurrent request. |
-| `GET` | `/api/scan/status` | Polls the background scan state (idle / in-progress / last result). |
+| `GET` | `/api/scan/status` | Background scan state and last result. While running, `progress` gives the phase and completed/total repository passes. |
 | `GET` | `/api/trends/monthly` | JSON: zero-filled monthly opened/merged PR counts for chart rendering. |
 | `GET` | `/api/trends/loc` | JSON: per-user LOC velocity matrix, weekly or monthly (`?bucket=week\|month`). |
 | `GET` | `/api/trends/loc.xlsx` | Pivot-shaped `.xlsx` download of the LOC velocity data (users as rows, time buckets as column pairs). |

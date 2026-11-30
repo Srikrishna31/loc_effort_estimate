@@ -11,7 +11,7 @@
         "src/bitbucket/mod.rs",
         "python/bb_loc_report/__main__.py"
       ],
-      "reviewed_hash": "769c788902f771033419105218737b548fb18d89b2b293e4bc3f026eede84667"
+      "reviewed_hash": "f79f09449c806e3c2527e9a48900a5720e0086ee243af20a8863e843c5d7d751"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -28,7 +28,7 @@
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "d9484c97f02e2b9cf3d6337e8450c937f5e1c10f5a1d1a3058553f256c76cff6"
+      "reviewed_hash": "77cb287f4cb44ccfe0f99ba36e8758f53f67cd9e10116fa237c712db9cd98203"
     },
     {
       "file": "diagrams/weighted-scoring.mmd",
@@ -41,7 +41,7 @@
         "src/weighted_loc/cross_pr_move.rs",
         "src/weighted_loc/copy_detect.rs"
       ],
-      "reviewed_hash": "2e3706d2a6b12c21079193db6a4d7cbc3e1e1dfb78cc1285d6d45269a2a6fe2d"
+      "reviewed_hash": "2f99cf01357a90f2e34be05de5abd8eb52bc50444957540f077feab94edc61a9"
     },
     {
       "file": "diagrams/cache-reuse.mmd",
@@ -56,7 +56,7 @@
         "src/dashboard/server.rs",
         "migrations/0007_add_scan_cache.sql"
       ],
-      "reviewed_hash": "ad846c4e83f1ce3334a05f533b9902a5f90f542d408c3b0cdbb95b8cad998a32"
+      "reviewed_hash": "1c70882a5f38f8072dee78e1d82d5eb76d249ee963ec37c8fe2adb28b9252144"
     },
     {
       "file": "diagrams/dashboard.mmd",
@@ -76,7 +76,7 @@
         "migrations/0008_add_report_snapshot.sql",
         "migrations/0009_add_report_diff_cache.sql"
       ],
-      "reviewed_hash": "3caa7ef781af3517545afc9c4bf132e7c7e7ec848a2fc242be15e112c82e163c"
+      "reviewed_hash": "20fb760af2aeb5a21a2532539755d29d6165cc8a6ad911de55b1fa7ab2d7c5a6"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -89,7 +89,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "43ed38ff606a9fbf73abeb5015502a0af3c29f7c397bd2ee3f498fe20f237a0d"
+      "reviewed_hash": "be5d79ad46b61dfe961c80b5f1e4fd59583acd59f20034fcdc314f405cfaf694"
     }
   ]
 }

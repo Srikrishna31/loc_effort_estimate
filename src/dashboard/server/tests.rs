@@ -543,7 +543,11 @@ async fn dashboard_html_renders_an_elm_shell_and_escapes_the_workspace() {
     let html = String::from_utf8(body.to_vec()).unwrap();
     assert!(html.contains(".shell { display: grid;"));
     assert!(html.contains("id=\"dashboard-app-root\""));
-    assert!(html.contains("Elm.DashboardMain.init"));
+    let bundle_script = format!("<script>\n{DASHBOARD_APP_JS}</script>");
+    let (_, after_bundle) = html
+        .split_once(&bundle_script)
+        .expect("the generated app is embedded as a script");
+    assert!(after_bundle.contains("Elm.DashboardMain.init"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>alert"));
 }

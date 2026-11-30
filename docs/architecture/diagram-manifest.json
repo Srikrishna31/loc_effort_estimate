@@ -31,6 +31,19 @@
       "reviewed_hash": "d447f22361b19072445839073f21466957aa0c168c3b3a8b506a2143becc1105"
     },
     {
+      "file": "diagrams/weighted-scoring.mmd",
+      "description": "Per-PR weighted scoring and optional CLI post-scan corrections.",
+      "sources": [
+        "src/main.rs",
+        "src/cli.rs",
+        "src/fetch.rs",
+        "src/weighted_loc/summary.rs",
+        "src/weighted_loc/cross_pr_move.rs",
+        "src/weighted_loc/copy_detect.rs"
+      ],
+      "reviewed_hash": "9385031f87a091db00b94bf600138160808d8a673986853058e740818aeca4bd"
+    },
+    {
       "file": "diagrams/cache-reuse.mmd",
       "description": "Rust scan cache hit and miss behavior, and SQLite checkpoints.",
       "sources": [
@@ -57,6 +70,19 @@
         "migrations/0001_init.sql"
       ],
       "reviewed_hash": "46c0aacf11aabe32e1048ab7ca888480fcd76a67c81f203d3e9ffc390de43d5b"
+    },
+    {
+      "file": "diagrams/dashboard-rescore.mmd",
+      "description": "Dashboard Apply, reuse of raw diff inputs, and per-PR score updates.",
+      "sources": [
+        "frontend/elm/src/DashboardMain.elm",
+        "src/dashboard/server.rs",
+        "src/dashboard/rescan.rs",
+        "src/dashboard/raw_hunk_cache.rs",
+        "src/dashboard/store.rs",
+        "migrations/0005_add_raw_hunk_cache.sql"
+      ],
+      "reviewed_hash": "f37669ed53ffbf53c98b9b5d29cdfe6e9f2c292853d957badc87a4f24c69649f"
     }
   ]
 }

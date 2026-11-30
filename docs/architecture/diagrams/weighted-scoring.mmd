@@ -1,0 +1,4 @@
+flowchart TD
+    Base["Get per-PR scores"] --> Moves["Detect cross-PR moves (optional)"]
+    Moves --> Copies["Detect copies (optional)"]
+    Copies --> Report["Use scores in report"]

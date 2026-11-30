@@ -1,0 +1,7 @@
+flowchart TD
+    Apply["Apply weights to a PR"] --> Match{"Matching cached inputs?"}
+    Match -->|Yes| Reuse["Reuse inputs"]
+    Match -->|No| Fetch["Fetch from Bitbucket"]
+    Reuse --> Score["Rescore PR"]
+    Fetch --> Score
+    Score --> Save["Save updated score"]

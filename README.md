@@ -1054,10 +1054,9 @@ needed.
 
 A plain `cargo build` (no features) never needs this. **`cargo build
 --features dashboard` does**: `build.rs` compiles three separate Elm
-programs into their own checked-in bundles under `templates/shared/`
-(same packaging role as the other `templates/shared/*.js` files) as part
-of the build, and **hard-fails the build if `elm` can't be found** — it
-does not silently fall back to reusing a stale bundle:
+programs and **fails if `elm` can't be found**. The standalone bundles
+are checked in so plain Cargo builds can embed them without Elm. The
+dashboard bundle is generated in Cargo's `OUT_DIR` and is not checked in:
 
 - `frontend/elm/src/ReportApp.elm` -> `templates/shared/report_app.js`: the modern static report. See [the design and implementation record](MODERN_HTML_UI_PLAN.md).
 - `frontend/elm/src/Main.elm` -> `templates/shared/app.js`: the legacy
@@ -1065,10 +1064,10 @@ does not silently fall back to reusing a stale bundle:
   `src/webtemplates.rs`), covering every chart/table/gallery the report
   renders (Monthly Trends, Weighted Change Breakdown, Delivered Charts,
   LOC Velocity, the sortable/filterable tables, Open/WIP PRs).
-- `frontend/elm/src/DashboardMain.elm` -> `templates/shared/dashboard_app.js`:
+- `frontend/elm/src/DashboardMain.elm` -> `OUT_DIR/dashboard_app.js`:
   the `bb_loc_report dashboard` subcommand's own program, mounted by
-  `src/dashboard/server.rs` for `GET /` (board), `GET /history`, and
-  `GET /trends`, plus the Phase 7 dynamic-weights panel.
+  `src/dashboard/server.rs` for `GET /` (board), `GET /history`,
+  `GET /trends`, and `GET /report`.
 
 Both phases of the Elm rewrite (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
 Phases 0-7) are complete and in production use on this feature branch;
@@ -1087,7 +1086,7 @@ building (or running CI for) `--features dashboard` needs:
 scripts/install-elm-toolchain.sh          # installs pinned elm + elm-format
 export PATH="$PWD/.elm-toolchain/bin:$PATH"
 
-cargo build --features dashboard          # build.rs compiles app.js automatically
+cargo build --features dashboard          # build.rs compiles all three Elm programs
 
 cd frontend/elm && npm install            # elm-test + elm-review -- Node is dev/CI-only,
 npx elm-test                              # never required for production (see
@@ -1095,10 +1094,8 @@ npx elm-review                            # ELM_FRONTEND_PLAN.md decision 7)
 cd ../..
 ```
 
-`scripts/build-elm-assets.sh` (plain, and `--check` for a staleness-only
-check) still exists as a standalone wrapper around the same `elm make`
-call, useful when you want to (re)build `app.js` without doing a full
-`cargo build`.
+`scripts/build-elm-assets.sh` rebuilds the two checked-in standalone bundles
+without running Cargo; `--check` verifies that they match the Elm sources.
 
 CI (whichever system is wired up for this repo) should run these as
 separately named steps, so they map onto whatever CI product is adopted
@@ -1108,7 +1105,7 @@ checkout today — see `ELM_FRONTEND_PLAN.md` §7 Q6):
 1. `elm-format --validate frontend/elm/src frontend/elm/tests`
 2. `(cd frontend/elm && npx elm-test)`
 3. `(cd frontend/elm && npx elm-review)`
-4. `cargo build --features dashboard` (compiles `app.js` via `build.rs`,
+4. `cargo build --features dashboard` (compiles the Elm bundles via `build.rs`,
    hard-failing if `elm` is missing or `elm make` errors)
 
 Node's minimum version for CI is whatever `elm-test` requires

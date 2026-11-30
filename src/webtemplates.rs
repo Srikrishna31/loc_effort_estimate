@@ -109,25 +109,11 @@ pub(crate) struct ReportAppScript;
 #[template(path = "shared/report_mount.js", escape = "none")]
 pub(crate) struct ReportMountScript;
 
-/// The compiled `frontend/elm/src/DashboardMain.elm` output (Phase 6,
-/// `ELM_FRONTEND_IMPLEMENTATION_PLAN.md`) -- the dashboard's own separate
-/// Elm bundle, same build-artifact-boundary role `ElmAppScript` plays for
-/// the CLI report's `app.js`, just pointed at a different compiled
-/// program (`window.Elm.DashboardMain`, not `window.Elm.Main`). Only
-/// `dashboard::server` ever emits this; the CLI report (`emit::html`)
-/// has no use for it -- unlike `ElmAppScript`/`ElmMountScript` above,
-/// this one actually is `dashboard`-feature-gated, since nothing in a
-/// default build ever constructs it.
-#[cfg(feature = "dashboard")]
-#[derive(Template)]
-#[template(path = "shared/dashboard_app.js", escape = "none")]
-pub(crate) struct DashboardAppScript;
-
 /// Boots `Elm.DashboardMain.init()` into `#dashboard-app-root`
 /// (`dashboard::server::render_dashboard_shell`), passing it the
 /// mount's route metadata and the browser theme preferences. The app
 /// fetches its data over HTTP instead of reading an embedded `#page-data`
-/// payload. `dashboard`-feature-gated like `DashboardAppScript`.
+/// payload.
 #[cfg(feature = "dashboard")]
 #[derive(Template)]
 #[template(path = "shared/dashboard_mount.js", escape = "none")]
@@ -223,18 +209,6 @@ impl ElmMountScript {
         format!(
             "<script>\n{}</script>\n",
             ElmMountScript.render().expect("static template")
-        )
-    }
-}
-
-#[cfg(feature = "dashboard")]
-impl DashboardAppScript {
-    // Guaranteed Ok: no template variables/filters at all, pure static JS.
-    #[allow(clippy::expect_used)]
-    pub(crate) fn render_static() -> String {
-        format!(
-            "<script>\n{}</script>\n",
-            DashboardAppScript.render().expect("static template")
         )
     }
 }
@@ -347,14 +321,6 @@ mod tests {
         assert!(js.contains("page-data"));
         assert!(js.contains("Elm.ReportApp.init"));
         assert!(js.contains("ports.persist"));
-        assert!(js.trim_end().ends_with("</script>"));
-    }
-
-    #[cfg(feature = "dashboard")]
-    #[test]
-    fn dashboard_app_script_renders() {
-        let js = DashboardAppScript::render_static();
-        assert!(js.starts_with("<script>\n"));
         assert!(js.trim_end().ends_with("</script>"));
     }
 

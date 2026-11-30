@@ -1099,6 +1099,8 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+const DASHBOARD_APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/dashboard_app.js"));
+
 /// All HTML routes render the same Elm mount and differ only in which
 /// page/filter/bucket flags the app reads. Report data is not embedded.
 /// `env!("CARGO_PKG_VERSION")` is the same value `GET /api/version`
@@ -1132,7 +1134,9 @@ fn render_dashboard_shell(
         out.push_str(&format!(" data-bucket=\"{}\"", html_escape(bucket)));
     }
     out.push_str("></div>\n");
-    out.push_str(&crate::webtemplates::DashboardAppScript::render_static());
+    out.push_str("<script>\n");
+    out.push_str(DASHBOARD_APP_JS);
+    out.push_str("</script>\n");
     out.push_str(&crate::webtemplates::DashboardMountScript::render_static());
     out.push_str("</body>\n</html>\n");
     out

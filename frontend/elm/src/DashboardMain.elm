@@ -19,6 +19,8 @@ from the JSON API. `ReportApp` uses the same `Modern.Shell`, theme, and
 presentation components but keeps its own model and embedded snapshot.
 See `MODERN_DASHBOARD_UI_PLAN.md`.
 
+`build.rs` compiles this program into Cargo's `OUT_DIR` for the server to embed.
+
 The Board and History share the editable table. Native `change` events
 commit edits without PATCHing each keystroke, and unrelated renders do
 not disturb an input while its unchanged model value is being edited.

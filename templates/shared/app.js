@@ -24620,6 +24620,7 @@ var $author$project$WeightsPanel$traceabilityH3_ = A2(
 var $author$project$WeightsPanel$SetTraceabilityWeight = function (a) {
 	return {$: 1, a: a};
 };
+var $elm$html$Html$Attributes$for = $elm$html$Html$Attributes$stringProperty('htmlFor');
 var $author$project$WeightsPanel$traceabilitySliderRow = function (value) {
 	return A2(
 		$elm$html$Html$div,
@@ -24631,7 +24632,10 @@ var $author$project$WeightsPanel$traceabilitySliderRow = function (value) {
 			[
 				A2(
 				$elm$html$Html$label,
-				_List_Nil,
+				_List_fromArray(
+					[
+						$elm$html$Html$Attributes$for('traceability-weight')
+					]),
 				_List_fromArray(
 					[
 						$elm$html$Html$text('Traceability Weight')
@@ -24641,6 +24645,7 @@ var $author$project$WeightsPanel$traceabilitySliderRow = function (value) {
 				_List_fromArray(
 					[
 						$elm$html$Html$Attributes$type_('range'),
+						$elm$html$Html$Attributes$id('traceability-weight'),
 						$elm$html$Html$Attributes$min('0'),
 						$elm$html$Html$Attributes$max($author$project$WeightsPanel$sliderMax),
 						$elm$html$Html$Attributes$step('0.05'),

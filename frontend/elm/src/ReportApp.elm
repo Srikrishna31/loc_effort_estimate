@@ -114,17 +114,15 @@ view model =
                     , collapsed = model.collapsed
                     , toggleSidebar = ToggleSidebar
                     }
-                    (if Viewer.modalOpen viewer then
-                        [ A.attribute "inert" "" ]
-
-                     else
-                        []
-                    )
+                    []
                     { controls = Html.map ViewerMsg (Viewer.controls viewer)
                     , actions = List.map (Html.map ViewerMsg) (Viewer.actions viewer)
-                    , body = Viewer.layout ViewerMsg Nothing [ Viewer.snapshotContext Nothing viewer.data ] viewer
+                    , body =
+                        Viewer.layout ViewerMsg
+                            { openBoard = Nothing, fileStatus = text "" }
+                            [ Viewer.snapshotContext Nothing viewer.data ]
+                            viewer
                     }
-                , Viewer.overlay ViewerMsg { hosted = False, fileStatus = text "" } viewer
                 ]
 
             Err error ->

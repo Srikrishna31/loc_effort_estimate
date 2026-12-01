@@ -1,16 +1,19 @@
 module DashboardReportTest exposing (suite)
 
 import Dashboard.Report as Report
+import Dict
 import Expect
 import Generated.Types as GT
+import Html.Attributes as A
 import Http
 import Json.Decode as D
 import Json.Encode as E
 import Modern.Viewer as Viewer
 import ScoreTest exposing (baseWeights)
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
-import Test.Html.Selector exposing (text)
+import Test.Html.Selector exposing (attribute, class, tag, text)
 
 
 suite : Test
@@ -41,12 +44,76 @@ suite =
                     |> Query.has [ text "Could not load the latest report snapshot.", text "Repositories: example" ]
         , test "a PR in an older snapshot points to the Board, not the CLI flag" <|
             \_ ->
-                openDrawer oldPrSnapshot
+                review oldPrSnapshot
+                    |> renderReview
                     |> Query.has [ text "This saved report has no file details for this PR. Run Refresh on the Board to record them. No --file-details flag is needed." ]
         , test "a scan that included files can report a PR with none" <|
             \_ ->
-                openDrawer (String.replace "\"version\":1" "\"version\":1,\"file_details\":true" oldPrSnapshot)
+                review (String.replace "\"version\":1" "\"version\":1,\"file_details\":true" oldPrSnapshot)
+                    |> renderReview
                     |> Query.has [ text "No changed files were included for this PR in the scan." ]
+        , test "file navigation and PR overview leave the same weights and file filter in place" <|
+            \_ ->
+                let
+                    reviewing =
+                        review reviewSnapshot
+                            |> send Viewer.WhatIf
+
+                    adjustment =
+                        renderReview reviewing
+                            |> Query.find [ tag "input", attribute (A.id "traceability-weight") ]
+                            |> Event.simulate (Event.input "2.5")
+                            |> Event.toResult
+                in
+                case adjustment of
+                    Err error ->
+                        Expect.fail error
+
+                    Ok msg ->
+                        let
+                            adjusted =
+                                Report.update (\_ -> Cmd.none) msg reviewing
+                                    |> Tuple.first
+                                    |> send (Viewer.FileSearch ".rs")
+                                    |> send (Viewer.SelectFile (Just "first.rs"))
+
+                            overview =
+                                send (Viewer.SelectFile Nothing) adjusted
+
+                            second =
+                                send (Viewer.SelectFile (Just "second.rs")) overview
+                        in
+                        Expect.all
+                            [ \_ -> renderReview adjusted |> Query.has [ class "weights-dock" ]
+                            , \_ -> renderReview overview |> Query.has [ class "weights-dock", text "Lines added" ]
+                            , \_ ->
+                                renderReview second
+                                    |> Query.find [ class "pr-file-item", attribute (A.attribute "aria-current" "true") ]
+                                    |> Query.has [ text "second.rs" ]
+                            , \_ -> renderReview second |> Query.has [ class "weights-dock", attribute (A.value ".rs") ]
+                            , \_ -> Expect.equal (Just (Just 2.5)) (Maybe.map (.panel >> .liveTraceabilityWeight) second.viewer)
+                            ]
+                            ()
+        , test "a lazy response fills the active file without moving to the original selection or hiding weights" <|
+            \_ ->
+                let
+                    state =
+                        review reviewSnapshot
+                            |> send Viewer.WhatIf
+                            |> send (Viewer.SelectFile (Just "first.rs"))
+                            |> send (Viewer.SelectFile (Just "second.rs"))
+                            |> Report.update (\_ -> Cmd.none)
+                                (Report.FileReviewLoaded "2026-01-05T00:00:00Z"
+                                    ( "example", 1 )
+                                    (Ok (Dict.singleton "second.rs" { isTest = False, hasSourceText = False, rows = [] }))
+                                )
+                            |> Tuple.first
+                in
+                Expect.all
+                    [ \_ -> renderReview state |> Query.has [ class "weights-dock", class "source-review" ]
+                    , \_ -> Expect.equal (Just ( ( "example", 1 ), "second.rs" )) (Maybe.andThen Viewer.selectedFile state.viewer)
+                    ]
+                    ()
         ]
 
 
@@ -63,8 +130,8 @@ loaded payload =
         |> Tuple.first
 
 
-openDrawer : String -> Query.Single Report.Msg
-openDrawer payload =
+review : String -> Report.State
+review payload =
     let
         state : Report.State
         state =
@@ -74,23 +141,47 @@ openDrawer payload =
         |> Maybe.andThen (.data >> .report >> .prs >> List.head)
         |> Maybe.map
             (\pr ->
-                Report.update (\_ -> Cmd.none) (Report.ViewerMsg (Viewer.Inspect pr)) state
-                    |> Tuple.first
+                send (Viewer.Inspect pr) state
             )
         |> Maybe.withDefault state
-        |> Report.overlay identity
-        |> Query.fromHtml
+
+
+send : Viewer.Msg -> Report.State -> Report.State
+send msg =
+    Report.update (\_ -> Cmd.none) (Report.ViewerMsg msg) >> Tuple.first
+
+
+renderReview : Report.State -> Query.Single Report.Msg
+renderReview =
+    Report.view identity [] >> Query.fromHtml
+
+
+reviewSnapshot : String
+reviewSnapshot =
+    let
+        file path =
+            """{"identity":{"row_type":"file","user":"Alice","repo":"example","pr_id":1,
+                "title":null,"created_on":null,"merged_on":null,"pr_state":"merged","pr_url":null,"prs":null},
+                "counts":{"total":{"added":4,"removed":0,"net":4,"total_change":4},"breakdown":null,"line_stats":null},
+                "summary":null,"file":{"path":"""
+                ++ E.encode 0 (E.string path)
+                ++ ""","status":"added"},"module":null,"monthly_trend":null,"loc_velocity":null,
+                    "churn":null,"weighted_loc":null}"""
+    in
+    oldPrSnapshot
+        |> String.replace "\"weighted_loc\":null}]" ("\"weighted_loc\":null}," ++ file "first.rs" ++ "," ++ file "second.rs" ++ "]")
+        |> String.replace "\"version\":1" "\"version\":1,\"file_details\":true,\"file_review\":[{\"repo\":\"example\",\"pr_id\":1}]"
 
 
 oldPrSnapshot : String
 oldPrSnapshot =
     String.replace "\"rows\":[]"
-        (""" "rows":[{"identity":{"row_type":"pr","user":"Alice","repo":"example","pr_id":1,
+        """ "rows":[{"identity":{"row_type":"pr","user":"Alice","repo":"example","pr_id":1,
             "title":"Example","created_on":"2026-01-01","merged_on":"2026-01-02","pr_state":"merged",
             "pr_url":null,"prs":null},
             "counts":{"total":{"added":4,"removed":0,"net":4,"total_change":4},"breakdown":null,"line_stats":null},
             "summary":null,"file":null,"module":null,"monthly_trend":null,"loc_velocity":null,
-            "churn":null,"weighted_loc":null}]""")
+            "churn":null,"weighted_loc":null}]"""
         emptySnapshot
 
 

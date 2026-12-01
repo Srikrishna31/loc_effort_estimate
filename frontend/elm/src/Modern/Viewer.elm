@@ -1,9 +1,9 @@
-module Modern.Viewer exposing (Model, Msg(..), actions, addFileReview, controls, init, keyboard, layout, modalOpen, navGroups, overlay, replaceData, selectedFile, snapshotContext, update)
+module Modern.Viewer exposing (Model, Msg(..), actions, addFileReview, controls, hasSelectedFileReview, init, keyboard, layout, navGroups, replaceData, selectedFile, snapshotContext, update)
 
 import Browser.Dom
 import Browser.Events
 import Dict exposing (Dict)
-import Html exposing (Html, button, div, h2, main_, p, span, text)
+import Html exposing (Html, button, div, h2, h3, main_, p, span, text)
 import Html.Attributes as HA
 import Html.Events exposing (onClick)
 import Json.Decode as Decode
@@ -34,10 +34,9 @@ type alias Model =
     , route : Route
     , history : List Route
     , filters : Stats.Filters
-    , drawer : Maybe Drawer
+    , review : Maybe Review
+    , weightsOpen : Bool
     , search : String
-    , fileSearch : String
-    , sourceFile : Maybe ( Data.Pr, String )
     , scoredOnly : Bool
     , sourceLimit : Int
     , columns : PR.Columns
@@ -66,10 +65,9 @@ init savedWeights data =
     , route = Overview
     , history = []
     , filters = Stats.allFilters data.report
-    , drawer = Nothing
+    , review = Nothing
+    , weightsOpen = False
     , search = ""
-    , fileSearch = ""
-    , sourceFile = Nothing
     , scoredOnly = False
     , sourceLimit = 250
     , columns = PR.Summary
@@ -116,8 +114,7 @@ replaceData data model =
             , route = route
             , filters = Stats.allFilters data.report
             , history = []
-            , drawer = Nothing
-            , sourceFile = Nothing
+            , review = Nothing
             , saved = Maybe.andThen rebase model.saved
         }
 
@@ -134,10 +131,11 @@ type Msg
     | SortPeople Activity.PeopleOrder
     | Inspect Data.Pr
     | SelectFile (Maybe String)
-    | BackToFiles
+    | CloseReview
     | ToggleScoredLines
     | ShowMoreSource
-    | Close
+    | HideWeights
+    | ToggleWeights
     | FocusSearch
     | NoOp
     | WhatIf
@@ -148,9 +146,11 @@ type Msg
     | Stored { key : String, value : Maybe String, ok : Bool }
 
 
-type Drawer
-    = Details Data.Pr (Maybe String)
-    | Weights
+type alias Review =
+    { pr : Data.Pr
+    , file : Maybe String
+    , search : String
+    }
 
 
 keyboard : Model -> Sub Msg
@@ -159,16 +159,21 @@ keyboard model =
         (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "tagName" ] Decode.string)
             |> Decode.andThen
                 (\( key, tag ) ->
-                    if key == "Escape" && model.drawer /= Nothing then
-                        case model.drawer of
-                            Just (Details _ (Just _)) ->
-                                Decode.succeed (SelectFile Nothing)
+                    if key == "Escape" then
+                        case model.review of
+                            Just review ->
+                                if review.file == Nothing then
+                                    Decode.succeed CloseReview
 
-                            _ ->
-                                Decode.succeed Close
+                                else
+                                    Decode.succeed (SelectFile Nothing)
 
-                    else if key == "Escape" && model.sourceFile /= Nothing then
-                        Decode.succeed BackToFiles
+                            Nothing ->
+                                if model.weightsOpen then
+                                    Decode.succeed HideWeights
+
+                                else
+                                    Decode.fail "Nothing to close"
 
                     else if key == "/" && not (List.member tag [ "INPUT", "SELECT", "TEXTAREA" ]) then
                         Decode.succeed FocusSearch
@@ -190,15 +195,14 @@ update : ({ key : String, value : Maybe String } -> Cmd Msg) -> Msg -> Model -> 
 update persist msg model =
     case msg of
         Navigate route ->
-            if route == model.route && model.sourceFile == Nothing then
+            if route == model.route && model.review == Nothing then
                 ( model, Cmd.none )
 
             else
                 ( { model
                     | route = route
                     , search = ""
-                    , drawer = Nothing
-                    , sourceFile = Nothing
+                    , review = Nothing
                     , history =
                         if route == model.route then
                             model.history
@@ -212,7 +216,7 @@ update persist msg model =
         Back ->
             case model.history of
                 previous :: rest ->
-                    ( { model | route = previous, search = "", drawer = Nothing, sourceFile = Nothing, history = rest }, Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0) )
+                    ( { model | route = previous, search = "", review = Nothing, history = rest }, Task.attempt (\_ -> NoOp) (Browser.Dom.setViewport 0 0) )
 
                 [] ->
                     ( model, Cmd.none )
@@ -240,7 +244,7 @@ update persist msg model =
             ( { model | search = s }, Cmd.none )
 
         FileSearch s ->
-            ( { model | fileSearch = s }, Cmd.none )
+            ( { model | review = Maybe.map (\review -> { review | search = s }) model.review }, Cmd.none )
 
         SetOrder order ->
             ( { model | order = order }, Cmd.none )
@@ -255,56 +259,20 @@ update persist msg model =
             ( { model | columns = cols }, Cmd.none )
 
         Inspect pr ->
-            ( { model | drawer = Just (Details pr Nothing), fileSearch = "" }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+            ( { model | review = Just { pr = pr, file = Nothing, search = "" }, scoredOnly = False, sourceLimit = 250 }
+            , Task.attempt (\_ -> NoOp) (Browser.Dom.focus "pr-review-title")
+            )
 
         SelectFile selected ->
-            case model.drawer of
-                Just (Details pr _) ->
-                    let
-                        review : Maybe ( Data.Pr, String )
-                        review =
-                            Maybe.map2 Tuple.pair
-                                (Just pr)
-                                (Maybe.andThen
-                                    (\path ->
-                                        if SourceReview.hasFile model.data.sourceReview pr path then
-                                            Just path
+            ( { model
+                | review = Maybe.map (\review -> { review | file = selected }) model.review
+                , sourceLimit = 250
+              }
+            , Task.attempt (\_ -> NoOp) (Browser.Dom.setViewportOf "pr-review-detail" 0 0)
+            )
 
-                                        else
-                                            Nothing
-                                    )
-                                    selected
-                                )
-                    in
-                    ( if review == Nothing then
-                        { model | drawer = Just (Details pr selected) }
-
-                      else
-                        { model | drawer = Nothing, sourceFile = review, scoredOnly = False, sourceLimit = 250 }
-                    , Task.attempt (\_ -> NoOp)
-                        (Browser.Dom.focus
-                            (case selected of
-                                Just _ ->
-                                    "file-evidence-title"
-
-                                Nothing ->
-                                    "drawer-search"
-                            )
-                        )
-                    )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        BackToFiles ->
-            case model.sourceFile of
-                Just ( pr, _ ) ->
-                    ( { model | sourceFile = Nothing, drawer = Just (Details (currentPr model.scored pr) Nothing) }
-                    , Task.attempt (\_ -> NoOp) (Browser.Dom.focus "drawer-search")
-                    )
-
-                Nothing ->
-                    ( model, Cmd.none )
+        CloseReview ->
+            ( { model | review = Nothing }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "report-page") )
 
         ToggleScoredLines ->
             ( { model | scoredOnly = not model.scoredOnly, sourceLimit = 250 }, Cmd.none )
@@ -313,7 +281,23 @@ update persist msg model =
             ( { model | sourceLimit = model.sourceLimit + 250 }, Cmd.none )
 
         WhatIf ->
-            ( { model | drawer = Just Weights }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "close-drawer") )
+            ( { model | weightsOpen = True }, Cmd.none )
+
+        ToggleWeights ->
+            ( { model | weightsOpen = not model.weightsOpen }, Cmd.none )
+
+        HideWeights ->
+            ( { model | weightsOpen = False }
+            , Task.attempt (\_ -> NoOp)
+                (Browser.Dom.focus
+                    (if model.review == Nothing then
+                        "report-page"
+
+                     else
+                        "pr-review-weights"
+                    )
+                )
+            )
 
         Adjust change ->
             ( usePanel (WeightsPanel.update change model.panel) model, Cmd.none )
@@ -352,16 +336,13 @@ update persist msg model =
             else
                 ( model, Cmd.none )
 
-        Close ->
-            ( { model | drawer = Nothing }, Task.attempt (\_ -> NoOp) (Browser.Dom.focus "report-page") )
-
         FocusSearch ->
             ( model
             , Task.attempt (\_ -> NoOp)
                 (Browser.Dom.focus
-                    (case model.drawer of
-                        Just (Details _ _) ->
-                            "drawer-search"
+                    (case model.review of
+                        Just _ ->
+                            "pr-file-search"
 
                         _ ->
                             "report-search"
@@ -396,24 +377,20 @@ actions model =
         []
 
 
-modalOpen : Model -> Bool
-modalOpen model =
-    case model.drawer of
-        Just (Details _ _) ->
-            True
-
-        _ ->
-            False
-
-
 selectedFile : Model -> Maybe ( ( String, Int ), String )
 selectedFile model =
-    case model.drawer of
-        Just (Details pr (Just path)) ->
-            Just ( ( pr.repo, pr.id ), path )
+    model.review
+        |> Maybe.andThen (\review -> Maybe.map (Tuple.pair ( review.pr.repo, review.pr.id )) review.file)
 
-        _ ->
-            Nothing
+
+hasSelectedFileReview : Model -> Bool
+hasSelectedFileReview model =
+    case model.review of
+        Just review ->
+            Maybe.map (SourceReview.hasFile model.data.sourceReview review.pr) review.file |> Maybe.withDefault False
+
+        Nothing ->
+            False
 
 
 addFileReview : ( String, Int ) -> Dict String SourceReview.File -> Model -> Model
@@ -428,27 +405,26 @@ addFileReview key files model =
     { model | data = { data | sourceReview = sourceReview } }
 
 
-layout : (Msg -> msg) -> Maybe String -> List (Html msg) -> Model -> Html msg
-layout lift openBoard before model =
-    div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.drawer == Just Weights ) ] ]
-        [ case model.drawer of
-            Just Weights ->
-                Html.map lift (weightsDock model model.data)
+layout : (Msg -> msg) -> { openBoard : Maybe String, fileStatus : Html msg } -> List (Html msg) -> Model -> Html msg
+layout lift context before model =
+    div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.weightsOpen ) ] ]
+        [ if model.weightsOpen then
+            Html.map lift (weightsDock model model.data)
 
-            _ ->
-                text ""
+          else
+            text ""
         , main_ [ HA.class "main", HA.id "report-page", HA.tabindex -1 ]
             (before
-                ++ (case model.sourceFile of
-                        Just ( pr, path ) ->
-                            [ Html.map lift (viewSourceReview model model.data pr path) ]
+                ++ (case model.review of
+                        Just review ->
+                            [ viewReview lift context.fileStatus (context.openBoard /= Nothing) model review ]
 
                         Nothing ->
                             if List.isEmpty model.data.report.prs && model.data.snapshot /= Nothing && model.route == Overview then
                                 [ p [ HA.class "card empty" ] [ text "No pull requests matched this scan." ] ]
 
                             else
-                                List.map (Html.map lift) [ viewBack model, viewPage openBoard model model.data ]
+                                List.map (Html.map lift) [ viewBack model, viewPage context.openBoard model model.data ]
                    )
             )
         ]
@@ -499,26 +475,148 @@ snapshotContext download data =
                 ]
 
 
-overlay : (Msg -> msg) -> { hosted : Bool, fileStatus : Html msg } -> Model -> Html msg
-overlay lift context model =
-    case model.drawer of
-        Just (Details pr selected) ->
-            drawerView lift
-                pr.title
-                (case selected of
+viewReview : (Msg -> msg) -> Html msg -> Bool -> Model -> Review -> Html msg
+viewReview lift fileStatus hosted model review =
+    let
+        pr : Data.Pr
+        pr =
+            currentPr model.scored review.pr
+
+        paths : List Data.FileChange
+        paths =
+            pr.files
+                |> List.sortBy (\file -> ( negate (file.added + file.removed), file.path ))
+                |> List.filter (\file -> String.contains (String.toLower review.search) (String.toLower file.path))
+
+        fileButton : Data.FileChange -> Html msg
+        fileButton file =
+            button
+                ([ HA.class "pr-file-item", HA.type_ "button", HA.title file.path, onClick (lift (SelectFile (Just file.path))) ]
+                    ++ (if review.file == Just file.path then
+                            [ HA.attribute "aria-current" "true" ]
+
+                        else
+                            []
+                       )
+                )
+                [ span [ HA.class "pr-file-path" ] [ text file.path ]
+                , span [ HA.class "muted small" ] [ text ("+" ++ Format.int file.added ++ " / −" ++ Format.int file.removed) ]
+                ]
+
+        weightsButton : Html msg
+        weightsButton =
+            if Data.breakdownOf pr /= Nothing then
+                button
+                    [ HA.id "pr-review-weights"
+                    , HA.class "btn"
+                    , HA.type_ "button"
+                    , HA.attribute "aria-pressed" (boolText model.weightsOpen)
+                    , onClick (lift ToggleWeights)
+                    ]
+                    [ text "What-if weights" ]
+
+            else
+                text ""
+
+        neighbors : String -> ( Maybe String, Maybe String )
+        neighbors path =
+            let
+                split previous remaining =
+                    case remaining of
+                        current :: rest ->
+                            if current == path then
+                                ( previous, List.head rest )
+
+                            else
+                                split (Just current) rest
+
+                        [] ->
+                            ( Nothing, Nothing )
+            in
+            split Nothing (List.map .path paths)
+
+        switchFile : String -> Maybe String -> Html msg
+        switchFile label destination =
+            case destination of
+                Just path ->
+                    button [ HA.class "btn", HA.type_ "button", HA.title path, onClick (lift (SelectFile (Just path))) ] [ text label ]
+
+                Nothing ->
+                    button [ HA.class "btn", HA.type_ "button", HA.disabled True ] [ text label ]
+    in
+    div [ HA.class "pr-review" ]
+        [ div [ HA.class "crumbs" ]
+            [ button [ HA.class "linklike", HA.type_ "button", onClick (lift CloseReview) ] [ text "← Back to report" ] ]
+        , div [ HA.class "page-head" ]
+            [ div []
+                [ h2 [ HA.id "pr-review-title", HA.tabindex -1 ] [ text pr.title ]
+                , p [] [ text (pr.repo ++ " #" ++ String.fromInt pr.id ++ " · " ++ pr.user) ]
+                ]
+            , div [ HA.class "pr-file-step" ]
+                [ weightsButton
+                , if model.weightsOpen then
+                    Html.a [ HA.class "btn pr-review-jump", HA.href "#panel-title" ] [ text "Go to weights ↑" ]
+
+                  else
+                    text ""
+                ]
+            ]
+        , div [ HA.class "pr-review-grid" ]
+            [ Html.nav [ HA.class "card pr-file-nav", HA.attribute "aria-label" "PR files" ]
+                [ button
+                    [ HA.class "btn"
+                    , HA.type_ "button"
+                    , HA.attribute "aria-pressed" (boolText (review.file == Nothing))
+                    , onClick (lift (SelectFile Nothing))
+                    ]
+                    [ text "PR overview" ]
+                , Html.h3 [] [ text ("Files · " ++ Format.int (List.length pr.files)) ]
+                , if List.isEmpty pr.files then
+                    p [ HA.class "muted" ] [ text (emptyFilesMessage hosted model.data.snapshot) ]
+
+                  else
+                    div []
+                        [ Ui.searchField "pr-file-search" "Filter file paths" review.search (lift << FileSearch)
+                        , if List.isEmpty paths then
+                            p [ HA.class "muted" ] [ text "No matching files." ]
+
+                          else
+                            div [ HA.class "pr-file-list" ] (List.map fileButton paths)
+                        ]
+                ]
+            , Html.section [ HA.id "pr-review-detail", HA.class "pr-review-detail", HA.attribute "aria-label" "PR review detail" ]
+                (case review.file of
                     Nothing ->
-                        List.map (Html.map lift) (PR.drawer (emptyFilesMessage context.hosted model.data.snapshot) pr model.fileSearch FileSearch (SelectFile << Just))
+                        List.map (Html.map lift) (PR.overview pr)
 
                     Just path ->
-                        [ button [ HA.class "linklike", onClick (lift (SelectFile Nothing)) ] [ text "← Back to PR files" ]
-                        , Html.h3 [ HA.id "file-evidence-title", HA.tabindex -1, HA.class "file-evidence-title" ] [ text path ]
-                        , context.fileStatus
-                        , FileEvidence.view model.data.fileEvidence ( pr.repo, pr.id ) path
+                        let
+                            ( previous, next ) =
+                                neighbors path
+                        in
+                        [ div [ HA.class "pr-file-heading" ]
+                            [ h3 [ HA.class "file-evidence-title" ] [ text path ]
+                            , div [ HA.class "pr-file-step" ]
+                                [ switchFile "← Previous file" previous, switchFile "Next file →" next ]
+                            ]
+                        , if hasSelectedFileReview model then
+                            Html.map lift (viewSourceReview model model.data pr path)
+
+                          else
+                            div [] [ fileStatus, FileEvidence.view model.data.fileEvidence ( pr.repo, pr.id ) path ]
                         ]
                 )
+            ]
+        ]
 
-        _ ->
-            text ""
+
+boolText : Bool -> String
+boolText value =
+    if value then
+        "true"
+
+    else
+        "false"
 
 
 emptyFilesMessage : Bool -> Maybe Snapshot -> String
@@ -574,11 +672,7 @@ viewSourceReview model data pr path =
                     |> Maybe.withDefault original
     in
     div []
-        [ button [ HA.class "linklike", onClick BackToFiles ] [ text "← Back to PR files" ]
-        , h2 [ HA.id "file-evidence-title", HA.tabindex -1, HA.class "file-evidence-title" ] [ text path ]
-        , p [ HA.class "muted" ] [ text (pr.repo ++ " #" ++ String.fromInt pr.id ++ " · " ++ pr.title) ]
-        , button [ HA.class "btn primary", onClick WhatIf ] [ text "What-if weights" ]
-        , SourceReview.view
+        [ SourceReview.view
             { index = data.sourceReview
             , evidence = FileEvidence.forPr data.fileEvidence ( pr.repo, pr.id )
             , original = original
@@ -605,31 +699,15 @@ weightsDock model data =
             List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored
     in
     Html.aside [ HA.class "weights-dock", HA.attribute "aria-labelledby" "panel-title" ]
-        (panelContents Close
-            "What-if weights"
+        [ div [ HA.class "panel-head" ]
+            [ h2 [ HA.id "panel-title", HA.tabindex -1 ] [ text "What-if weights" ]
+            , button [ HA.class "btn", HA.type_ "button", onClick HideWeights ] [ text "Hide weights" ]
+            ]
+        , div [ HA.class "panel-body" ]
             (p [ HA.attribute "role" "status", HA.class "storage-note" ] [ text model.storageNote ]
                 :: EffortPage.panel data.weights model.panel hasCopiedLines (model.saved /= Nothing) Adjust Save Restore Forget
             )
-        )
-
-
-drawerView : (Msg -> msg) -> String -> List (Html msg) -> Html msg
-drawerView lift title content =
-    div []
-        [ div [ HA.class "scrim", onClick (lift Close) ] []
-        , Html.aside [ HA.class "drawer", HA.attribute "role" "dialog", HA.attribute "aria-modal" "true", HA.attribute "aria-labelledby" "panel-title" ]
-            (panelContents (lift Close) title content)
         ]
-
-
-panelContents : msg -> String -> List (Html msg) -> List (Html msg)
-panelContents close title content =
-    [ div [ HA.class "panel-head" ]
-        [ h2 [ HA.id "panel-title" ] [ text title ]
-        , button [ HA.id "close-drawer", HA.class "btn", onClick close ] [ text "Close" ]
-        ]
-    , div [ HA.class "panel-body" ] content
-    ]
 
 
 navEntries : List ( Section, Route, Icon )

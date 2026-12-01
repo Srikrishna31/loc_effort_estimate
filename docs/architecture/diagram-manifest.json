@@ -76,7 +76,7 @@
         "migrations/0008_add_report_snapshot.sql",
         "migrations/0009_add_report_diff_cache.sql"
       ],
-      "reviewed_hash": "2d7a3f3c98fb6ea382564e44d579a41c1fda14c9c0a2d8cd7e96d774934a688b"
+      "reviewed_hash": "3caa7ef781af3517545afc9c4bf132e7c7e7ec848a2fc242be15e112c82e163c"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -89,7 +89,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "58a1a39aa0560bf0701e7b4225fedf90f5339fed65220a687853158379944223"
+      "reviewed_hash": "43ed38ff606a9fbf73abeb5015502a0af3c29f7c397bd2ee3f498fe20f237a0d"
     }
   ]
 }

@@ -1,4 +1,4 @@
-module Modern.PullRequests exposing (Columns(..), Order(..), drawer, view)
+module Modern.PullRequests exposing (Columns(..), Order(..), overview, view)
 
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as A
@@ -108,7 +108,7 @@ view ui query prs =
             Ui.action ("#" ++ String.fromInt p.id ++ " " ++ p.title) (ui.inspect p) :: text p.repo :: text p.user :: cells p
     in
     div []
-        [ Ui.heading "Pull requests" "One row per PR. Open a title for file-level evidence."
+        [ Ui.heading "Pull requests" "One row per PR. Select a title to review its files and scores."
         , div [ A.class "card flush" ]
             [ div [ A.class "tabs", A.attribute "role" "group", A.attribute "aria-label" "Pull request state" ] tabs
             , div [ A.class "toolbar" ]
@@ -170,8 +170,8 @@ sort order =
             List.sortBy (.title >> String.toLower)
 
 
-drawer : String -> Pr -> String -> (String -> msg) -> (String -> msg) -> List (Html msg)
-drawer emptyFiles pr search change openFile =
+overview : Pr -> List (Html msg)
+overview pr =
     [ div [ A.class "meta" ]
         [ span [ A.class ("pill " ++ Data.prStateLabel pr.state) ] [ text (Data.prStateLabel pr.state) ]
         , text (String.join " · " [ pr.repo ++ " #" ++ String.fromInt pr.id, pr.user, "Opened " ++ F.date pr.created ])
@@ -226,21 +226,4 @@ drawer emptyFiles pr search change openFile =
 
         Nothing ->
             text ""
-    , Html.section []
-        [ Html.h3 [] [ text ("Files · " ++ String.fromInt (List.length pr.files)) ]
-        , if List.isEmpty pr.files then
-            text emptyFiles
-
-          else
-            let
-                files : List Data.FileChange
-                files =
-                    pr.files |> List.filter (\f -> String.contains (String.toLower search) (String.toLower f.path)) |> List.sortBy (\f -> negate (f.added + f.removed))
-            in
-            div []
-                [ Ui.searchField "drawer-search" "Filter file paths" search change
-                , Ui.listTable [ "Path", "Status", "Added", "Removed" ]
-                    (List.map (\f -> [ Ui.action f.path (openFile f.path), text f.status, text (F.int f.added), text (F.int f.removed) ]) files)
-                ]
-        ]
     ]

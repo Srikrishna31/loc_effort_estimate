@@ -1497,12 +1497,7 @@ view model =
             , collapsed = model.sidebarCollapsed
             , toggleSidebar = ToggleSidebar
             }
-            (if Maybe.map Viewer.modalOpen viewer == Just True then
-                [ HA.attribute "inert" "" ]
-
-             else
-                []
-            )
+            []
             { controls = Maybe.map (Viewer.controls >> Html.map liftViewer) viewer |> Maybe.withDefault (Html.text "")
             , actions = Maybe.map (Viewer.actions >> List.map (Html.map liftViewer)) viewer |> Maybe.withDefault []
             , body =
@@ -1513,5 +1508,4 @@ view model =
                     Html.main_ [ HA.class "main" ]
                         (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
             }
-        , Report.overlay ReportMsg model.report
         ]

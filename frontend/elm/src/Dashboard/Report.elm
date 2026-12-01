@@ -1,4 +1,4 @@
-module Dashboard.Report exposing (Msg(..), State, init, load, overlay, snapshotDecoder, update, view)
+module Dashboard.Report exposing (Msg(..), State, init, load, snapshotDecoder, update, view)
 
 {-| Loads a published report without losing the previous one while a
 refresh is underway. All report navigation and interactions are shared
@@ -149,24 +149,11 @@ update persist msg state =
                                 ( { state | fileReviews = Dict.insert key (Failed error) state.fileReviews }, Cmd.none )
 
                             Ok files ->
-                                let
-                                    next =
-                                        Viewer.addFileReview key files viewer
-
-                                    ( selected, cmd ) =
-                                        case Viewer.selectedFile viewer of
-                                            Just ( selectedKey, path ) ->
-                                                if selectedKey == key && Dict.member path files then
-                                                    Viewer.update persist (Viewer.SelectFile (Just path)) next
-
-                                                else
-                                                    ( next, Cmd.none )
-
-                                            Nothing ->
-                                                ( next, Cmd.none )
-                                in
-                                ( { state | viewer = Just selected, fileReviews = Dict.insert key Ready state.fileReviews }
-                                , Cmd.map ViewerMsg cmd
+                                ( { state
+                                    | viewer = Just (Viewer.addFileReview key files viewer)
+                                    , fileReviews = Dict.insert key Ready state.fileReviews
+                                  }
+                                , Cmd.none
                                 )
 
                 Nothing ->
@@ -179,7 +166,9 @@ requestFileReview retry state =
         Just ( ( key, _ ), snapshot ) ->
             let
                 available =
-                    state.viewer |> Maybe.map (.data >> .fileReview >> Set.member key) |> Maybe.withDefault False
+                    state.viewer
+                        |> Maybe.map (\viewer -> Set.member key viewer.data.fileReview && not (Viewer.hasSelectedFileReview viewer))
+                        |> Maybe.withDefault False
 
                 fetch =
                     case Dict.get key state.fileReviews of
@@ -226,32 +215,23 @@ viewerFor state data =
             Viewer.init state.savedWeights data
 
 
-overlay : (Msg -> msg) -> State -> Html msg
-overlay lift state =
-    case state.viewer of
-        Just viewer ->
-            let
-                status =
-                    case Viewer.selectedFile viewer |> Maybe.andThen (\( key, _ ) -> Dict.get key state.fileReviews) of
-                        Just Fetching ->
-                            Html.p [ A.attribute "role" "status" ] [ Html.text "Loading line-level effort details…" ]
+fileReviewStatus : (Msg -> msg) -> State -> Viewer.Model -> Html msg
+fileReviewStatus lift state viewer =
+    case Viewer.selectedFile viewer |> Maybe.andThen (\( key, _ ) -> Dict.get key state.fileReviews) of
+        Just Fetching ->
+            Html.p [ A.attribute "role" "status" ] [ Html.text "Loading line-level effort details…" ]
 
-                        Just Ready ->
-                            Html.p [ A.class "muted" ] [ Html.text "No matched diff lines are available for this file. The original scored ranges are shown below when available." ]
+        Just Ready ->
+            Html.p [ A.class "muted" ] [ Html.text "No matched diff lines are available for this file. The original scored ranges are shown below when available." ]
 
-                        Just (Failed (Http.BadStatus 409)) ->
-                            Html.p [ A.class "callout warn", A.attribute "role" "alert" ] [ Html.text "The published scan or PR diff has changed. Refresh the dashboard to review matching lines." ]
+        Just (Failed (Http.BadStatus 409)) ->
+            Html.p [ A.class "callout warn", A.attribute "role" "alert" ] [ Html.text "The published scan or PR diff has changed. Refresh the dashboard to review matching lines." ]
 
-                        Just (Failed _) ->
-                            Html.div [ A.class "callout warn", A.attribute "role" "alert" ]
-                                [ Html.p [] [ Html.text "Could not load line-level effort details. The original ranges are still available below." ]
-                                , Html.button [ A.class "btn", A.type_ "button", onClick (lift RetryFileReview) ] [ Html.text "Retry file review" ]
-                                ]
-
-                        Nothing ->
-                            Html.text ""
-            in
-            Viewer.overlay (lift << ViewerMsg) { hosted = True, fileStatus = status } viewer
+        Just (Failed _) ->
+            Html.div [ A.class "callout warn", A.attribute "role" "alert" ]
+                [ Html.p [] [ Html.text "Could not load line-level effort details. The original ranges are still available below." ]
+                , Html.button [ A.class "btn", A.type_ "button", onClick (lift RetryFileReview) ] [ Html.text "Retry file review" ]
+                ]
 
         Nothing ->
             Html.text ""
@@ -278,7 +258,7 @@ view lift before state =
                         |> Maybe.map (\s -> "/report/download?scan=" ++ Url.percentEncode s.scannedAt)
             in
             Viewer.layout (lift << ViewerMsg)
-                (Just "/")
+                { openBoard = Just "/", fileStatus = fileReviewStatus lift state viewer }
                 (messages ++ [ Viewer.snapshotContext download viewer.data ])
                 viewer
 

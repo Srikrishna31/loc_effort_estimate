@@ -2,8 +2,11 @@ module DashboardReportTest exposing (suite)
 
 import Dashboard.Report as Report
 import Expect
+import Generated.Types as GT
 import Http
 import Json.Decode as D
+import Json.Encode as E
+import ScoreTest exposing (baseWeights)
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector exposing (text)
@@ -30,9 +33,9 @@ suite =
                     state =
                         Tuple.first (Report.load (loaded emptySnapshot))
                 in
-                Report.update (Report.Loaded 2 (Err Http.NetworkError)) state
+                Report.update (\_ -> Cmd.none) (Report.Loaded 2 (Err Http.NetworkError)) state
                     |> Tuple.first
-                    |> Report.view
+                    |> Report.view identity []
                     |> Query.fromHtml
                     |> Query.has [ text "Could not load the latest report snapshot.", text "Repositories: example" ]
         ]
@@ -40,14 +43,14 @@ suite =
 
 render : String -> Query.Single Report.Msg
 render =
-    loaded >> Report.view >> Query.fromHtml
+    loaded >> Report.view identity [] >> Query.fromHtml
 
 
 loaded : String -> Report.State
 loaded payload =
-    Report.load Report.init
+    Report.load (Report.init Nothing)
         |> Tuple.first
-        |> Report.update (Report.Loaded 1 (D.decodeString Report.snapshotDecoder payload |> Result.mapError (D.errorToString >> Http.BadBody)))
+        |> Report.update (\_ -> Cmd.none) (Report.Loaded 1 (D.decodeString Report.snapshotDecoder payload |> Result.mapError (D.errorToString >> Http.BadBody)))
         |> Tuple.first
 
 
@@ -55,4 +58,6 @@ emptySnapshot : String
 emptySnapshot =
     """{"version":1,"scanned_at":"2026-01-05T00:00:00Z",
         "scope":{"repos":["example"],"since":null,"until":null,"includes_open":true},
-        "rows":[]}"""
+        "rows":[],"weights":"""
+        ++ E.encode 0 (GT.effortWeightsEncoder baseWeights)
+        ++ "}"

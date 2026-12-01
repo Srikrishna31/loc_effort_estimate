@@ -2,6 +2,7 @@ module ScoreTest exposing
     ( applyLiveWeightsProductionTestFactorSuite
     , applyLiveWeightsSuite
     , applyShapeComplexitySuite
+    , baseWeights
     , liveComplexityAndContentChainSuite
     , previewFromReportSuite
     , redistributeContentSuite

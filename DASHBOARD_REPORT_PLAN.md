@@ -1,65 +1,70 @@
 # Report inside the dashboard
 
-The dashboard stays the place to triage open PRs; the offline HTML stays a
-portable export. This milestone adds **Report** at `/report` without moving the
-landing page or replacing the Board, History, or Trends.
+The **Board (`/`)** remains the landing page and the place to edit open PR
+status, color, and remarks. **History** and **Trends** keep their URLs, filters,
+and LOC XLSX download.
 
-## First milestone
+The **Report (`/report`)** uses the same Elm viewer as the modern standalone
+HTML: Overview, People and contributor detail, Modules, Pull requests and
+file inspection, Effort and What-if weights, Glossary, and High-churn files
+when the scan supplies churn data. Report data is read-only. The Overview's
+Open PRs tile goes to the editing Board, but the report's Pull requests
+page also has a read-only Open tab. What-if preferences are saved in the
+browser and never alter server weights or the published report.
 
-- **Board (`/`)** keeps its existing editable status text, status color, and
-  remarks, and is still where you start a full scan.
-- **Report (`/report`)** adds Overview, People, and contributor detail in the
-  same dashboard shell. The hosted views reuse the standalone report's data
-  projection, filters, charts, and calculations. They are read-only: the
-  Open PRs tile goes to the Board, and links in contributor PR lists go to
-  Bitbucket. Month-level PR drill-downs are not yet available in the hosted
-  report.
-- **History and Trends** keep their URLs, filters, and LOC XLSX download.
-- The report identifies the last full scan, the configured repositories, and
-  effective date bounds. It distinguishes a scan with no matching PRs from
-  a database that has never published a snapshot.
+## Publishing
 
-## Data and publishing
+Dashboard **Refresh** and CLI `--dashboard-db` publish the Board's PR data
+and one versioned report snapshot in the same SQLite transaction. The
+snapshot includes all matching PRs, report detail rows, range evidence,
+scan time and scope, and the original scoring defaults. It does not contain
+Board overrides. Neither editing a PR nor applying a per-PR rescore updates
+the last full-scan report.
 
-`publish_scan` writes the dashboard PR projection and one versioned report
-snapshot per workspace in the **same SQLite transaction**. Both the dashboard
-Refresh action and the CLI's explicit `--dashboard-db` option use that path.
-The snapshot holds all PR rows from the scan, not just the first 200 results
-from `/api/prs`. It includes the scan's scoring defaults and scope, and does
-not include user overrides, file evidence, or raw source. No additional
-Bitbucket request is made to load Report.
+The dashboard always collects file rows, configured module totals, and
+available scored ranges during Refresh. Optional inputs work like their
+standalone equivalents:
 
-`GET /api/report` returns the published snapshot, or JSON `null` before one
-has been published. It respects the same optional bearer token as
-`GET /api/prs` and is not browser-cacheable. If a browser deployment uses the
-token, apply it through the trusted reverse proxy, not in frontend code.
+| Dashboard flag | What the next successful Refresh adds |
+|---|---|
+| `--line-stats` | Source, comment, and blank line counts from diffs |
+| `--file-churn` | High-churn files; may fetch pre-PR file contents |
+| `--embed-source` | Changed lines and diff context for scored files when the diff matches the scored input |
 
-While a scan runs, the last published report stays readable. A successful
-dashboard scan reloads the Report page's data without navigating; a failed
-scan leaves the snapshot and saved overrides intact. Overrides and per-PR
-rescoring do not rewrite the snapshot. CLI publications don't have an
-in-process dashboard scan status event; reload the page to see them.
+`--embed-source` is **off by default**. When enabled on the dashboard
+subcommand, source is saved in SQLite and included in both the served report
+and the downloadable file. Only use it where every report reader may see the
+source. Disabling it takes effect when the next successful scan replaces the
+snapshot; it does not delete already downloaded reports. The CLI's
+`--embed-source` flag applies to its explicit outfile only; CLI
+`--dashboard-db` publishes ranges without source, even in the same run.
+To publish data from the CLI's optional cross-PR move or copy detection
+passes, run those with `--dashboard-db`.
 
-## Later milestones
+The last published report remains readable while a scan runs or after a failed
+scan. Existing snapshots still open, but omitted details cannot be recovered
+from them; refresh to get the richer snapshot. A database with no snapshot
+shows a prompt to run a refresh. After a successful dashboard scan the open
+Report reloads automatically; after a CLI publication reload the page.
 
-1. Add read-only PR analysis and Effort, including browser-local What-if.
-   Keep that distinct from server rescoring and saving dashboard defaults.
-2. Add Modules, churn, or file-level evidence only when the scan supplies
-   the necessary data. Keep raw source out of the hosted report by default.
-3. Offer download of the same published snapshot as standalone HTML, without
-   triggering a scan. The existing CLI export continues to work offline
-   throughout the rollout.
+## Download
+
+**Download standalone HTML** on the Report page returns the published snapshot
+as `loc-report.html`, including inline assets so it opens offline without a
+server. It does not run Bitbucket or export browser filters, temporary
+What-if edits, or Board notes. The link pins the displayed scan; if it was
+replaced before the download starts, reload the Report page and try again.
+
+`GET /api/report` returns the snapshot or `null` before publication.
+`GET /report/download` returns the latest snapshot as an attachment, with
+optional `?scan=` timestamp checking. Both data routes honor the same optional
+dashboard bearer token as `/api/prs`; a trusted reverse proxy can supply the
+header for browser navigation.
 
 ## Verification
 
-Compare hosted Overview and People totals with standalone HTML generated from
-the same rows, using more than 200 PRs. Verify that Board edits survive an
-open-to-merged transition, a failed publication leaves both old views intact,
-an existing database without a snapshot has a useful empty state, and
-navigation and filters still work at phone width.
-
-Headless Chrome matched Overview KPIs and People totals against the offline
-report for 241 PRs, and covered the empty state, contributor drill-down, a
-person filter, 390px layout, persisted Board remarks, and report retention after
-a failed scan. Rust tests use mock Bitbucket responses and cover publication,
-rollback, and the open-to-merged transition. No live Bitbucket scan was run.
+The browser smoke test covered the editable Board, hosted Modules, Churn,
+Glossary, scored PR file details, browser-local What-if preferences, and the
+390px layout. The downloaded file contained the same snapshot as the API and
+opened with networking blocked. Mock Bitbucket tests exercised scored
+ranges, explicit source embedding, and churn; no live scan was run.

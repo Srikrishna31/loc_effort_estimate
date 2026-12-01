@@ -381,6 +381,18 @@ fn run() -> Result<()> {
         ));
     }
 
+    let modern_html = fmt == cli::OutputFormat::Html && args.output.html_ui == cli::HtmlUi::Modern;
+    let mut file_evidence = ((modern_html || dashboard_db.is_some())
+        && args.features.file_details
+        && args.features.weighted_loc)
+        .then(|| {
+            emit::evidence::collect(
+                &pr_details,
+                &weighted_loc.weights,
+                args.features.embed_source,
+            )
+        });
+
     #[cfg(feature = "dashboard")]
     if let Some(db) = dashboard_db {
         let count = runtime.block_on(dashboard::sync::publish_scan(
@@ -394,32 +406,25 @@ fn run() -> Result<()> {
                 until,
                 includes_open: !args.features.no_open_prs,
             },
+            file_evidence.as_ref().map(serde_json::to_value).transpose()?,
         ))?;
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
 
-    let file_evidence = (fmt == cli::OutputFormat::Html
-        && args.output.html_ui == cli::HtmlUi::Modern
-        && args.features.file_details
-        && args.features.weighted_loc)
-        .then(|| {
-            let mut evidence = emit::evidence::collect(
-                &pr_details,
-                &weighted_loc.weights,
-                args.features.embed_source,
-            );
-            if args.features.embed_source {
-                status("Fetching matching diff source for the HTML report ...");
-                emit::evidence::attach_source(
-                    &mut evidence,
-                    &client,
-                    &config.scope.workspace,
-                    &test_matcher,
-                    &pool,
-                );
-            }
-            evidence
-        });
+    // CLI source embedding is for the explicit outfile, not the shared
+    // dashboard snapshot. Publish ranges above before attaching source.
+    if let Some(evidence) = &mut file_evidence
+        && args.features.embed_source
+    {
+        status("Fetching matching diff source for the HTML report ...");
+        emit::evidence::attach_source(
+            evidence,
+            &client,
+            &config.scope.workspace,
+            &test_matcher,
+            &pool,
+        );
+    }
 
     status(&format!(
         "Total time: {}",
@@ -473,5 +478,6 @@ fn run_dashboard_server(args: &cli::DashboardArgs) -> Result<()> {
         &args.config,
         client,
         api_token,
+        args.report,
     ))
 }

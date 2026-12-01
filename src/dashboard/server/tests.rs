@@ -65,6 +65,7 @@ async fn test_state_with_token(
             config_path: "report_settings.yaml".to_string(),
             client,
             scan: ScanHandle::new(),
+            report_options: DashboardReportOptions::default(),
         },
         security: SecurityConfig {
             api_token: api_token.map(str::to_string),
@@ -159,7 +160,7 @@ async fn report_routes_work_before_a_snapshot_and_protect_its_data() {
             .body(axum::body::Body::empty())
             .unwrap()
     };
-    let response = app.oneshot(request()).await.unwrap();
+    let response = app.clone().oneshot(request()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[axum::http::header::CACHE_CONTROL],
@@ -167,11 +168,20 @@ async fn report_routes_work_before_a_snapshot_and_protect_its_data() {
     );
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert_eq!(body.as_ref(), b"null");
+    let download = || Request::get("/report/download").body(axum::body::Body::empty()).unwrap();
+    assert_eq!(
+        app.oneshot(download()).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
 
     let pool = connect("sqlite::memory:").await.unwrap();
     migrate(&pool).await.unwrap();
     let state = test_state_with_token(pool, "ws", "http://127.0.0.1:1", Some("test")).await;
     let app = build_router(state);
+    assert_eq!(
+        app.clone().oneshot(download()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
     assert_eq!(
         app.clone().oneshot(request()).await.unwrap().status(),
         StatusCode::UNAUTHORIZED
@@ -810,7 +820,7 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
         .with_status(200)
         .with_body(
             r#"{"values": [
-                {"id": 1, "state": "MERGED", "title": "Add widget",
+                {"id": 1, "state": "MERGED", "title": "Add widget </script><script>unexpected</script>",
                  "updated_on": "2026-01-01T00:00:00Z",
                  "author": {"uuid": "{alice}", "display_name": "Alice"},
                  "destination": {"branch": {"name": "main"}}}
@@ -880,6 +890,7 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     merged_diffstat.assert_async().await;
 
     let response = app
+        .clone()
         .oneshot(
             Request::get("/api/report")
                 .body(axum::body::Body::empty())
@@ -893,6 +904,36 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     assert_eq!(report["rows"][0]["identity"]["pr_id"], 1);
     assert!(!report["rows"][0]["weighted_loc"].is_null());
     assert_eq!(report["scope"]["repos"], serde_json::json!(["eve"]));
+    assert!(
+        report["rows"].as_array().unwrap().iter().any(|r| r["file"]["path"] == "a.py")
+    );
+    assert!(report["file_evidence"].is_array());
+
+    let download_uri = format!(
+        "/report/download?scan={}",
+        report["scanned_at"].as_str().unwrap().replace('+', "%2B")
+    );
+    let download = app.clone().oneshot(
+        Request::get(download_uri).body(axum::body::Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(download.status(), StatusCode::OK);
+    assert_eq!(
+        download.headers()[axum::http::header::CONTENT_DISPOSITION],
+        "attachment; filename=\"loc-report.html\""
+    );
+    let html = String::from_utf8(
+        to_bytes(download.into_body(), usize::MAX).await.unwrap().to_vec()
+    ).unwrap();
+    let embedded = html.split_once("id=\"page-data\">").unwrap().1.split_once("</script>").unwrap().0;
+    assert_eq!(serde_json::from_str::<serde_json::Value>(embedded).unwrap(), report);
+    assert!(html.contains("Elm.ReportApp.init"));
+    assert!(!html.contains("</script><script>unexpected"));
+    assert_eq!(
+        app.oneshot(
+            Request::get("/report/download?scan=stale").body(axum::body::Body::empty()).unwrap()
+        ).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
 
     let written = store::list_prs(&pool, "ws", None).await.unwrap();
     assert_eq!(written.len(), 1);
@@ -920,6 +961,7 @@ async fn failed_scan_leaves_the_last_report_available() {
             until: None,
             includes_open: true,
         },
+        None,
     )
     .await
     .unwrap();
@@ -1084,6 +1126,7 @@ async fn test_state_with_config_path(
             config_path: config_path.to_string(),
             client,
             scan: ScanHandle::new(),
+            report_options: DashboardReportOptions::default(),
         },
         security: SecurityConfig { api_token: None },
     })

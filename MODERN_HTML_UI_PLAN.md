@@ -39,7 +39,9 @@ flowchart TD
 ```
 
 `src/emit/html.rs` selects only the appropriate bundle and mount markup.
-`ReportApp.elm` compiles to `templates/shared/report_app.js`. A plain Cargo
+`ReportApp.elm` compiles to `templates/shared/report_app.js`. It wraps
+`Modern.Viewer`, which also powers the dashboard Report page and its
+[standalone download](./DASHBOARD_REPORT_PLAN.md). A plain Cargo
 build uses the checked-in bundles without Elm; `scripts/build-elm-assets.sh`
 rebuilds both static report bundles, and `--check` verifies them. The
 dashboard-feature build compiles the static and dashboard bundles with the

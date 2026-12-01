@@ -13,13 +13,17 @@
 use crate::bitbucket::BitbucketClient;
 use crate::build_rows::build_rows;
 use crate::cache::Cache;
+use crate::churn_stats::build_churn_file_rows;
+use crate::cli::DashboardReportOptions;
 use crate::comments::CommentStyleTable;
 use crate::config::Config;
 use crate::dateutil::to_utc_dt;
+use crate::emit::evidence;
 use crate::filters::{
-    ExcludeMatcher, resolve_dest_branch_patterns, resolve_exclude_patterns,
+    ExcludeMatcher, build_module_matchers, resolve_dest_branch_patterns, resolve_exclude_patterns,
     resolve_test_file_patterns,
 };
+use crate::module_stats::build_module_rows;
 use crate::open_rows::build_open_rows;
 use crate::resolve_users::resolve_users;
 use crate::rows::Row;
@@ -52,11 +56,13 @@ pub(super) struct CompletedScan {
     pub(super) weights: EffortWeights,
     pub(super) since: Option<DateTime<Utc>>,
     pub(super) until: Option<DateTime<Utc>>,
+    pub(super) evidence: serde_json::Value,
 }
 
 /// Run the merged/closed and open PR passes for this workspace. The
-/// dashboard publishes the PR rows with the same date bounds and weights
-/// used during scanning, without fetching optional file or source details.
+/// dashboard publishes report rows, scoring evidence, and the scan's
+/// effective date bounds and weights. Optional source is attached only
+/// when explicitly enabled for the dashboard.
 ///
 /// Split out from `run_scan_blocking` so tests can pass a
 /// `BitbucketClient::for_tests` pointed at a local mock server instead of
@@ -67,6 +73,7 @@ pub(super) fn run_scan_with_client(
     cache: &mut Cache,
     checkpoint: impl FnMut(&Cache) -> Result<()>,
     scan: &ScanHandle,
+    options: DashboardReportOptions,
 ) -> Result<CompletedScan> {
     let since = to_utc_dt(config.scope.since.as_deref())?;
     let until = to_utc_dt(config.scope.until.as_deref())?;
@@ -100,19 +107,12 @@ pub(super) fn run_scan_with_client(
     // design this pool size matches.
     let pool = ThreadPool::new(crate::fetch::MAX_WORKERS);
 
-    // Phase 7 Tier 1 (`DASHBOARD_DESIGN.md`): unlike High-Churn Files
-    // above, weighted-loc scoring is now always-on for a dashboard
-    // refresh (not gated behind a CLI-equivalent flag) -- the board's
-    // Tier-1 weights panel needs every PR's `weighted_loc` scored and
-    // persisted (`sync::rows_to_pr_records` -> `PrScanStats::weighted_loc_json`)
-    // so it has something to re-weight client-side. `config.output.effort_weights`
-    // (the same config-file override `main.rs` applies for a CLI run) is
-    // reused verbatim, so a workspace's weighting stays consistent between
-    // its static reports and its dashboard. Still never runs on the
-    // Open/WIP PRs pass below (`scan_all_open_repos` hardcodes
-    // `WeightedLocConfig::disabled()` regardless of what's passed here).
-    let weighted_loc = WeightedLocConfig::new(true, resolve_effort_weights(config))
+    // Both dashboard scoring and the read-only report use the scan defaults.
+    // The open/WIP pass still does not score open PRs.
+    let mut weighted_loc = WeightedLocConfig::new(true, resolve_effort_weights(config))
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
+    weighted_loc.require_diff_fingerprint = options.embed_source;
+    let module_matchers = build_module_matchers(config.output.modules.as_deref())?;
 
     scan.set_phase(ScanPhase::MergedClosed);
     scan_all_repos(
@@ -131,11 +131,8 @@ pub(super) fn run_scan_with_client(
         cache,
         &mut results,
         &mut pr_details,
-        false,
-        // High-Churn Files (`--file-churn`) is a CLI-report-only feature
-        // for now -- the dashboard refresh path never fetches/persists
-        // pre-PR file content.
-        false,
+        options.line_stats,
+        options.file_churn,
         &weighted_loc,
         &pool,
         1,
@@ -162,10 +159,26 @@ pub(super) fn run_scan_with_client(
         &uuid_to_name,
         &results,
         &mut pr_details,
-        false,
-        false,
+        true,
+        options.line_stats,
         weighted_loc.enabled,
     );
+    rows.extend(build_module_rows(&pr_details, &module_matchers));
+    if options.file_churn {
+        rows.extend(build_churn_file_rows(&pr_details, &uuid_to_name));
+    }
+
+    let mut ranges = evidence::collect(&pr_details, &weighted_loc.weights, options.embed_source);
+    if options.embed_source {
+        evidence::attach_source(
+            &mut ranges,
+            client,
+            &config.scope.workspace,
+            &test_matcher,
+            &pool,
+        );
+    }
+    let evidence = serde_json::to_value(ranges)?;
 
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
     let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
@@ -187,7 +200,7 @@ pub(super) fn run_scan_with_client(
         &mut Cache::new(),
         &mut open_results,
         &mut open_pr_details,
-        false,
+        options.line_stats,
         &pool,
         1,
         |_cache| Ok(()),
@@ -199,7 +212,7 @@ pub(super) fn run_scan_with_client(
         &uuid_to_name,
         &open_results,
         &mut open_pr_details,
-        false,
+        true,
     ));
 
     Ok(CompletedScan {
@@ -207,6 +220,7 @@ pub(super) fn run_scan_with_client(
         weights: weighted_loc.weights,
         since,
         until,
+        evidence,
     })
 }
 
@@ -414,19 +428,14 @@ mod tests {
                 ]}"#,
             )
             .create();
-        // Phase 7: `run_scan_with_client` now always scores weighted-loc
-        // for the merged/closed pass, so `fetch_weighted_loc`'s diff-text
-        // fetch (`fetch_pr_diff`) needs a real mock here too -- a missing
-        // one would 404/501, and that fetch's network error (unlike a
-        // downstream scoring error) propagates via `?` and aborts the
-        // whole scan. `a.py`'s diffstat entry above is `"added"`, so no
-        // pre-PR snapshot fetch follows; the diff body's own content is
-        // irrelevant to this test (a parse/score failure is logged and
-        // skipped, not a test failure) -- it just needs to be *some* 200.
+        // The added file needs no pre-PR snapshot. Its scored diff also
+        // gives the explicit source option matching input to attach.
         let _merged_diff = server
             .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
             .with_status(200)
-            .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
+            .with_body(
+                "diff --git a/a.py b/a.py\nnew file mode 100644\n--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+answer = compute_value()\n",
+            )
             .create();
         let _open_list = server
             .mock("GET", "/repositories/ws/eve/pullrequests")
@@ -456,14 +465,19 @@ mod tests {
             .create();
 
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
-        let config = test_config("ws", &["eve"]);
+        let mut config = test_config("ws", &["eve"]);
+        config.output.modules = Some(vec![crate::config::ModuleRule {
+            name: "Python".to_string(),
+            patterns: vec!["*.py".to_string()],
+        }]);
 
         let scan = ScanHandle::new();
         assert!(scan.try_start(1));
-        let rows = run_scan_with_client(
+        let mut cache = Cache::new();
+        let completed = run_scan_with_client(
             &client,
             &config,
-            &mut Cache::new(),
+            &mut cache,
             |_| {
                 assert_eq!(
                     scan.snapshot().run.progress.unwrap().phase,
@@ -472,9 +486,12 @@ mod tests {
                 Ok(())
             },
             &scan,
+            DashboardReportOptions::default(),
         )
-        .unwrap()
-        .rows;
+        .unwrap();
+        let rows = completed.rows;
+        assert!(completed.evidence[0]["files"]["a.py"].is_array());
+        assert!(completed.evidence[0].get("source").is_none());
         assert_eq!(
             scan.snapshot().run.progress,
             Some(ScanProgress {
@@ -494,6 +511,9 @@ mod tests {
             })
             .collect();
         assert_eq!(pr_rows.len(), 2, "expected one merged row + one open row");
+        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::Module)));
+        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::File)));
+        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::OpenFile)));
         assert!(
             pr_rows
                 .iter()
@@ -504,6 +524,25 @@ mod tests {
                 .iter()
                 .any(|r| r.identity.pr_id == Some(2) && r.counts.total.added == 5)
         );
+
+        scan.finish_ok(pr_rows.len());
+        assert!(scan.try_start(1));
+        let with_source = run_scan_with_client(
+            &client,
+            &config,
+            &mut cache,
+            |_| Ok(()),
+            &scan,
+            DashboardReportOptions {
+                embed_source: true,
+                file_churn: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(with_source.evidence[0]["source"].get("a.py").is_some());
+        assert!(with_source.evidence.to_string().contains("compute_value()"));
+        assert!(with_source.rows.iter().any(|r| r.churn.is_some()));
     }
 
     #[test]
@@ -519,7 +558,14 @@ mod tests {
         let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
         let scan = ScanHandle::new();
         assert!(scan.try_start(1));
-        let Err(err) = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(()), &scan)
+        let Err(err) = run_scan_with_client(
+            &client,
+            &config,
+            &mut Cache::new(),
+            |_| Ok(()),
+            &scan,
+            DashboardReportOptions::default(),
+        )
         else {
             panic!("scan without tracked users unexpectedly succeeded");
         };

@@ -79,16 +79,20 @@ fn render_modern_html(
     weights: &EffortWeights,
     evidence: Option<&[evidence::PrEvidence<'_>]>,
 ) -> String {
+    let mut payload = page_data_payload(rows, weights, true);
+    if let Some(evidence) = evidence {
+        payload["file_evidence"] = serde_json::json!(evidence);
+    }
+    render_modern_payload(&payload)
+}
+
+pub(crate) fn render_modern_payload(payload: &serde_json::Value) -> String {
     let mut doc = String::new();
     doc.push_str(&crate::webtemplates::ModernHeadTemplate::render_static(
         "LOC Report",
     ));
     doc.push_str("<body>\n<div id=\"report-root\"></div>\n");
-    let mut payload = page_data_payload(rows, weights, true);
-    if let Some(evidence) = evidence {
-        payload["file_evidence"] = serde_json::json!(evidence);
-    }
-    doc.push_str(&embed_page_data(&payload));
+    doc.push_str(&embed_page_data(payload));
     doc.push_str(&crate::webtemplates::ReportAppScript::render_static());
     doc.push_str(&crate::webtemplates::ReportMountScript::render_static());
     doc.push_str("</body>\n</html>\n");
@@ -183,24 +187,37 @@ fn render_elm_page_data_script(rows: &[Row], weights: &EffortWeights, charts: bo
     embed_page_data(&page_data_payload(rows, weights, charts))
 }
 
-fn page_data_payload(rows: &[Row], weights: &EffortWeights, charts: bool) -> serde_json::Value {
-    serde_json::json!({
+pub(crate) fn page_data_payload(
+    rows: impl serde::Serialize,
+    weights: &EffortWeights,
+    charts: bool,
+) -> serde_json::Value {
+    let mut payload = serde_json::json!({
         "rows": rows,
         "weights": weights,
         "charts": charts,
-        "legends": {
+    });
+    add_report_documentation(&mut payload);
+    payload
+}
+
+pub(crate) fn add_report_documentation(payload: &mut serde_json::Value) {
+    if payload.get("legends").is_none() {
+        payload["legends"] = serde_json::json!({
             "delivered": delivered_legend_columns(),
             "module": module_legend_columns(),
             "loc_velocity": loc_velocity_legend_columns(),
             "churn": churn_legend_columns(),
             "weighted_breakdown": weighted_loc_breakdown_legend_columns(),
             "report_and_open_prs": report_and_open_prs_legend_columns(),
-        },
-        "notices": {
+        });
+    }
+    if payload.get("notices").is_none() {
+        payload["notices"] = serde_json::json!({
             "weighted_loc": weighted_loc_legend(),
             "weighted_breakdown_orientation": &weighted_loc_breakdown_orientation()[1..],
-        },
-    })
+        });
+    }
 }
 
 fn embed_page_data(payload: &serde_json::Value) -> String {

@@ -42,6 +42,7 @@ import Modern.Icon as Icon
 import Modern.Shell as Shell
 import Modern.Theme as Theme exposing (Theme)
 import Modern.Ui as Ui
+import Modern.Viewer as Viewer
 import Round
 import Score
 import Table
@@ -50,7 +51,10 @@ import Url
 import WeightsPanel
 
 
-port setTheme : String -> Cmd msg
+port persist : { key : String, value : Maybe String } -> Cmd msg
+
+
+port storageResult : ({ key : String, value : Maybe String, ok : Bool } -> msg) -> Sub msg
 
 
 main : Program Flags Model Msg
@@ -67,6 +71,7 @@ type alias Flags =
     { workspace : String
     , version : String
     , savedTheme : Maybe String
+    , savedWeights : Maybe String
     , systemDark : Bool
     , page : String
     , stateFilter : Maybe String
@@ -231,10 +236,10 @@ init flags =
 
         ( report, reportCmd ) =
             if page == ReportPage then
-                Report.load Report.init
+                Report.load (Report.init flags.savedWeights)
 
             else
-                ( Report.init, Cmd.none )
+                ( Report.init flags.savedWeights, Cmd.none )
     in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
@@ -588,7 +593,7 @@ update msg model =
                 next =
                     Theme.toggle model.theme
             in
-            ( { model | theme = next }, setTheme (Theme.toString next) )
+            ( { model | theme = next }, persist { key = Theme.storageKey, value = Just (Theme.toString next) } )
 
         ToggleSidebar ->
             ( { model | sidebarCollapsed = not model.sidebarCollapsed }, Cmd.none )
@@ -626,7 +631,7 @@ update msg model =
         ReportMsg reportMsg ->
             let
                 ( next, cmd ) =
-                    Report.update reportMsg model.report
+                    Report.update persist reportMsg model.report
             in
             ( { model | report = next }, Cmd.map ReportMsg cmd )
 
@@ -768,8 +773,19 @@ httpErrorToString err =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Time.every 15000 (always CheckVersion)
+subscriptions model =
+    Sub.batch
+        [ Time.every 15000 (always CheckVersion)
+        , case model.report.viewer of
+            Just viewer ->
+                Sub.batch
+                    [ Sub.map (ReportMsg << Report.ViewerMsg) (Viewer.keyboard viewer)
+                    , storageResult (ReportMsg << Report.ViewerMsg << Viewer.Stored)
+                    ]
+
+            Nothing ->
+                Sub.none
+        ]
 
 
 {-| `Html.Events.on "change"` rather than `onInput` -- see the module
@@ -1406,12 +1422,16 @@ viewTrends model =
         ]
 
 
-navGroups : Page -> List ( String, List (Shell.Item Msg) )
-navGroups current =
+navGroups : Page -> Bool -> List ( String, List (Shell.Item Msg) )
+navGroups current reportLoaded =
     let
         item : Page -> String -> Icon.Icon -> String -> Shell.Item Msg
         item page label icon href =
-            { label = label, icon = icon, target = Shell.Link href, current = page == current }
+            { label = label
+            , icon = icon
+            , target = Shell.Link href
+            , current = page == current && (page /= ReportPage || not reportLoaded)
+            }
     in
     [ ( "Dashboard"
       , [ item Board "Board" Icon.dashboard "/"
@@ -1426,6 +1446,16 @@ navGroups current =
 view : Model -> Html Msg
 view model =
     let
+        liftViewer : Viewer.Msg -> Msg
+        liftViewer =
+            ReportMsg << Report.ViewerMsg
+
+        viewer =
+            model.report.viewer
+
+        before =
+            [ viewVersionBanner model, Html.map ScanMsg (Scan.view (model.page == Board) model.scan) ]
+
         heading : Html Msg
         heading =
             case model.page of
@@ -1439,7 +1469,7 @@ view model =
                     Ui.heading "Trends" "Follow pull request activity and delivered lines over time."
 
                 ReportPage ->
-                    Ui.heading "Report" "Read-only analytics from the last successful full scan."
+                    Html.text ""
 
         body : List (Html Msg)
         body =
@@ -1454,24 +1484,34 @@ view model =
                     [ viewTrends model ]
 
                 ReportPage ->
-                    [ Html.map ReportMsg (Report.view model.report) ]
+                    []
     in
     Shell.root model.theme
         [ Shell.view
             { title = "LOC Dashboard"
             , subtitle = model.workspace
             , navLabel = "Dashboard pages"
-            , groups = navGroups model.page
+            , groups = navGroups model.page (viewer /= Nothing) ++ (Maybe.map (Viewer.navGroups liftViewer) viewer |> Maybe.withDefault [])
             , theme = model.theme
             , toggleTheme = ToggleTheme
             , collapsed = model.sidebarCollapsed
             , toggleSidebar = ToggleSidebar
             }
-            []
-            { controls = Html.text ""
-            , actions = []
+            (if Maybe.map Viewer.modalOpen viewer == Just True then
+                [ HA.attribute "inert" "" ]
+
+             else
+                []
+            )
+            { controls = Maybe.map (Viewer.controls >> Html.map liftViewer) viewer |> Maybe.withDefault (Html.text "")
+            , actions = Maybe.map (Viewer.actions >> List.map (Html.map liftViewer)) viewer |> Maybe.withDefault []
             , body =
-                Html.main_ [ HA.class "main" ]
-                    (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
+                if model.page == ReportPage then
+                    Report.view ReportMsg before model.report
+
+                else
+                    Html.main_ [ HA.class "main" ]
+                        (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
             }
+        , Maybe.map (Viewer.overlay >> Html.map liftViewer) viewer |> Maybe.withDefault (Html.text "")
         ]

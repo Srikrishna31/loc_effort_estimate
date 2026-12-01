@@ -954,6 +954,10 @@ BB_API_TOKEN=xxxx bb_loc_report dashboard \
   `0.0.0.0:…` only behind a reverse proxy (see `DASHBOARD_DEPLOYMENT.md`).
 - `--db` (default `dashboard.sqlite`) — SQLite file, created and migrated
   automatically on first start; accepts a plain path or a full `sqlx` URL.
+- `--line-stats` and `--file-churn` — include optional detailed analytics
+  on the next refresh. `--embed-source` also puts matching diff source in
+  the dashboard snapshot and download; leave it off unless every report
+  reader can access that source.
 - `BB_API_TOKEN` is **required at startup** (the server refuses to start
   without it, since `POST /api/scan` needs it).
 
@@ -962,14 +966,16 @@ BB_API_TOKEN=xxxx bb_loc_report dashboard \
 The Board, History, and Trends share the modern standalone report's layout
 and theme controls. The dashboard still uses live server data; the standalone
 report still works offline. See [Modern dashboard UI](./MODERN_DASHBOARD_UI_PLAN.md).
-The dashboard's **Report** section adds read-only Overview and People analytics
-from the last successful full scan. See [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
+The dashboard's **Report** section opens the full modern report from the last
+successful scan. Use **Download standalone HTML** to save that snapshot for
+offline viewing. See [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | Open/WIP board — sortable, filterable table with editable status text, color, and remarks. |
 | `GET` | `/history` | Merged/closed history — same table scoped to non-open PRs; `?state=merged\|closed` narrows to one state. |
-| `GET` | `/report` | Overview, People, and contributor analytics from the last successful full scan. Run **Refresh** from the Board to create the first report. |
+| `GET` | `/report` | Modern report, including PR file details, Effort, and What-if. Run **Refresh** from the Board to create or update the report. |
+| `GET` | `/report/download` | Downloads the published snapshot as self-contained `loc-report.html`, without running a scan. |
 | `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
 | `GET` | `/api/prs` | JSON feed of all PRs (any state via `?state=open\|merged\|closed`), paginated with `?limit=&offset=` and an `X-Total-Count` response header (Grafana/Infinity datasource compatible). Optionally gated by `DASHBOARD_API_TOKEN` — if set, requires `Authorization: Bearer <token>`; unset by default. |
 | `GET` | `/api/report` | Versioned report snapshot, or JSON `null` before the first publication. Uses the same optional token as `/api/prs`. |

@@ -28,11 +28,11 @@ type PeopleOrder
 type alias Navigation msg =
     { people : msg
     , person : String -> msg
-    , pullRequests : Maybe (PrQuery -> msg)
+    , pullRequests : PrQuery -> msg
     , openBoard : Maybe String
     , includesOpen : Bool
-    , effort : Maybe msg
-    , modules : Maybe msg
+    , effort : msg
+    , modules : msg
     , prLink : Data.Pr -> Html msg
     }
 
@@ -47,17 +47,12 @@ personList filters report =
     Set.toList filters.users |> List.map (Stats.personStats filters report report.prs) |> List.sortBy (negate << .added)
 
 
-monthly : Maybe (PrQuery -> msg) -> Maybe String -> List String -> List ( String, String, List Int ) -> Html msg
-monthly pullRequests personName months series =
-    case pullRequests of
-        Just go ->
-            Chart.monthly months series (\m -> go { tab = MergedTab, user = personName, month = Just m })
-
-        Nothing ->
-            Chart.monthlySummary months series
+monthly : (PrQuery -> msg) -> Maybe String -> List String -> List ( String, String, List Int ) -> Html msg
+monthly go personName months series =
+    Chart.monthly months series (\m -> go { tab = MergedTab, user = personName, month = Just m })
 
 
-flow : Maybe (PrQuery -> msg) -> Maybe String -> Stats.Monthly -> Html msg
+flow : (PrQuery -> msg) -> Maybe String -> Stats.Monthly -> Html msg
 flow pullRequests personName series =
     monthly pullRequests
         personName
@@ -102,7 +97,7 @@ overview nav filters report =
 
         prTile : String -> String -> String -> PrTab -> Html msg
         prTile title value note tab =
-            Ui.metric title value note (Maybe.map (\go -> go (prQuery tab)) nav.pullRequests)
+            Ui.metric title value note (Just (nav.pullRequests (prQuery tab)))
 
         peopleTile : String -> String -> String -> Html msg
         peopleTile title value note =
@@ -148,31 +143,28 @@ overview nav filters report =
                         href
 
                 Nothing ->
-                    prTile "Open PRs" (F.int (List.length open)) "Still in progress" OpenTab
+                    if nav.includesOpen then
+                        prTile "Open PRs" (F.int (List.length open)) "Still in progress" OpenTab
+
+                    else
+                        Ui.metric "Open PRs" "Not scanned" "Excluded from this scan" Nothing
             ]
         , Ui.grid
-            ([ Ui.card 8 "PR flow by month" (drillDescription nav.pullRequests "Opened by creation date; merged and closed by completion date.") [ flow nav.pullRequests Nothing series ]
+            ([ Ui.card 8 "PR flow by month" "Opened by creation date; merged and closed by completion date. Select a month for its merged PRs." [ flow nav.pullRequests Nothing series ]
              , Ui.card 4
                 "In this period"
                 "From the selected PRs"
                 [ Html.p [] [ text insight ]
                 , Html.p [] [ text (F.int (List.length closed) ++ " closed without merging.") ]
-                , Maybe.map (\go -> Ui.action "Explore pull requests →" (go (prQuery MergedTab))) nav.pullRequests |> Maybe.withDefault (text "")
+                , Ui.action "Explore pull requests →" (nav.pullRequests (prQuery MergedTab))
                 ]
              , Ui.card 6 "Delivered lines by person" "Removed ← shared zero → Added" [ Chart.changes (List.map (\s -> { label = s.user, added = s.added, removed = s.removed, select = Just (nav.person s.user) }) team) ]
-             , Ui.card 6 "Effort mix" "Share of added points by kind of change, not time spent" [ Chart.composition "nv" (Stats.noveltySegments merged), Maybe.map (Ui.action "Explore effort →") nav.effort |> Maybe.withDefault (text "") ]
+             , Ui.card 6 "Effort mix" "Share of added points by kind of change, not time spent" [ Chart.composition "nv" (Stats.noveltySegments merged), Ui.action "Explore effort →" nav.effort ]
+             , Ui.card 6
+                "Top modules"
+                "Lines added by merged PRs · full report, independent of filters"
+                [ Chart.bars "var(--added)" (report.modules |> List.filter (not << .noActivity) |> List.sortBy (negate << .added << .delivered) |> List.take 5 |> List.map (\m -> ( m.name, m.delivered.added, Just nav.modules ))) ]
              ]
-                ++ (case nav.modules of
-                        Just modules ->
-                            [ Ui.card 6
-                                "Top modules"
-                                "Lines added by merged PRs · full report, independent of filters"
-                                [ Chart.bars "var(--added)" (report.modules |> List.filter (not << .noActivity) |> List.sortBy (negate << .added << .delivered) |> List.take 5 |> List.map (\m -> ( m.name, m.delivered.added, Just modules ))) ]
-                            ]
-
-                        Nothing ->
-                            []
-                   )
                 ++ (if nav.includesOpen then
                         [ Ui.card 6
                             "Oldest open work"
@@ -185,16 +177,6 @@ overview nav filters report =
                    )
             )
         ]
-
-
-drillDescription : Maybe (PrQuery -> msg) -> String -> String
-drillDescription pullRequests description =
-    case pullRequests of
-        Just _ ->
-            description ++ " Select a month for its merged PRs."
-
-        Nothing ->
-            description
 
 
 people : Navigation msg -> Heat -> (Heat -> msg) -> PeopleOrder -> (PeopleOrder -> msg) -> Filters -> Report -> Html msg
@@ -281,7 +263,7 @@ people nav metric setMetric order setOrder filters report =
                                     Nothing
 
                                 else
-                                    Maybe.map (\go -> go { tab = MergedTab, user = Just s.user, month = Just month }) nav.pullRequests
+                                    Just (nav.pullRequests { tab = MergedTab, user = Just s.user, month = Just month })
                         in
                         case action of
                             Just msg ->
@@ -330,12 +312,7 @@ people nav metric setMetric order setOrder filters report =
                     "All states, by creation month."
 
                  else
-                    case nav.pullRequests of
-                        Just _ ->
-                            "Select a cell to inspect the merged PRs behind it."
-
-                        Nothing ->
-                            "Merged PRs, by completion month."
+                    "Select a cell to inspect the merged PRs behind it."
                 )
                 [ div [ A.class "seg" ]
                     (List.map
@@ -375,7 +352,7 @@ person nav filters report user =
         [ Ui.heading user "Contributor detail · merged work in the selected period"
         , Ui.kpis [ metric "Merged PRs" (F.int (List.length s.merged)) "Delivered", metric "Lines added" (F.int s.added) "Merged PRs", metric "Lines removed" (F.int s.removed) "Merged PRs", metric "Test share" (Maybe.map F.pct s.testShare |> Maybe.withDefault "—") "Of added lines" ]
         , Ui.grid
-            [ Ui.card 6 "Monthly PR flow" (drillDescription nav.pullRequests "PR activity by month.") [ flow nav.pullRequests (Just user) s.monthly ]
+            [ Ui.card 6 "Monthly PR flow" "PR activity by month. Select a month for its merged PRs." [ flow nav.pullRequests (Just user) s.monthly ]
             , Ui.card 6 "Monthly line changes" "Lines from merged PRs" [ monthly nav.pullRequests (Just user) s.monthly.months [ ( "Added", "var(--added)", s.monthly.added ), ( "Removed", "var(--removed)", s.monthly.removed ) ] ]
             , Ui.card 6
                 "Delivered line mix"

@@ -21,6 +21,8 @@ use crate::progress::status;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
 pub(crate) use html::evidence;
+#[cfg(feature = "dashboard")]
+pub(crate) use html::{add_report_documentation, page_data_payload, render_modern_payload};
 use anyhow::Result;
 use std::fs;
 

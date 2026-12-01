@@ -41,7 +41,9 @@ use super::store::{self, Bucket, OverridePatch};
 use super::weights_patch;
 use super::xlsx_export::write_loc_trends_xlsx;
 use crate::bitbucket::BitbucketClient;
+use crate::cli::DashboardReportOptions;
 use crate::config::Config;
+use crate::emit;
 use crate::weighted_loc::EffortWeights;
 
 /// `GET /api/prs`'s default page size and the hard cap on `?limit=`
@@ -76,6 +78,7 @@ struct ScanContext {
     config_path: String,
     client: BitbucketClient,
     scan: ScanHandle,
+    report_options: DashboardReportOptions,
 }
 
 /// Optional bearer token for the PR feed and report snapshot. Other
@@ -111,6 +114,7 @@ pub(crate) async fn serve(
     config_path: &str,
     client: BitbucketClient,
     api_token: Option<String>,
+    report_options: DashboardReportOptions,
 ) -> Result<()> {
     let pool = store::connect(database_url).await?;
     store::migrate(&pool).await?;
@@ -123,6 +127,7 @@ pub(crate) async fn serve(
             config_path: config_path.to_string(),
             client,
             scan: ScanHandle::new(),
+            report_options,
         },
         security: SecurityConfig { api_token },
     });
@@ -145,6 +150,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(dashboard_html))
         .route("/history", get(history_html))
         .route("/report", get(report_html))
+        .route("/report/download", get(download_report))
         .route("/api/version", get(get_version))
         .route("/api/weights", get(get_weights))
         .route("/api/prs", get(dashboard_json))
@@ -252,25 +258,65 @@ async fn report_json(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
         return unauthorized;
     }
 
-    match store::report_snapshot(&state.db.pool, &state.db.workspace).await {
-        Ok(payload) => {
-            let snapshot = match payload
-                .map(serde_json::value::RawValue::from_string)
-                .transpose()
-            {
-                Ok(snapshot) => snapshot,
-                Err(error) => {
-                    return internal_error("invalid stored report snapshot", error.into());
-                }
-            };
-            (
-                [(axum::http::header::CACHE_CONTROL, "no-store")],
-                Json(snapshot),
-            )
-                .into_response()
-        }
+    match load_report(&state.db).await {
+        Ok(snapshot) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(snapshot),
+        )
+            .into_response(),
         Err(error) => internal_error("error reading report snapshot", error),
     }
+}
+
+async fn load_report(db: &DbContext) -> Result<Option<serde_json::Value>> {
+    let Some(payload) = store::report_snapshot(&db.pool, &db.workspace).await? else {
+        return Ok(None);
+    };
+    let mut snapshot: serde_json::Value = serde_json::from_str(&payload)?;
+    anyhow::ensure!(
+        snapshot.get("version").and_then(serde_json::Value::as_u64) == Some(1),
+        "unsupported report snapshot version"
+    );
+    // The initial Overview/People snapshots lack glossary documentation.
+    emit::add_report_documentation(&mut snapshot);
+    Ok(Some(snapshot))
+}
+
+async fn download_report(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(unauthorized) = check_api_token(&state, &headers) {
+        return unauthorized;
+    }
+    let snapshot = match load_report(&state.db).await {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => {
+            return (StatusCode::NOT_FOUND, "Run a refresh to generate the report.").into_response();
+        }
+        Err(error) => return internal_error("error reading report snapshot", error),
+    };
+    if let Some(expected) = params.get("scan")
+        && snapshot["scanned_at"].as_str() != Some(expected.as_str())
+    {
+        return (
+            StatusCode::CONFLICT,
+            "A new report has been published. Reload the Report page to download it.",
+        )
+            .into_response();
+    }
+    (
+        [
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"loc-report.html\"",
+            ),
+        ],
+        Html(emit::render_modern_payload(&snapshot)),
+    )
+        .into_response()
 }
 
 async fn report_html(State(state): State<Arc<AppState>>) -> Response {
@@ -441,6 +487,7 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
 
     let client = state.scan_ctx.client.clone();
     let config = state.scan_ctx.config.clone();
+    let report_options = state.scan_ctx.report_options;
     let repos = config.scope.repos.clone();
     let pool = state.db.pool.clone();
     let workspace = state.db.workspace.clone();
@@ -460,6 +507,7 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
                 &mut cache,
                 |cache| runtime.block_on(checkpoint.save(cache)),
                 &progress,
+                report_options,
             )
         })
         .await;
@@ -486,6 +534,7 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
                 until: completed.until,
                 includes_open: true,
             },
+            Some(completed.evidence),
         )
         .await
         {

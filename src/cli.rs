@@ -351,25 +351,12 @@ pub struct VerbosityArgs {
 #[cfg(any(feature = "dashboard", feature = "elm_codegen"))]
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Serve the dashboard store over HTTP: `GET /` is the open/WIP
-    /// board; `GET /history` is the same editable table scoped to
-    /// merged/closed PRs instead, `?state=merged|closed`-narrowable, so
-    /// historical rows don't clutter the live-edit board
-    /// (DASHBOARD_DESIGN.md §10 phase 7) -- each page links to the
-    /// other. Both are a bare `DashboardMain.elm` mount (Phase 6 Slices
-    /// 6a/6b) rather than server-rendered HTML -- the client fetches its
-    /// own rows from `GET /api/prs` (JSON, paginated via `?limit=&offset=`
-    /// with an `X-Total-Count` response header -- also Grafana's JSON
-    /// API/Infinity datasource feed, §9), which returns any/all states
-    /// via `?state=open|merged|closed`. `PATCH
-    /// /api/prs/{workspace}/{repo}/{pr_id}` edits one PR's status/
-    /// remarks override from either page; `POST /api/scan`
-    /// re-runs the scan pipeline in the background (`GET
-    /// /api/scan/status` polls it, board-only -- a scan refreshes every
-    /// state at once) -- requires `BB_API_TOKEN` in the environment,
-    /// same as a normal run. Set `DASHBOARD_API_TOKEN` to require
-    /// `Authorization: Bearer <token>` on `GET /api/prs` only (optional,
-    /// unset by default). See DASHBOARD_DESIGN.md §10.
+    /// Serve the editable PR Board, History, Trends, and last full-scan Report.
+    ///
+    /// Refresh from the Board to run a background scan. The Report can be
+    /// downloaded as standalone HTML without starting a scan. Requires
+    /// BB_API_TOKEN; DASHBOARD_API_TOKEN optionally protects the PR feed,
+    /// report data, and download.
     #[cfg(feature = "dashboard")]
     Dashboard(DashboardArgs),
     /// (requires building with `--features elm_codegen`) regenerate
@@ -387,8 +374,7 @@ pub enum Command {
 #[cfg(feature = "dashboard")]
 #[derive(Debug, clap::Args)]
 pub struct DashboardArgs {
-    /// same config file as a normal run; only `workspace` is used, to
-    /// scope which rows are served
+    /// config for scanning and serving this workspace
     #[arg(long, default_value = "report_settings.yaml")]
     pub config: String,
 
@@ -398,11 +384,29 @@ pub struct DashboardArgs {
     #[arg(long, default_value = "127.0.0.1:8080")]
     pub bind: String,
 
-    /// the dashboard SQLite database to serve (plain file path, or a
-    /// full sqlx connection URL); must already exist and contain data
-    /// written by a prior `--dashboard-db` run
+    /// dashboard SQLite file or connection URL; created if missing
     #[arg(long, default_value = "dashboard.sqlite")]
     pub db: String,
+
+    #[command(flatten)]
+    pub report: DashboardReportOptions,
+}
+
+#[cfg(feature = "dashboard")]
+#[derive(Debug, Clone, Copy, Default, clap::Args)]
+pub(crate) struct DashboardReportOptions {
+    /// Classify source, comment, and blank lines by fetching PR diffs.
+    #[arg(long)]
+    pub(crate) line_stats: bool,
+
+    /// Include High-churn files; fetches pre-PR file contents.
+    #[arg(long)]
+    pub(crate) file_churn: bool,
+
+    /// Store changed source and diff context in the served and downloadable
+    /// report. Only enable where every report reader may see the source.
+    #[arg(long)]
+    pub(crate) embed_source: bool,
 }
 
 #[cfg(test)]

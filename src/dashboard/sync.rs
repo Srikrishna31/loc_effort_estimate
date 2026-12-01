@@ -1,6 +1,7 @@
 //! Publishes the PR projection and matching report snapshot from the same
 //! scan, without touching user overrides. Both a dashboard refresh and
 //! the CLI's `--dashboard-db` use this path.
+use crate::emit;
 use crate::rows::{Row, RowType};
 use crate::weighted_loc::EffortWeights;
 use anyhow::{Context, Result};
@@ -15,15 +16,6 @@ pub(crate) struct ReportScope<'a> {
     pub(crate) since: Option<DateTime<Utc>>,
     pub(crate) until: Option<DateTime<Utc>>,
     pub(crate) includes_open: bool,
-}
-
-#[derive(Serialize)]
-struct Snapshot<'a> {
-    version: u8,
-    scanned_at: &'a str,
-    scope: ReportScope<'a>,
-    weights: &'a EffortWeights,
-    rows: Vec<&'a Row>,
 }
 
 fn pr_rows(rows: &[Row]) -> impl Iterator<Item = (u64, &Row)> {
@@ -69,26 +61,37 @@ fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
         .collect()
 }
 
-/// Publish only PR rows. File details, evidence, and precomputed summaries
-/// are not needed for the hosted report's first set of pages.
+/// The board gets only real PR rows; the report also keeps the file,
+/// module and churn rows used by the modern viewer.
 pub(crate) async fn publish_scan(
     pool: &sqlx::sqlite::SqlitePool,
     workspace: &str,
     rows: &[Row],
     weights: &EffortWeights,
     scope: ReportScope<'_>,
+    evidence: Option<serde_json::Value>,
 ) -> Result<usize> {
     let scanned_at = Utc::now().to_rfc3339();
     let records = rows_to_pr_records(rows, &scanned_at);
     let count = records.len();
-    let payload = serde_json::to_string(&Snapshot {
-        version: 1,
-        scanned_at: &scanned_at,
-        scope,
-        weights,
-        rows: pr_rows(rows).map(|(_, row)| row).collect(),
-    })
-    .context("serializing the report snapshot")?;
+    let report_rows: Vec<_> = rows
+        .iter()
+        .filter(|row| match row.identity.row_type {
+            RowType::Pr | RowType::OpenPr | RowType::File | RowType::OpenFile => {
+                row.identity.pr_id.is_some()
+            }
+            RowType::Module | RowType::ChurnFile => true,
+            _ => false,
+        })
+        .collect();
+    let mut payload = emit::page_data_payload(report_rows, weights, true);
+    payload["version"] = 1.into();
+    payload["scanned_at"] = scanned_at.into();
+    payload["scope"] = serde_json::to_value(scope).context("serializing report scope")?;
+    if let Some(evidence) = evidence {
+        payload["file_evidence"] = evidence;
+    }
+    let payload = serde_json::to_string(&payload).context("serializing the report snapshot")?;
     store::replace_scan(pool, workspace, &records, Some(&payload)).await?;
     Ok(count)
 }
@@ -202,6 +205,7 @@ mod tests {
                 until: None,
                 includes_open: true,
             },
+            None,
         )
         .await
         .unwrap();
@@ -239,7 +243,7 @@ mod tests {
         let open = open_pr_row("Alice", "eve", &pr_detail(1, PrState::Open, 10, 0));
         let merged = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 20, 1), false);
         let weights = EffortWeights::default();
-        publish_scan(&pool, "ws", &[open], &weights, scope())
+        publish_scan(&pool, "ws", &[open], &weights, scope(), None)
             .await
             .unwrap();
         let previous = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
@@ -265,7 +269,7 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            publish_scan(&pool, "ws", std::slice::from_ref(&merged), &weights, scope())
+            publish_scan(&pool, "ws", std::slice::from_ref(&merged), &weights, scope(), None)
                 .await
                 .is_err()
         );
@@ -287,7 +291,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        publish_scan(&pool, "ws", &[merged], &weights, scope())
+        publish_scan(&pool, "ws", &[merged], &weights, scope(), None)
             .await
             .unwrap();
         let current = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
@@ -317,6 +321,7 @@ mod tests {
                 until: None,
                 includes_open: true,
             },
+            None,
         )
         .await
         .unwrap();

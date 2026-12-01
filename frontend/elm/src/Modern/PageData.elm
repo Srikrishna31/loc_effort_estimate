@@ -1,4 +1,4 @@
-module Modern.PageData exposing (PageData, decode)
+module Modern.PageData exposing (PageData, Snapshot, decode, decoder)
 
 {-| Decodes the `#page-data` payload (`render_elm_page_data_script`) for
 the modern report UI -- the same JSON object the legacy UI reads, decoded
@@ -29,6 +29,21 @@ type alias PageData =
     , notices : Notices.Notices
     , fileEvidence : Maybe FileEvidence.Index
     , sourceReview : SourceReview.Index
+    , snapshot : Maybe Snapshot
+    }
+
+
+type alias Snapshot =
+    { scannedAt : String
+    , scope : Scope
+    }
+
+
+type alias Scope =
+    { repos : List String
+    , since : Maybe String
+    , until : Maybe String
+    , includesOpen : Bool
     }
 
 
@@ -40,13 +55,26 @@ decode text =
 
 decoder : Decoder PageData
 decoder =
-    D.map6 PageData
+    D.map7 PageData
         (D.field "rows" (D.map Data.fromRows (D.list GT.rowDecoder)))
         (D.field "weights" GT.effortWeightsDecoder)
         (optionalField "legends" Legend.decoder emptyLegends)
         (optionalField "notices" Notices.decoder emptyNotices)
         (optionalField "file_evidence" (D.map Just FileEvidence.decoder) Nothing)
         (optionalField "file_evidence" SourceReview.decoder Dict.empty)
+        (D.maybe
+            (D.map2 Snapshot
+                (D.field "scanned_at" D.string)
+                (D.field "scope"
+                    (D.map4 Scope
+                        (D.field "repos" (D.list D.string))
+                        (D.field "since" (D.nullable D.string))
+                        (D.field "until" (D.nullable D.string))
+                        (D.field "includes_open" D.bool)
+                    )
+                )
+            )
+        )
 
 
 optionalField : String -> Decoder a -> a -> Decoder a

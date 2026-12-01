@@ -54,14 +54,14 @@ when browser storage is blocked. Elm owns HTML, SVG, interaction and state.
 
 | Elm module | Responsibility |
 |---|---|
-| `ReportApp` | Shell, navigation and Back stack, theme, report filters, search state, drawers, keyboard shortcuts, and preference ports. |
+| `ReportApp` / `Modern.Viewer` | Shell, navigation and Back stack, theme, report filters, PR review, keyboard shortcuts, and preference ports. |
 | `Modern.PageData` / `Modern.Data` | Reuse generated decoders and project rows into PRs, file details, modules and churn. Files are keyed by repository and PR number. |
 | `Modern.Stats` / `Modern.Format` | Totals, time series, shares, medians, scoring compositions and display formatting. |
 | `Modern.Scoring` | Preview weight changes relative to the recorded scores through `Score.previewFromReport`; `ReportApp` holds the resulting list. Encode and decode versioned local defaults without replacing report detection thresholds. |
 | `Modern.Route` | Page and report drill-down destinations. |
 | `Modern.Ui` / `Modern.Chart` | Shared cards, tables, grouped monthly columns, horizontal and diverging bars, stacked compositions and sparklines. CSS controls sizing and print; exact chart values are available in labels or native tooltips. |
 | `Modern.Activity` | Overview, People, and individual contributor pages. |
-| `Modern.PullRequests` | PR table and searchable file drawer. |
+| `Modern.PullRequests` | PR table and score overview. The shared viewer keeps file navigation and What-if weights open while reviewing files. |
 | `Modern.Effort` | Scoring charts and a non-modal What-if panel using the shared `WeightsPanel`. The panel docks left of the report on wide screens and stacks above it on narrow screens. |
 | `Modern.Reference` | Modules, High-churn files, and Glossary. |
 

@@ -260,9 +260,10 @@ sliderRow current label_ value setter =
 traceabilitySliderRow : Float -> Html Msg
 traceabilitySliderRow value =
     div [ HA.class "weights-panel-row" ]
-        [ label [] [ text "Traceability Weight" ]
+        [ label [ HA.for "traceability-weight" ] [ text "Traceability Weight" ]
         , input
             [ HA.type_ "range"
+            , HA.id "traceability-weight"
             , HA.min "0"
             , HA.max sliderMax
             , HA.step "0.05"

@@ -56,6 +56,8 @@ dashboard loads line numbers and significant-token counts on demand and shows
 the file's attributed **Original**, **What-if**, and **Change** points. Use
 **What-if weights** there to adjust the preview without another request or
 changing the scan score. Unattributed points remain separate at PR level.
+The file list stays available while reviewing lines. Switch files or select
+**PR overview** without closing the weights panel or resetting its values.
 
 The first request obtains one PR diff if needed, verifies its fingerprint
 against the published scan, and caches source-free line metadata in SQLite.

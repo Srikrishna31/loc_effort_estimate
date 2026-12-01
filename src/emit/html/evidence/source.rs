@@ -2,20 +2,31 @@
 use crate::comments::strip_diff_path_prefix;
 use crate::filters::ExcludeMatcher;
 use crate::weighted_loc::{lang_for_path, parse_hunk_header, tokenize};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Serialize)]
-pub(super) struct FileDiff {
-    is_test: bool,
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct FileDiff {
+    pub(crate) is_test: bool,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    has_source_text: bool,
     rows: Vec<Line>,
 }
 
-#[derive(Debug, Serialize)]
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 struct Line {
     kind: char,
     old: Option<u32>,
     new: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     text: String,
     tokens: usize,
 }
@@ -25,6 +36,27 @@ pub(super) fn parse(
     allowed_paths: &[&str],
     tests: &ExcludeMatcher,
 ) -> BTreeMap<String, FileDiff> {
+    let mut files = parse_files(diff, |path| allowed_paths.contains(&path));
+    for (path, file) in &mut files {
+        file.is_test = tests.is_test_file(path);
+    }
+    files
+}
+
+/// Keep only coordinates and scoring allocation inputs, never diff text.
+#[cfg(feature = "dashboard")]
+pub(crate) fn parse_metadata(diff: &str) -> BTreeMap<String, FileDiff> {
+    let mut files = parse_files(diff, |_| true);
+    for file in files.values_mut() {
+        file.has_source_text = false;
+        for line in &mut file.rows {
+            line.text = String::new();
+        }
+    }
+    files
+}
+
+fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, FileDiff> {
     let mut files = BTreeMap::new();
     let mut old_path = String::new();
     let mut path = String::new();
@@ -35,10 +67,11 @@ pub(super) fn parse(
             path.clear();
             old_path.clear();
         } else if let Some((old, new)) = parse_hunk_header(line) {
-            cursor = allowed_paths.contains(&path.as_str()).then_some((old, new));
+            cursor = (!path.is_empty() && allowed(&path)).then_some((old, new));
             if cursor.is_some() {
                 let file = files.entry(path.clone()).or_insert_with(|| FileDiff {
-                    is_test: tests.is_test_file(&path),
+                    is_test: false,
+                    has_source_text: true,
                     rows: Vec::new(),
                 });
                 file.rows.push(Line {

@@ -265,6 +265,30 @@ pub(super) async fn report_snapshot(pool: &SqlitePool, workspace: &str) -> Resul
         .context("reading the report snapshot")
 }
 
+/// Read the publication stamp and at most one PR's file-review inputs.
+/// Don't copy or decode all report rows for each opened file.
+pub(super) async fn report_file_input(
+    pool: &SqlitePool,
+    workspace: &str,
+    repo: &str,
+    pr_id: i64,
+) -> Result<Option<(String, Option<String>)>> {
+    sqlx::query_as(
+        "SELECT json_extract(s.payload_json, '$.scanned_at'), \
+         (SELECT entry.value FROM json_each(s.payload_json, '$.file_review') entry \
+          WHERE json_extract(entry.value, '$.repo') = ? \
+            AND json_extract(entry.value, '$.pr_id') = ? LIMIT 1) \
+         FROM report_snapshots s \
+         WHERE s.workspace = ? AND json_extract(s.payload_json, '$.version') = 1",
+    )
+    .bind(repo)
+    .bind(pr_id)
+    .bind(workspace)
+    .fetch_optional(pool)
+    .await
+    .context("reading published file review inputs")
+}
+
 /// Upserts `patch` onto the override row for one PR. A field left `None`
 /// in `patch` keeps its previously stored value (or stays `NULL` if never
 /// set) -- implemented via `ON CONFLICT ... DO UPDATE SET col =

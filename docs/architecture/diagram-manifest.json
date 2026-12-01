@@ -11,7 +11,7 @@
         "src/bitbucket/mod.rs",
         "python/bb_loc_report/__main__.py"
       ],
-      "reviewed_hash": "574a687ee88fbe6e0429d94b842d10f66da8263255f48a8c07df8d3a050fc2c7"
+      "reviewed_hash": "769c788902f771033419105218737b548fb18d89b2b293e4bc3f026eede84667"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -28,7 +28,7 @@
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "f3a95e11afd724bf536efd49cc9a41fceab6ca18bd51a1ebe8879b0edf6d3f77"
+      "reviewed_hash": "d9484c97f02e2b9cf3d6337e8450c937f5e1c10f5a1d1a3058553f256c76cff6"
     },
     {
       "file": "diagrams/weighted-scoring.mmd",
@@ -41,7 +41,7 @@
         "src/weighted_loc/cross_pr_move.rs",
         "src/weighted_loc/copy_detect.rs"
       ],
-      "reviewed_hash": "3ccb46963a72bd29700c456c1e5f96c31968d4f7c2f48bc5c1b2fccfdc4cc0e5"
+      "reviewed_hash": "2e3706d2a6b12c21079193db6a4d7cbc3e1e1dfb78cc1285d6d45269a2a6fe2d"
     },
     {
       "file": "diagrams/cache-reuse.mmd",
@@ -56,7 +56,7 @@
         "src/dashboard/server.rs",
         "migrations/0007_add_scan_cache.sql"
       ],
-      "reviewed_hash": "4585129d5c75368a6310b7415b9dbe537961ed82f7bb204f635260d1ea6fa8fd"
+      "reviewed_hash": "ad846c4e83f1ce3334a05f533b9902a5f90f542d408c3b0cdbb95b8cad998a32"
     },
     {
       "file": "diagrams/dashboard.mmd",
@@ -68,13 +68,15 @@
         "frontend/elm/src/Modern/Viewer.elm",
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs",
+        "src/dashboard/report_diff.rs",
         "src/dashboard/store.rs",
         "src/dashboard/sync.rs",
         "src/emit/html.rs",
         "migrations/0001_init.sql",
-        "migrations/0008_add_report_snapshot.sql"
+        "migrations/0008_add_report_snapshot.sql",
+        "migrations/0009_add_report_diff_cache.sql"
       ],
-      "reviewed_hash": "6767169cd692d07f8f56e0eb8f6e988f14993cd01a17e91ad325d069e76bc1bf"
+      "reviewed_hash": "2d7a3f3c98fb6ea382564e44d579a41c1fda14c9c0a2d8cd7e96d774934a688b"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -87,7 +89,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "827f4c53f7f8d6d708b0fa8aa608d5174cdceec5fe02b09ca80659883d8f57b8"
+      "reviewed_hash": "58a1a39aa0560bf0701e7b4225fedf90f5339fed65220a687853158379944223"
     }
   ]
 }

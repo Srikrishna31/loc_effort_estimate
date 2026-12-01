@@ -42,6 +42,7 @@
 
 pub(crate) mod raw_hunk_cache;
 pub mod refresh;
+mod report_diff;
 pub(crate) mod rescan;
 pub mod server;
 pub mod store;

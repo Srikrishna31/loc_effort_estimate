@@ -160,6 +160,12 @@ fn run() -> Result<()> {
     let dashboard_db = args.dashboard_db.as_deref();
     #[cfg(not(feature = "dashboard"))]
     let dashboard_db: Option<&str> = None;
+    if dashboard_db.is_some() && args.features.weighted_loc {
+        weighted_loc.require_diff_fingerprint = true;
+    }
+    // Both outputs use the same scan, but the dashboard snapshot always
+    // keeps files, even when the requested CLI output is a summary.
+    let collect_file_rows = args.features.file_details || dashboard_db.is_some();
     let cache_options = match dashboard_db {
         Some(db) => database::options(db)?,
         None => database::path_options(&cache_path),
@@ -294,7 +300,7 @@ fn run() -> Result<()> {
         &uuid_to_name,
         &results,
         &mut pr_details,
-        args.features.file_details,
+        collect_file_rows,
         args.features.line_stats,
         args.features.weighted_loc,
     );
@@ -355,7 +361,7 @@ fn run() -> Result<()> {
             &uuid_to_name,
             &open_results,
             &mut open_pr_details,
-            args.features.file_details,
+            collect_file_rows,
         ));
         trend_open_pr_details = Some(open_pr_details);
     }
@@ -383,7 +389,7 @@ fn run() -> Result<()> {
 
     let modern_html = fmt == cli::OutputFormat::Html && args.output.html_ui == cli::HtmlUi::Modern;
     let mut file_evidence = ((modern_html || dashboard_db.is_some())
-        && args.features.file_details
+        && collect_file_rows
         && args.features.weighted_loc)
         .then(|| {
             emit::evidence::collect(
@@ -406,9 +412,26 @@ fn run() -> Result<()> {
                 until,
                 includes_open: !args.features.no_open_prs,
             },
-            file_evidence.as_ref().map(serde_json::to_value).transpose()?,
+            dashboard::sync::ReportEvidence {
+                files: file_evidence.as_ref().map(serde_json::to_value).transpose()?,
+                review_inputs: if args.features.weighted_loc {
+                    emit::evidence::review_inputs(&pr_details, &test_matcher)
+                } else {
+                    Vec::new()
+                },
+            },
         ))?;
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
+    }
+
+    if collect_file_rows && !args.features.file_details {
+        rows.retain(|row| {
+            !matches!(
+                row.identity.row_type,
+                rows::RowType::File | rows::RowType::OpenFile
+            )
+        });
+        file_evidence = None;
     }
 
     // CLI source embedding is for the explicit outfile, not the shared

@@ -969,6 +969,8 @@ report still works offline. See [Modern dashboard UI](./MODERN_DASHBOARD_UI_PLAN
 The dashboard's **Report** section opens the full modern report from the last
 successful scan. Use **Download standalone HTML** to save that snapshot for
 offline viewing. See [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
+Select a file in a scored PR to compare its original and What-if points.
+On-demand line metadata is cached in SQLite; source text remains opt-in.
 
 | Method | Path | Description |
 |---|---|---|
@@ -979,6 +981,7 @@ offline viewing. See [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
 | `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
 | `GET` | `/api/prs` | JSON feed of all PRs (any state via `?state=open\|merged\|closed`), paginated with `?limit=&offset=` and an `X-Total-Count` response header (Grafana/Infinity datasource compatible). Optionally gated by `DASHBOARD_API_TOKEN` — if set, requires `Authorization: Bearer <token>`; unset by default. |
 | `GET` | `/api/report` | Versioned report snapshot, or JSON `null` before the first publication. Uses the same optional token as `/api/prs`. |
+| `GET` | `/api/report/file-review` | Source-free line metadata for a scored PR in the published snapshot. Uses the same optional token as `/api/prs`. |
 | `PATCH` | `/api/prs/{workspace}/{repo}/{pr_id}` | Partial-update a PR's `status_text`, `status_color`, or `remarks` override. Fields omitted from the JSON body are left unchanged. |
 | `POST` | `/api/scan` | Triggers a background re-scan; rejects a second concurrent request. |
 | `GET` | `/api/scan/status` | Background scan state and last result. While running, `progress` gives the phase and completed/total repository passes. |

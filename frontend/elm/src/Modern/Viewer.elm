@@ -1,7 +1,8 @@
-module Modern.Viewer exposing (Model, Msg(..), actions, controls, init, keyboard, layout, modalOpen, navGroups, overlay, replaceData, snapshotContext, update)
+module Modern.Viewer exposing (Model, Msg(..), actions, addFileReview, controls, init, keyboard, layout, modalOpen, navGroups, overlay, replaceData, selectedFile, snapshotContext, update)
 
 import Browser.Dom
 import Browser.Events
+import Dict exposing (Dict)
 import Html exposing (Html, button, div, h2, main_, p, span, text)
 import Html.Attributes as HA
 import Html.Events exposing (onClick)
@@ -14,7 +15,7 @@ import Modern.FileEvidence as FileEvidence
 import Modern.Filters as Filters
 import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
-import Modern.PageData exposing (PageData)
+import Modern.PageData exposing (PageData, Snapshot)
 import Modern.PullRequests as PR
 import Modern.Reference as Reference
 import Modern.Route as Route exposing (Route(..), Section(..))
@@ -405,6 +406,28 @@ modalOpen model =
             False
 
 
+selectedFile : Model -> Maybe ( ( String, Int ), String )
+selectedFile model =
+    case model.drawer of
+        Just (Details pr (Just path)) ->
+            Just ( ( pr.repo, pr.id ), path )
+
+        _ ->
+            Nothing
+
+
+addFileReview : ( String, Int ) -> Dict String SourceReview.File -> Model -> Model
+addFileReview key files model =
+    let
+        data =
+            model.data
+
+        sourceReview =
+            Dict.update key (\previous -> Just (Dict.union (Maybe.withDefault Dict.empty previous) files)) data.sourceReview
+    in
+    { model | data = { data | sourceReview = sourceReview } }
+
+
 layout : (Msg -> msg) -> Maybe String -> List (Html msg) -> Model -> Html msg
 layout lift openBoard before model =
     div [ HA.classList [ ( "report-layout", True ), ( "with-weights", model.drawer == Just Weights ) ] ]
@@ -476,24 +499,43 @@ snapshotContext download data =
                 ]
 
 
-overlay : Model -> Html Msg
-overlay model =
+overlay : (Msg -> msg) -> { hosted : Bool, fileStatus : Html msg } -> Model -> Html msg
+overlay lift context model =
     case model.drawer of
         Just (Details pr selected) ->
-            drawerView pr.title
+            drawerView lift
+                pr.title
                 (case selected of
                     Nothing ->
-                        PR.drawer pr model.fileSearch FileSearch (SelectFile << Just)
+                        List.map (Html.map lift) (PR.drawer (emptyFilesMessage context.hosted model.data.snapshot) pr model.fileSearch FileSearch (SelectFile << Just))
 
                     Just path ->
-                        [ button [ HA.class "linklike", onClick (SelectFile Nothing) ] [ text "← Back to PR files" ]
+                        [ button [ HA.class "linklike", onClick (lift (SelectFile Nothing)) ] [ text "← Back to PR files" ]
                         , Html.h3 [ HA.id "file-evidence-title", HA.tabindex -1, HA.class "file-evidence-title" ] [ text path ]
+                        , context.fileStatus
                         , FileEvidence.view model.data.fileEvidence ( pr.repo, pr.id ) path
                         ]
                 )
 
         _ ->
             text ""
+
+
+emptyFilesMessage : Bool -> Maybe Snapshot -> String
+emptyFilesMessage hosted snapshot =
+    case snapshot of
+        Just saved ->
+            if saved.fileDetails then
+                "No changed files were included for this PR in the scan."
+
+            else if hosted then
+                "This saved report has no file details for this PR. Run Refresh on the Board to record them. No --file-details flag is needed."
+
+            else
+                "This downloaded snapshot has no file details for this PR. Refresh the dashboard and download the new report."
+
+        Nothing ->
+            "No file rows supplied. Generate with --file-details for file-level changes."
 
 
 currentPr : List Data.Pr -> Data.Pr -> Data.Pr
@@ -563,27 +605,28 @@ weightsDock model data =
             List.any (Data.breakdownOf >> Maybe.map (\b -> b.copiedLines > 0) >> Maybe.withDefault False) model.scored
     in
     Html.aside [ HA.class "weights-dock", HA.attribute "aria-labelledby" "panel-title" ]
-        (panelContents "What-if weights"
+        (panelContents Close
+            "What-if weights"
             (p [ HA.attribute "role" "status", HA.class "storage-note" ] [ text model.storageNote ]
                 :: EffortPage.panel data.weights model.panel hasCopiedLines (model.saved /= Nothing) Adjust Save Restore Forget
             )
         )
 
 
-drawerView : String -> List (Html Msg) -> Html Msg
-drawerView title content =
+drawerView : (Msg -> msg) -> String -> List (Html msg) -> Html msg
+drawerView lift title content =
     div []
-        [ div [ HA.class "scrim", onClick Close ] []
+        [ div [ HA.class "scrim", onClick (lift Close) ] []
         , Html.aside [ HA.class "drawer", HA.attribute "role" "dialog", HA.attribute "aria-modal" "true", HA.attribute "aria-labelledby" "panel-title" ]
-            (panelContents title content)
+            (panelContents (lift Close) title content)
         ]
 
 
-panelContents : String -> List (Html Msg) -> List (Html Msg)
-panelContents title content =
+panelContents : msg -> String -> List (Html msg) -> List (Html msg)
+panelContents close title content =
     [ div [ HA.class "panel-head" ]
         [ h2 [ HA.id "panel-title" ] [ text title ]
-        , button [ HA.id "close-drawer", HA.class "btn", onClick Close ] [ text "Close" ]
+        , button [ HA.id "close-drawer", HA.class "btn", onClick close ] [ text "Close" ]
         ]
     , div [ HA.class "panel-body" ] content
     ]

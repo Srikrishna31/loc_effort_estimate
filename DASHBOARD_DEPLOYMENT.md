@@ -39,7 +39,7 @@ host don't need the same binary).
 | Variable | Required | Purpose |
 |---|---|---|
 | `BB_API_TOKEN` | **Yes** | Bitbucket Cloud API token (`pullrequest` scope; `account` scope too if `report_settings.yaml` lists non-UUID users). Checked at startup — the server refuses to start without it, not just lazily on first refresh. Never logged. |
-| `DASHBOARD_API_TOKEN` | No | If set, `GET /api/prs`, `GET /api/report`, and `GET /report/download` require `Authorization: Bearer <token>`. Unset (default) leaves those routes open. Does **not** gate the HTML shells, `PATCH`, or `POST /api/scan` — those assume the small-trusted-team model. For browser access, arrange for a trusted reverse proxy to supply the header. |
+| `DASHBOARD_API_TOKEN` | No | If set, `GET /api/prs`, `GET /api/report`, `GET /api/report/file-review`, and `GET /report/download` require `Authorization: Bearer <token>`. Unset (default) leaves those routes open. Does **not** gate the HTML shells, `PATCH`, or `POST /api/scan` — those assume the small-trusted-team model. For browser access, arrange for a trusted reverse proxy to supply the header. |
 
 Same token scopes as the plain CLI — see `README.md`'s Authentication
 section.

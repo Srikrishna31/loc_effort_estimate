@@ -83,6 +83,12 @@ transaction. The CLI can also publish to the same database with
 data without starting a scan. See the
 [deployment guide](../../DASHBOARD_DEPLOYMENT.md) for setup and operation.
 
+Opening a scored file can request the PR's diff line metadata on demand.
+The dashboard checks the diff fingerprint against the published scan and
+stores coordinates and token counts, not source text, in
+`report_diff_cache`. The report computes file and line What-if previews
+in the browser from those inputs without rescoring or fetching again.
+
 ### Dashboard rescoring: what does Apply do to an existing PR?
 
 ![Applying weights reuses matching cached inputs or fetches them from Bitbucket, then recalculates and saves the PR score.](diagrams/svg/dashboard-rescore.svg)

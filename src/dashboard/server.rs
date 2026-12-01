@@ -30,6 +30,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
+use serde::Deserialize;
 use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -93,6 +94,7 @@ struct AppState {
     db: DbContext,
     scan_ctx: ScanContext,
     security: SecurityConfig,
+    report_diffs: Arc<super::report_diff::Cache>,
 }
 
 /// Opens `database_url` (must already exist/contain data -- `GET`/
@@ -130,6 +132,7 @@ pub(crate) async fn serve(
             report_options,
         },
         security: SecurityConfig { api_token },
+        report_diffs: Arc::default(),
     });
 
     let app = build_router(state);
@@ -155,6 +158,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/weights", get(get_weights))
         .route("/api/prs", get(dashboard_json))
         .route("/api/report", get(report_json))
+        .route("/api/report/file-review", get(report_file_review))
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
         .route("/api/scan/status", get(get_scan_status))
@@ -280,6 +284,60 @@ async fn load_report(db: &DbContext) -> Result<Option<serde_json::Value>> {
     // The initial Overview/People snapshots lack glossary documentation.
     emit::add_report_documentation(&mut snapshot);
     Ok(Some(snapshot))
+}
+
+#[derive(Deserialize)]
+struct FileReviewQuery {
+    scan: String,
+    repo: String,
+    pr_id: i64,
+}
+
+async fn report_file_review(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<FileReviewQuery>,
+) -> Response {
+    if let Some(unauthorized) = check_api_token(&state, &headers) {
+        return unauthorized;
+    }
+
+    let (scan, input) = match store::report_file_input(
+        &state.db.pool,
+        &state.db.workspace,
+        &query.repo,
+        query.pr_id,
+    )
+    .await
+    {
+        Ok(Some(found)) => found,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return internal_error("error reading file review inputs", error),
+    };
+    if scan != query.scan {
+        return StatusCode::CONFLICT.into_response();
+    }
+    let Some(input) = input else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let input = match serde_json::from_str(&input) {
+        Ok(input) => input,
+        Err(error) => return internal_error("invalid file review inputs", error.into()),
+    };
+
+    match state
+        .report_diffs
+        .files(&state.db.pool, &state.scan_ctx.client, &state.db.workspace, input)
+        .await
+    {
+        Ok(Some(files)) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(files),
+        )
+            .into_response(),
+        Ok(None) => StatusCode::CONFLICT.into_response(),
+        Err(error) => internal_error("error loading file review", error),
+    }
 }
 
 async fn download_report(
@@ -534,7 +592,10 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
                 until: completed.until,
                 includes_open: true,
             },
-            Some(completed.evidence),
+            super::sync::ReportEvidence {
+                files: Some(completed.evidence),
+                review_inputs: completed.review_inputs,
+            },
         )
         .await
         {

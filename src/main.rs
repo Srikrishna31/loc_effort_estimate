@@ -383,10 +383,17 @@ fn run() -> Result<()> {
 
     #[cfg(feature = "dashboard")]
     if let Some(db) = dashboard_db {
-        let count = runtime.block_on(dashboard::sync::sync_rows_on_pool(
+        let count = runtime.block_on(dashboard::sync::publish_scan(
             &db_pool,
             &config.scope.workspace,
             &rows,
+            &weighted_loc.weights,
+            dashboard::sync::ReportScope {
+                repos: &config.scope.repos,
+                since,
+                until,
+                includes_open: !args.features.no_open_prs,
+            },
         ))?;
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
@@ -436,10 +443,7 @@ fn run() -> Result<()> {
 /// on a multithreaded Tokio runtime. `BB_API_TOKEN` is
 /// required up front (not just lazily on the first `POST /api/scan`)
 /// since a server that can never honor "Refresh" isn't worth starting.
-/// `DASHBOARD_API_TOKEN` is optional (§9 phase 6): when set, it gates
-/// `GET /api/prs` for external BI consumers (e.g. Grafana); unset, that
-/// route stays open like every other one, matching the "small, trusted"
-/// zero-config default.
+/// `DASHBOARD_API_TOKEN` optionally gates the PR feed and report snapshot.
 ///
 /// The `BitbucketClient` (wrapping a `reqwest::blocking::Client`) is
 /// built here, *before* the Tokio runtime exists -- `reqwest::blocking`

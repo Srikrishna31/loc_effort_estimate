@@ -1,20 +1,36 @@
-//! Feeds already-scanned `Row`s (the exact same data every other
-//! `emit::*` renderer consumes) into `store::replace_prs`, behind a plain
-//! CLI flag (`--dashboard-db`, see `cli.rs`) rather than any HTTP
-//! surface -- this is phase 2 of `DASHBOARD_DESIGN.md` §10: "confirms the
-//! join/merge-on-read logic against real scan data before any web code
-//! exists." `main.rs`'s scan pipeline stays synchronous/blocking
-//! throughout; both the CLI and the server use the scan cache's SQLite
-//! pool to write the dashboard projection,
-//! matching the `spawn_blocking`-from-async shape planned for the real
-//! server in reverse (here it's "block on async" instead of "spawn
-//! blocking from async", since the caller is the sync CLI binary, not an
-//! async HTTP handler).
+//! Publishes the PR projection and matching report snapshot from the same
+//! scan, without touching user overrides. Both a dashboard refresh and
+//! the CLI's `--dashboard-db` use this path.
 use crate::rows::{Row, RowType};
-use anyhow::Result;
-use chrono::Utc;
+use crate::weighted_loc::EffortWeights;
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 
 use super::store::{self, PrIdentity, PrLifecycle, PrRecord, PrScanStats};
+
+#[derive(Serialize)]
+pub(crate) struct ReportScope<'a> {
+    pub(crate) repos: &'a [String],
+    pub(crate) since: Option<DateTime<Utc>>,
+    pub(crate) until: Option<DateTime<Utc>>,
+    pub(crate) includes_open: bool,
+}
+
+#[derive(Serialize)]
+struct Snapshot<'a> {
+    version: u8,
+    scanned_at: &'a str,
+    scope: ReportScope<'a>,
+    weights: &'a EffortWeights,
+    rows: Vec<&'a Row>,
+}
+
+fn pr_rows(rows: &[Row]) -> impl Iterator<Item = (u64, &Row)> {
+    rows.iter()
+        .filter(|row| matches!(row.identity.row_type, RowType::Pr | RowType::OpenPr))
+        .filter_map(|row| Some((row.identity.pr_id?, row)))
+}
 
 /// Only `Pr`/`OpenPr` rows represent one real pull request (`File`/
 /// `Subtotal`/`Total`/`GrandTotal`/`Module`/open-table summary rows don't,
@@ -24,53 +40,56 @@ use super::store::{self, PrIdentity, PrLifecycle, PrRecord, PrScanStats};
 /// "merged" or "closed" (`PrState::as_str()`); an `OpenPr` row's is
 /// always "open".
 fn rows_to_pr_records(rows: &[Row], scanned_at: &str) -> Vec<PrRecord> {
-    rows.iter()
-        .filter(|r| matches!(r.identity.row_type, RowType::Pr | RowType::OpenPr))
-        .filter_map(|r| {
-            let pr_id = r.identity.pr_id?;
-            Some(PrRecord {
-                identity: PrIdentity {
-                    repo: r.identity.repo.clone(),
-                    pr_id: pr_id as i64,
-                    user_name: r.identity.user.clone(),
-                    title: r.identity.title.clone().unwrap_or_default(),
-                    pr_url: r.identity.pr_url.clone().unwrap_or_default(),
-                    source_commit_hash: r.identity.source_commit_hash.clone().unwrap_or_default(),
-                    dest_commit_hash: r.identity.dest_commit_hash.clone().unwrap_or_default(),
-                },
-                lifecycle: PrLifecycle {
-                    created_on: r.identity.created_on.clone().unwrap_or_default(),
-                    pr_state: r.identity.pr_state.clone().unwrap_or_default(),
-                    updated_on: r.identity.merged_on.clone().unwrap_or_default(),
-                },
-                scan: PrScanStats {
-                    lines_added: r.counts.total.added,
-                    lines_removed: r.counts.total.removed,
-                    scanned_at: scanned_at.to_string(),
-                    weighted_loc_json: r
-                        .weighted_loc
-                        .as_ref()
-                        .and_then(|w| serde_json::to_string(w).ok()),
-                },
-            })
+    pr_rows(rows)
+        .map(|(pr_id, r)| PrRecord {
+            identity: PrIdentity {
+                repo: r.identity.repo.clone(),
+                pr_id: pr_id as i64,
+                user_name: r.identity.user.clone(),
+                title: r.identity.title.clone().unwrap_or_default(),
+                pr_url: r.identity.pr_url.clone().unwrap_or_default(),
+                source_commit_hash: r.identity.source_commit_hash.clone().unwrap_or_default(),
+                dest_commit_hash: r.identity.dest_commit_hash.clone().unwrap_or_default(),
+            },
+            lifecycle: PrLifecycle {
+                created_on: r.identity.created_on.clone().unwrap_or_default(),
+                pr_state: r.identity.pr_state.clone().unwrap_or_default(),
+                updated_on: r.identity.merged_on.clone().unwrap_or_default(),
+            },
+            scan: PrScanStats {
+                lines_added: r.counts.total.added,
+                lines_removed: r.counts.total.removed,
+                scanned_at: scanned_at.to_string(),
+                weighted_loc_json: r
+                    .weighted_loc
+                    .as_ref()
+                    .and_then(|w| serde_json::to_string(w).ok()),
+            },
         })
         .collect()
 }
 
-/// Replaces every `prs` row for `workspace` on an already-open `pool`
-/// with the `Pr`/`OpenPr` rows found in `rows` -- `pr_overrides` is never
-/// touched (see `store::replace_prs`). Returns the number of PR records
-/// written. Both the server's `POST /api/scan` handler and the CLI reuse
-/// their existing scan-cache connection pool.
-pub(crate) async fn sync_rows_on_pool(
+/// Publish only PR rows. File details, evidence, and precomputed summaries
+/// are not needed for the hosted report's first set of pages.
+pub(crate) async fn publish_scan(
     pool: &sqlx::sqlite::SqlitePool,
     workspace: &str,
     rows: &[Row],
+    weights: &EffortWeights,
+    scope: ReportScope<'_>,
 ) -> Result<usize> {
     let scanned_at = Utc::now().to_rfc3339();
     let records = rows_to_pr_records(rows, &scanned_at);
     let count = records.len();
-    store::replace_prs(pool, workspace, &records).await?;
+    let payload = serde_json::to_string(&Snapshot {
+        version: 1,
+        scanned_at: &scanned_at,
+        scope,
+        weights,
+        rows: pr_rows(rows).map(|(_, row)| row).collect(),
+    })
+    .context("serializing the report snapshot")?;
+    store::replace_scan(pool, workspace, &records, Some(&payload)).await?;
     Ok(count)
 }
 
@@ -172,15 +191,148 @@ mod tests {
 
         let pool = store::connect(&url).await.unwrap();
         store::migrate(&pool).await.unwrap();
-        let count = sync_rows_on_pool(&pool, "aevainc", &rows).await.unwrap();
+        let count = publish_scan(
+            &pool,
+            "aevainc",
+            &rows,
+            &EffortWeights::default(),
+            ReportScope {
+                repos: &["eve".to_string()],
+                since: None,
+                until: None,
+                includes_open: true,
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(count, 1);
 
         let written = store::list_prs(&pool, "aevainc", None).await.unwrap();
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].identity.pr_id, 1);
         assert_eq!(written[0].scan.lines_added, 20);
+        let payload = store::report_snapshot(&pool, "aevainc")
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(snapshot["version"], 1);
+        assert_eq!(snapshot["scanned_at"], written[0].scan.scanned_at);
+        assert_eq!(snapshot["scope"]["repos"][0], "eve");
+        assert_eq!(snapshot["rows"], serde_json::json!([rows[0]]));
 
         pool.close().await;
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn publish_is_atomic_and_keeps_overrides_when_a_pr_merges() {
+        let pool = store::connect("sqlite::memory:").await.unwrap();
+        store::migrate(&pool).await.unwrap();
+        let repos = vec!["eve".to_string()];
+        let scope = || ReportScope {
+            repos: &repos,
+            since: None,
+            until: None,
+            includes_open: true,
+        };
+        let open = open_pr_row("Alice", "eve", &pr_detail(1, PrState::Open, 10, 0));
+        let merged = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 20, 1), false);
+        let weights = EffortWeights::default();
+        publish_scan(&pool, "ws", &[open], &weights, scope())
+            .await
+            .unwrap();
+        let previous = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
+        store::upsert_override(
+            &pool,
+            "ws",
+            "eve",
+            1,
+            &store::OverridePatch {
+                status_text: Some("Ready".to_string()),
+                remarks: Some("Review complete".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "CREATE TRIGGER reject_snapshot BEFORE INSERT ON report_snapshots \
+             BEGIN SELECT RAISE(ABORT, 'snapshot write failed'); END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            publish_scan(&pool, "ws", std::slice::from_ref(&merged), &weights, scope())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            store::report_snapshot(&pool, "ws").await.unwrap(),
+            Some(previous.clone())
+        );
+        assert_eq!(
+            store::get_pr(&pool, "ws", "eve", 1)
+                .await
+                .unwrap()
+                .unwrap()
+                .lifecycle
+                .pr_state,
+            "open"
+        );
+
+        sqlx::query("DROP TRIGGER reject_snapshot")
+            .execute(&pool)
+            .await
+            .unwrap();
+        publish_scan(&pool, "ws", &[merged], &weights, scope())
+            .await
+            .unwrap();
+        let current = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
+        assert_ne!(current, previous);
+        assert!(!current.contains("Review complete"));
+        let row = store::get_pr(&pool, "ws", "eve", 1).await.unwrap().unwrap();
+        assert_eq!(row.lifecycle.pr_state, "merged");
+        assert_eq!(row.overlay.status_text.as_deref(), Some("Ready"));
+        assert_eq!(row.overlay.remarks.as_deref(), Some("Review complete"));
+    }
+
+    #[tokio::test]
+    async fn report_snapshot_contains_prs_beyond_the_first_board_page() {
+        let pool = store::connect("sqlite::memory:").await.unwrap();
+        store::migrate(&pool).await.unwrap();
+        let rows: Vec<_> = (1..=240)
+            .map(|id| pr_row("Alice", "eve", &pr_detail(id, PrState::Merged, 3, 0), false))
+            .collect();
+        publish_scan(
+            &pool,
+            "ws",
+            &rows,
+            &EffortWeights::default(),
+            ReportScope {
+                repos: &["eve".to_string()],
+                since: None,
+                until: None,
+                includes_open: true,
+            },
+        )
+        .await
+        .unwrap();
+        let (page, total) = store::list_prs_page(&pool, "ws", None, 200, 0)
+            .await
+            .unwrap();
+        assert_eq!((page.len(), total), (200, 240));
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&store::report_snapshot(&pool, "ws").await.unwrap().unwrap())
+                .unwrap();
+        assert_eq!(snapshot["rows"], serde_json::json!(rows));
+        assert!(
+            store::report_snapshot(&pool, "other")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

@@ -19,13 +19,14 @@ import Browser.Dom
 import Browser.Events
 import Html exposing (Html, button, div, h2, main_, p, span, text)
 import Html.Attributes as HA
-import Html.Events exposing (onClick, onInput)
+import Html.Events exposing (onClick)
 import Json.Decode as Decode
 import Model as ScoreModel
 import Modern.Activity as Activity
 import Modern.Data as Data
 import Modern.Effort as EffortPage
 import Modern.FileEvidence as FileEvidence
+import Modern.Filters as Filters
 import Modern.Format as Format
 import Modern.Icon as Icon exposing (Icon)
 import Modern.PageData as PageData exposing (PageData)
@@ -37,6 +38,7 @@ import Modern.Shell as Shell
 import Modern.SourceReview as SourceReview
 import Modern.Stats as Stats
 import Modern.Theme as Theme exposing (Theme)
+import Modern.Ui as Ui
 import Set
 import Task
 import WeightsPanel
@@ -453,7 +455,7 @@ viewShell model data =
                 _ ->
                     []
             )
-            { controls = viewFilters model.filters data.report
+            { controls = Filters.view Filter model.filters data.report
             , actions =
                 if Scoring.isCustom data.weights model.panel then
                     [ button [ HA.class "chip warn", onClick WhatIf ] [ text "Custom weights" ] ]
@@ -590,55 +592,6 @@ panelContents title content =
     ]
 
 
-viewFilters : Stats.Filters -> Data.Report -> Html Msg
-viewFilters filters report =
-    let
-        picker : String -> String -> List ( String, String ) -> (String -> Msg) -> Html Msg
-        picker label current choices change =
-            Html.label [ HA.class "chip" ]
-                [ text label
-                , Html.select [ onInput change ]
-                    (List.map (\( key, name ) -> Html.option [ HA.value key, HA.selected (key == current) ] [ text name ]) choices)
-                ]
-
-        periods : List ( String, String )
-        periods =
-            List.map (\m -> ( m, Format.monthLong m )) report.months
-
-        all : Stats.Filters
-        all =
-            Stats.allFilters report
-    in
-    div [ HA.class "filters" ]
-        [ picker "Person"
-            (if filters.users == all.users then
-                ""
-
-             else
-                Set.toList filters.users |> List.head |> Maybe.withDefault ""
-            )
-            (( "", "Everyone" ) :: List.map (\u -> ( u, u )) report.users)
-            (\u ->
-                Filter
-                    { filters
-                        | users =
-                            if u == "" then
-                                all.users
-
-                            else
-                                Set.singleton u
-                    }
-            )
-        , picker "From" filters.from periods (\m -> Filter { filters | from = m, to = max m filters.to })
-        , picker "To" filters.to periods (\m -> Filter { filters | to = m, from = min m filters.from })
-        , if filters /= all then
-            button [ HA.class "chip", onClick (Filter all) ] [ text "Clear filters" ]
-
-          else
-            text ""
-        ]
-
-
 navEntries : List ( Section, Route, Icon )
 navEntries =
     [ ( OverviewSection, Overview, Icon.dashboard )
@@ -676,16 +629,28 @@ viewPage model data =
         report : Data.Report
         report =
             { original | prs = model.scored }
+
+        navigation : Activity.Navigation Msg
+        navigation =
+            { people = Navigate People
+            , person = Navigate << Person
+            , pullRequests = Just (Navigate << PullRequests)
+            , openBoard = Nothing
+            , includesOpen = True
+            , effort = Just (Navigate Effort)
+            , modules = Just (Navigate Modules)
+            , prLink = \p -> Ui.action ("#" ++ String.fromInt p.id ++ " " ++ p.title) (Inspect p)
+            }
     in
     case model.route of
         Overview ->
-            Activity.overview Navigate Inspect model.filters report
+            Activity.overview navigation model.filters report
 
         People ->
-            Activity.people Navigate model.heat Heat model.peopleOrder SortPeople model.filters report
+            Activity.people navigation model.heat Heat model.peopleOrder SortPeople model.filters report
 
         Person u ->
-            Activity.person Navigate Inspect model.filters report u
+            Activity.person navigation model.filters report u
 
         PullRequests query ->
             PR.view { navigate = Navigate << PullRequests, inspect = Inspect, columns = model.columns, changeColumns = SetColumns, order = model.order, changeOrder = SetOrder, search = model.search, changeSearch = SetSearch } query (Stats.scoped model.filters report.prs)

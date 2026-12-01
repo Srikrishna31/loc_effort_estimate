@@ -519,11 +519,11 @@ function _Debug_crash_UNUSED(identifier, fact1, fact2, fact3, fact4)
 
 function _Debug_regionToString(region)
 {
-	if (region.aS.a5 === region.bk.a5)
+	if (region.aT.a6 === region.bl.a6)
 	{
-		return 'on line ' + region.aS.a5;
+		return 'on line ' + region.aT.a6;
 	}
-	return 'on lines ' + region.aS.a5 + ' through ' + region.bk.a5;
+	return 'on lines ' + region.aT.a6 + ' through ' + region.bl.a6;
 }
 
 
@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.kK,
-		impl.ke,
+		impl.hj,
+		impl.kR,
+		impl.kl,
 		function() { return function() {} }
 	);
 });
@@ -2727,9 +2727,9 @@ var _VirtualDom_mapEventTuple = F2(function(func, tuple)
 var _VirtualDom_mapEventRecord = F2(function(func, record)
 {
 	return {
-		aq: func(record.aq),
-		cg: record.cg,
-		b2: record.b2
+		ar: func(record.ar),
+		cn: record.cn,
+		b9: record.b9
 	}
 });
 
@@ -2997,11 +2997,11 @@ function _VirtualDom_makeCallback(eventNode, initialHandler)
 		// 3 = Custom
 
 		var value = result.a;
-		var message = !tag ? value : tag < 3 ? value.a : value.aq;
-		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.cg;
+		var message = !tag ? value : tag < 3 ? value.a : value.ar;
+		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.cn;
 		var currentEventNode = (
 			stopPropagation && event.stopPropagation(),
-			(tag == 2 ? value.b : tag == 3 && value.b2) && event.preventDefault(),
+			(tag == 2 ? value.b : tag == 3 && value.b9) && event.preventDefault(),
 			eventNode
 		);
 		var tagger;
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.kK,
-		impl.ke,
+		impl.hj,
+		impl.kR,
+		impl.kl,
 		function(sendToApp, initialModel) {
-			var view = impl.kO;
+			var view = impl.kV;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.hb,
-		impl.kK,
-		impl.ke,
+		impl.hj,
+		impl.kR,
+		impl.kl,
 		function(sendToApp, initialModel) {
-			var divertHrefToApp = impl.b9 && impl.b9(sendToApp)
-			var view = impl.kO;
+			var divertHrefToApp = impl.cg && impl.cg(sendToApp)
+			var view = impl.kV;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4000,12 +4000,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.fd);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.fl);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.eC) && (_VirtualDom_doc.title = title = doc.eC);
+				(title !== doc.eK) && (_VirtualDom_doc.title = title = doc.eK);
 			});
 		}
 	);
@@ -4061,12 +4061,12 @@ function _Browser_makeAnimator(model, draw)
 
 function _Browser_application(impl)
 {
-	var onUrlChange = impl.jt;
-	var onUrlRequest = impl.ju;
+	var onUrlChange = impl.jA;
+	var onUrlRequest = impl.jB;
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
-		b9: function(sendToApp)
+		cg: function(sendToApp)
 		{
 			key.a = sendToApp;
 			_Browser_window.addEventListener('popstate', key);
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.d4 === next.d4
-							&& curr.dh === next.dh
-							&& curr.dY.a === next.dY.a
+							&& curr.ec === next.ec
+							&& curr.$7 === next.$7
+							&& curr.d4.a === next.d4.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		hb: function(flags)
+		hj: function(flags)
 		{
-			return A3(impl.hb, flags, _Browser_getUrl(), key);
+			return A3(impl.hj, flags, _Browser_getUrl(), key);
 		},
-		kO: impl.kO,
-		kK: impl.kK,
-		ke: impl.ke
+		kV: impl.kV,
+		kR: impl.kR,
+		kl: impl.kl
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { gM: 'hidden', fr: 'visibilitychange' }
+		? { gU: 'hidden', fz: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { gM: 'mozHidden', fr: 'mozvisibilitychange' }
+		? { gU: 'mozHidden', fz: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { gM: 'msHidden', fr: 'msvisibilitychange' }
+		? { gU: 'msHidden', fz: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { gM: 'webkitHidden', fr: 'webkitvisibilitychange' }
-		: { gM: 'hidden', fr: 'visibilitychange' };
+		? { gU: 'webkitHidden', fz: 'webkitvisibilitychange' }
+		: { gU: 'hidden', fz: 'visibilitychange' };
 }
 
 
@@ -4255,12 +4255,12 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		eg: _Browser_getScene(),
-		eP: {
-			eW: _Browser_window.pageXOffset,
-			eX: _Browser_window.pageYOffset,
-			eV: _Browser_doc.documentElement.clientWidth,
-			df: _Browser_doc.documentElement.clientHeight
+		eo: _Browser_getScene(),
+		eX: {
+			e2: _Browser_window.pageXOffset,
+			e3: _Browser_window.pageYOffset,
+			e1: _Browser_doc.documentElement.clientWidth,
+			dm: _Browser_doc.documentElement.clientHeight
 		}
 	};
 }
@@ -4270,8 +4270,8 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		eV: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		df: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		e1: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		dm: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
 
@@ -4294,15 +4294,15 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			eg: {
-				eV: node.scrollWidth,
-				df: node.scrollHeight
+			eo: {
+				e1: node.scrollWidth,
+				dm: node.scrollHeight
 			},
-			eP: {
-				eW: node.scrollLeft,
-				eX: node.scrollTop,
-				eV: node.clientWidth,
-				df: node.clientHeight
+			eX: {
+				e2: node.scrollLeft,
+				e3: node.scrollTop,
+				e1: node.clientWidth,
+				dm: node.clientHeight
 			}
 		};
 	});
@@ -4332,18 +4332,18 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			eg: _Browser_getScene(),
-			eP: {
-				eW: x,
-				eX: y,
-				eV: _Browser_doc.documentElement.clientWidth,
-				df: _Browser_doc.documentElement.clientHeight
+			eo: _Browser_getScene(),
+			eX: {
+				e2: x,
+				e3: y,
+				e1: _Browser_doc.documentElement.clientWidth,
+				dm: _Browser_doc.documentElement.clientHeight
 			},
-			gb: {
-				eW: x + rect.left,
-				eX: y + rect.top,
-				eV: rect.width,
-				df: rect.height
+			gj: {
+				e2: x + rect.left,
+				e3: y + rect.top,
+				e1: rect.width,
+				dm: rect.height
 			}
 		};
 	});
@@ -4925,7 +4925,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {c8: fragment, dh: host, jB: path, dY: port_, d4: protocol, d5: query};
+		return {df: fragment, $7: host, jI: path, d4: port_, ec: protocol, ed: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -5351,16 +5351,16 @@ var $elm$core$Maybe$withDefault = F2(
 	});
 var $author$project$Modern$Stats$allFilters = function (report) {
 	return {
-		bJ: A2(
+		bo: A2(
 			$elm$core$Maybe$withDefault,
 			'',
-			$elm$core$List$head(report.bX)),
-		cl: A2(
+			$elm$core$List$head(report.b1)),
+		bD: A2(
 			$elm$core$Maybe$withDefault,
 			'',
 			$elm$core$List$head(
-				$elm$core$List$reverse(report.bX))),
-		eN: $elm$core$Set$fromList(report.eN)
+				$elm$core$List$reverse(report.b1))),
+		eV: $elm$core$Set$fromList(report.eV)
 	};
 };
 var $elm$core$Maybe$andThen = F2(
@@ -5380,11 +5380,11 @@ var $elm$core$Basics$composeR = F3(
 var $elm$json$Json$Decode$decodeString = _Json_runOnString;
 var $author$project$Modern$PageData$PageData = F6(
 	function (report, weights, legends, notices, fileEvidence, sourceReview) {
-		return {gp: fileEvidence, hk: legends, js: notices, jU: report, j7: sourceReview, kS: weights};
+		return {gx: fileEvidence, hs: legends, jz: notices, j$: report, ke: sourceReview, kZ: weights};
 	});
 var $author$project$Legend$Legends = F6(
 	function (delivered, module_, locVelocity, churn, weightedBreakdown, reportAndOpenPrs) {
-		return {fw: churn, c2: delivered, hq: locVelocity, iw: module_, jV: reportAndOpenPrs, kQ: weightedBreakdown};
+		return {fE: churn, c8: delivered, hy: locVelocity, iE: module_, j0: reportAndOpenPrs, kX: weightedBreakdown};
 	});
 var $elm$json$Json$Decode$index = _Json_decodeIndex;
 var $elm$core$Tuple$pair = F2(
@@ -5449,7 +5449,7 @@ var $elm$json$Json$Decode$int = _Json_decodeInt;
 var $elm$json$Json$Decode$map3 = _Json_map3;
 var $author$project$Modern$FileEvidence$Range = F8(
 	function (start, end, bucket, sizeUnits, weight, complexity, points, wholeFileMove) {
-		return {fh: bucket, cH: complexity, bk: end, dX: points, eo: sizeUnits, aS: start, eS: weight, kT: wholeFileMove};
+		return {fp: bucket, cN: complexity, bl: end, d3: points, ew: sizeUnits, aT: start, e_: weight, k_: wholeFileMove};
 	});
 var $elm$json$Json$Decode$float = _Json_decodeFloat;
 var $elm$json$Json$Decode$map8 = _Json_map8;
@@ -5491,11 +5491,11 @@ var $author$project$Modern$FileEvidence$decoder = A2(
 				$elm$json$Json$Decode$dict($author$project$Modern$FileEvidence$rangeList)))));
 var $author$project$Modern$SourceReview$File = F2(
 	function (isTest, rows) {
-		return {aP: isTest, b5: rows};
+		return {aQ: isTest, cc: rows};
 	});
 var $author$project$Modern$SourceReview$SourceLine = F5(
 	function (kind, old, _new, source, tokens) {
-		return {a4: kind, i$: _new, dS: old, eq: source, eG: tokens};
+		return {a5: kind, i6: _new, dY: old, ey: source, eO: tokens};
 	});
 var $elm$json$Json$Decode$map5 = _Json_map5;
 var $elm$json$Json$Decode$null = _Json_decodeNull;
@@ -5554,7 +5554,7 @@ var $author$project$Modern$SourceReview$decoder = A2(
 					])))));
 var $author$project$Notices$Notices = F2(
 	function (weightedLoc, weightedBreakdownOrientation) {
-		return {kR: weightedBreakdownOrientation, eT: weightedLoc};
+		return {kY: weightedBreakdownOrientation, e$: weightedLoc};
 	});
 var $author$project$Notices$decoder = A3(
 	$elm$json$Json$Decode$map2,
@@ -5569,7 +5569,7 @@ var $author$project$Notices$decoder = A3(
 		$elm$json$Json$Decode$list($elm$json$Json$Decode$string)));
 var $author$project$Generated$Types$EffortWeights = F7(
 	function (buckets, moveDetect, crossPrMove, copyDetect, complexity, content, traceability) {
-		return {fp: buckets, cH: complexity, bD: content, cI: copyDetect, cS: crossPrMove, dG: moveDetect, kD: traceability};
+		return {fx: buckets, cN: complexity, bH: content, cO: copyDetect, cY: crossPrMove, dM: moveDetect, kK: traceability};
 	});
 var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) {
 	return function (bucketLow) {
@@ -5582,7 +5582,7 @@ var $author$project$Generated$Types$BucketWeights = function (bucketFormatting) 
 								return function (thresholdLow) {
 									return function (thresholdMediumLow) {
 										return function (thresholdMediumHigh) {
-											return {cB: bucketCopy, fi: bucketFormatting, fj: bucketHigh, fk: bucketLow, fl: bucketMediumHigh, fm: bucketMediumLow, fn: bucketMove, fo: bucketNew, km: thresholdLow, eB: thresholdMediumHigh, kn: thresholdMediumLow};
+											return {cH: bucketCopy, fq: bucketFormatting, fr: bucketHigh, fs: bucketLow, ft: bucketMediumHigh, fu: bucketMediumLow, fv: bucketMove, fw: bucketNew, kt: thresholdLow, eJ: thresholdMediumHigh, ku: thresholdMediumLow};
 										};
 									};
 								};
@@ -5685,7 +5685,7 @@ var $author$project$Generated$Types$bucketWeightsDecoder = A2(
 											$elm$json$Json$Decode$succeed($author$project$Generated$Types$BucketWeights))))))))))));
 var $author$project$Generated$Types$ComplexityWeights = F5(
 	function (complexityPlain, complexityBranch, complexityNested, complexityCap, tokensPerUnit) {
-		return {fB: complexityBranch, fC: complexityCap, fD: complexityNested, fE: complexityPlain, ky: tokensPerUnit};
+		return {fJ: complexityBranch, fK: complexityCap, fL: complexityNested, fM: complexityPlain, kF: tokensPerUnit};
 	});
 var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5730,7 +5730,7 @@ var $author$project$Generated$Types$complexityWeightsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$ComplexityWeights))))));
 var $author$project$Generated$Types$ContentFactors = F6(
 	function (factorProduction, factorTest, factorComment, factorDoc, factorBlank, removedContentWeight) {
-		return {gi: factorBlank, gj: factorComment, gk: factorDoc, gl: factorProduction, gm: factorTest, jR: removedContentWeight};
+		return {gq: factorBlank, gr: factorComment, gs: factorDoc, gt: factorProduction, gu: factorTest, jY: removedContentWeight};
 	});
 var $author$project$Generated$Types$contentFactorsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5783,7 +5783,7 @@ var $author$project$Generated$Types$contentFactorsDecoder = A2(
 						$elm$json$Json$Decode$succeed($author$project$Generated$Types$ContentFactors)))))));
 var $author$project$Generated$Types$CopyDetectParams = F7(
 	function (copyDetectShingleSize, copyDetectMinhashCount, copyDetectLshBands, copyDetectLshRows, copyDetectMinTokens, copyDetectMatchThreshold, copyDetectMaxTreeFiles) {
-		return {cJ: copyDetectLshBands, cK: copyDetectLshRows, cL: copyDetectMatchThreshold, cM: copyDetectMaxTreeFiles, cN: copyDetectMinTokens, cO: copyDetectMinhashCount, cP: copyDetectShingleSize};
+		return {cP: copyDetectLshBands, cQ: copyDetectLshRows, cR: copyDetectMatchThreshold, cS: copyDetectMaxTreeFiles, cT: copyDetectMinTokens, cU: copyDetectMinhashCount, cV: copyDetectShingleSize};
 	});
 var $author$project$Generated$Types$copyDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5844,7 +5844,7 @@ var $author$project$Generated$Types$copyDetectParamsDecoder = A2(
 							$elm$json$Json$Decode$succeed($author$project$Generated$Types$CopyDetectParams))))))));
 var $author$project$Generated$Types$CrossPrMoveDetectParams = F5(
 	function (crossPrMoveMatchThreshold, crossPrMoveMinTokens, crossPrMoveMinDistinctTokens, crossPrMoveCandidateBudget, crossPrMoveMaxDays) {
-		return {cT: crossPrMoveCandidateBudget, cU: crossPrMoveMatchThreshold, cV: crossPrMoveMaxDays, cW: crossPrMoveMinDistinctTokens, cX: crossPrMoveMinTokens};
+		return {cZ: crossPrMoveCandidateBudget, c_: crossPrMoveMatchThreshold, c$: crossPrMoveMaxDays, c0: crossPrMoveMinDistinctTokens, c1: crossPrMoveMinTokens};
 	});
 var $author$project$Generated$Types$crossPrMoveDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5889,7 +5889,7 @@ var $author$project$Generated$Types$crossPrMoveDetectParamsDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$CrossPrMoveDetectParams))))));
 var $author$project$Generated$Types$MoveDetectParams = F4(
 	function (moveMatchThreshold, moveMinTokens, moveMinDistinctTokens, moveCandidateBudget) {
-		return {dF: moveCandidateBudget, dH: moveMatchThreshold, dI: moveMinDistinctTokens, dJ: moveMinTokens};
+		return {dL: moveCandidateBudget, dN: moveMatchThreshold, dO: moveMinDistinctTokens, dP: moveMinTokens};
 	});
 var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -5926,7 +5926,7 @@ var $author$project$Generated$Types$moveDetectParamsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$MoveDetectParams)))));
 var $author$project$Generated$Types$TraceabilityConfig = F2(
 	function (traceabilityWeight, traceabilityTagPatterns) {
-		return {eJ: traceabilityTagPatterns, kH: traceabilityWeight};
+		return {eR: traceabilityTagPatterns, kO: traceabilityWeight};
 	});
 var $author$project$Generated$Types$traceabilityConfigDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6005,34 +6005,34 @@ var $author$project$Generated$Types$effortWeightsDecoder = A2(
 									A2($elm$json$Json$Decode$field, 'buckets', $author$project$Generated$Types$bucketWeightsDecoder));
 							},
 							$elm$json$Json$Decode$succeed($author$project$Generated$Types$EffortWeights))))))));
-var $author$project$Modern$PageData$emptyLegends = {fw: _List_Nil, c2: _List_Nil, hq: _List_Nil, iw: _List_Nil, jV: _List_Nil, kQ: _List_Nil};
-var $author$project$Modern$PageData$emptyNotices = {kR: _List_Nil, eT: _List_Nil};
+var $author$project$Modern$PageData$emptyLegends = {fE: _List_Nil, c8: _List_Nil, hy: _List_Nil, iE: _List_Nil, j0: _List_Nil, kX: _List_Nil};
+var $author$project$Modern$PageData$emptyNotices = {kY: _List_Nil, e$: _List_Nil};
 var $author$project$Modern$Data$churnOf = function (row) {
-	var _v0 = _Utils_Tuple2(row.dl.j$, row.go);
+	var _v0 = _Utils_Tuple2(row.dr.j6, row.gw);
 	if ((_v0.a === 13) && (!_v0.b.$)) {
 		var _v1 = _v0.a;
 		var f = _v0.b.a;
 		return $elm$core$Maybe$Just(
 			{
-				cr: row.f0.kB.cr,
-				fx: A2(
+				cx: row.f8.kI.cx,
+				fF: A2(
 					$elm$core$Maybe$andThen,
 					function ($) {
-						return $.fx;
+						return $.fF;
 					},
-					row.fw),
-				jB: f.jB,
-				dZ: row.dl.dZ,
-				d_: row.dl.d_,
-				jH: A2(
+					row.fE),
+				jI: f.jI,
+				d5: row.dr.d5,
+				d6: row.dr.d6,
+				jO: A2(
 					$elm$core$Maybe$andThen,
 					function ($) {
-						return $.jH;
+						return $.jO;
 					},
-					row.fw),
-				d6: row.f0.kB.d6,
-				d8: row.dl.d8,
-				kM: row.dl.kM
+					row.fE),
+				ee: row.f8.kI.ee,
+				eg: row.dr.eg,
+				kT: row.dr.kT
 			});
 	} else {
 		return $elm$core$Maybe$Nothing;
@@ -6043,16 +6043,16 @@ var $author$project$Generated$Types$Pr = 0;
 var $author$project$Modern$Data$fileOf = F2(
 	function (row, f) {
 		return {
-			cr: row.f0.kB.cr,
-			jB: f.jB,
-			dX: A2(
+			cx: row.f8.kI.cx,
+			jI: f.jI,
+			d3: A2(
 				$elm$core$Maybe$andThen,
 				function ($) {
-					return $.jD;
+					return $.jK;
 				},
-				row.eT),
-			d6: row.f0.kB.d6,
-			es: f.es
+				row.e$),
+			ee: row.f8.kI.ee,
+			eA: f.eA
 		};
 	});
 var $elm$core$List$maybeCons = F3(
@@ -6120,63 +6120,63 @@ var $author$project$Modern$Data$Open = 2;
 var $author$project$Modern$Data$lineMixOf = F2(
 	function (stats, b) {
 		return {
-			cy: A2(
+			cE: A2(
 				$elm$core$Maybe$map,
 				function (s) {
-					return _Utils_Tuple2(s.fb, s.fc);
+					return _Utils_Tuple2(s.fj, s.fk);
 				},
 				stats),
-			cG: A2(
+			cM: A2(
 				$elm$core$Maybe$map,
 				function (s) {
-					return _Utils_Tuple2(s.fy, s.fA);
+					return _Utils_Tuple2(s.fG, s.fI);
 				},
 				stats),
-			dC: b.iv.cr,
-			dD: b.iv.d6,
-			dL: b.i$.cr,
-			jK: b.jJ.cr,
-			d3: b.jJ.d6,
-			eq: A2(
+			dI: b.iD.cx,
+			dJ: b.iD.ee,
+			dR: b.i6.cx,
+			jR: b.jQ.cx,
+			eb: b.jQ.ee,
+			ey: A2(
 				$elm$core$Maybe$map,
 				function (s) {
-					return _Utils_Tuple2(s.j5, s.j6);
+					return _Utils_Tuple2(s.kc, s.kd);
 				},
 				stats),
-			kj: b.ki.cr,
-			ez: b.ki.d6
+			kq: b.kp.cx,
+			eH: b.kp.ee
 		};
 	});
 var $author$project$Modern$Data$prOf = function (row) {
-	var ident = row.dl;
+	var ident = row.dr;
 	return A2(
 		$elm$core$Maybe$map,
 		function (id) {
-			var state = (ident.j$ === 6) ? 2 : (_Utils_eq(
-				ident.d_,
+			var state = (ident.j6 === 6) ? 2 : (_Utils_eq(
+				ident.d6,
 				$elm$core$Maybe$Just('closed')) ? 1 : 0);
 			return {
-				cr: row.f0.kB.cr,
-				cs: $elm$core$Maybe$Nothing,
-				a$: (state === 2) ? $elm$core$Maybe$Nothing : ident.iq,
-				f1: A2($elm$core$Maybe$withDefault, '', ident.cR),
-				aA: _List_Nil,
-				dk: id,
-				du: A2(
+				cx: row.f8.kI.cx,
+				cy: $elm$core$Maybe$Nothing,
+				a0: (state === 2) ? $elm$core$Maybe$Nothing : ident.iy,
+				f9: A2($elm$core$Maybe$withDefault, '', ident.cX),
+				aB: _List_Nil,
+				bP: id,
+				dA: A2(
 					$elm$core$Maybe$map,
-					$author$project$Modern$Data$lineMixOf(row.f0.hn),
-					row.f0.cA),
-				d6: row.f0.kB.d6,
-				d8: ident.d8,
-				ka: state,
-				eC: A2($elm$core$Maybe$withDefault, '(untitled)', ident.eC),
-				cm: (state === 2) ? ident.iq : $elm$core$Maybe$Nothing,
-				eM: ident.d$,
-				kM: ident.kM,
-				co: row.eT
+					$author$project$Modern$Data$lineMixOf(row.f8.hv),
+					row.f8.cG),
+				ee: row.f8.kI.ee,
+				eg: ident.eg,
+				kh: state,
+				eK: A2($elm$core$Maybe$withDefault, '(untitled)', ident.eK),
+				cs: (state === 2) ? ident.iy : $elm$core$Maybe$Nothing,
+				eU: ident.d7,
+				kT: ident.kT,
+				cu: row.e$
 			};
 		},
-		ident.dZ);
+		ident.d5);
 };
 var $elm$core$Dict$getMin = function (dict) {
 	getMin:
@@ -6556,7 +6556,7 @@ var $author$project$Modern$Data$collectPrs = function (rows) {
 		$elm$core$List$foldr,
 		F2(
 			function (row, acc) {
-				var _v0 = _Utils_Tuple3(row.dl.j$, row.dl.dZ, row.go);
+				var _v0 = _Utils_Tuple3(row.dr.j6, row.dr.d5, row.gw);
 				_v0$2:
 				while (true) {
 					if ((!_v0.b.$) && (!_v0.c.$)) {
@@ -6567,7 +6567,7 @@ var $author$project$Modern$Data$collectPrs = function (rows) {
 								var f = _v0.c.a;
 								return A3(
 									$elm$core$Dict$update,
-									_Utils_Tuple2(row.dl.d8, id),
+									_Utils_Tuple2(row.dr.eg, id),
 									function (fs) {
 										return $elm$core$Maybe$Just(
 											A2(
@@ -6582,7 +6582,7 @@ var $author$project$Modern$Data$collectPrs = function (rows) {
 								var f = _v0.c.a;
 								return A3(
 									$elm$core$Dict$update,
-									_Utils_Tuple2(row.dl.d8, id),
+									_Utils_Tuple2(row.dr.eg, id),
 									function (fs) {
 										return $elm$core$Maybe$Just(
 											A2(
@@ -6605,18 +6605,18 @@ var $author$project$Modern$Data$collectPrs = function (rows) {
 	return A2(
 		$elm$core$List$filterMap,
 		function (row) {
-			return ((!row.dl.j$) || (row.dl.j$ === 6)) ? A2(
+			return ((!row.dr.j6) || (row.dr.j6 === 6)) ? A2(
 				$elm$core$Maybe$map,
 				function (pr) {
 					return _Utils_update(
 						pr,
 						{
-							aA: A2(
+							aB: A2(
 								$elm$core$Maybe$withDefault,
 								_List_Nil,
 								A2(
 									$elm$core$Dict$get,
-									_Utils_Tuple2(pr.d8, pr.dk),
+									_Utils_Tuple2(pr.eg, pr.bP),
 									filesByPr))
 						});
 				},
@@ -6652,22 +6652,22 @@ var $elm$core$List$maximum = function (list) {
 };
 var $author$project$Generated$Types$Module = 5;
 var $author$project$Modern$Data$sideOf = function (t) {
-	return {cr: t.du.cr, aA: t.c6, iZ: t.du.iZ, bu: t.bu, d6: t.du.d6};
+	return {cx: t.dA.cx, aB: t.dd, i4: t.dA.i4, bx: t.bx, ee: t.dA.ee};
 };
 var $author$project$Modern$Data$moduleOf = function (row) {
-	return (row.dl.j$ === 5) ? A2(
+	return (row.dr.j6 === 5) ? A2(
 		$elm$core$Maybe$map,
 		function (m) {
 			return {
-				cD: $author$project$Modern$Data$sideOf(m.cD),
-				c2: $author$project$Modern$Data$sideOf(m.c2),
-				aA: m.c6,
-				iX: m.dE,
-				jk: m.jk,
-				bu: m.bu
+				cJ: $author$project$Modern$Data$sideOf(m.cJ),
+				c8: $author$project$Modern$Data$sideOf(m.c8),
+				aB: m.dd,
+				i2: m.dK,
+				jr: m.jr,
+				bx: m.bx
 			};
 		},
-		row.dE) : $elm$core$Maybe$Nothing;
+		row.dK) : $elm$core$Maybe$Nothing;
 };
 var $author$project$Modern$Data$month = function (iso) {
 	return A2($elm$core$String$left, 7, iso);
@@ -6704,45 +6704,45 @@ var $author$project$Modern$Data$fromRows = function (rows) {
 		function (p) {
 			return A2(
 				$elm$core$List$cons,
-				p.f1,
+				p.f9,
 				A2(
 					$elm$core$List$filterMap,
 					$elm$core$Basics$identity,
 					_List_fromArray(
-						[p.a$, p.cm])));
+						[p.a0, p.cs])));
 		},
 		prs);
 	return {
-		e6: $elm$core$List$maximum(stamps),
-		fw: A2($elm$core$List$filterMap, $author$project$Modern$Data$churnOf, rows),
-		ix: A2($elm$core$List$filterMap, $author$project$Modern$Data$moduleOf, rows),
-		bX: $author$project$Modern$Data$unique(
+		fe: $elm$core$List$maximum(stamps),
+		fE: A2($elm$core$List$filterMap, $author$project$Modern$Data$churnOf, rows),
+		b$: A2($elm$core$List$filterMap, $author$project$Modern$Data$moduleOf, rows),
+		b1: $author$project$Modern$Data$unique(
 			A2(
 				$elm$core$List$concatMap,
 				function (p) {
 					return A2(
 						$elm$core$List$cons,
-						$author$project$Modern$Data$month(p.f1),
+						$author$project$Modern$Data$month(p.f9),
 						A2(
 							$elm$core$List$filterMap,
 							$elm$core$Maybe$map($author$project$Modern$Data$month),
 							_List_fromArray(
-								[p.a$])));
+								[p.a0])));
 				},
 				prs)),
-		bu: prs,
-		d9: $author$project$Modern$Data$unique(
+		bx: prs,
+		eh: $author$project$Modern$Data$unique(
 			A2(
 				$elm$core$List$map,
 				function ($) {
-					return $.d8;
+					return $.eg;
 				},
 				prs)),
-		eN: $author$project$Modern$Data$unique(
+		eV: $author$project$Modern$Data$unique(
 			A2(
 				$elm$core$List$map,
 				function ($) {
-					return $.kM;
+					return $.kT;
 				},
 				prs))
 	};
@@ -6758,11 +6758,11 @@ var $author$project$Modern$PageData$optionalField = F3(
 	});
 var $author$project$Generated$Types$Row = F9(
 	function (identity, counts, summary, file, moduleInfo, monthlyTrend, locVelocity, churn, weightedLoc) {
-		return {fw: churn, f0: counts, go: file, dl: identity, hq: locVelocity, dE: moduleInfo, iz: monthlyTrend, kf: summary, eT: weightedLoc};
+		return {fE: churn, f8: counts, gw: file, dr: identity, hy: locVelocity, dK: moduleInfo, iG: monthlyTrend, km: summary, e$: weightedLoc};
 	});
 var $author$project$Generated$Types$ChurnInfo = F2(
 	function (prePrLines, churnPct) {
-		return {fx: churnPct, jH: prePrLines};
+		return {fF: churnPct, jO: prePrLines};
 	});
 var $author$project$Generated$Types$churnInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6789,7 +6789,7 @@ var $author$project$Generated$Types$churnInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$ChurnInfo)));
 var $author$project$Generated$Types$FileInfo = F2(
 	function (path, status) {
-		return {jB: path, es: status};
+		return {jI: path, eA: status};
 	});
 var $author$project$Generated$Types$fileInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6810,7 +6810,7 @@ var $author$project$Generated$Types$fileInfoDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$FileInfo)));
 var $author$project$Generated$Types$LocVelocityInfo = F5(
 	function (bucket, linesAdded, linesRemoved, prsOpened, prsMerged) {
-		return {fh: bucket, dv: linesAdded, dw: linesRemoved, jM: prsMerged, jN: prsOpened};
+		return {fp: bucket, dB: linesAdded, dC: linesRemoved, jT: prsMerged, jU: prsOpened};
 	});
 var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6855,15 +6855,15 @@ var $author$project$Generated$Types$locVelocityInfoDecoder = A2(
 					$elm$json$Json$Decode$succeed($author$project$Generated$Types$LocVelocityInfo))))));
 var $author$project$Generated$Types$ModuleInfo = F6(
 	function (moduleInfo, prs, fileCount, delivered, closed, noActivity) {
-		return {cD: closed, c2: delivered, c6: fileCount, dE: moduleInfo, jk: noActivity, bu: prs};
+		return {cJ: closed, c8: delivered, dd: fileCount, dK: moduleInfo, jr: noActivity, bx: prs};
 	});
 var $author$project$Generated$Types$ModuleEffortTotals = F3(
 	function (prs, fileCount, lines) {
-		return {c6: fileCount, du: lines, bu: prs};
+		return {dd: fileCount, dA: lines, bx: prs};
 	});
 var $author$project$Generated$Types$LineTotal = F4(
 	function (added, removed, net, totalChange) {
-		return {cr: added, iZ: net, d6: removed, kC: totalChange};
+		return {cx: added, i4: net, ee: removed, kJ: totalChange};
 	});
 var $author$project$Generated$Types$lineTotalDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -6974,7 +6974,7 @@ var $author$project$Generated$Types$moduleInfoDecoder = A2(
 						$elm$json$Json$Decode$succeed($author$project$Generated$Types$ModuleInfo)))))));
 var $author$project$Generated$Types$MonthlyTrendInfo = F3(
 	function (month, openedPrs, mergedPrs) {
-		return {ir: mergedPrs, iy: month, jw: openedPrs};
+		return {iz: mergedPrs, iF: month, jD: openedPrs};
 	});
 var $author$project$Generated$Types$monthlyTrendInfoDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -7011,7 +7011,7 @@ var $author$project$Generated$Types$PrIdentity = function (rowType) {
 							return function (prState) {
 								return function (prUrl) {
 									return function (prs) {
-										return {cR: createdOn, iq: mergedOn, dZ: prId, d_: prState, d$: prUrl, bu: prs, d8: repo, j$: rowType, eC: title, kM: user};
+										return {cX: createdOn, iy: mergedOn, d5: prId, d6: prState, d7: prUrl, bx: prs, eg: repo, j6: rowType, eK: title, kT: user};
 									};
 								};
 							};
@@ -7296,15 +7296,15 @@ var $author$project$Generated$Types$prIdentityDecoder = A2(
 										$elm$json$Json$Decode$succeed($author$project$Generated$Types$PrIdentity)))))))))));
 var $author$project$Generated$Types$RowLineCounts = F3(
 	function (total, breakdown, lineStats) {
-		return {cA: breakdown, hn: lineStats, kB: total};
+		return {cG: breakdown, hv: lineStats, kI: total};
 	});
 var $author$project$Generated$Types$BreakdownCounts = F4(
 	function (_new, modified, test, production) {
-		return {iv: modified, i$: _new, jJ: production, ki: test};
+		return {iD: modified, i6: _new, jQ: production, kp: test};
 	});
 var $author$project$Generated$Types$LineDelta = F2(
 	function (added, removed) {
-		return {cr: added, d6: removed};
+		return {cx: added, ee: removed};
 	});
 var $author$project$Generated$Types$lineDeltaDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -7358,7 +7358,7 @@ var $author$project$Generated$Types$breakdownCountsDecoder = A2(
 				$elm$json$Json$Decode$succeed($author$project$Generated$Types$BreakdownCounts)))));
 var $author$project$Generated$Types$LineCounts = F6(
 	function (commentAdded, commentRemoved, sourceAdded, sourceRemoved, blankAdded, blankRemoved) {
-		return {fb: blankAdded, fc: blankRemoved, fy: commentAdded, fA: commentRemoved, j5: sourceAdded, j6: sourceRemoved};
+		return {fj: blankAdded, fk: blankRemoved, fG: commentAdded, fI: commentRemoved, kc: sourceAdded, kd: sourceRemoved};
 	});
 var $author$project$Generated$Types$lineCountsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -7442,11 +7442,11 @@ var $author$project$Generated$Types$rowLineCountsDecoder = A2(
 			$elm$json$Json$Decode$succeed($author$project$Generated$Types$RowLineCounts))));
 var $author$project$Generated$Types$SummaryTotals = F2(
 	function (delivered, closed) {
-		return {cD: closed, c2: delivered};
+		return {cJ: closed, c8: delivered};
 	});
 var $author$project$Generated$Types$EffortTotals = F2(
 	function (prs, lines) {
-		return {du: lines, bu: prs};
+		return {dA: lines, bx: prs};
 	});
 var $author$project$Generated$Types$effortTotalsDecoder = A2(
 	$elm$json$Json$Decode$andThen,
@@ -7484,7 +7484,7 @@ var $author$project$Generated$Types$summaryTotalsDecoder = A2(
 		$elm$json$Json$Decode$succeed($author$project$Generated$Types$SummaryTotals)));
 var $author$project$Generated$Types$WeightedLocInfo = F4(
 	function (status, pointsAdded, pointsRemoved, breakdown) {
-		return {cA: breakdown, jD: pointsAdded, jE: pointsRemoved, es: status};
+		return {cG: breakdown, jK: pointsAdded, jL: pointsRemoved, eA: status};
 	});
 var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints) {
 	return function (removedPoints) {
@@ -7659,7 +7659,7 @@ var $author$project$Generated$Types$WeightedLocBreakdown = function (addedPoints
 																																																																																																																																																																										return function (movedLinesCrossPr) {
 																																																																																																																																																																											return function (copiedLines) {
 																																																																																																																																																																												return function (prTouchedLines) {
-																																																																																																																																																																													return {e1: addedPoints, fz: commentPoints, fH: copiedLines, fI: copyBranchComment, fJ: copyBranchDoc, fK: copyBranchProduction, fL: copyBranchTest, fM: copyComment, fN: copyDoc, fO: copyNestedComment, fP: copyNestedDoc, fQ: copyNestedProduction, fR: copyNestedTest, fS: copyNeutralCode, fT: copyNeutralComment, fU: copyNeutralDoc, fV: copyPlainComment, fW: copyPlainDoc, fX: copyPlainProduction, fY: copyPlainTest, fZ: copyPoints, f_: copyProduction, f$: copyTest, f9: docPoints, gr: formattingBranchComment, gs: formattingBranchDoc, gt: formattingBranchProduction, gu: formattingBranchTest, gv: formattingComment, gw: formattingDoc, gx: formattingNestedComment, gy: formattingNestedDoc, gz: formattingNestedProduction, gA: formattingNestedTest, gB: formattingNeutralCode, gC: formattingNeutralComment, gD: formattingNeutralDoc, gE: formattingPlainComment, gF: formattingPlainDoc, gG: formattingPlainProduction, gH: formattingPlainTest, gI: formattingPoints, gJ: formattingProduction, gK: formattingTest, gN: highBranchComment, gO: highBranchDoc, gP: highBranchProduction, gQ: highBranchTest, gR: highComment, gS: highDoc, gT: highNestedComment, gU: highNestedDoc, gV: highNestedProduction, gW: highNestedTest, gX: highNeutralCode, gY: highNeutralComment, gZ: highNeutralDoc, g_: highPlainComment, g$: highPlainDoc, g0: highPlainProduction, g1: highPlainTest, g2: highPoints, g3: highProduction, g4: highTest, hs: lowBranchComment, ht: lowBranchDoc, hu: lowBranchProduction, hv: lowBranchTest, hw: lowComment, hx: lowDoc, hy: lowNestedComment, hz: lowNestedDoc, hA: lowNestedProduction, hB: lowNestedTest, hC: lowNeutralCode, hD: lowNeutralComment, hE: lowNeutralDoc, hF: lowPlainComment, hG: lowPlainDoc, hH: lowPlainProduction, hI: lowPlainTest, hJ: lowPoints, hK: lowProduction, hL: lowTest, hO: mediumHighBranchComment, hP: mediumHighBranchDoc, hQ: mediumHighBranchProduction, hR: mediumHighBranchTest, hS: mediumHighComment, hT: mediumHighDoc, hU: mediumHighNestedComment, hV: mediumHighNestedDoc, hW: mediumHighNestedProduction, hX: mediumHighNestedTest, hY: mediumHighNeutralCode, hZ: mediumHighNeutralComment, h_: mediumHighNeutralDoc, h$: mediumHighPlainComment, h0: mediumHighPlainDoc, h1: mediumHighPlainProduction, h2: mediumHighPlainTest, h3: mediumHighPoints, h4: mediumHighProduction, h5: mediumHighTest, h6: mediumLowBranchComment, h7: mediumLowBranchDoc, h8: mediumLowBranchProduction, h9: mediumLowBranchTest, ia: mediumLowComment, ib: mediumLowDoc, ic: mediumLowNestedComment, id: mediumLowNestedDoc, ie: mediumLowNestedProduction, $8: mediumLowNestedTest, ig: mediumLowNeutralCode, ih: mediumLowNeutralComment, ii: mediumLowNeutralDoc, ij: mediumLowPlainComment, ik: mediumLowPlainDoc, il: mediumLowPlainProduction, im: mediumLowPlainTest, $9: mediumLowPoints, io: mediumLowProduction, ip: mediumLowTest, iA: moveBranchComment, iB: moveBranchDoc, iC: moveBranchProduction, iD: moveBranchTest, iE: moveComment, iF: moveDoc, iG: moveNestedComment, iH: moveNestedDoc, iI: moveNestedProduction, iJ: moveNestedTest, iK: moveNeutralCode, iL: moveNeutralComment, iM: moveNeutralDoc, iN: movePlainComment, iO: movePlainDoc, iP: movePlainProduction, iQ: movePlainTest, iR: movePoints, iS: moveProduction, iT: moveTest, iU: movedLines, iV: movedLinesCrossPr, i0: newBranchComment, i1: newBranchDoc, i2: newBranchProduction, i3: newBranchTest, i4: newComment, i5: newDoc, i6: newNestedComment, i7: newNestedDoc, i8: newNestedProduction, i9: newNestedTest, ja: newNeutralCode, jb: newNeutralComment, jc: newNeutralDoc, jd: newPlainComment, je: newPlainDoc, jf: newPlainProduction, jg: newPlainTest, jh: newPoints, ji: newProduction, jj: newTest, jG: prTouchedLines, jL: productionPoints, jS: removedPoints, kk: testPoints, kE: traceabilityAddedRemovedCount, kF: traceabilityPoints, kG: traceabilityRelocatedCount};
+																																																																																																																																																																													return {e9: addedPoints, fH: commentPoints, fP: copiedLines, fQ: copyBranchComment, fR: copyBranchDoc, fS: copyBranchProduction, fT: copyBranchTest, fU: copyComment, fV: copyDoc, fW: copyNestedComment, fX: copyNestedDoc, fY: copyNestedProduction, fZ: copyNestedTest, f_: copyNeutralCode, f$: copyNeutralComment, f0: copyNeutralDoc, f1: copyPlainComment, f2: copyPlainDoc, f3: copyPlainProduction, f4: copyPlainTest, f5: copyPoints, f6: copyProduction, f7: copyTest, gh: docPoints, gz: formattingBranchComment, gA: formattingBranchDoc, gB: formattingBranchProduction, gC: formattingBranchTest, gD: formattingComment, gE: formattingDoc, gF: formattingNestedComment, gG: formattingNestedDoc, gH: formattingNestedProduction, gI: formattingNestedTest, gJ: formattingNeutralCode, gK: formattingNeutralComment, gL: formattingNeutralDoc, gM: formattingPlainComment, gN: formattingPlainDoc, gO: formattingPlainProduction, gP: formattingPlainTest, gQ: formattingPoints, gR: formattingProduction, gS: formattingTest, gV: highBranchComment, gW: highBranchDoc, gX: highBranchProduction, gY: highBranchTest, gZ: highComment, g_: highDoc, g$: highNestedComment, g0: highNestedDoc, g1: highNestedProduction, g2: highNestedTest, g3: highNeutralCode, g4: highNeutralComment, g5: highNeutralDoc, g6: highPlainComment, g7: highPlainDoc, g8: highPlainProduction, g9: highPlainTest, ha: highPoints, hb: highProduction, hc: highTest, hA: lowBranchComment, hB: lowBranchDoc, hC: lowBranchProduction, hD: lowBranchTest, hE: lowComment, hF: lowDoc, hG: lowNestedComment, hH: lowNestedDoc, hI: lowNestedProduction, hJ: lowNestedTest, hK: lowNeutralCode, hL: lowNeutralComment, hM: lowNeutralDoc, hN: lowPlainComment, hO: lowPlainDoc, hP: lowPlainProduction, hQ: lowPlainTest, hR: lowPoints, hS: lowProduction, hT: lowTest, hW: mediumHighBranchComment, hX: mediumHighBranchDoc, hY: mediumHighBranchProduction, hZ: mediumHighBranchTest, h_: mediumHighComment, h$: mediumHighDoc, h0: mediumHighNestedComment, h1: mediumHighNestedDoc, h2: mediumHighNestedProduction, h3: mediumHighNestedTest, h4: mediumHighNeutralCode, h5: mediumHighNeutralComment, h6: mediumHighNeutralDoc, h7: mediumHighPlainComment, h8: mediumHighPlainDoc, h9: mediumHighPlainProduction, ia: mediumHighPlainTest, ib: mediumHighPoints, ic: mediumHighProduction, id: mediumHighTest, ie: mediumLowBranchComment, $8: mediumLowBranchDoc, ig: mediumLowBranchProduction, ih: mediumLowBranchTest, ii: mediumLowComment, ij: mediumLowDoc, ik: mediumLowNestedComment, il: mediumLowNestedDoc, im: mediumLowNestedProduction, $9: mediumLowNestedTest, io: mediumLowNeutralCode, ip: mediumLowNeutralComment, iq: mediumLowNeutralDoc, ir: mediumLowPlainComment, is: mediumLowPlainDoc, it: mediumLowPlainProduction, iu: mediumLowPlainTest, iv: mediumLowPoints, iw: mediumLowProduction, ix: mediumLowTest, iH: moveBranchComment, iI: moveBranchDoc, iJ: moveBranchProduction, iK: moveBranchTest, iL: moveComment, iM: moveDoc, iN: moveNestedComment, iO: moveNestedDoc, iP: moveNestedProduction, iQ: moveNestedTest, iR: moveNeutralCode, iS: moveNeutralComment, iT: moveNeutralDoc, iU: movePlainComment, iV: movePlainDoc, iW: movePlainProduction, iX: movePlainTest, iY: movePoints, iZ: moveProduction, i_: moveTest, i$: movedLines, i0: movedLinesCrossPr, i7: newBranchComment, i8: newBranchDoc, i9: newBranchProduction, ja: newBranchTest, jb: newComment, jc: newDoc, jd: newNestedComment, je: newNestedDoc, jf: newNestedProduction, jg: newNestedTest, jh: newNeutralCode, ji: newNeutralComment, jj: newNeutralDoc, jk: newPlainComment, jl: newPlainDoc, jm: newPlainProduction, jn: newPlainTest, jo: newPoints, jp: newProduction, jq: newTest, jN: prTouchedLines, jS: productionPoints, jZ: removedPoints, kr: testPoints, kL: traceabilityAddedRemovedCount, kM: traceabilityPoints, kN: traceabilityRelocatedCount};
 																																																																																																																																																																												};
 																																																																																																																																																																											};
 																																																																																																																																																																										};
@@ -9404,7 +9404,7 @@ var $author$project$Modern$Scoring$decodeSaved = F2(
 		var withReportThresholds = function (saved) {
 			return _Utils_update(
 				saved,
-				{km: reportBuckets.km, eB: reportBuckets.eB, kn: reportBuckets.kn});
+				{kt: reportBuckets.kt, eJ: reportBuckets.eJ, ku: reportBuckets.ku});
 		};
 		var decoder = A2(
 			$elm$json$Json$Decode$andThen,
@@ -9414,12 +9414,12 @@ var $author$project$Modern$Scoring$decodeSaved = F2(
 					F4(
 						function (buckets, trace, complexity, content) {
 							return {
-								dx: A2($elm$core$Maybe$map, withReportThresholds, buckets),
-								dy: complexity,
-								dz: content,
-								ho: $elm$core$Maybe$Nothing,
-								hp: $elm$core$Maybe$Nothing,
-								dA: trace
+								dD: A2($elm$core$Maybe$map, withReportThresholds, buckets),
+								dE: complexity,
+								dF: content,
+								hw: $elm$core$Maybe$Nothing,
+								hx: $elm$core$Maybe$Nothing,
+								dG: trace
 							};
 						}),
 					A2(
@@ -9443,7 +9443,7 @@ var $author$project$Modern$Scoring$decodeSaved = F2(
 		return $elm$core$Result$toMaybe(
 			A2($elm$json$Json$Decode$decodeString, decoder, text));
 	});
-var $author$project$WeightsPanel$init = {dx: $elm$core$Maybe$Nothing, dy: $elm$core$Maybe$Nothing, dz: $elm$core$Maybe$Nothing, ho: $elm$core$Maybe$Nothing, hp: $elm$core$Maybe$Nothing, dA: $elm$core$Maybe$Nothing};
+var $author$project$WeightsPanel$init = {dD: $elm$core$Maybe$Nothing, dE: $elm$core$Maybe$Nothing, dF: $elm$core$Maybe$Nothing, hw: $elm$core$Maybe$Nothing, hx: $elm$core$Maybe$Nothing, dG: $elm$core$Maybe$Nothing};
 var $author$project$Modern$Theme$Dark = 1;
 var $author$project$Modern$Theme$Light = 0;
 var $author$project$Modern$Theme$fromString = function (s) {
@@ -9481,44 +9481,44 @@ var $elm$core$Platform$Cmd$batch = _Platform_batch;
 var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
 var $author$project$Modern$Data$AddedPoints = F3(
 	function (production, test, other) {
-		return {dV: other, jJ: production, ki: test};
+		return {d0: other, jQ: production, kp: test};
 	});
 var $author$project$WeightsPanel$effectiveBuckets = F2(
 	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dx);
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dD);
 	});
 var $author$project$WeightsPanel$effectiveContentFactors = F2(
 	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dz);
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dF);
 	});
 var $author$project$WeightsPanel$effectiveTraceabilityWeight = F2(
 	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.dA);
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.dG);
 	});
 var $author$project$WeightsPanel$effectiveComplexity = F2(
 	function (reportDefaults, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dy);
+		return A2($elm$core$Maybe$withDefault, reportDefaults, state.dE);
 	});
 var $elm$core$Basics$neq = _Utils_notEqual;
 var $author$project$Modern$Scoring$isCustom = F2(
 	function (weights, panel) {
 		var bucketValues = function (x) {
 			return _List_fromArray(
-				[x.fi, x.fk, x.fm, x.fl, x.fj, x.fn, x.cB, x.fo]);
+				[x.fq, x.fs, x.fu, x.ft, x.fr, x.fv, x.cH, x.fw]);
 		};
-		var b = A2($author$project$WeightsPanel$effectiveBuckets, weights.fp, panel);
+		var b = A2($author$project$WeightsPanel$effectiveBuckets, weights.fx, panel);
 		return (!_Utils_eq(
 			bucketValues(b),
-			bucketValues(weights.fp))) || ((!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.kD.kH, panel),
-			weights.kD.kH)) || ((!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveComplexity, weights.cH, panel),
-			weights.cH)) || (!_Utils_eq(
-			A2($author$project$WeightsPanel$effectiveContentFactors, weights.bD, panel),
-			weights.bD))));
+			bucketValues(weights.fx))) || ((!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.kK.kO, panel),
+			weights.kK.kO)) || ((!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveComplexity, weights.cN, panel),
+			weights.cN)) || (!_Utils_eq(
+			A2($author$project$WeightsPanel$effectiveContentFactors, weights.bH, panel),
+			weights.bH))));
 	});
 var $author$project$WeightsPanel$liveComplexity = function (state) {
-	return state.dy;
+	return state.dE;
 };
 var $elm$core$Basics$min = F2(
 	function (x, y) {
@@ -9526,72 +9526,72 @@ var $elm$core$Basics$min = F2(
 	});
 var $author$project$Score$applyShapeComplexity = F2(
 	function (w, g) {
-		var plainMult = A2($elm$core$Basics$min, w.fE, w.fC);
-		var nestedMult = A2($elm$core$Basics$min, w.fD, w.fC);
-		var branchMult = A2($elm$core$Basics$min, w.fB, w.fC);
+		var plainMult = A2($elm$core$Basics$min, w.fM, w.fK);
+		var nestedMult = A2($elm$core$Basics$min, w.fL, w.fK);
+		var branchMult = A2($elm$core$Basics$min, w.fJ, w.fK);
 		var combine = F3(
 			function (plain, branch, nested) {
 				return ((plain * plainMult) + (branch * branchMult)) + (nested * nestedMult);
 			});
 		return {
-			fM: A3(combine, g.fV, g.fI, g.fO),
-			fN: A3(combine, g.fW, g.fJ, g.fP),
-			f_: A3(combine, g.fX, g.fK, g.fQ),
-			f$: A3(combine, g.fY, g.fL, g.fR),
-			gv: A3(combine, g.gE, g.gr, g.gx),
-			gw: A3(combine, g.gF, g.gs, g.gy),
-			gJ: A3(combine, g.gG, g.gt, g.gz),
-			gK: A3(combine, g.gH, g.gu, g.gA),
-			gR: A3(combine, g.g_, g.gN, g.gT),
-			gS: A3(combine, g.g$, g.gO, g.gU),
-			g3: A3(combine, g.g0, g.gP, g.gV),
-			g4: A3(combine, g.g1, g.gQ, g.gW),
-			hw: A3(combine, g.hF, g.hs, g.hy),
-			hx: A3(combine, g.hG, g.ht, g.hz),
-			hK: A3(combine, g.hH, g.hu, g.hA),
-			hL: A3(combine, g.hI, g.hv, g.hB),
-			hS: A3(combine, g.h$, g.hO, g.hU),
-			hT: A3(combine, g.h0, g.hP, g.hV),
-			h4: A3(combine, g.h1, g.hQ, g.hW),
-			h5: A3(combine, g.h2, g.hR, g.hX),
-			ia: A3(combine, g.ij, g.h6, g.ic),
-			ib: A3(combine, g.ik, g.h7, g.id),
-			io: A3(combine, g.il, g.h8, g.ie),
-			ip: A3(combine, g.im, g.h9, g.$8),
-			iE: A3(combine, g.iN, g.iA, g.iG),
-			iF: A3(combine, g.iO, g.iB, g.iH),
-			iS: A3(combine, g.iP, g.iC, g.iI),
-			iT: A3(combine, g.iQ, g.iD, g.iJ),
-			i4: A3(combine, g.jd, g.i0, g.i6),
-			i5: A3(combine, g.je, g.i1, g.i7),
-			ji: A3(combine, g.jf, g.i2, g.i8),
-			jj: A3(combine, g.jg, g.i3, g.i9)
+			fU: A3(combine, g.f1, g.fQ, g.fW),
+			fV: A3(combine, g.f2, g.fR, g.fX),
+			f6: A3(combine, g.f3, g.fS, g.fY),
+			f7: A3(combine, g.f4, g.fT, g.fZ),
+			gD: A3(combine, g.gM, g.gz, g.gF),
+			gE: A3(combine, g.gN, g.gA, g.gG),
+			gR: A3(combine, g.gO, g.gB, g.gH),
+			gS: A3(combine, g.gP, g.gC, g.gI),
+			gZ: A3(combine, g.g6, g.gV, g.g$),
+			g_: A3(combine, g.g7, g.gW, g.g0),
+			hb: A3(combine, g.g8, g.gX, g.g1),
+			hc: A3(combine, g.g9, g.gY, g.g2),
+			hE: A3(combine, g.hN, g.hA, g.hG),
+			hF: A3(combine, g.hO, g.hB, g.hH),
+			hS: A3(combine, g.hP, g.hC, g.hI),
+			hT: A3(combine, g.hQ, g.hD, g.hJ),
+			h_: A3(combine, g.h7, g.hW, g.h0),
+			h$: A3(combine, g.h8, g.hX, g.h1),
+			ic: A3(combine, g.h9, g.hY, g.h2),
+			id: A3(combine, g.ia, g.hZ, g.h3),
+			ii: A3(combine, g.ir, g.ie, g.ik),
+			ij: A3(combine, g.is, g.$8, g.il),
+			iw: A3(combine, g.it, g.ig, g.im),
+			ix: A3(combine, g.iu, g.ih, g.$9),
+			iL: A3(combine, g.iU, g.iH, g.iN),
+			iM: A3(combine, g.iV, g.iI, g.iO),
+			iZ: A3(combine, g.iW, g.iJ, g.iP),
+			i_: A3(combine, g.iX, g.iK, g.iQ),
+			jb: A3(combine, g.jk, g.i7, g.jd),
+			jc: A3(combine, g.jl, g.i8, g.je),
+			jp: A3(combine, g.jm, g.i9, g.jf),
+			jq: A3(combine, g.jn, g.ja, g.jg)
 		};
 	});
 var $author$project$Score$breakdownPoints = F2(
 	function (b, grid) {
-		var testPoints = (((((((grid.gK * b.fi) + (grid.hL * b.fk)) + (grid.ip * b.fm)) + (grid.h5 * b.fl)) + (grid.g4 * b.fj)) + (grid.iT * b.fn)) + (grid.f$ * b.cB)) + (grid.jj * b.fo);
-		var productionPoints = (((((((grid.gJ * b.fi) + (grid.hK * b.fk)) + (grid.io * b.fm)) + (grid.h4 * b.fl)) + (grid.g3 * b.fj)) + (grid.iS * b.fn)) + (grid.f_ * b.cB)) + (grid.ji * b.fo);
-		var newPoints = (((grid.ji + grid.jj) + grid.i4) + grid.i5) * b.fo;
-		var movePoints = (((grid.iS + grid.iT) + grid.iE) + grid.iF) * b.fn;
-		var mediumLowPoints = (((grid.io + grid.ip) + grid.ia) + grid.ib) * b.fm;
-		var mediumHighPoints = (((grid.h4 + grid.h5) + grid.hS) + grid.hT) * b.fl;
-		var lowPoints = (((grid.hK + grid.hL) + grid.hw) + grid.hx) * b.fk;
-		var highPoints = (((grid.g3 + grid.g4) + grid.gR) + grid.gS) * b.fj;
-		var formattingPoints = (((grid.gJ + grid.gK) + grid.gv) + grid.gw) * b.fi;
-		var docPoints = (((((((grid.gw * b.fi) + (grid.hx * b.fk)) + (grid.ib * b.fm)) + (grid.hT * b.fl)) + (grid.gS * b.fj)) + (grid.iF * b.fn)) + (grid.fN * b.cB)) + (grid.i5 * b.fo);
-		var copyPoints = (((grid.f_ + grid.f$) + grid.fM) + grid.fN) * b.cB;
-		var commentPoints = (((((((grid.gv * b.fi) + (grid.hw * b.fk)) + (grid.ia * b.fm)) + (grid.hS * b.fl)) + (grid.gR * b.fj)) + (grid.iE * b.fn)) + (grid.fM * b.cB)) + (grid.i4 * b.fo);
-		return {e1: ((((((formattingPoints + lowPoints) + mediumLowPoints) + mediumHighPoints) + highPoints) + movePoints) + copyPoints) + newPoints, fz: commentPoints, fZ: copyPoints, f9: docPoints, gI: formattingPoints, g2: highPoints, hJ: lowPoints, h3: mediumHighPoints, $9: mediumLowPoints, iR: movePoints, jh: newPoints, jL: productionPoints, kk: testPoints};
+		var testPoints = (((((((grid.gS * b.fq) + (grid.hT * b.fs)) + (grid.ix * b.fu)) + (grid.id * b.ft)) + (grid.hc * b.fr)) + (grid.i_ * b.fv)) + (grid.f7 * b.cH)) + (grid.jq * b.fw);
+		var productionPoints = (((((((grid.gR * b.fq) + (grid.hS * b.fs)) + (grid.iw * b.fu)) + (grid.ic * b.ft)) + (grid.hb * b.fr)) + (grid.iZ * b.fv)) + (grid.f6 * b.cH)) + (grid.jp * b.fw);
+		var newPoints = (((grid.jp + grid.jq) + grid.jb) + grid.jc) * b.fw;
+		var movePoints = (((grid.iZ + grid.i_) + grid.iL) + grid.iM) * b.fv;
+		var mediumLowPoints = (((grid.iw + grid.ix) + grid.ii) + grid.ij) * b.fu;
+		var mediumHighPoints = (((grid.ic + grid.id) + grid.h_) + grid.h$) * b.ft;
+		var lowPoints = (((grid.hS + grid.hT) + grid.hE) + grid.hF) * b.fs;
+		var highPoints = (((grid.hb + grid.hc) + grid.gZ) + grid.g_) * b.fr;
+		var formattingPoints = (((grid.gR + grid.gS) + grid.gD) + grid.gE) * b.fq;
+		var docPoints = (((((((grid.gE * b.fq) + (grid.hF * b.fs)) + (grid.ij * b.fu)) + (grid.h$ * b.ft)) + (grid.g_ * b.fr)) + (grid.iM * b.fv)) + (grid.fV * b.cH)) + (grid.jc * b.fw);
+		var copyPoints = (((grid.f6 + grid.f7) + grid.fU) + grid.fV) * b.cH;
+		var commentPoints = (((((((grid.gD * b.fq) + (grid.hE * b.fs)) + (grid.ii * b.fu)) + (grid.h_ * b.ft)) + (grid.gZ * b.fr)) + (grid.iL * b.fv)) + (grid.fU * b.cH)) + (grid.jb * b.fw);
+		return {e9: ((((((formattingPoints + lowPoints) + mediumLowPoints) + mediumHighPoints) + highPoints) + movePoints) + copyPoints) + newPoints, fH: commentPoints, f5: copyPoints, gh: docPoints, gQ: formattingPoints, ha: highPoints, hR: lowPoints, ib: mediumHighPoints, iv: mediumLowPoints, iY: movePoints, jo: newPoints, jS: productionPoints, kr: testPoints};
 	});
 var $author$project$Model$neutralContentGrid = function (b) {
-	return {fS: b.fS, fT: b.fT, fU: b.fU, gB: b.gB, gC: b.gC, gD: b.gD, gX: b.gX, gY: b.gY, gZ: b.gZ, hC: b.hC, hD: b.hD, hE: b.hE, hY: b.hY, hZ: b.hZ, h_: b.h_, ig: b.ig, ih: b.ih, ii: b.ii, iK: b.iK, iL: b.iL, iM: b.iM, ja: b.ja, jb: b.jb, jc: b.jc};
+	return {f_: b.f_, f$: b.f$, f0: b.f0, gJ: b.gJ, gK: b.gK, gL: b.gL, g3: b.g3, g4: b.g4, g5: b.g5, hK: b.hK, hL: b.hL, hM: b.hM, h4: b.h4, h5: b.h5, h6: b.h6, io: b.io, ip: b.ip, iq: b.iq, iR: b.iR, iS: b.iS, iT: b.iT, jh: b.jh, ji: b.ji, jj: b.jj};
 };
 var $author$project$Model$rawScoringGrid = function (b) {
-	return {fM: b.fM, fN: b.fN, f_: b.f_, f$: b.f$, gv: b.gv, gw: b.gw, gJ: b.gJ, gK: b.gK, gR: b.gR, gS: b.gS, g3: b.g3, g4: b.g4, hw: b.hw, hx: b.hx, hK: b.hK, hL: b.hL, hS: b.hS, hT: b.hT, h4: b.h4, h5: b.h5, ia: b.ia, ib: b.ib, io: b.io, ip: b.ip, iE: b.iE, iF: b.iF, iS: b.iS, iT: b.iT, i4: b.i4, i5: b.i5, ji: b.ji, jj: b.jj};
+	return {fU: b.fU, fV: b.fV, f6: b.f6, f7: b.f7, gD: b.gD, gE: b.gE, gR: b.gR, gS: b.gS, gZ: b.gZ, g_: b.g_, hb: b.hb, hc: b.hc, hE: b.hE, hF: b.hF, hS: b.hS, hT: b.hT, h_: b.h_, h$: b.h$, ic: b.ic, id: b.id, ii: b.ii, ij: b.ij, iw: b.iw, ix: b.ix, iL: b.iL, iM: b.iM, iZ: b.iZ, i_: b.i_, jb: b.jb, jc: b.jc, jp: b.jp, jq: b.jq};
 };
 var $author$project$Model$rawScoringGridByShape = function (b) {
-	return {fI: b.fI, fJ: b.fJ, fK: b.fK, fL: b.fL, fO: b.fO, fP: b.fP, fQ: b.fQ, fR: b.fR, fV: b.fV, fW: b.fW, fX: b.fX, fY: b.fY, gr: b.gr, gs: b.gs, gt: b.gt, gu: b.gu, gx: b.gx, gy: b.gy, gz: b.gz, gA: b.gA, gE: b.gE, gF: b.gF, gG: b.gG, gH: b.gH, gN: b.gN, gO: b.gO, gP: b.gP, gQ: b.gQ, gT: b.gT, gU: b.gU, gV: b.gV, gW: b.gW, g_: b.g_, g$: b.g$, g0: b.g0, g1: b.g1, hs: b.hs, ht: b.ht, hu: b.hu, hv: b.hv, hy: b.hy, hz: b.hz, hA: b.hA, hB: b.hB, hF: b.hF, hG: b.hG, hH: b.hH, hI: b.hI, hO: b.hO, hP: b.hP, hQ: b.hQ, hR: b.hR, hU: b.hU, hV: b.hV, hW: b.hW, hX: b.hX, h$: b.h$, h0: b.h0, h1: b.h1, h2: b.h2, h6: b.h6, h7: b.h7, h8: b.h8, h9: b.h9, ic: b.ic, id: b.id, ie: b.ie, $8: b.$8, ij: b.ij, ik: b.ik, il: b.il, im: b.im, iA: b.iA, iB: b.iB, iC: b.iC, iD: b.iD, iG: b.iG, iH: b.iH, iI: b.iI, iJ: b.iJ, iN: b.iN, iO: b.iO, iP: b.iP, iQ: b.iQ, i0: b.i0, i1: b.i1, i2: b.i2, i3: b.i3, i6: b.i6, i7: b.i7, i8: b.i8, i9: b.i9, jd: b.jd, je: b.je, jf: b.jf, jg: b.jg};
+	return {fQ: b.fQ, fR: b.fR, fS: b.fS, fT: b.fT, fW: b.fW, fX: b.fX, fY: b.fY, fZ: b.fZ, f1: b.f1, f2: b.f2, f3: b.f3, f4: b.f4, gz: b.gz, gA: b.gA, gB: b.gB, gC: b.gC, gF: b.gF, gG: b.gG, gH: b.gH, gI: b.gI, gM: b.gM, gN: b.gN, gO: b.gO, gP: b.gP, gV: b.gV, gW: b.gW, gX: b.gX, gY: b.gY, g$: b.g$, g0: b.g0, g1: b.g1, g2: b.g2, g6: b.g6, g7: b.g7, g8: b.g8, g9: b.g9, hA: b.hA, hB: b.hB, hC: b.hC, hD: b.hD, hG: b.hG, hH: b.hH, hI: b.hI, hJ: b.hJ, hN: b.hN, hO: b.hO, hP: b.hP, hQ: b.hQ, hW: b.hW, hX: b.hX, hY: b.hY, hZ: b.hZ, h0: b.h0, h1: b.h1, h2: b.h2, h3: b.h3, h7: b.h7, h8: b.h8, h9: b.h9, ia: b.ia, ie: b.ie, $8: b.$8, ig: b.ig, ih: b.ih, ik: b.ik, il: b.il, im: b.im, $9: b.$9, ir: b.ir, is: b.is, it: b.it, iu: b.iu, iH: b.iH, iI: b.iI, iJ: b.iJ, iK: b.iK, iN: b.iN, iO: b.iO, iP: b.iP, iQ: b.iQ, iU: b.iU, iV: b.iV, iW: b.iW, iX: b.iX, i7: b.i7, i8: b.i8, i9: b.i9, ja: b.ja, jd: b.jd, je: b.je, jf: b.jf, jg: b.jg, jk: b.jk, jl: b.jl, jm: b.jm, jn: b.jn};
 };
 var $author$project$Score$redistributeContentCell = F5(
 	function (liveFactorComment, liveFactorDoc, neutralComment, neutralDoc, neutralCode) {
@@ -9614,24 +9614,24 @@ var $author$project$Score$redistributeContent = F3(
 	function (factors, neutral, base) {
 		var bucket = F5(
 			function (baseProduction, baseTest, neutralComment, neutralDoc, neutralCode) {
-				var _v0 = A5($author$project$Score$redistributeContentCell, factors.gj, factors.gk, neutralComment, neutralDoc, neutralCode);
+				var _v0 = A5($author$project$Score$redistributeContentCell, factors.gr, factors.gs, neutralComment, neutralDoc, neutralCode);
 				var comment = _v0.a;
 				var doc = _v0.b;
 				var code = _v0.c;
 				var _v1 = A3($author$project$Score$splitCodeByExistingRatio, baseProduction, baseTest, code);
 				var production = _v1.a;
 				var test = _v1.b;
-				return {cG: comment, ak: doc, jJ: production, ki: test};
+				return {cM: comment, al: doc, jQ: production, kp: test};
 			});
-		var copy_ = A5(bucket, base.f_, base.f$, neutral.fT, neutral.fU, neutral.fS);
-		var formatting_ = A5(bucket, base.gJ, base.gK, neutral.gC, neutral.gD, neutral.gB);
-		var high_ = A5(bucket, base.g3, base.g4, neutral.gY, neutral.gZ, neutral.gX);
-		var low_ = A5(bucket, base.hK, base.hL, neutral.hD, neutral.hE, neutral.hC);
-		var mediumHigh_ = A5(bucket, base.h4, base.h5, neutral.hZ, neutral.h_, neutral.hY);
-		var mediumLow_ = A5(bucket, base.io, base.ip, neutral.ih, neutral.ii, neutral.ig);
-		var move_ = A5(bucket, base.iS, base.iT, neutral.iL, neutral.iM, neutral.iK);
-		var new_ = A5(bucket, base.ji, base.jj, neutral.jb, neutral.jc, neutral.ja);
-		return {fM: copy_.cG, fN: copy_.ak, f_: copy_.jJ, f$: copy_.ki, gv: formatting_.cG, gw: formatting_.ak, gJ: formatting_.jJ, gK: formatting_.ki, gR: high_.cG, gS: high_.ak, g3: high_.jJ, g4: high_.ki, hw: low_.cG, hx: low_.ak, hK: low_.jJ, hL: low_.ki, hS: mediumHigh_.cG, hT: mediumHigh_.ak, h4: mediumHigh_.jJ, h5: mediumHigh_.ki, ia: mediumLow_.cG, ib: mediumLow_.ak, io: mediumLow_.jJ, ip: mediumLow_.ki, iE: move_.cG, iF: move_.ak, iS: move_.jJ, iT: move_.ki, i4: new_.cG, i5: new_.ak, ji: new_.jJ, jj: new_.ki};
+		var copy_ = A5(bucket, base.f6, base.f7, neutral.f$, neutral.f0, neutral.f_);
+		var formatting_ = A5(bucket, base.gR, base.gS, neutral.gK, neutral.gL, neutral.gJ);
+		var high_ = A5(bucket, base.hb, base.hc, neutral.g4, neutral.g5, neutral.g3);
+		var low_ = A5(bucket, base.hS, base.hT, neutral.hL, neutral.hM, neutral.hK);
+		var mediumHigh_ = A5(bucket, base.ic, base.id, neutral.h5, neutral.h6, neutral.h4);
+		var mediumLow_ = A5(bucket, base.iw, base.ix, neutral.ip, neutral.iq, neutral.io);
+		var move_ = A5(bucket, base.iZ, base.i_, neutral.iS, neutral.iT, neutral.iR);
+		var new_ = A5(bucket, base.jp, base.jq, neutral.ji, neutral.jj, neutral.jh);
+		return {fU: copy_.cM, fV: copy_.al, f6: copy_.jQ, f7: copy_.kp, gD: formatting_.cM, gE: formatting_.al, gR: formatting_.jQ, gS: formatting_.kp, gZ: high_.cM, g_: high_.al, hb: high_.jQ, hc: high_.kp, hE: low_.cM, hF: low_.al, hS: low_.jQ, hT: low_.kp, h_: mediumHigh_.cM, h$: mediumHigh_.al, ic: mediumHigh_.jQ, id: mediumHigh_.kp, ii: mediumLow_.cM, ij: mediumLow_.al, iw: mediumLow_.jQ, ix: mediumLow_.kp, iL: move_.cM, iM: move_.al, iZ: move_.jQ, i_: move_.kp, jb: new_.cM, jc: new_.al, jp: new_.jQ, jq: new_.kp};
 	});
 var $author$project$Score$traceabilityPoints = F4(
 	function (addedRemovedCount, relocatedCount, liveTraceabilityWeight, liveBucketMove) {
@@ -9666,116 +9666,116 @@ var $author$project$Score$applyLiveWeights = F7(
 		return _Utils_update(
 			breakdown,
 			{
-				e1: p.e1,
-				fz: p.fz,
-				fZ: p.fZ,
-				f9: p.f9,
-				gI: p.gI,
-				g2: p.g2,
-				hJ: p.hJ,
-				h3: p.h3,
-				$9: p.$9,
-				iR: p.iR,
-				jh: p.jh,
-				jL: p.jL * liveFactorProduction,
-				kk: p.kk * liveFactorTest,
-				kF: A4($author$project$Score$traceabilityPoints, breakdown.kE, breakdown.kG, liveTraceabilityWeight, liveBuckets.fn)
+				e9: p.e9,
+				fH: p.fH,
+				f5: p.f5,
+				gh: p.gh,
+				gQ: p.gQ,
+				ha: p.ha,
+				hR: p.hR,
+				ib: p.ib,
+				iv: p.iv,
+				iY: p.iY,
+				jo: p.jo,
+				jS: p.jS * liveFactorProduction,
+				kr: p.kr * liveFactorTest,
+				kM: A4($author$project$Score$traceabilityPoints, breakdown.kL, breakdown.kN, liveTraceabilityWeight, liveBuckets.fv)
 			});
 	});
 var $author$project$Score$previewFromReport = F3(
 	function (report, live, scanned) {
 		var complexity = $elm$core$Maybe$Just(
-			A2($elm$core$Maybe$withDefault, report.cH, live.cH));
-		var novelty = A7($author$project$Score$applyLiveWeights, live.fp, complexity, $elm$core$Maybe$Nothing, 1, 1, live.kD, scanned);
-		var content = (_Utils_eq(report.bD.gj, live.bD.gj) && _Utils_eq(report.bD.gk, live.bD.gk)) ? novelty : A7(
+			A2($elm$core$Maybe$withDefault, report.cN, live.cN));
+		var novelty = A7($author$project$Score$applyLiveWeights, live.fx, complexity, $elm$core$Maybe$Nothing, 1, 1, live.kK, scanned);
+		var content = (_Utils_eq(report.bH.gr, live.bH.gr) && _Utils_eq(report.bH.gs, live.bH.gs)) ? novelty : A7(
 			$author$project$Score$applyLiveWeights,
-			live.fp,
+			live.fx,
 			complexity,
-			$elm$core$Maybe$Just(live.bD),
+			$elm$core$Maybe$Just(live.bH),
 			1,
 			1,
-			live.kD,
+			live.kK,
 			scanned);
-		var contentTotal = ((content.jL + content.kk) + content.fz) + content.f9;
+		var contentTotal = ((content.jS + content.kr) + content.fH) + content.gh;
 		var baseline = A7(
 			$author$project$Score$applyLiveWeights,
-			report.fp,
-			$elm$core$Maybe$Just(report.cH),
+			report.fx,
+			$elm$core$Maybe$Just(report.cN),
 			$elm$core$Maybe$Nothing,
-			report.bD.gl,
-			report.bD.gm,
-			report.kD.kH,
+			report.bH.gt,
+			report.bH.gu,
+			report.kK.kO,
 			scanned);
 		var bucket = F2(
 			function (weight, pick) {
-				return (!weight(report.fp)) ? pick(novelty) : ((pick(baseline) > 0) ? (pick(scanned) * (pick(novelty) / pick(baseline))) : ((pick(scanned) * (weight(live.fp) / weight(report.fp))) + pick(novelty)));
+				return (!weight(report.fx)) ? pick(novelty) : ((pick(baseline) > 0) ? (pick(scanned) * (pick(novelty) / pick(baseline))) : ((pick(scanned) * (weight(live.fx) / weight(report.fx))) + pick(novelty)));
 			});
 		var buckets = _Utils_update(
 			scanned,
 			{
-				fZ: A2(
+				f5: A2(
 					bucket,
 					function ($) {
-						return $.cB;
+						return $.cH;
 					},
 					function ($) {
-						return $.fZ;
+						return $.f5;
 					}),
-				gI: A2(
+				gQ: A2(
 					bucket,
 					function ($) {
-						return $.fi;
+						return $.fq;
 					},
 					function ($) {
-						return $.gI;
+						return $.gQ;
 					}),
-				g2: A2(
+				ha: A2(
 					bucket,
 					function ($) {
-						return $.fj;
+						return $.fr;
 					},
 					function ($) {
-						return $.g2;
+						return $.ha;
 					}),
-				hJ: A2(
+				hR: A2(
 					bucket,
 					function ($) {
-						return $.fk;
+						return $.fs;
 					},
 					function ($) {
-						return $.hJ;
+						return $.hR;
 					}),
-				h3: A2(
+				ib: A2(
 					bucket,
 					function ($) {
-						return $.fl;
+						return $.ft;
 					},
 					function ($) {
-						return $.h3;
+						return $.ib;
 					}),
-				$9: A2(
+				iv: A2(
 					bucket,
 					function ($) {
-						return $.fm;
+						return $.fu;
 					},
 					function ($) {
-						return $.$9;
+						return $.iv;
 					}),
-				iR: A2(
+				iY: A2(
 					bucket,
 					function ($) {
-						return $.fn;
+						return $.fv;
 					},
 					function ($) {
-						return $.iR;
+						return $.iY;
 					}),
-				jh: A2(
+				jo: A2(
 					bucket,
 					function ($) {
-						return $.fo;
+						return $.fw;
 					},
 					function ($) {
-						return $.jh;
+						return $.jo;
 					})
 			});
 		var contentDelta = F2(
@@ -9785,46 +9785,46 @@ var $author$project$Score$previewFromReport = F3(
 					0,
 					pick(scanned) + ((factor * pick(content)) - pick(baseline)));
 			});
-		var added = ((((((buckets.gI + buckets.hJ) + buckets.$9) + buckets.h3) + buckets.g2) + buckets.iR) + buckets.fZ) + buckets.jh;
+		var added = ((((((buckets.gQ + buckets.hR) + buckets.iv) + buckets.ib) + buckets.ha) + buckets.iY) + buckets.f5) + buckets.jo;
 		var allocate = function (replayed) {
 			return (contentTotal > 0) ? (added * (replayed / contentTotal)) : 0;
 		};
-		var production = allocate(content.jL);
-		var test = allocate(content.kk);
+		var production = allocate(content.jS);
+		var test = allocate(content.kr);
 		return _Utils_Tuple2(
 			_Utils_update(
 				buckets,
 				{
-					e1: added,
-					fz: A2(
+					e9: added,
+					fH: A2(
 						contentDelta,
 						1,
 						function ($) {
-							return $.fz;
+							return $.fH;
 						}),
-					f9: A2(
+					gh: A2(
 						contentDelta,
 						1,
 						function ($) {
-							return $.f9;
+							return $.gh;
 						}),
-					jL: (!live.bD.gl) ? 0 : A2(
+					jS: (!live.bH.gt) ? 0 : A2(
 						contentDelta,
-						live.bD.gl,
+						live.bH.gt,
 						function ($) {
-							return $.jL;
+							return $.jS;
 						}),
-					kk: (!live.bD.gm) ? 0 : A2(
+					kr: (!live.bH.gu) ? 0 : A2(
 						contentDelta,
-						live.bD.gm,
+						live.bH.gu,
 						function ($) {
-							return $.kk;
+							return $.kr;
 						}),
-					kF: A2($elm$core$Basics$max, 0, scanned.kF + (novelty.kF - baseline.kF))
+					kM: A2($elm$core$Basics$max, 0, scanned.kM + (novelty.kM - baseline.kM))
 				}),
 			_Utils_Tuple3(
-				production * live.bD.gl,
-				test * live.bD.gm,
+				production * live.bH.gt,
+				test * live.bH.gu,
 				A2($elm$core$Basics$max, 0, (added - production) - test)));
 	});
 var $author$project$Modern$Scoring$score = F3(
@@ -9833,20 +9833,20 @@ var $author$project$Modern$Scoring$score = F3(
 		return A2(
 			$elm$core$List$map,
 			function (pr) {
-				var _v0 = pr.co;
+				var _v0 = pr.cu;
 				if (!_v0.$) {
 					var info = _v0.a;
-					var _v1 = info.cA;
+					var _v1 = info.cG;
 					if (!_v1.$) {
 						var b = _v1.a;
 						var _v2 = A3(
 							$author$project$Score$previewFromReport,
 							weights,
 							{
-								fp: A2($author$project$WeightsPanel$effectiveBuckets, weights.fp, panel),
-								cH: $author$project$WeightsPanel$liveComplexity(panel),
-								bD: A2($author$project$WeightsPanel$effectiveContentFactors, weights.bD, panel),
-								kD: A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.kD.kH, panel)
+								fx: A2($author$project$WeightsPanel$effectiveBuckets, weights.fx, panel),
+								cN: $author$project$WeightsPanel$liveComplexity(panel),
+								bH: A2($author$project$WeightsPanel$effectiveContentFactors, weights.bH, panel),
+								kK: A2($author$project$WeightsPanel$effectiveTraceabilityWeight, weights.kK.kO, panel)
 							},
 							b);
 						var next = _v2.a;
@@ -9857,16 +9857,16 @@ var $author$project$Modern$Scoring$score = F3(
 						return _Utils_update(
 							pr,
 							{
-								cs: $elm$core$Maybe$Just(
+								cy: $elm$core$Maybe$Just(
 									A3($author$project$Modern$Data$AddedPoints, production, test, other)),
-								co: custom ? $elm$core$Maybe$Just(
+								cu: custom ? $elm$core$Maybe$Just(
 									_Utils_update(
 										info,
 										{
-											cA: $elm$core$Maybe$Just(next),
-											jD: $elm$core$Maybe$Just(next.e1),
-											jE: $elm$core$Maybe$Just(next.jS)
-										})) : pr.co
+											cG: $elm$core$Maybe$Just(next),
+											jK: $elm$core$Maybe$Just(next.e9),
+											jL: $elm$core$Maybe$Just(next.jZ)
+										})) : pr.cu
 							});
 					} else {
 						return pr;
@@ -9887,58 +9887,58 @@ var $elm$core$Result$withDefault = F2(
 		}
 	});
 var $author$project$ReportApp$init = function (flags) {
-	var decoded = $author$project$Modern$PageData$decode(flags.b1);
+	var decoded = $author$project$Modern$PageData$decode(flags.b7);
 	var saved = A2(
 		$elm$core$Maybe$andThen,
 		function (d) {
 			return A2(
 				$elm$core$Maybe$andThen,
-				$author$project$Modern$Scoring$decodeSaved(d.kS.fp),
-				flags.b7);
+				$author$project$Modern$Scoring$decodeSaved(d.kZ.fx),
+				flags.ce);
 		},
 		$elm$core$Result$toMaybe(decoded));
 	var panel = A2($elm$core$Maybe$withDefault, $author$project$WeightsPanel$init, saved);
 	return _Utils_Tuple2(
 		{
-			cF: 0,
-			aM: decoded,
+			cL: 0,
+			aN: decoded,
 			x: $elm$core$Maybe$Nothing,
-			a3: '',
+			a4: '',
 			V: A2(
 				$elm$core$Result$withDefault,
-				{bJ: '', cl: '', eN: $elm$core$Set$empty},
+				{bo: '', bD: '', eV: $elm$core$Set$empty},
 				A2(
 					$elm$core$Result$map,
 					A2(
 						$elm$core$Basics$composeR,
 						function ($) {
-							return $.jU;
+							return $.j$;
 						},
 						$author$project$Modern$Stats$allFilters),
 					decoded)),
-			bn: 0,
-			al: _List_Nil,
-			dU: 0,
+			bp: 0,
+			am: _List_Nil,
+			d$: 0,
 			af: panel,
-			bt: 0,
+			bv: 0,
 			N: $author$project$Modern$Route$Overview,
-			a8: saved,
-			au: A2(
+			a9: saved,
+			av: A2(
 				$elm$core$Result$withDefault,
 				_List_Nil,
 				A2(
 					$elm$core$Result$map,
 					function (d) {
-						return A3($author$project$Modern$Scoring$score, d.kS, panel, d.jU.bu);
+						return A3($author$project$Modern$Scoring$score, d.kZ, panel, d.j$.bx);
 					},
 					decoded)),
-			eh: false,
-			ei: '',
-			a9: false,
-			ah: $elm$core$Maybe$Nothing,
-			aG: 250,
-			aT: '',
-			eA: A2($author$project$Modern$Theme$initial, flags.b6, flags.ch)
+			ep: false,
+			eq: '',
+			ba: false,
+			ai: $elm$core$Maybe$Nothing,
+			aH: 250,
+			aU: '',
+			eI: A2($author$project$Modern$Theme$initial, flags.cd, flags.co)
 		},
 		$elm$core$Platform$Cmd$none);
 };
@@ -9989,7 +9989,7 @@ var $elm$browser$Browser$Events$MySub = F3(
 	});
 var $elm$browser$Browser$Events$State = F2(
 	function (subs, pids) {
-		return {dW: pids, ev: subs};
+		return {d2: pids, eD: subs};
 	});
 var $elm$browser$Browser$Events$init = $elm$core$Task$succeed(
 	A2($elm$browser$Browser$Events$State, _List_Nil, $elm$core$Dict$empty));
@@ -10098,7 +10098,7 @@ var $elm$core$Dict$merge = F6(
 	});
 var $elm$browser$Browser$Events$Event = F2(
 	function (key, event) {
-		return {c4: event, hg: key};
+		return {db: event, ho: key};
 	});
 var $elm$core$Platform$sendToSelf = _Platform_sendToSelf;
 var $elm$browser$Browser$Events$spawn = F3(
@@ -10173,7 +10173,7 @@ var $elm$browser$Browser$Events$onEffects = F3(
 			stepLeft,
 			stepBoth,
 			stepRight,
-			state.dW,
+			state.d2,
 			$elm$core$Dict$fromList(newSubs),
 			_Utils_Tuple3(_List_Nil, $elm$core$Dict$empty, _List_Nil));
 		var deadPids = _v0.a;
@@ -10201,8 +10201,8 @@ var $elm$browser$Browser$Events$onEffects = F3(
 	});
 var $elm$browser$Browser$Events$onSelfMsg = F3(
 	function (router, _v0, state) {
-		var key = _v0.hg;
-		var event = _v0.c4;
+		var key = _v0.ho;
+		var event = _v0.db;
 		var toMessage = function (_v2) {
 			var subKey = _v2.a;
 			var _v3 = _v2.b;
@@ -10211,7 +10211,7 @@ var $elm$browser$Browser$Events$onSelfMsg = F3(
 			var decoder = _v3.c;
 			return _Utils_eq(subKey, key) ? A2(_Browser_decodeEvent, decoder, event) : $elm$core$Maybe$Nothing;
 		};
-		var messages = A2($elm$core$List$filterMap, toMessage, state.ev);
+		var messages = A2($elm$core$List$filterMap, toMessage, state.eD);
 		return A2(
 			$elm$core$Task$andThen,
 			function (_v1) {
@@ -10259,7 +10259,7 @@ var $author$project$ReportApp$keyboard = function (model) {
 						return $elm$json$Json$Decode$succeed($author$project$ReportApp$Close);
 					}
 				} else {
-					if ((key === 'Escape') && (!_Utils_eq(model.ah, $elm$core$Maybe$Nothing))) {
+					if ((key === 'Escape') && (!_Utils_eq(model.ai, $elm$core$Maybe$Nothing))) {
 						return $elm$json$Json$Decode$succeed($author$project$ReportApp$BackToFiles);
 					} else {
 						if ((key === '/') && (!A2(
@@ -10296,7 +10296,7 @@ var $author$project$ReportApp$storageResult = _Platform_incomingPort(
 						$elm$json$Json$Decode$andThen,
 						function (key) {
 							return $elm$json$Json$Decode$succeed(
-								{hg: key, dR: ok, aV: value});
+								{ho: key, dX: ok, aW: value});
 						},
 						A2($elm$json$Json$Decode$field, 'key', $elm$json$Json$Decode$string));
 				},
@@ -10345,7 +10345,7 @@ var $author$project$ReportApp$currentPr = F2(
 				A2(
 					$elm$core$List$filter,
 					function (candidate) {
-						return _Utils_eq(candidate.d8, pr.d8) && _Utils_eq(candidate.dk, pr.dk);
+						return _Utils_eq(candidate.eg, pr.eg) && _Utils_eq(candidate.bP, pr.bP);
 					},
 					prs)));
 	});
@@ -10369,37 +10369,37 @@ var $author$project$Generated$Types$bucketWeightsEncoder = function (struct) {
 			[
 				_Utils_Tuple2(
 				'bucket_formatting',
-				$elm$json$Json$Encode$float(struct.fi)),
+				$elm$json$Json$Encode$float(struct.fq)),
 				_Utils_Tuple2(
 				'bucket_low',
-				$elm$json$Json$Encode$float(struct.fk)),
+				$elm$json$Json$Encode$float(struct.fs)),
 				_Utils_Tuple2(
 				'bucket_medium_low',
-				$elm$json$Json$Encode$float(struct.fm)),
+				$elm$json$Json$Encode$float(struct.fu)),
 				_Utils_Tuple2(
 				'bucket_medium_high',
-				$elm$json$Json$Encode$float(struct.fl)),
+				$elm$json$Json$Encode$float(struct.ft)),
 				_Utils_Tuple2(
 				'bucket_high',
-				$elm$json$Json$Encode$float(struct.fj)),
+				$elm$json$Json$Encode$float(struct.fr)),
 				_Utils_Tuple2(
 				'bucket_move',
-				$elm$json$Json$Encode$float(struct.fn)),
+				$elm$json$Json$Encode$float(struct.fv)),
 				_Utils_Tuple2(
 				'bucket_copy',
-				$elm$json$Json$Encode$float(struct.cB)),
+				$elm$json$Json$Encode$float(struct.cH)),
 				_Utils_Tuple2(
 				'bucket_new',
-				$elm$json$Json$Encode$float(struct.fo)),
+				$elm$json$Json$Encode$float(struct.fw)),
 				_Utils_Tuple2(
 				'threshold_low',
-				$elm$json$Json$Encode$float(struct.km)),
+				$elm$json$Json$Encode$float(struct.kt)),
 				_Utils_Tuple2(
 				'threshold_medium_low',
-				$elm$json$Json$Encode$float(struct.kn)),
+				$elm$json$Json$Encode$float(struct.ku)),
 				_Utils_Tuple2(
 				'threshold_medium_high',
-				$elm$json$Json$Encode$float(struct.eB))
+				$elm$json$Json$Encode$float(struct.eJ))
 			]));
 };
 var $author$project$Generated$Types$complexityWeightsEncoder = function (struct) {
@@ -10408,19 +10408,19 @@ var $author$project$Generated$Types$complexityWeightsEncoder = function (struct)
 			[
 				_Utils_Tuple2(
 				'complexity_plain',
-				$elm$json$Json$Encode$float(struct.fE)),
+				$elm$json$Json$Encode$float(struct.fM)),
 				_Utils_Tuple2(
 				'complexity_branch',
-				$elm$json$Json$Encode$float(struct.fB)),
+				$elm$json$Json$Encode$float(struct.fJ)),
 				_Utils_Tuple2(
 				'complexity_nested',
-				$elm$json$Json$Encode$float(struct.fD)),
+				$elm$json$Json$Encode$float(struct.fL)),
 				_Utils_Tuple2(
 				'complexity_cap',
-				$elm$json$Json$Encode$float(struct.fC)),
+				$elm$json$Json$Encode$float(struct.fK)),
 				_Utils_Tuple2(
 				'tokens_per_unit',
-				$elm$json$Json$Encode$float(struct.ky))
+				$elm$json$Json$Encode$float(struct.kF))
 			]));
 };
 var $author$project$Generated$Types$contentFactorsEncoder = function (struct) {
@@ -10429,22 +10429,22 @@ var $author$project$Generated$Types$contentFactorsEncoder = function (struct) {
 			[
 				_Utils_Tuple2(
 				'factor_production',
-				$elm$json$Json$Encode$float(struct.gl)),
+				$elm$json$Json$Encode$float(struct.gt)),
 				_Utils_Tuple2(
 				'factor_test',
-				$elm$json$Json$Encode$float(struct.gm)),
+				$elm$json$Json$Encode$float(struct.gu)),
 				_Utils_Tuple2(
 				'factor_comment',
-				$elm$json$Json$Encode$float(struct.gj)),
+				$elm$json$Json$Encode$float(struct.gr)),
 				_Utils_Tuple2(
 				'factor_doc',
-				$elm$json$Json$Encode$float(struct.gk)),
+				$elm$json$Json$Encode$float(struct.gs)),
 				_Utils_Tuple2(
 				'factor_blank',
-				$elm$json$Json$Encode$float(struct.gi)),
+				$elm$json$Json$Encode$float(struct.gq)),
 				_Utils_Tuple2(
 				'removed_content_weight',
-				$elm$json$Json$Encode$float(struct.jR))
+				$elm$json$Json$Encode$float(struct.jY))
 			]));
 };
 var $elm$json$Json$Encode$int = _Json_wrap;
@@ -10467,16 +10467,16 @@ var $author$project$Modern$Scoring$encodeSaved = function (panel) {
 					$elm$json$Json$Encode$int(1)),
 					_Utils_Tuple2(
 					'buckets',
-					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$bucketWeightsEncoder, panel.dx)),
+					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$bucketWeightsEncoder, panel.dD)),
 					_Utils_Tuple2(
 					'traceability_weight',
-					A2($author$project$Modern$Scoring$nullable, $elm$json$Json$Encode$float, panel.dA)),
+					A2($author$project$Modern$Scoring$nullable, $elm$json$Json$Encode$float, panel.dG)),
 					_Utils_Tuple2(
 					'complexity',
-					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$complexityWeightsEncoder, panel.dy)),
+					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$complexityWeightsEncoder, panel.dE)),
 					_Utils_Tuple2(
 					'content',
-					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$contentFactorsEncoder, panel.dz))
+					A2($author$project$Modern$Scoring$nullable, $author$project$Generated$Types$contentFactorsEncoder, panel.dF))
 				])));
 };
 var $elm$browser$Browser$Dom$focus = _Browser_call('focus');
@@ -10499,7 +10499,7 @@ var $author$project$Modern$SourceReview$hasFile = F3(
 				$elm$core$Dict$member(path),
 				A2(
 					$elm$core$Dict$get,
-					_Utils_Tuple2(pr.d8, pr.dk),
+					_Utils_Tuple2(pr.eg, pr.bP),
 					index)));
 	});
 var $author$project$ReportApp$historyLimit = 50;
@@ -10541,12 +10541,12 @@ var $author$project$ReportApp$persist = _Platform_outgoingPort(
 				[
 					_Utils_Tuple2(
 					'key',
-					$elm$json$Json$Encode$string($.hg)),
+					$elm$json$Json$Encode$string($.ho)),
 					_Utils_Tuple2(
 					'value',
 					function ($) {
 						return A3($elm$core$Maybe$destruct, $elm$json$Json$Encode$null, $elm$json$Json$Encode$string, $);
-					}($.aV))
+					}($.aW))
 				]));
 	});
 var $author$project$Modern$Scoring$savedKey = 'bb_loc_report_saved_weights';
@@ -10700,47 +10700,47 @@ var $author$project$WeightsPanel$update = F2(
 				return _Utils_update(
 					state,
 					{
-						dx: $elm$core$Maybe$Just(b)
+						dD: $elm$core$Maybe$Just(b)
 					});
 			case 1:
 				var w = msg.a;
 				return _Utils_update(
 					state,
 					{
-						dA: $elm$core$Maybe$Just(w)
+						dG: $elm$core$Maybe$Just(w)
 					});
 			case 2:
 				var c = msg.a;
 				return _Utils_update(
 					state,
 					{
-						dy: $elm$core$Maybe$Just(c)
+						dE: $elm$core$Maybe$Just(c)
 					});
 			case 3:
 				var f = msg.a;
 				return _Utils_update(
 					state,
 					{
-						dz: $elm$core$Maybe$Just(f)
+						dF: $elm$core$Maybe$Just(f)
 					});
 			case 4:
 				var t = msg.a;
 				return _Utils_update(
 					state,
 					{
-						hp: $elm$core$Maybe$Just(t)
+						hx: $elm$core$Maybe$Just(t)
 					});
 			case 5:
 				var t = msg.a;
 				return _Utils_update(
 					state,
 					{
-						ho: $elm$core$Maybe$Just(t)
+						hw: $elm$core$Maybe$Just(t)
 					});
 			default:
 				return _Utils_update(
 					state,
-					{dx: $elm$core$Maybe$Nothing, dy: $elm$core$Maybe$Nothing, dz: $elm$core$Maybe$Nothing, ho: $elm$core$Maybe$Nothing, hp: $elm$core$Maybe$Nothing, dA: $elm$core$Maybe$Nothing});
+					{dD: $elm$core$Maybe$Nothing, dE: $elm$core$Maybe$Nothing, dF: $elm$core$Maybe$Nothing, hw: $elm$core$Maybe$Nothing, hx: $elm$core$Maybe$Nothing, dG: $elm$core$Maybe$Nothing});
 		}
 	});
 var $author$project$ReportApp$usePanel = F2(
@@ -10749,16 +10749,16 @@ var $author$project$ReportApp$usePanel = F2(
 			model,
 			{
 				af: panel,
-				au: A2(
+				av: A2(
 					$elm$core$Result$withDefault,
 					_List_Nil,
 					A2(
 						$elm$core$Result$map,
 						function (d) {
-							return A3($author$project$Modern$Scoring$score, d.kS, panel, d.jU.bu);
+							return A3($author$project$Modern$Scoring$score, d.kZ, panel, d.j$.bx);
 						},
-						model.aM)),
-				aT: ''
+						model.aN)),
+				aU: ''
 			});
 	});
 var $author$project$ReportApp$update = F2(
@@ -10766,18 +10766,18 @@ var $author$project$ReportApp$update = F2(
 		switch (msg.$) {
 			case 0:
 				var route = msg.a;
-				return (_Utils_eq(route, model.N) && _Utils_eq(model.ah, $elm$core$Maybe$Nothing)) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
+				return (_Utils_eq(route, model.N) && _Utils_eq(model.ai, $elm$core$Maybe$Nothing)) ? _Utils_Tuple2(model, $elm$core$Platform$Cmd$none) : _Utils_Tuple2(
 					_Utils_update(
 						model,
 						{
 							x: $elm$core$Maybe$Nothing,
-							al: _Utils_eq(route, model.N) ? model.al : A2(
+							am: _Utils_eq(route, model.N) ? model.am : A2(
 								$elm$core$List$take,
 								$author$project$ReportApp$historyLimit,
-								A2($elm$core$List$cons, model.N, model.al)),
+								A2($elm$core$List$cons, model.N, model.am)),
 							N: route,
-							ei: '',
-							ah: $elm$core$Maybe$Nothing
+							eq: '',
+							ai: $elm$core$Maybe$Nothing
 						}),
 					A2(
 						$elm$core$Task$attempt,
@@ -10786,14 +10786,14 @@ var $author$project$ReportApp$update = F2(
 						},
 						A2($elm$browser$Browser$Dom$setViewport, 0, 0)));
 			case 1:
-				var _v2 = model.al;
+				var _v2 = model.am;
 				if (_v2.b) {
 					var previous = _v2.a;
 					var rest = _v2.b;
 					return _Utils_Tuple2(
 						_Utils_update(
 							model,
-							{x: $elm$core$Maybe$Nothing, al: rest, N: previous, ei: '', ah: $elm$core$Maybe$Nothing}),
+							{x: $elm$core$Maybe$Nothing, am: rest, N: previous, eq: '', ai: $elm$core$Maybe$Nothing}),
 						A2(
 							$elm$core$Task$attempt,
 							function (_v3) {
@@ -10804,22 +10804,22 @@ var $author$project$ReportApp$update = F2(
 					return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 				}
 			case 2:
-				var next = $author$project$Modern$Theme$toggle(model.eA);
+				var next = $author$project$Modern$Theme$toggle(model.eI);
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{eA: next}),
+						{eI: next}),
 					$author$project$ReportApp$persist(
 						{
-							hg: $author$project$Modern$Theme$storageKey,
-							aV: $elm$core$Maybe$Just(
+							ho: $author$project$Modern$Theme$storageKey,
+							aW: $elm$core$Maybe$Just(
 								$author$project$Modern$Theme$toString(next))
 						}));
 			case 3:
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{a9: !model.a9}),
+						{ba: !model.ba}),
 					$elm$core$Platform$Cmd$none);
 			case 4:
 				var filters = msg.a;
@@ -10828,12 +10828,12 @@ var $author$project$ReportApp$update = F2(
 						model,
 						{
 							V: filters,
-							al: _List_Nil,
+							am: _List_Nil,
 							N: function () {
 								var _v4 = model.N;
 								if (_v4.$ === 2) {
 									var u = _v4.a;
-									return A2($elm$core$Set$member, u, filters.eN) ? model.N : $author$project$Modern$Route$People;
+									return A2($elm$core$Set$member, u, filters.eV) ? model.N : $author$project$Modern$Route$People;
 								} else {
 									return model.N;
 								}
@@ -10845,42 +10845,42 @@ var $author$project$ReportApp$update = F2(
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{ei: s}),
+						{eq: s}),
 					$elm$core$Platform$Cmd$none);
 			case 6:
 				var s = msg.a;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{a3: s}),
+						{a4: s}),
 					$elm$core$Platform$Cmd$none);
 			case 8:
 				var order = msg.a;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{dU: order}),
+						{d$: order}),
 					$elm$core$Platform$Cmd$none);
 			case 9:
 				var metric = msg.a;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bn: metric}),
+						{bp: metric}),
 					$elm$core$Platform$Cmd$none);
 			case 10:
 				var order = msg.a;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{bt: order}),
+						{bv: order}),
 					$elm$core$Platform$Cmd$none);
 			case 7:
 				var cols = msg.a;
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{cF: cols}),
+						{cL: cols}),
 					$elm$core$Platform$Cmd$none);
 			case 11:
 				var pr = msg.a;
@@ -10890,7 +10890,7 @@ var $author$project$ReportApp$update = F2(
 						{
 							x: $elm$core$Maybe$Just(
 								A2($author$project$ReportApp$Details, pr, $elm$core$Maybe$Nothing)),
-							a3: ''
+							a4: ''
 						}),
 					A2(
 						$elm$core$Task$attempt,
@@ -10917,9 +10917,9 @@ var $author$project$ReportApp$update = F2(
 									A2(
 										$elm$core$Result$map,
 										function (d) {
-											return A3($author$project$Modern$SourceReview$hasFile, d.j7, pr, path);
+											return A3($author$project$Modern$SourceReview$hasFile, d.ke, pr, path);
 										},
-										model.aM)) ? $elm$core$Maybe$Just(path) : $elm$core$Maybe$Nothing;
+										model.aN)) ? $elm$core$Maybe$Just(path) : $elm$core$Maybe$Nothing;
 							},
 							selected));
 					return _Utils_Tuple2(
@@ -10930,7 +10930,7 @@ var $author$project$ReportApp$update = F2(
 									A2($author$project$ReportApp$Details, pr, selected))
 							}) : _Utils_update(
 							model,
-							{x: $elm$core$Maybe$Nothing, eh: false, ah: review, aG: 250}),
+							{x: $elm$core$Maybe$Nothing, ep: false, ai: review, aH: 250}),
 						A2(
 							$elm$core$Task$attempt,
 							function (_v8) {
@@ -10948,7 +10948,7 @@ var $author$project$ReportApp$update = F2(
 					return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 				}
 			case 13:
-				var _v10 = model.ah;
+				var _v10 = model.ai;
 				if (!_v10.$) {
 					var _v11 = _v10.a;
 					var pr = _v11.a;
@@ -10959,9 +10959,9 @@ var $author$project$ReportApp$update = F2(
 								x: $elm$core$Maybe$Just(
 									A2(
 										$author$project$ReportApp$Details,
-										A2($author$project$ReportApp$currentPr, model.au, pr),
+										A2($author$project$ReportApp$currentPr, model.av, pr),
 										$elm$core$Maybe$Nothing)),
-								ah: $elm$core$Maybe$Nothing
+								ai: $elm$core$Maybe$Nothing
 							}),
 						A2(
 							$elm$core$Task$attempt,
@@ -10976,13 +10976,13 @@ var $author$project$ReportApp$update = F2(
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{eh: !model.eh, aG: 250}),
+						{ep: !model.ep, aH: 250}),
 					$elm$core$Platform$Cmd$none);
 			case 15:
 				return _Utils_Tuple2(
 					_Utils_update(
 						model,
-						{aG: model.aG + 250}),
+						{aH: model.aH + 250}),
 					$elm$core$Platform$Cmd$none);
 			case 19:
 				return _Utils_Tuple2(
@@ -11010,15 +11010,15 @@ var $author$project$ReportApp$update = F2(
 					model,
 					$author$project$ReportApp$persist(
 						{
-							hg: $author$project$Modern$Scoring$savedKey,
-							aV: $elm$core$Maybe$Just(
+							ho: $author$project$Modern$Scoring$savedKey,
+							aW: $elm$core$Maybe$Just(
 								$author$project$Modern$Scoring$encodeSaved(model.af))
 						}));
 			case 22:
 				return _Utils_Tuple2(
 					model,
 					$author$project$ReportApp$persist(
-						{hg: $author$project$Modern$Scoring$savedKey, aV: $elm$core$Maybe$Nothing}));
+						{ho: $author$project$Modern$Scoring$savedKey, aW: $elm$core$Maybe$Nothing}));
 			case 23:
 				return _Utils_Tuple2(
 					A2(
@@ -11029,33 +11029,33 @@ var $author$project$ReportApp$update = F2(
 							function (panel) {
 								return A2($author$project$ReportApp$usePanel, panel, model);
 							},
-							model.a8)),
+							model.a9)),
 					$elm$core$Platform$Cmd$none);
 			case 24:
 				var result = msg.a;
-				if (!result.dR) {
+				if (!result.dX) {
 					return _Utils_Tuple2(
 						_Utils_update(
 							model,
-							{aT: 'Browser storage is unavailable. Changes apply only to this session.'}),
+							{aU: 'Browser storage is unavailable. Changes apply only to this session.'}),
 						$elm$core$Platform$Cmd$none);
 				} else {
-					if (_Utils_eq(result.hg, $author$project$Modern$Scoring$savedKey)) {
+					if (_Utils_eq(result.ho, $author$project$Modern$Scoring$savedKey)) {
 						var saved = A2(
 							$elm$core$Maybe$andThen,
 							function (d) {
 								return A2(
 									$elm$core$Maybe$andThen,
-									$author$project$Modern$Scoring$decodeSaved(d.kS.fp),
-									result.aV);
+									$author$project$Modern$Scoring$decodeSaved(d.kZ.fx),
+									result.aW);
 							},
-							$elm$core$Result$toMaybe(model.aM));
+							$elm$core$Result$toMaybe(model.aN));
 						return _Utils_Tuple2(
 							_Utils_update(
 								model,
 								{
-									a8: saved,
-									aT: _Utils_eq(saved, $elm$core$Maybe$Nothing) ? 'Saved defaults removed.' : 'Defaults saved in this browser.'
+									a9: saved,
+									aU: _Utils_eq(saved, $elm$core$Maybe$Nothing) ? 'Saved defaults removed.' : 'Defaults saved in this browser.'
 								}),
 							$elm$core$Platform$Cmd$none);
 					} else {
@@ -11166,6 +11166,9 @@ var $author$project$ReportApp$viewFatal = function (error) {
 var $author$project$ReportApp$FileSearch = function (a) {
 	return {$: 6, a: a};
 };
+var $author$project$ReportApp$Filter = function (a) {
+	return {$: 4, a: a};
+};
 var $author$project$ReportApp$ToggleSidebar = {$: 3};
 var $author$project$ReportApp$ToggleTheme = {$: 2};
 var $author$project$ReportApp$WhatIf = {$: 19};
@@ -11186,7 +11189,7 @@ var $elm$html$Html$Attributes$classList = function (classes) {
 };
 var $author$project$Modern$Stats$Segment = F3(
 	function (key, label, value) {
-		return {hg: key, hh: label, aV: value};
+		return {ho: key, hp: label, aW: value};
 	});
 var $elm$html$Html$a = _VirtualDom_node('a');
 var $elm$virtual_dom$VirtualDom$Normal = function (a) {
@@ -11496,9 +11499,9 @@ var $author$project$Modern$Format$decimal = F2(
 	});
 var $elm$html$Html$h3 = _VirtualDom_node('h3');
 var $elm$html$Html$span = _VirtualDom_node('span');
-var $author$project$Modern$Ui$metric = F4(
-	function (label, value, foot, link) {
-		var body = _List_fromArray(
+var $author$project$Modern$Ui$metricBody = F3(
+	function (label, value, foot) {
+		return _List_fromArray(
 			[
 				A2(
 				$elm$html$Html$span,
@@ -11531,6 +11534,9 @@ var $author$project$Modern$Ui$metric = F4(
 						$elm$html$Html$text(foot)
 					]))
 			]);
+	});
+var $author$project$Modern$Ui$metric = F4(
+	function (label, value, foot, link) {
 		if (!link.$) {
 			var msg = link.a;
 			return A2(
@@ -11540,7 +11546,7 @@ var $author$project$Modern$Ui$metric = F4(
 						$elm$html$Html$Attributes$class('card kpi'),
 						$elm$html$Html$Events$onClick(msg)
 					]),
-				body);
+				A3($author$project$Modern$Ui$metricBody, label, value, foot));
 		} else {
 			return A2(
 				$elm$html$Html$div,
@@ -11548,7 +11554,7 @@ var $author$project$Modern$Ui$metric = F4(
 					[
 						$elm$html$Html$Attributes$class('card kpi')
 					]),
-				body);
+				A3($author$project$Modern$Ui$metricBody, label, value, foot));
 		}
 	});
 var $elm$html$Html$section = _VirtualDom_node('section');
@@ -11585,9 +11591,9 @@ var $author$project$Modern$Ui$addedPointsCards = function (split) {
 					]),
 				_List_fromArray(
 					[
-						A2(pointsCard, 'Production added points', split.jJ),
-						A2(pointsCard, 'Test added points', split.ki),
-						A2(pointsCard, 'Other added points', split.dV)
+						A2(pointsCard, 'Production added points', split.jQ),
+						A2(pointsCard, 'Test added points', split.kp),
+						A2(pointsCard, 'Other added points', split.d0)
 					])),
 				A2(
 				$elm$html$Html$p,
@@ -11602,15 +11608,15 @@ var $author$project$Modern$Ui$addedPointsCards = function (split) {
 			]));
 };
 var $author$project$Modern$Data$addedPointsTotal = function (split) {
-	return (split.jJ + split.ki) + split.dV;
+	return (split.jQ + split.kp) + split.d0;
 };
 var $author$project$Modern$Data$breakdownOf = function (pr) {
 	return A2(
 		$elm$core$Maybe$andThen,
 		function ($) {
-			return $.cA;
+			return $.cG;
 		},
-		pr.co);
+		pr.cu);
 };
 var $author$project$Modern$Ui$card = F4(
 	function (width, title, description, body) {
@@ -11679,21 +11685,21 @@ var $author$project$Modern$Chart$composition = F2(
 		var nonzero = A2(
 			$elm$core$List$filter,
 			function (s) {
-				return s.aV > 0;
+				return s.aW > 0;
 			},
 			segments);
 		var total = $elm$core$List$sum(
 			A2(
 				$elm$core$List$map,
 				function ($) {
-					return $.aV;
+					return $.aW;
 				},
 				nonzero));
 		var label = function (s) {
-			return s.hh + (' · ' + ($author$project$Modern$Format$pct(s.aV / total) + (' (' + (A2($author$project$Modern$Format$decimal, 1, s.aV) + ')'))));
+			return s.hp + (' · ' + ($author$project$Modern$Format$pct(s.aW / total) + (' (' + (A2($author$project$Modern$Format$decimal, 1, s.aW) + ')'))));
 		};
 		var color = function (s) {
-			return 'var(--' + (prefix + ('-' + (s.hg + ')')));
+			return 'var(--' + (prefix + ('-' + (s.ho + ')')));
 		};
 		return (total <= 0) ? A2(
 			$elm$html$Html$div,
@@ -11728,7 +11734,7 @@ var $author$project$Modern$Chart$composition = F2(
 										A2(
 										$elm$html$Html$Attributes$style,
 										'flex',
-										$elm$core$String$fromFloat(s.aV)),
+										$elm$core$String$fromFloat(s.aW)),
 										A2(
 										$elm$html$Html$Attributes$style,
 										'background',
@@ -11767,7 +11773,7 @@ var $author$project$Modern$Chart$composition = F2(
 											]),
 										_List_Nil),
 										$elm$html$Html$text(
-										s.hh + (' ' + $author$project$Modern$Format$pct(s.aV / total)))
+										s.hp + (' ' + $author$project$Modern$Format$pct(s.aW / total)))
 									]));
 						},
 						nonzero))
@@ -11958,7 +11964,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Formatting',
 			total(
 				function ($) {
-					return $.gI;
+					return $.gQ;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -11966,7 +11972,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Low',
 			total(
 				function ($) {
-					return $.hJ;
+					return $.hR;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -11974,7 +11980,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Medium-low',
 			total(
 				function ($) {
-					return $.$9;
+					return $.iv;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -11982,7 +11988,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Medium-high',
 			total(
 				function ($) {
-					return $.h3;
+					return $.ib;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -11990,7 +11996,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'High',
 			total(
 				function ($) {
-					return $.g2;
+					return $.ha;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -11998,7 +12004,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Move',
 			total(
 				function ($) {
-					return $.iR;
+					return $.iY;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -12006,7 +12012,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'Copy',
 			total(
 				function ($) {
-					return $.fZ;
+					return $.f5;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -12014,7 +12020,7 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 			'New',
 			total(
 				function ($) {
-					return $.jh;
+					return $.jo;
 				}))
 		]);
 };
@@ -12022,14 +12028,14 @@ var $author$project$Modern$Stats$points = function (pr) {
 	var _v0 = $author$project$Modern$Data$breakdownOf(pr);
 	if (!_v0.$) {
 		var b = _v0.a;
-		return $elm$core$Maybe$Just(b.e1);
+		return $elm$core$Maybe$Just(b.e9);
 	} else {
 		return A2(
 			$elm$core$Maybe$andThen,
 			function ($) {
-				return $.jD;
+				return $.jK;
 			},
-			pr.co);
+			pr.cu);
 	}
 };
 var $author$project$Modern$Data$prStateLabel = function (state) {
@@ -12111,12 +12117,12 @@ var $author$project$Modern$PullRequests$drawer = F4(
 						_List_fromArray(
 							[
 								$elm$html$Html$Attributes$class(
-								'pill ' + $author$project$Modern$Data$prStateLabel(pr.ka))
+								'pill ' + $author$project$Modern$Data$prStateLabel(pr.kh))
 							]),
 						_List_fromArray(
 							[
 								$elm$html$Html$text(
-								$author$project$Modern$Data$prStateLabel(pr.ka))
+								$author$project$Modern$Data$prStateLabel(pr.kh))
 							])),
 						$elm$html$Html$text(
 						A2(
@@ -12124,9 +12130,9 @@ var $author$project$Modern$PullRequests$drawer = F4(
 							' · ',
 							_List_fromArray(
 								[
-									pr.d8 + (' #' + $elm$core$String$fromInt(pr.dk)),
-									pr.kM,
-									'Opened ' + $author$project$Modern$Format$date(pr.f1)
+									pr.eg + (' #' + $elm$core$String$fromInt(pr.bP)),
+									pr.kT,
+									'Opened ' + $author$project$Modern$Format$date(pr.f9)
 								]))),
 						A2(
 						$elm$core$Maybe$withDefault,
@@ -12137,7 +12143,7 @@ var $author$project$Modern$PullRequests$drawer = F4(
 								return $elm$html$Html$text(
 									'Completed ' + $author$project$Modern$Format$date(d));
 							},
-							pr.a$)),
+							pr.a0)),
 						A2(
 						$elm$core$Maybe$withDefault,
 						$elm$html$Html$text(''),
@@ -12162,7 +12168,7 @@ var $author$project$Modern$PullRequests$drawer = F4(
 								function (url) {
 									return (A2($elm$core$String$startsWith, 'https://', url) || A2($elm$core$String$startsWith, 'http://', url)) ? $elm$core$Maybe$Just(url) : $elm$core$Maybe$Nothing;
 								},
-								pr.eM)))
+								pr.eU)))
 					])),
 				$author$project$Modern$Ui$kpis(
 				_Utils_ap(
@@ -12171,13 +12177,13 @@ var $author$project$Modern$PullRequests$drawer = F4(
 							A4(
 							$author$project$Modern$Ui$metric,
 							'Lines added',
-							$author$project$Modern$Format$int(pr.cr),
+							$author$project$Modern$Format$int(pr.cx),
 							'This PR',
 							$elm$core$Maybe$Nothing),
 							A4(
 							$author$project$Modern$Ui$metric,
 							'Lines removed',
-							$author$project$Modern$Format$int(pr.d6),
+							$author$project$Modern$Format$int(pr.ee),
 							'This PR',
 							$elm$core$Maybe$Nothing),
 							A4(
@@ -12194,7 +12200,7 @@ var $author$project$Modern$PullRequests$drawer = F4(
 							$elm$core$Maybe$Nothing)
 						]),
 					function () {
-						var _v0 = pr.cs;
+						var _v0 = pr.cy;
 						if (!_v0.$) {
 							var split = _v0.a;
 							return _List_fromArray(
@@ -12217,9 +12223,9 @@ var $author$project$Modern$PullRequests$drawer = F4(
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.es;
+						return $.eA;
 					},
-					pr.co),
+					pr.cu),
 				$elm$core$Maybe$Just('partial')) ? A2(
 				$elm$html$Html$div,
 				_List_fromArray(
@@ -12241,9 +12247,9 @@ var $author$project$Modern$PullRequests$drawer = F4(
 				A2(
 				$elm$core$Maybe$withDefault,
 				$elm$html$Html$text(''),
-				A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsCards, pr.cs)),
+				A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsCards, pr.cy)),
 				function () {
-				var _v1 = pr.du;
+				var _v1 = pr.dA;
 				if (!_v1.$) {
 					var totals = _v1.a;
 					return A4(
@@ -12258,8 +12264,8 @@ var $author$project$Modern$PullRequests$drawer = F4(
 								'ct',
 								_List_fromArray(
 									[
-										A3($author$project$Modern$Stats$Segment, 'production', 'Production', totals.jK),
-										A3($author$project$Modern$Stats$Segment, 'test', 'Test', totals.kj)
+										A3($author$project$Modern$Stats$Segment, 'production', 'Production', totals.jR),
+										A3($author$project$Modern$Stats$Segment, 'test', 'Test', totals.kq)
 									]))
 							]));
 				} else {
@@ -12278,16 +12284,16 @@ var $author$project$Modern$PullRequests$drawer = F4(
 							[
 								$elm$html$Html$text(
 								'Files · ' + $elm$core$String$fromInt(
-									$elm$core$List$length(pr.aA)))
+									$elm$core$List$length(pr.aB)))
 							])),
 						function () {
-						if ($elm$core$List$isEmpty(pr.aA)) {
+						if ($elm$core$List$isEmpty(pr.aB)) {
 							return $elm$html$Html$text('No file rows supplied. Generate with --file-details for file-level changes.');
 						} else {
 							var files = A2(
 								$elm$core$List$sortBy,
 								function (f) {
-									return -(f.cr + f.d6);
+									return -(f.cx + f.ee);
 								},
 								A2(
 									$elm$core$List$filter,
@@ -12295,9 +12301,9 @@ var $author$project$Modern$PullRequests$drawer = F4(
 										return A2(
 											$elm$core$String$contains,
 											$elm$core$String$toLower(search),
-											$elm$core$String$toLower(f.jB));
+											$elm$core$String$toLower(f.jI));
 									},
-									pr.aA));
+									pr.aB));
 							return A2(
 								$elm$html$Html$div,
 								_List_Nil,
@@ -12315,13 +12321,13 @@ var $author$project$Modern$PullRequests$drawer = F4(
 													[
 														A2(
 														$author$project$Modern$Ui$action,
-														f.jB,
-														openFile(f.jB)),
-														$elm$html$Html$text(f.es),
+														f.jI,
+														openFile(f.jI)),
+														$elm$html$Html$text(f.eA),
 														$elm$html$Html$text(
-														$author$project$Modern$Format$int(f.cr)),
+														$author$project$Modern$Format$int(f.cx)),
 														$elm$html$Html$text(
-														$author$project$Modern$Format$int(f.d6))
+														$author$project$Modern$Format$int(f.ee))
 													]);
 											},
 											files))
@@ -12510,7 +12516,7 @@ var $author$project$Modern$Route$PullRequests = function (a) {
 };
 var $author$project$Modern$Route$prs = function (tab) {
 	return $author$project$Modern$Route$PullRequests(
-		{iy: $elm$core$Maybe$Nothing, ci: tab, kM: $elm$core$Maybe$Nothing});
+		{iF: $elm$core$Maybe$Nothing, cp: tab, kT: $elm$core$Maybe$Nothing});
 };
 var $elm$svg$Svg$circle = $elm$svg$Svg$trustedNode('circle');
 var $elm$svg$Svg$Attributes$cx = _VirtualDom_attribute('cx');
@@ -12642,10 +12648,10 @@ var $author$project$ReportApp$navGroups = F2(
 			var destination = _v1.b;
 			var icon = _v1.c;
 			return {
-				cY: _Utils_eq(section, current),
-				dj: icon,
-				hh: $author$project$Modern$Route$sectionTitle(section),
-				ey: $author$project$Modern$Shell$Navigate(
+				c2: _Utils_eq(section, current),
+				dq: icon,
+				hp: $author$project$Modern$Route$sectionTitle(section),
+				eG: $author$project$Modern$Shell$Navigate(
 					$author$project$ReportApp$Navigate(destination))
 			};
 		};
@@ -12660,7 +12666,7 @@ var $author$project$ReportApp$navGroups = F2(
 						$elm$core$List$filter,
 						function (_v0) {
 							var s = _v0.a;
-							return (s !== 5) || (!$elm$core$List$isEmpty(report.fw));
+							return (s !== 5) || (!$elm$core$List$isEmpty(report.fE));
 						},
 						$author$project$ReportApp$navEntries))),
 				_Utils_Tuple2(
@@ -12679,9 +12685,9 @@ var $elm$html$Html$Attributes$tabindex = function (n) {
 		$elm$core$String$fromInt(n));
 };
 var $author$project$Modern$FileEvidence$rangeRow = function (range) {
-	var lines = ((range.aS <= 0) || (_Utils_cmp(range.bk, range.aS) < 0)) ? 'Not recorded' : (_Utils_eq(range.aS, range.bk) ? $author$project$Modern$Format$int(range.aS) : ($author$project$Modern$Format$int(range.aS) + ('–' + $author$project$Modern$Format$int(range.bk))));
+	var lines = ((range.aT <= 0) || (_Utils_cmp(range.bl, range.aT) < 0)) ? 'Not recorded' : (_Utils_eq(range.aT, range.bl) ? $author$project$Modern$Format$int(range.aT) : ($author$project$Modern$Format$int(range.aT) + ('–' + $author$project$Modern$Format$int(range.bl))));
 	var bucket = function () {
-		var _v0 = range.fh;
+		var _v0 = range.fp;
 		switch (_v0) {
 			case 'MediumLow':
 				return 'Medium-low';
@@ -12699,10 +12705,10 @@ var $author$project$Modern$FileEvidence$rangeRow = function (range) {
 			[
 				lines,
 				bucket,
-				A2($author$project$Modern$Format$decimal, 3, range.eo),
-				A2($author$project$Modern$Format$decimal, 3, range.eS),
-				A2($author$project$Modern$Format$decimal, 3, range.cH),
-				A2($author$project$Modern$Format$decimal, 3, range.dX)
+				A2($author$project$Modern$Format$decimal, 3, range.ew),
+				A2($author$project$Modern$Format$decimal, 3, range.e_),
+				A2($author$project$Modern$Format$decimal, 3, range.cN),
+				A2($author$project$Modern$Format$decimal, 3, range.d3)
 			]));
 };
 var $elm$html$Html$strong = _VirtualDom_node('strong');
@@ -12774,7 +12780,7 @@ var $author$project$Modern$FileEvidence$view = F3(
 											A2(
 												$elm$core$List$map,
 												function ($) {
-													return $.dX;
+													return $.d3;
 												},
 												ranges))))
 								]))
@@ -12792,6 +12798,149 @@ var $author$project$Modern$FileEvidence$view = F3(
 						]));
 			}
 		}
+	});
+var $elm$html$Html$label = _VirtualDom_node('label');
+var $elm$html$Html$option = _VirtualDom_node('option');
+var $elm$html$Html$select = _VirtualDom_node('select');
+var $elm$json$Json$Encode$bool = _Json_wrap;
+var $elm$html$Html$Attributes$boolProperty = F2(
+	function (key, bool) {
+		return A2(
+			_VirtualDom_property,
+			key,
+			$elm$json$Json$Encode$bool(bool));
+	});
+var $elm$html$Html$Attributes$selected = $elm$html$Html$Attributes$boolProperty('selected');
+var $elm$core$Dict$singleton = F2(
+	function (key, value) {
+		return A5($elm$core$Dict$RBNode_elm_builtin, 1, key, value, $elm$core$Dict$RBEmpty_elm_builtin, $elm$core$Dict$RBEmpty_elm_builtin);
+	});
+var $elm$core$Set$singleton = function (key) {
+	return A2($elm$core$Dict$singleton, key, 0);
+};
+var $author$project$Modern$Filters$view = F3(
+	function (change, filters, report) {
+		var picker = F4(
+			function (label, current, choices, select) {
+				return A2(
+					$elm$html$Html$label,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('chip')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text(label),
+							A2(
+							$elm$html$Html$select,
+							_List_fromArray(
+								[
+									$elm$html$Html$Events$onInput(select)
+								]),
+							A2(
+								$elm$core$List$map,
+								function (_v0) {
+									var key = _v0.a;
+									var name = _v0.b;
+									return A2(
+										$elm$html$Html$option,
+										_List_fromArray(
+											[
+												$elm$html$Html$Attributes$value(key),
+												$elm$html$Html$Attributes$selected(
+												_Utils_eq(key, current))
+											]),
+										_List_fromArray(
+											[
+												$elm$html$Html$text(name)
+											]));
+								},
+								choices))
+						]));
+			});
+		var periods = A2(
+			$elm$core$List$map,
+			function (m) {
+				return _Utils_Tuple2(
+					m,
+					$author$project$Modern$Format$monthLong(m));
+			},
+			report.b1);
+		var all = $author$project$Modern$Stats$allFilters(report);
+		return A2(
+			$elm$html$Html$div,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('filters')
+				]),
+			_List_fromArray(
+				[
+					A4(
+					picker,
+					'Person',
+					_Utils_eq(filters.eV, all.eV) ? '' : A2(
+						$elm$core$Maybe$withDefault,
+						'',
+						$elm$core$List$head(
+							$elm$core$Set$toList(filters.eV))),
+					A2(
+						$elm$core$List$cons,
+						_Utils_Tuple2('', 'Everyone'),
+						A2(
+							$elm$core$List$map,
+							function (u) {
+								return _Utils_Tuple2(u, u);
+							},
+							report.eV)),
+					function (u) {
+						return change(
+							_Utils_update(
+								filters,
+								{
+									eV: (u === '') ? all.eV : $elm$core$Set$singleton(u)
+								}));
+					}),
+					A4(
+					picker,
+					'From',
+					filters.bo,
+					periods,
+					function (m) {
+						return change(
+							_Utils_update(
+								filters,
+								{
+									bo: m,
+									bD: A2($elm$core$Basics$max, m, filters.bD)
+								}));
+					}),
+					A4(
+					picker,
+					'To',
+					filters.bD,
+					periods,
+					function (m) {
+						return change(
+							_Utils_update(
+								filters,
+								{
+									bo: A2($elm$core$Basics$min, m, filters.bo),
+									bD: m
+								}));
+					}),
+					(!_Utils_eq(filters, all)) ? A2(
+					$elm$html$Html$button,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('chip'),
+							$elm$html$Html$Events$onClick(
+							change(all))
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('Clear filters')
+						])) : $elm$html$Html$text('')
+				]));
 	});
 var $elm$html$Html$h1 = _VirtualDom_node('h1');
 var $elm$html$Html$header = _VirtualDom_node('header');
@@ -12832,7 +12981,7 @@ var $author$project$Modern$Icon$view = function (icon) {
 var $author$project$Modern$Shell$navItem = function (item) {
 	var contents = _List_fromArray(
 		[
-			$author$project$Modern$Icon$view(item.dj),
+			$author$project$Modern$Icon$view(item.dq),
 			A2(
 			$elm$html$Html$span,
 			_List_fromArray(
@@ -12841,21 +12990,21 @@ var $author$project$Modern$Shell$navItem = function (item) {
 				]),
 			_List_fromArray(
 				[
-					$elm$html$Html$text(item.hh)
+					$elm$html$Html$text(item.hp)
 				]))
 		]);
 	var attrs = _Utils_ap(
 		_List_fromArray(
 			[
 				$elm$html$Html$Attributes$class('nav-item'),
-				$elm$html$Html$Attributes$title(item.hh),
-				A2($elm$html$Html$Attributes$attribute, 'aria-label', item.hh)
+				$elm$html$Html$Attributes$title(item.hp),
+				A2($elm$html$Html$Attributes$attribute, 'aria-label', item.hp)
 			]),
-		item.cY ? _List_fromArray(
+		item.c2 ? _List_fromArray(
 			[
 				A2($elm$html$Html$Attributes$attribute, 'aria-current', 'page')
 			]) : _List_Nil);
-	var _v0 = item.ey;
+	var _v0 = item.eG;
 	if (!_v0.$) {
 		var msg = _v0.a;
 		return A2(
@@ -12901,13 +13050,13 @@ var $author$project$Modern$Icon$panel = _List_fromArray(
 		_List_Nil)
 	]);
 var $author$project$Modern$Shell$sidebar = function (config) {
-	var toggleLabel = config.bC ? 'Expand sidebar' : 'Collapse sidebar';
+	var toggleLabel = config.bG ? 'Expand sidebar' : 'Collapse sidebar';
 	return A2(
 		$elm$html$Html$nav,
 		_List_fromArray(
 			[
 				$elm$html$Html$Attributes$class('sidebar'),
-				A2($elm$html$Html$Attributes$attribute, 'aria-label', config.dK)
+				A2($elm$html$Html$Attributes$attribute, 'aria-label', config.dQ)
 			]),
 		_Utils_ap(
 			A2(
@@ -12929,7 +13078,7 @@ var $author$project$Modern$Shell$sidebar = function (config) {
 								])),
 						A2($elm$core$List$map, $author$project$Modern$Shell$navItem, items));
 				},
-				config.dc),
+				config.dj),
 			_List_fromArray(
 				[
 					A2(
@@ -12947,7 +13096,7 @@ var $author$project$Modern$Shell$sidebar = function (config) {
 							$elm$html$Html$Attributes$class('nav-item sidebar-toggle'),
 							$elm$html$Html$Attributes$title(toggleLabel),
 							A2($elm$html$Html$Attributes$attribute, 'aria-label', toggleLabel),
-							$elm$html$Html$Events$onClick(config.eE)
+							$elm$html$Html$Events$onClick(config.eM)
 						]),
 					_List_fromArray(
 						[
@@ -13023,7 +13172,7 @@ var $author$project$Modern$Shell$view = F3(
 					_List_fromArray(
 						[
 							_Utils_Tuple2('shell', true),
-							_Utils_Tuple2('collapsed', config.bC)
+							_Utils_Tuple2('collapsed', config.bG)
 						])),
 				attrs),
 			_List_fromArray(
@@ -13064,7 +13213,7 @@ var $author$project$Modern$Shell$view = F3(
 											_List_Nil,
 											_List_fromArray(
 												[
-													$elm$html$Html$text(config.eC)
+													$elm$html$Html$text(config.eK)
 												])),
 											A2(
 											$elm$html$Html$div,
@@ -13074,11 +13223,11 @@ var $author$project$Modern$Shell$view = F3(
 												]),
 											_List_fromArray(
 												[
-													$elm$html$Html$text(config.ew)
+													$elm$html$Html$text(config.eE)
 												]))
 										]))
 								])),
-							content.fG,
+							content.fO,
 							A2(
 							$elm$html$Html$div,
 							_List_fromArray(
@@ -13086,14 +13235,14 @@ var $author$project$Modern$Shell$view = F3(
 									$elm$html$Html$Attributes$class('top-actions')
 								]),
 							_Utils_ap(
-								content.e$,
+								content.e7,
 								_List_fromArray(
 									[
-										A2($author$project$Modern$Shell$themeButton, config.eA, config.eF)
+										A2($author$project$Modern$Shell$themeButton, config.eI, config.eN)
 									])))
 						])),
 					$author$project$Modern$Shell$sidebar(config),
-					content.fd
+					content.fl
 				]));
 	});
 var $author$project$ReportApp$Back = {$: 1};
@@ -13114,7 +13263,7 @@ var $author$project$Modern$Icon$viewSized = F2(
 			icon);
 	});
 var $author$project$ReportApp$viewBack = function (model) {
-	return $elm$core$List$isEmpty(model.al) ? $elm$html$Html$text('') : A2(
+	return $elm$core$List$isEmpty(model.am) ? $elm$html$Html$text('') : A2(
 		$elm$html$Html$div,
 		_List_fromArray(
 			[
@@ -13136,157 +13285,14 @@ var $author$project$ReportApp$viewBack = function (model) {
 					]))
 			]));
 };
-var $author$project$ReportApp$Filter = function (a) {
-	return {$: 4, a: a};
-};
-var $elm$html$Html$label = _VirtualDom_node('label');
-var $elm$html$Html$option = _VirtualDom_node('option');
-var $elm$html$Html$select = _VirtualDom_node('select');
-var $elm$json$Json$Encode$bool = _Json_wrap;
-var $elm$html$Html$Attributes$boolProperty = F2(
-	function (key, bool) {
-		return A2(
-			_VirtualDom_property,
-			key,
-			$elm$json$Json$Encode$bool(bool));
-	});
-var $elm$html$Html$Attributes$selected = $elm$html$Html$Attributes$boolProperty('selected');
-var $elm$core$Dict$singleton = F2(
-	function (key, value) {
-		return A5($elm$core$Dict$RBNode_elm_builtin, 1, key, value, $elm$core$Dict$RBEmpty_elm_builtin, $elm$core$Dict$RBEmpty_elm_builtin);
-	});
-var $elm$core$Set$singleton = function (key) {
-	return A2($elm$core$Dict$singleton, key, 0);
-};
-var $author$project$ReportApp$viewFilters = F2(
-	function (filters, report) {
-		var picker = F4(
-			function (label, current, choices, change) {
-				return A2(
-					$elm$html$Html$label,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('chip')
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text(label),
-							A2(
-							$elm$html$Html$select,
-							_List_fromArray(
-								[
-									$elm$html$Html$Events$onInput(change)
-								]),
-							A2(
-								$elm$core$List$map,
-								function (_v0) {
-									var key = _v0.a;
-									var name = _v0.b;
-									return A2(
-										$elm$html$Html$option,
-										_List_fromArray(
-											[
-												$elm$html$Html$Attributes$value(key),
-												$elm$html$Html$Attributes$selected(
-												_Utils_eq(key, current))
-											]),
-										_List_fromArray(
-											[
-												$elm$html$Html$text(name)
-											]));
-								},
-								choices))
-						]));
-			});
-		var periods = A2(
-			$elm$core$List$map,
-			function (m) {
-				return _Utils_Tuple2(
-					m,
-					$author$project$Modern$Format$monthLong(m));
-			},
-			report.bX);
-		var all = $author$project$Modern$Stats$allFilters(report);
-		return A2(
-			$elm$html$Html$div,
-			_List_fromArray(
-				[
-					$elm$html$Html$Attributes$class('filters')
-				]),
-			_List_fromArray(
-				[
-					A4(
-					picker,
-					'Person',
-					_Utils_eq(filters.eN, all.eN) ? '' : A2(
-						$elm$core$Maybe$withDefault,
-						'',
-						$elm$core$List$head(
-							$elm$core$Set$toList(filters.eN))),
-					A2(
-						$elm$core$List$cons,
-						_Utils_Tuple2('', 'Everyone'),
-						A2(
-							$elm$core$List$map,
-							function (u) {
-								return _Utils_Tuple2(u, u);
-							},
-							report.eN)),
-					function (u) {
-						return $author$project$ReportApp$Filter(
-							_Utils_update(
-								filters,
-								{
-									eN: (u === '') ? all.eN : $elm$core$Set$singleton(u)
-								}));
-					}),
-					A4(
-					picker,
-					'From',
-					filters.bJ,
-					periods,
-					function (m) {
-						return $author$project$ReportApp$Filter(
-							_Utils_update(
-								filters,
-								{
-									bJ: m,
-									cl: A2($elm$core$Basics$max, m, filters.cl)
-								}));
-					}),
-					A4(
-					picker,
-					'To',
-					filters.cl,
-					periods,
-					function (m) {
-						return $author$project$ReportApp$Filter(
-							_Utils_update(
-								filters,
-								{
-									bJ: A2($elm$core$Basics$min, m, filters.bJ),
-									cl: m
-								}));
-					}),
-					(!_Utils_eq(filters, all)) ? A2(
-					$elm$html$Html$button,
-					_List_fromArray(
-						[
-							$elm$html$Html$Attributes$class('chip'),
-							$elm$html$Html$Events$onClick(
-							$author$project$ReportApp$Filter(all))
-						]),
-					_List_fromArray(
-						[
-							$elm$html$Html$text('Clear filters')
-						])) : $elm$html$Html$text('')
-				]));
-	});
 var $author$project$ReportApp$Heat = function (a) {
 	return {$: 9, a: a};
 };
 var $author$project$ReportApp$Inspect = function (a) {
 	return {$: 11, a: a};
+};
+var $author$project$Modern$Route$Person = function (a) {
+	return {$: 2, a: a};
 };
 var $author$project$ReportApp$SetColumns = function (a) {
 	return {$: 7, a: a};
@@ -13340,16 +13346,16 @@ var $author$project$Modern$Ui$heading = F2(
 	});
 var $author$project$Modern$Stats$inPeriod = F2(
 	function (filters, ym) {
-		return (_Utils_cmp(ym, filters.bJ) > -1) && (_Utils_cmp(ym, filters.cl) < 1);
+		return (_Utils_cmp(ym, filters.bo) > -1) && (_Utils_cmp(ym, filters.bD) < 1);
 	});
 var $author$project$Modern$Data$scopeMonth = function (pr) {
 	return $author$project$Modern$Data$month(
-		A2($elm$core$Maybe$withDefault, pr.f1, pr.a$));
+		A2($elm$core$Maybe$withDefault, pr.f9, pr.a0));
 };
 var $author$project$Modern$Stats$scoped = function (filters) {
 	return $elm$core$List$filter(
 		function (p) {
-			return A2($elm$core$Set$member, p.kM, filters.eN) && A2(
+			return A2($elm$core$Set$member, p.kT, filters.eV) && A2(
 				$author$project$Modern$Stats$inPeriod,
 				filters,
 				$author$project$Modern$Data$scopeMonth(p));
@@ -13363,13 +13369,13 @@ var $author$project$Modern$Reference$churn = F2(
 				$elm$html$Html$text,
 				_List_fromArray(
 					[
-						c.jB,
-						c.d8,
+						c.jI,
+						c.eg,
 						A2(
 						$elm$core$Maybe$withDefault,
 						'—',
-						A2($elm$core$Maybe$map, $elm$core$String$fromInt, c.dZ)),
-						c.kM,
+						A2($elm$core$Maybe$map, $elm$core$String$fromInt, c.d5)),
+						c.kT,
 						A2(
 						$elm$core$Maybe$withDefault,
 						'N/A',
@@ -13378,28 +13384,28 @@ var $author$project$Modern$Reference$churn = F2(
 							function (p) {
 								return A2($author$project$Modern$Format$decimal, 1, p) + '%';
 							},
-							c.fx)),
+							c.fF)),
 						A2(
 						$elm$core$Maybe$withDefault,
 						'N/A',
-						A2($elm$core$Maybe$map, $author$project$Modern$Format$int, c.jH)),
-						$author$project$Modern$Format$int(c.cr),
-						$author$project$Modern$Format$int(c.d6)
+						A2($elm$core$Maybe$map, $author$project$Modern$Format$int, c.jO)),
+						$author$project$Modern$Format$int(c.cx),
+						$author$project$Modern$Format$int(c.ee)
 					]));
 		};
 		var keys = $elm$core$Set$fromList(
 			A2(
 				$elm$core$List$map,
 				function (p) {
-					return _Utils_Tuple2(p.d8, p.dk);
+					return _Utils_Tuple2(p.eg, p.bP);
 				},
-				A2($author$project$Modern$Stats$scoped, filters, report.bu)));
+				A2($author$project$Modern$Stats$scoped, filters, report.bx)));
 		var ranked = A2(
 			$elm$core$List$sortBy,
 			A2(
 				$elm$core$Basics$composeR,
 				function ($) {
-					return $.fx;
+					return $.fF;
 				},
 				A2(
 					$elm$core$Basics$composeR,
@@ -13416,12 +13422,12 @@ var $author$project$Modern$Reference$churn = F2(
 							function (id) {
 								return A2(
 									$elm$core$Set$member,
-									_Utils_Tuple2(c.d8, id),
+									_Utils_Tuple2(c.eg, id),
 									keys);
 							},
-							c.dZ));
+							c.d5));
 				},
-				report.fw));
+				report.fE));
 		return A2(
 			$elm$html$Html$div,
 			_List_Nil,
@@ -13544,7 +13550,7 @@ var $author$project$Coefficients$complexityMultiplierTable = F2(
 			$author$project$Coefficients$subTable,
 			'Complexity Multiplier',
 			$elm$core$Maybe$Just(
-				'Stacks on the bucket weight above; result capped at ' + ($author$project$Coefficients$f2(c.fC) + ('.' + (adjusted ? ' Adjusted from the report\'s own defaults via the panel above.' : '')))),
+				'Stacks on the bucket weight above; result capped at ' + ($author$project$Coefficients$f2(c.fK) + ('.' + (adjusted ? ' Adjusted from the report\'s own defaults via the panel above.' : '')))),
 			_List_fromArray(
 				['Complexity', 'Multiplier']),
 			_List_fromArray(
@@ -13552,17 +13558,17 @@ var $author$project$Coefficients$complexityMultiplierTable = F2(
 					_List_fromArray(
 					[
 						'Plain',
-						$author$project$Coefficients$f2(c.fE)
+						$author$project$Coefficients$f2(c.fM)
 					]),
 					_List_fromArray(
 					[
 						'Branching',
-						$author$project$Coefficients$f2(c.fB)
+						$author$project$Coefficients$f2(c.fJ)
 					]),
 					_List_fromArray(
 					[
 						'Nested',
-						$author$project$Coefficients$f2(c.fD)
+						$author$project$Coefficients$f2(c.fL)
 					])
 				]));
 	});
@@ -13580,27 +13586,27 @@ var $author$project$Coefficients$contentTypeFactorsTable = F3(
 					_List_fromArray(
 					[
 						'Production',
-						$author$project$Coefficients$f2(f.gl)
+						$author$project$Coefficients$f2(f.gt)
 					]),
 					_List_fromArray(
 					[
 						'Test',
-						$author$project$Coefficients$f2(f.gm)
+						$author$project$Coefficients$f2(f.gu)
 					]),
 					_List_fromArray(
 					[
 						'Comment',
-						$author$project$Coefficients$f2(f.gj)
+						$author$project$Coefficients$f2(f.gr)
 					]),
 					_List_fromArray(
 					[
 						'Doc',
-						$author$project$Coefficients$f2(f.gk)
+						$author$project$Coefficients$f2(f.gs)
 					]),
 					_List_fromArray(
 					[
 						'Blank',
-						$author$project$Coefficients$f2(w.bD.gi)
+						$author$project$Coefficients$f2(w.bH.gq)
 					])
 				]));
 	});
@@ -13621,43 +13627,43 @@ var $author$project$Coefficients$noveltyBucketWeightsTable = F2(
 					_List_fromArray(
 					[
 						'Formatting',
-						$author$project$Coefficients$f2(b.fi),
+						$author$project$Coefficients$f2(b.fq),
 						'Whitespace/reflow only'
 					]),
 					_List_fromArray(
 					[
 						'Low',
-						$author$project$Coefficients$f2(b.fk),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.km)
+						$author$project$Coefficients$f2(b.fs),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.kt)
 					]),
 					_List_fromArray(
 					[
 						'Medium-Low',
-						$author$project$Coefficients$f2(b.fm),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.kn)
+						$author$project$Coefficients$f2(b.fu),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.ku)
 					]),
 					_List_fromArray(
 					[
 						'Medium-High',
-						$author$project$Coefficients$f2(b.fl),
-						'edit_fraction < ' + $author$project$Coefficients$percent(b.eB)
+						$author$project$Coefficients$f2(b.ft),
+						'edit_fraction < ' + $author$project$Coefficients$percent(b.eJ)
 					]),
 					_List_fromArray(
 					[
 						'High',
-						$author$project$Coefficients$f2(b.fj),
-						'edit_fraction >= ' + $author$project$Coefficients$percent(b.eB)
+						$author$project$Coefficients$f2(b.fr),
+						'edit_fraction >= ' + $author$project$Coefficients$percent(b.eJ)
 					]),
 					_List_fromArray(
 					[
 						'Move',
-						$author$project$Coefficients$f2(b.fn),
+						$author$project$Coefficients$f2(b.fv),
 						'Whole-file move/rename, reused content'
 					]),
 					_List_fromArray(
 					[
 						'New',
-						$author$project$Coefficients$f2(b.fo),
+						$author$project$Coefficients$f2(b.fw),
 						'No match anywhere'
 					])
 				]));
@@ -13674,7 +13680,7 @@ var $author$project$Coefficients$removedPointsTable = function (w) {
 				_List_fromArray(
 				[
 					'removed_content_weight (flat)',
-					$author$project$Coefficients$f2(w.bD.jR),
+					$author$project$Coefficients$f2(w.bH.jY),
 					'Content deleted with nothing reused/moved elsewhere -- never split by bucket or content-type.'
 				])
 			]));
@@ -13691,7 +13697,7 @@ var $author$project$Coefficients$sizeUnitTable = function (w) {
 				_List_fromArray(
 				[
 					'tokens_per_unit',
-					$author$project$Coefficients$f2(w.cH.ky),
+					$author$project$Coefficients$f2(w.cN.kF),
 					'Substantive tokens (code with whitespace/most punctuation stripped) = 1.00 size unit, the quantity every weight/factor above multiplies.'
 				])
 			]));
@@ -13753,42 +13759,42 @@ var $author$project$Coefficients$view = F5(
 						])),
 					A2(
 					$author$project$Coefficients$noveltyBucketWeightsTable,
-					!_Utils_eq(effectiveBuckets, w.fp),
+					!_Utils_eq(effectiveBuckets, w.fx),
 					effectiveBuckets),
 					A2(
 					$author$project$Coefficients$complexityMultiplierTable,
-					!_Utils_eq(effectiveComplexity, w.cH),
+					!_Utils_eq(effectiveComplexity, w.cN),
 					effectiveComplexity),
 					A3(
 					$author$project$Coefficients$contentTypeFactorsTable,
-					!_Utils_eq(effectiveContentFactors, w.bD),
+					!_Utils_eq(effectiveContentFactors, w.bH),
 					w,
 					effectiveContentFactors),
 					$author$project$Coefficients$removedPointsTable(w),
 					A2(
 					$author$project$Coefficients$traceabilityPtsTable,
-					!_Utils_eq(effectiveTraceabilityWeight, w.kD.kH),
+					!_Utils_eq(effectiveTraceabilityWeight, w.kK.kO),
 					effectiveTraceabilityWeight),
 					$author$project$Coefficients$sizeUnitTable(w)
 				]));
 	});
 var $author$project$Modern$Reference$glossary = F3(
 	function (query, change, data) {
-		var l = data.hk;
+		var l = data.hs;
 		var groups = _List_fromArray(
 			[
-				_Utils_Tuple2('Pull requests', l.jV),
-				_Utils_Tuple2('Delivered work', l.c2),
-				_Utils_Tuple2('Velocity', l.hq),
-				_Utils_Tuple2('Modules', l.iw),
-				_Utils_Tuple2('Churn', l.fw),
-				_Utils_Tuple2('Weighted change', l.kQ),
+				_Utils_Tuple2('Pull requests', l.j0),
+				_Utils_Tuple2('Delivered work', l.c8),
+				_Utils_Tuple2('Velocity', l.hy),
+				_Utils_Tuple2('Modules', l.iE),
+				_Utils_Tuple2('Churn', l.fE),
+				_Utils_Tuple2('Weighted change', l.kX),
 				_Utils_Tuple2(
 				'Method notes',
 				A2(
 					$elm$core$List$map,
 					$elm$core$Tuple$pair('Scoring'),
-					_Utils_ap(data.js.eT, data.js.kR)))
+					_Utils_ap(data.jz.e$, data.jz.kY)))
 			]);
 		var group = function (_v2) {
 			var name = _v2.a;
@@ -13853,7 +13859,7 @@ var $author$project$Modern$Reference$glossary = F3(
 					A2($elm$core$List$filterMap, group, groups)),
 					function () {
 					if (query === '') {
-						var w = data.kS;
+						var w = data.kZ;
 						return A4(
 							$author$project$Modern$Ui$card,
 							12,
@@ -13861,7 +13867,7 @@ var $author$project$Modern$Reference$glossary = F3(
 							'Original scan settings, before local adjustments.',
 							_List_fromArray(
 								[
-									A5($author$project$Coefficients$view, w.fp, w.cH, w.bD, w.kD.kH, w)
+									A5($author$project$Coefficients$view, w.fx, w.cN, w.bH, w.kK.kO, w)
 								]));
 					} else {
 						return $elm$html$Html$text('');
@@ -13973,13 +13979,13 @@ var $author$project$Modern$Reference$modules = function (report) {
 			$elm$html$Html$text,
 			_List_fromArray(
 				[
-					m.iX,
-					$author$project$Modern$Format$int(m.c2.bu),
-					$author$project$Modern$Format$int(m.c2.aA),
-					$author$project$Modern$Format$int(m.c2.cr),
-					$author$project$Modern$Format$int(m.c2.d6),
-					$author$project$Modern$Format$signed(m.c2.iZ),
-					$author$project$Modern$Format$int(m.cD.bu)
+					m.i2,
+					$author$project$Modern$Format$int(m.c8.bx),
+					$author$project$Modern$Format$int(m.c8.aB),
+					$author$project$Modern$Format$int(m.c8.cx),
+					$author$project$Modern$Format$int(m.c8.ee),
+					$author$project$Modern$Format$signed(m.c8.i4),
+					$author$project$Modern$Format$int(m.cJ.bx)
 				]));
 	};
 	var ranked = A2(
@@ -13990,10 +13996,10 @@ var $author$project$Modern$Reference$modules = function (report) {
 				$elm$core$Basics$composeL,
 				$elm$core$Basics$negate,
 				function ($) {
-					return $.cr;
+					return $.cx;
 				}),
 			function ($) {
-				return $.c2;
+				return $.c8;
 			}),
 		A2(
 			$elm$core$List$filter,
@@ -14001,20 +14007,20 @@ var $author$project$Modern$Reference$modules = function (report) {
 				$elm$core$Basics$composeL,
 				$elm$core$Basics$not,
 				function ($) {
-					return $.jk;
+					return $.jr;
 				}),
-			report.ix));
+			report.b$));
 	var names = A2(
 		$elm$core$List$map,
 		function ($) {
-			return $.iX;
+			return $.i2;
 		},
 		A2(
 			$elm$core$List$filter,
 			function ($) {
-				return $.jk;
+				return $.jr;
 			},
-			report.ix));
+			report.b$));
 	return A2(
 		$elm$html$Html$div,
 		_List_Nil,
@@ -14037,7 +14043,7 @@ var $author$project$Modern$Reference$modules = function (report) {
 								A2(
 									$elm$core$List$map,
 									function (m) {
-										return _Utils_Tuple3(m.iX, m.c2.cr, $elm$core$Maybe$Nothing);
+										return _Utils_Tuple3(m.i2, m.c8.cx, $elm$core$Maybe$Nothing);
 									},
 									ranked))
 							])),
@@ -14054,7 +14060,7 @@ var $author$project$Modern$Reference$modules = function (report) {
 								A2(
 									$elm$core$List$map,
 									function (m) {
-										return _Utils_Tuple3(m.iX, m.cD.cr, $elm$core$Maybe$Nothing);
+										return _Utils_Tuple3(m.i2, m.cJ.cx, $elm$core$Maybe$Nothing);
 									},
 									A2(
 										$elm$core$List$sortBy,
@@ -14064,10 +14070,10 @@ var $author$project$Modern$Reference$modules = function (report) {
 												$elm$core$Basics$composeL,
 												$elm$core$Basics$negate,
 												function ($) {
-													return $.cr;
+													return $.cx;
 												}),
 											function ($) {
-												return $.cD;
+												return $.cJ;
 											}),
 										ranked)))
 							])),
@@ -14089,9 +14095,6 @@ var $author$project$Modern$Reference$modules = function (report) {
 };
 var $author$project$Modern$Route$ClosedTab = 1;
 var $author$project$Modern$Route$OpenTab = 2;
-var $author$project$Modern$Route$Person = function (a) {
-	return {$: 2, a: a};
-};
 var $elm$core$Basics$modBy = _Basics_modBy;
 var $author$project$Modern$Format$daysFromCivil = F3(
 	function (y0, m, d) {
@@ -14154,11 +14157,11 @@ var $author$project$Modern$Format$dayNumber = function (iso) {
 };
 var $author$project$Modern$Stats$ageDays = F2(
 	function (asOf, pr) {
-		return (pr.ka === 2) ? A3(
+		return (pr.kh === 2) ? A3(
 			$elm$core$Maybe$map2,
 			$elm$core$Basics$sub,
 			A2($elm$core$Maybe$andThen, $author$project$Modern$Format$dayNumber, asOf),
-			$author$project$Modern$Format$dayNumber(pr.f1)) : $elm$core$Maybe$Nothing;
+			$author$project$Modern$Format$dayNumber(pr.f9)) : $elm$core$Maybe$Nothing;
 	});
 var $author$project$Modern$Chart$changes = function (rows) {
 	var maxRemoved = A2(
@@ -14168,7 +14171,7 @@ var $author$project$Modern$Chart$changes = function (rows) {
 			A2(
 				$elm$core$List$map,
 				function ($) {
-					return $.d6;
+					return $.ee;
 				},
 				rows)));
 	var maxAdded = A2(
@@ -14178,7 +14181,7 @@ var $author$project$Modern$Chart$changes = function (rows) {
 			A2(
 				$elm$core$List$map,
 				function ($) {
-					return $.cr;
+					return $.cx;
 				},
 				rows)));
 	var scale = A2($elm$core$Basics$max, 1, maxRemoved + maxAdded);
@@ -14210,7 +14213,7 @@ var $author$project$Modern$Chart$changes = function (rows) {
 			_List_fromArray(
 				[
 					function () {
-					var _v0 = item.j2;
+					var _v0 = item.j9;
 					if (!_v0.$) {
 						var msg = _v0.a;
 						return A2(
@@ -14222,10 +14225,10 @@ var $author$project$Modern$Chart$changes = function (rows) {
 								]),
 							_List_fromArray(
 								[
-									$elm$html$Html$text(item.hh)
+									$elm$html$Html$text(item.hp)
 								]));
 					} else {
-						return $elm$html$Html$text(item.hh);
+						return $elm$html$Html$text(item.hp);
 					}
 				}(),
 					A2(
@@ -14237,7 +14240,7 @@ var $author$project$Modern$Chart$changes = function (rows) {
 					_List_fromArray(
 						[
 							$elm$html$Html$text(
-							'−' + $author$project$Modern$Format$int(item.d6))
+							'−' + $author$project$Modern$Format$int(item.ee))
 						])),
 					A2(
 					$elm$html$Html$div,
@@ -14247,8 +14250,8 @@ var $author$project$Modern$Chart$changes = function (rows) {
 						]),
 					_List_fromArray(
 						[
-							A3(mark, 'var(--removed)', maxRemoved - item.d6, item.d6),
-							A3(mark, 'var(--added)', maxRemoved, item.cr)
+							A3(mark, 'var(--removed)', maxRemoved - item.ee, item.ee),
+							A3(mark, 'var(--added)', maxRemoved, item.cx)
 						])),
 					A2(
 					$elm$html$Html$span,
@@ -14259,7 +14262,7 @@ var $author$project$Modern$Chart$changes = function (rows) {
 					_List_fromArray(
 						[
 							$elm$html$Html$text(
-							'+' + $author$project$Modern$Format$int(item.cr))
+							'+' + $author$project$Modern$Format$int(item.cx))
 						]))
 				]));
 	};
@@ -14269,16 +14272,24 @@ var $author$project$Modern$Chart$changes = function (rows) {
 		A2($elm$core$List$map, row, rows));
 };
 var $author$project$Modern$Stats$cycleDays = function (pr) {
-	return (!pr.ka) ? A3(
+	return (!pr.kh) ? A3(
 		$elm$core$Maybe$map2,
 		$elm$core$Basics$sub,
-		A2($elm$core$Maybe$andThen, $author$project$Modern$Format$dayNumber, pr.a$),
-		$author$project$Modern$Format$dayNumber(pr.f1)) : $elm$core$Maybe$Nothing;
+		A2($elm$core$Maybe$andThen, $author$project$Modern$Format$dayNumber, pr.a0),
+		$author$project$Modern$Format$dayNumber(pr.f9)) : $elm$core$Maybe$Nothing;
 };
 var $author$project$Modern$Format$days = function (d) {
 	return (d < 1) ? '<1 d' : ($elm$core$String$fromInt(
 		$elm$core$Basics$round(d)) + ' d');
 };
+var $author$project$Modern$Activity$drillDescription = F2(
+	function (pullRequests, description) {
+		if (!pullRequests.$) {
+			return description + ' Select a month for its merged PRs.';
+		} else {
+			return description;
+		}
+	});
 var $author$project$Modern$Chart$monthlyWith = F3(
 	function (months, series, drill) {
 		var maximum = A2(
@@ -14448,26 +14459,43 @@ var $author$project$Modern$Chart$monthly = F3(
 			series,
 			$elm$core$Maybe$Just(drill));
 	});
+var $author$project$Modern$Chart$monthlySummary = F2(
+	function (months, series) {
+		return A3($author$project$Modern$Chart$monthlyWith, months, series, $elm$core$Maybe$Nothing);
+	});
+var $author$project$Modern$Activity$monthly = F4(
+	function (pullRequests, personName, months, series) {
+		if (!pullRequests.$) {
+			var go = pullRequests.a;
+			return A3(
+				$author$project$Modern$Chart$monthly,
+				months,
+				series,
+				function (m) {
+					return go(
+						{
+							iF: $elm$core$Maybe$Just(m),
+							cp: 0,
+							kT: personName
+						});
+				});
+		} else {
+			return A2($author$project$Modern$Chart$monthlySummary, months, series);
+		}
+	});
 var $author$project$Modern$Activity$flow = F3(
-	function (go, personName, series) {
-		return A3(
-			$author$project$Modern$Chart$monthly,
-			series.bX,
+	function (pullRequests, personName, series) {
+		return A4(
+			$author$project$Modern$Activity$monthly,
+			pullRequests,
+			personName,
+			series.b1,
 			_List_fromArray(
 				[
-					_Utils_Tuple3('Opened', 'var(--opened)', series.dT),
-					_Utils_Tuple3('Merged', 'var(--merged)', series.ap),
-					_Utils_Tuple3('Closed', 'var(--closed)', series.cD)
-				]),
-			function (m) {
-				return go(
-					$author$project$Modern$Route$PullRequests(
-						{
-							iy: $elm$core$Maybe$Just(m),
-							ci: 0,
-							kM: personName
-						}));
-			});
+					_Utils_Tuple3('Opened', 'var(--opened)', series.d_),
+					_Utils_Tuple3('Merged', 'var(--merged)', series.aq),
+					_Utils_Tuple3('Closed', 'var(--closed)', series.cJ)
+				]));
 	});
 var $elm$core$List$sort = function (xs) {
 	return A2($elm$core$List$sortBy, $elm$core$Basics$identity, xs);
@@ -14488,18 +14516,29 @@ var $author$project$Modern$Stats$median = function (xs) {
 		at(((n / 2) | 0) - 1),
 		at((n / 2) | 0)));
 };
+var $author$project$Modern$Ui$metricLink = F4(
+	function (label, value, foot, href) {
+		return A2(
+			$elm$html$Html$a,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('card kpi'),
+					$elm$html$Html$Attributes$href(href)
+				]),
+			A3($author$project$Modern$Ui$metricBody, label, value, foot));
+	});
 var $author$project$Modern$Stats$monthly = F2(
 	function (months, prs) {
 		var whenState = F3(
 			function (state, f, p) {
-				return _Utils_eq(p.ka, state) ? A2(
+				return _Utils_eq(p.kh, state) ? A2(
 					$elm$core$Maybe$map,
 					function (c) {
 						return _Utils_Tuple2(
 							$author$project$Modern$Data$month(c),
 							f(p));
 					},
-					p.a$) : $elm$core$Maybe$Nothing;
+					p.a0) : $elm$core$Maybe$Nothing;
 			});
 		var bump = F2(
 			function (ym, n) {
@@ -14539,41 +14578,41 @@ var $author$project$Modern$Stats$monthly = F2(
 				months);
 		};
 		return {
-			cr: tally(
+			cx: tally(
 				A2(
 					whenState,
 					0,
 					function ($) {
-						return $.cr;
+						return $.cx;
 					})),
-			cD: tally(
+			cJ: tally(
 				A2(
 					whenState,
 					1,
 					function (_v0) {
 						return 1;
 					})),
-			ap: tally(
+			aq: tally(
 				A2(
 					whenState,
 					0,
 					function (_v1) {
 						return 1;
 					})),
-			bX: months,
-			dT: tally(
+			b1: months,
+			d_: tally(
 				function (p) {
 					return $elm$core$Maybe$Just(
 						_Utils_Tuple2(
-							$author$project$Modern$Data$month(p.f1),
+							$author$project$Modern$Data$month(p.f9),
 							1));
 				}),
-			d6: tally(
+			ee: tally(
 				A2(
 					whenState,
 					0,
 					function ($) {
-						return $.d6;
+						return $.ee;
 					}))
 		};
 	});
@@ -14582,12 +14621,12 @@ var $author$project$Modern$Stats$monthsIn = F2(
 		return A2(
 			$elm$core$List$filter,
 			$author$project$Modern$Stats$inPeriod(filters),
-			report.bX);
+			report.b1);
 	});
 var $author$project$Modern$Stats$ofState = function (state) {
 	return $elm$core$List$filter(
 		function (p) {
-			return _Utils_eq(p.ka, state);
+			return _Utils_eq(p.kh, state);
 		});
 };
 var $author$project$Modern$Stats$share = F2(
@@ -14600,14 +14639,14 @@ var $author$project$Modern$Stats$sumLines = function (f) {
 			return A2(
 				$elm$core$Maybe$withDefault,
 				0,
-				A2($elm$core$Maybe$map, f, p.du));
+				A2($elm$core$Maybe$map, f, p.dA));
 		});
 };
 var $author$project$Modern$Stats$testShare = function (prs) {
 	var withDetail = A2(
 		$elm$core$List$filter,
 		function (p) {
-			return !_Utils_eq(p.du, $elm$core$Maybe$Nothing);
+			return !_Utils_eq(p.dA, $elm$core$Maybe$Nothing);
 		},
 		prs);
 	return A2(
@@ -14615,13 +14654,13 @@ var $author$project$Modern$Stats$testShare = function (prs) {
 		A2(
 			$author$project$Modern$Stats$sumLines,
 			function ($) {
-				return $.kj;
+				return $.kq;
 			},
 			withDetail),
 		A2(
 			$author$project$Modern$Stats$sumBy,
 			function ($) {
-				return $.cr;
+				return $.cx;
 			},
 			withDetail));
 };
@@ -14630,7 +14669,7 @@ var $author$project$Modern$Stats$personStats = F4(
 		var mine = A2(
 			$elm$core$List$filter,
 			function (p) {
-				return _Utils_eq(p.kM, user);
+				return _Utils_eq(p.kT, user);
 			},
 			prs);
 		var inScope = A2(
@@ -14646,40 +14685,40 @@ var $author$project$Modern$Stats$personStats = F4(
 		var added = A2(
 			$author$project$Modern$Stats$sumBy,
 			function ($) {
-				return $.cr;
+				return $.cx;
 			},
 			merged);
 		return {
-			cr: added,
-			e2: inScope,
-			cw: A2(
+			cx: added,
+			fa: inScope,
+			cC: A2(
 				$author$project$Modern$Stats$share,
 				added,
 				$elm$core$List$length(merged)),
-			cD: A2($author$project$Modern$Stats$ofState, 1, inScope),
-			cZ: $author$project$Modern$Stats$median(
+			cJ: A2($author$project$Modern$Stats$ofState, 1, inScope),
+			c3: $author$project$Modern$Stats$median(
 				A2($elm$core$List$filterMap, $author$project$Modern$Stats$cycleDays, merged)),
-			ap: merged,
-			ar: A2(
+			aq: merged,
+			as: A2(
 				$author$project$Modern$Stats$monthly,
 				A2($author$project$Modern$Stats$monthsIn, filters, report),
 				mine),
-			jv: A2($author$project$Modern$Stats$ofState, 2, inScope),
-			dX: A2(
+			jC: A2($author$project$Modern$Stats$ofState, 2, inScope),
+			d3: A2(
 				$author$project$Modern$Stats$sumBy,
 				A2(
 					$elm$core$Basics$composeR,
 					$author$project$Modern$Stats$points,
 					$elm$core$Maybe$withDefault(0)),
 				merged),
-			d6: A2(
+			ee: A2(
 				$author$project$Modern$Stats$sumBy,
 				function ($) {
-					return $.d6;
+					return $.ee;
 				},
 				merged),
-			kl: $author$project$Modern$Stats$testShare(merged),
-			kM: user
+			ks: $author$project$Modern$Stats$testShare(merged),
+			kT: user
 		};
 	});
 var $author$project$Modern$Activity$personList = F2(
@@ -14690,25 +14729,18 @@ var $author$project$Modern$Activity$personList = F2(
 				$elm$core$Basics$composeL,
 				$elm$core$Basics$negate,
 				function ($) {
-					return $.cr;
+					return $.cx;
 				}),
 			A2(
 				$elm$core$List$map,
-				A3($author$project$Modern$Stats$personStats, filters, report, report.bu),
-				$elm$core$Set$toList(filters.eN)));
+				A3($author$project$Modern$Stats$personStats, filters, report, report.bx),
+				$elm$core$Set$toList(filters.eV)));
 	});
-var $author$project$Modern$Activity$overview = F4(
-	function (go, inspect, filters, report) {
-		var tile = F4(
-			function (title, value, note, dest) {
-				return A4(
-					$author$project$Modern$Ui$metric,
-					title,
-					value,
-					note,
-					$elm$core$Maybe$Just(
-						go(dest)));
-			});
+var $author$project$Modern$Activity$prQuery = function (tab) {
+	return {iF: $elm$core$Maybe$Nothing, cp: tab, kT: $elm$core$Maybe$Nothing};
+};
+var $author$project$Modern$Activity$overview = F3(
+	function (nav, filters, report) {
 		var team = A2($author$project$Modern$Activity$personList, filters, report);
 		var series = A2(
 			$author$project$Modern$Stats$monthly,
@@ -14716,35 +14748,59 @@ var $author$project$Modern$Activity$overview = F4(
 			A2(
 				$elm$core$List$filter,
 				function (p) {
-					return A2($elm$core$Set$member, p.kM, filters.eN);
+					return A2($elm$core$Set$member, p.kT, filters.eV);
 				},
-				report.bu));
-		var scoped = A2($author$project$Modern$Stats$scoped, filters, report.bu);
+				report.bx));
+		var scoped = A2($author$project$Modern$Stats$scoped, filters, report.bx);
+		var prTile = F4(
+			function (title, value, note, tab) {
+				return A4(
+					$author$project$Modern$Ui$metric,
+					title,
+					value,
+					note,
+					A2(
+						$elm$core$Maybe$map,
+						function (go) {
+							return go(
+								$author$project$Modern$Activity$prQuery(tab));
+						},
+						nav.ag));
+			});
 		var portion = A2(
 			$elm$core$Basics$composeR,
 			$elm$core$Maybe$map($author$project$Modern$Format$pct),
 			$elm$core$Maybe$withDefault('—'));
+		var peopleTile = F3(
+			function (title, value, note) {
+				return A4(
+					$author$project$Modern$Ui$metric,
+					title,
+					value,
+					note,
+					$elm$core$Maybe$Just(nav.d1));
+			});
 		var open = A2($author$project$Modern$Stats$ofState, 2, scoped);
 		var merged = A2($author$project$Modern$Stats$ofState, 0, scoped);
 		var r = A2(
 			$author$project$Modern$Stats$sumBy,
 			function ($) {
-				return $.d6;
+				return $.ee;
 			},
 			merged);
 		var closed = A2($author$project$Modern$Stats$ofState, 1, scoped);
 		var a = A2(
 			$author$project$Modern$Stats$sumBy,
 			function ($) {
-				return $.cr;
+				return $.cx;
 			},
 			merged);
 		var insight = function () {
-			var _v0 = $elm$core$List$head(team);
-			if (!_v0.$) {
-				var first = _v0.a;
-				return (a > 0) ? (first.kM + (' accounts for ' + (portion(
-					A2($author$project$Modern$Stats$share, first.cr, a)) + ' of lines added by merged PRs.'))) : 'No delivered lines in this selection.';
+			var _v2 = $elm$core$List$head(team);
+			if (!_v2.$) {
+				var first = _v2.a;
+				return (a > 0) ? (first.kT + (' accounts for ' + (portion(
+					A2($author$project$Modern$Stats$share, first.cx, a)) + ' of lines added by merged PRs.'))) : 'No delivered lines in this selection.';
 			} else {
 				return 'No contributors in this selection.';
 			}
@@ -14759,26 +14815,24 @@ var $author$project$Modern$Activity$overview = F4(
 					_List_fromArray(
 						[
 							A4(
-							tile,
+							prTile,
 							'Merged PRs',
 							$author$project$Modern$Format$int(
 								$elm$core$List$length(merged)),
 							'Delivered in period',
-							$author$project$Modern$Route$prs(0)),
-							A4(
-							tile,
+							0),
+							A3(
+							peopleTile,
 							'Lines added',
 							$author$project$Modern$Format$int(a),
-							$author$project$Modern$Format$int(r) + ' removed',
-							$author$project$Modern$Route$People),
-							A4(
-							tile,
+							$author$project$Modern$Format$int(r) + ' removed'),
+							A3(
+							peopleTile,
 							'Net change',
 							$author$project$Modern$Format$signed(a - r),
-							'Added minus removed',
-							$author$project$Modern$Route$People),
+							'Added minus removed'),
 							A4(
-							tile,
+							prTile,
 							'Merge rate',
 							portion(
 								A2(
@@ -14786,9 +14840,9 @@ var $author$project$Modern$Activity$overview = F4(
 									$elm$core$List$length(merged),
 									$elm$core$List$length(merged) + $elm$core$List$length(closed))),
 							'Of completed PRs',
-							$author$project$Modern$Route$prs(1)),
+							1),
 							A4(
-							tile,
+							prTile,
 							'Median cycle',
 							A2(
 								$elm$core$Maybe$withDefault,
@@ -14799,16 +14853,15 @@ var $author$project$Modern$Activity$overview = F4(
 									$author$project$Modern$Stats$median(
 										A2($elm$core$List$filterMap, $author$project$Modern$Stats$cycleDays, merged)))),
 							'Creation to merge',
-							$author$project$Modern$Route$prs(0)),
-							A4(
-							tile,
+							0),
+							A3(
+							peopleTile,
 							'Test share',
 							portion(
 								$author$project$Modern$Stats$testShare(merged)),
-							'Of added lines',
-							$author$project$Modern$Route$People),
-							A4(
-							tile,
+							'Of added lines'),
+							A3(
+							peopleTile,
 							'Contributors',
 							$author$project$Modern$Format$int(
 								$elm$core$List$length(
@@ -14818,184 +14871,219 @@ var $author$project$Modern$Activity$overview = F4(
 											$elm$core$Basics$composeL,
 											A2($elm$core$Basics$composeL, $elm$core$Basics$not, $elm$core$List$isEmpty),
 											function ($) {
-												return $.ap;
+												return $.aq;
 											}),
 										team))),
-							'With delivered work',
-							$author$project$Modern$Route$People),
-							A4(
-							tile,
-							'Open PRs',
-							$author$project$Modern$Format$int(
-								$elm$core$List$length(open)),
-							'Still in progress',
-							$author$project$Modern$Route$prs(2))
+							'With delivered work'),
+							function () {
+							var _v0 = nav.dZ;
+							if (!_v0.$) {
+								var href = _v0.a;
+								return A4(
+									$author$project$Modern$Ui$metricLink,
+									'Open PRs',
+									nav.bW ? $author$project$Modern$Format$int(
+										$elm$core$List$length(open)) : 'Not scanned',
+									'Open the Board →',
+									href);
+							} else {
+								return A4(
+									prTile,
+									'Open PRs',
+									$author$project$Modern$Format$int(
+										$elm$core$List$length(open)),
+									'Still in progress',
+									2);
+							}
+						}()
 						])),
 					$author$project$Modern$Ui$grid(
-					_List_fromArray(
-						[
-							A4(
-							$author$project$Modern$Ui$card,
-							8,
-							'PR flow by month',
-							'Opened by creation date; merged and closed by completion date. Select a month for its merged PRs.',
-							_List_fromArray(
-								[
-									A3($author$project$Modern$Activity$flow, go, $elm$core$Maybe$Nothing, series)
-								])),
-							A4(
-							$author$project$Modern$Ui$card,
-							4,
-							'In this period',
-							'From the selected PRs',
-							_List_fromArray(
-								[
-									A2(
-									$elm$html$Html$p,
-									_List_Nil,
-									_List_fromArray(
-										[
-											$elm$html$Html$text(insight)
-										])),
-									A2(
-									$elm$html$Html$p,
-									_List_Nil,
-									_List_fromArray(
-										[
-											$elm$html$Html$text(
-											$author$project$Modern$Format$int(
-												$elm$core$List$length(closed)) + ' closed without merging.')
-										])),
-									A2(
-									$author$project$Modern$Ui$action,
-									'Explore pull requests →',
-									go(
-										$author$project$Modern$Route$prs(0)))
-								])),
-							A4(
-							$author$project$Modern$Ui$card,
-							6,
-							'Delivered lines by person',
-							'Removed ← shared zero → Added',
-							_List_fromArray(
-								[
-									$author$project$Modern$Chart$changes(
-									A2(
-										$elm$core$List$map,
-										function (s) {
-											return {
-												cr: s.cr,
-												hh: s.kM,
-												d6: s.d6,
-												j2: $elm$core$Maybe$Just(
-													go(
-														$author$project$Modern$Route$Person(s.kM)))
-											};
-										},
-										team))
-								])),
-							A4(
-							$author$project$Modern$Ui$card,
-							6,
-							'Effort mix',
-							'Share of added points by kind of change, not time spent',
-							_List_fromArray(
-								[
-									A2(
-									$author$project$Modern$Chart$composition,
-									'nv',
-									$author$project$Modern$Stats$noveltySegments(merged)),
-									A2(
-									$author$project$Modern$Ui$action,
-									'Explore effort →',
-									go($author$project$Modern$Route$Effort))
-								])),
-							A4(
-							$author$project$Modern$Ui$card,
-							6,
-							'Top modules',
-							'Lines added by merged PRs · full report, independent of filters',
-							_List_fromArray(
-								[
-									A2(
-									$author$project$Modern$Chart$bars,
-									'var(--added)',
-									A2(
-										$elm$core$List$map,
-										function (m) {
-											return _Utils_Tuple3(
-												m.iX,
-												m.c2.cr,
-												$elm$core$Maybe$Just(
-													go($author$project$Modern$Route$Modules)));
-										},
+					_Utils_ap(
+						_List_fromArray(
+							[
+								A4(
+								$author$project$Modern$Ui$card,
+								8,
+								'PR flow by month',
+								A2($author$project$Modern$Activity$drillDescription, nav.ag, 'Opened by creation date; merged and closed by completion date.'),
+								_List_fromArray(
+									[
+										A3($author$project$Modern$Activity$flow, nav.ag, $elm$core$Maybe$Nothing, series)
+									])),
+								A4(
+								$author$project$Modern$Ui$card,
+								4,
+								'In this period',
+								'From the selected PRs',
+								_List_fromArray(
+									[
 										A2(
-											$elm$core$List$take,
-											5,
-											A2(
-												$elm$core$List$sortBy,
-												A2(
-													$elm$core$Basics$composeL,
-													A2(
-														$elm$core$Basics$composeL,
-														$elm$core$Basics$negate,
-														function ($) {
-															return $.cr;
-														}),
-													function ($) {
-														return $.c2;
-													}),
-												A2(
-													$elm$core$List$filter,
-													A2(
-														$elm$core$Basics$composeL,
-														$elm$core$Basics$not,
-														function ($) {
-															return $.jk;
-														}),
-													report.ix)))))
-								])),
-							A4(
-							$author$project$Modern$Ui$card,
-							6,
-							'Oldest open work',
-							'Age as of the latest activity in this report',
-							_List_fromArray(
-								[
-									A2(
-									$author$project$Modern$Ui$listTable,
-									_List_fromArray(
-										['PR', 'Age']),
-									A2(
-										$elm$core$List$map,
-										function (p) {
-											return _List_fromArray(
+										$elm$html$Html$p,
+										_List_Nil,
+										_List_fromArray(
+											[
+												$elm$html$Html$text(insight)
+											])),
+										A2(
+										$elm$html$Html$p,
+										_List_Nil,
+										_List_fromArray(
+											[
+												$elm$html$Html$text(
+												$author$project$Modern$Format$int(
+													$elm$core$List$length(closed)) + ' closed without merging.')
+											])),
+										A2(
+										$elm$core$Maybe$withDefault,
+										$elm$html$Html$text(''),
+										A2(
+											$elm$core$Maybe$map,
+											function (go) {
+												return A2(
+													$author$project$Modern$Ui$action,
+													'Explore pull requests →',
+													go(
+														$author$project$Modern$Activity$prQuery(0)));
+											},
+											nav.ag))
+									])),
+								A4(
+								$author$project$Modern$Ui$card,
+								6,
+								'Delivered lines by person',
+								'Removed ← shared zero → Added',
+								_List_fromArray(
+									[
+										$author$project$Modern$Chart$changes(
+										A2(
+											$elm$core$List$map,
+											function (s) {
+												return {
+													cx: s.cx,
+													hp: s.kT,
+													ee: s.ee,
+													j9: $elm$core$Maybe$Just(
+														nav.bw(s.kT))
+												};
+											},
+											team))
+									])),
+								A4(
+								$author$project$Modern$Ui$card,
+								6,
+								'Effort mix',
+								'Share of added points by kind of change, not time spent',
+								_List_fromArray(
+									[
+										A2(
+										$author$project$Modern$Chart$composition,
+										'nv',
+										$author$project$Modern$Stats$noveltySegments(merged)),
+										A2(
+										$elm$core$Maybe$withDefault,
+										$elm$html$Html$text(''),
+										A2(
+											$elm$core$Maybe$map,
+											$author$project$Modern$Ui$action('Explore effort →'),
+											nav.da))
+									]))
+							]),
+						_Utils_ap(
+							function () {
+								var _v1 = nav.b$;
+								if (!_v1.$) {
+									var modules = _v1.a;
+									return _List_fromArray(
+										[
+											A4(
+											$author$project$Modern$Ui$card,
+											6,
+											'Top modules',
+											'Lines added by merged PRs · full report, independent of filters',
+											_List_fromArray(
 												[
 													A2(
-													$author$project$Modern$Ui$action,
-													'#' + ($elm$core$String$fromInt(p.dk) + (' ' + p.eC)),
-													inspect(p)),
-													$elm$html$Html$text(
+													$author$project$Modern$Chart$bars,
+													'var(--added)',
 													A2(
-														$elm$core$Maybe$withDefault,
-														'—',
+														$elm$core$List$map,
+														function (m) {
+															return _Utils_Tuple3(
+																m.i2,
+																m.c8.cx,
+																$elm$core$Maybe$Just(modules));
+														},
 														A2(
-															$elm$core$Maybe$map,
-															$author$project$Modern$Format$days,
-															A2($author$project$Modern$Stats$ageDays, report.e6, p))))
-												]);
-										},
-										A2(
-											$elm$core$List$take,
-											5,
+															$elm$core$List$take,
+															5,
+															A2(
+																$elm$core$List$sortBy,
+																A2(
+																	$elm$core$Basics$composeL,
+																	A2(
+																		$elm$core$Basics$composeL,
+																		$elm$core$Basics$negate,
+																		function ($) {
+																			return $.cx;
+																		}),
+																	function ($) {
+																		return $.c8;
+																	}),
+																A2(
+																	$elm$core$List$filter,
+																	A2(
+																		$elm$core$Basics$composeL,
+																		$elm$core$Basics$not,
+																		function ($) {
+																			return $.jr;
+																		}),
+																	report.b$)))))
+												]))
+										]);
+								} else {
+									return _List_Nil;
+								}
+							}(),
+							nav.bW ? _List_fromArray(
+								[
+									A4(
+									$author$project$Modern$Ui$card,
+									6,
+									'Oldest open work',
+									'Age as of the latest activity in this report',
+									_List_fromArray(
+										[
 											A2(
-												$elm$core$List$sortBy,
-												function ($) {
-													return $.f1;
+											$author$project$Modern$Ui$listTable,
+											_List_fromArray(
+												['PR', 'Age']),
+											A2(
+												$elm$core$List$map,
+												function (p) {
+													return _List_fromArray(
+														[
+															nav.b8(p),
+															$elm$html$Html$text(
+															A2(
+																$elm$core$Maybe$withDefault,
+																'—',
+																A2(
+																	$elm$core$Maybe$map,
+																	$author$project$Modern$Format$days,
+																	A2($author$project$Modern$Stats$ageDays, report.fe, p))))
+														]);
 												},
-												open))))
-								]))
-						]))
+												A2(
+													$elm$core$List$take,
+													5,
+													A2(
+														$elm$core$List$sortBy,
+														function ($) {
+															return $.f9;
+														},
+														open))))
+										]))
+								]) : _List_Nil)))
 				]));
 	});
 var $author$project$Modern$Activity$Count = 2;
@@ -15081,15 +15169,15 @@ var $author$project$Modern$Chart$spark = F2(
 				]));
 	});
 var $author$project$Modern$Activity$people = F7(
-	function (go, metric, setMetric, order, setOrder, filters, report) {
+	function (nav, metric, setMetric, order, setOrder, filters, report) {
 		var values = function (series) {
 			switch (metric) {
 				case 0:
-					return series.ap;
+					return series.aq;
 				case 1:
-					return series.cr;
+					return series.cx;
 				default:
-					return series.dT;
+					return series.d_;
 			}
 		};
 		var team = function () {
@@ -15099,7 +15187,7 @@ var $author$project$Modern$Activity$people = F7(
 				case 1:
 					return $elm$core$List$sortBy(
 						function ($) {
-							return $.kM;
+							return $.kT;
 						});
 				case 2:
 					return $elm$core$List$sortBy(
@@ -15107,14 +15195,14 @@ var $author$project$Modern$Activity$people = F7(
 							$elm$core$Basics$composeL,
 							A2($elm$core$Basics$composeL, $elm$core$Basics$negate, $elm$core$List$length),
 							function ($) {
-								return $.ap;
+								return $.aq;
 							}));
 				default:
 					return $elm$core$List$sortBy(
 						A2(
 							$elm$core$Basics$composeR,
 							function ($) {
-								return $.cZ;
+								return $.c3;
 							},
 							A2(
 								$elm$core$Basics$composeR,
@@ -15135,7 +15223,7 @@ var $author$project$Modern$Activity$people = F7(
 						A2(
 							$elm$core$Basics$composeR,
 							function ($) {
-								return $.ar;
+								return $.as;
 							},
 							values),
 						team))));
@@ -15158,16 +15246,15 @@ var $author$project$Modern$Activity$people = F7(
 				$elm$core$List$cons,
 				A2(
 					$author$project$Modern$Ui$action,
-					s.kM,
-					go(
-						$author$project$Modern$Route$Person(s.kM))),
+					s.kT,
+					nav.bw(s.kT)),
 				A3(
 					$elm$core$List$map2,
 					F2(
 						function (month, n) {
 							var level = $elm$core$String$fromInt(
 								$elm$core$Basics$ceiling((5 * n) / peak));
-							var label = s.kM + (' · ' + ($author$project$Modern$Format$monthLong(month) + (' · ' + ($author$project$Modern$Format$int(n) + (' ' + metricName)))));
+							var label = s.kT + (' · ' + ($author$project$Modern$Format$monthLong(month) + (' · ' + ($author$project$Modern$Format$int(n) + (' ' + metricName)))));
 							var attrs = _List_fromArray(
 								[
 									$elm$html$Html$Attributes$class('heat-cell'),
@@ -15175,63 +15262,71 @@ var $author$project$Modern$Activity$people = F7(
 									A2($elm$html$Html$Attributes$style, 'background', 'var(--heat-' + (level + ')')),
 									$elm$html$Html$Attributes$title(label)
 								]);
-							return (metric === 2) ? A2(
-								$elm$html$Html$span,
-								A2(
-									$elm$core$List$cons,
-									$elm$html$Html$Attributes$class('static-heat'),
-									attrs),
-								_List_fromArray(
-									[
-										cell(n)
-									])) : A2(
-								$elm$html$Html$button,
-								A2(
-									$elm$core$List$cons,
-									A2($elm$html$Html$Attributes$attribute, 'aria-label', label),
+							var action = (metric === 2) ? $elm$core$Maybe$Nothing : A2(
+								$elm$core$Maybe$map,
+								function (go) {
+									return go(
+										{
+											iF: $elm$core$Maybe$Just(month),
+											cp: 0,
+											kT: $elm$core$Maybe$Just(s.kT)
+										});
+								},
+								nav.ag);
+							if (!action.$) {
+								var msg = action.a;
+								return A2(
+									$elm$html$Html$button,
 									A2(
 										$elm$core$List$cons,
-										$elm$html$Html$Events$onClick(
-											go(
-												$author$project$Modern$Route$PullRequests(
-													{
-														iy: $elm$core$Maybe$Just(month),
-														ci: 0,
-														kM: $elm$core$Maybe$Just(s.kM)
-													}))),
-										attrs)),
-								_List_fromArray(
-									[
-										cell(n)
-									]));
+										A2($elm$html$Html$Attributes$attribute, 'aria-label', label),
+										A2(
+											$elm$core$List$cons,
+											$elm$html$Html$Events$onClick(msg),
+											attrs)),
+									_List_fromArray(
+										[
+											cell(n)
+										]));
+							} else {
+								return A2(
+									$elm$html$Html$span,
+									A2(
+										$elm$core$List$cons,
+										$elm$html$Html$Attributes$class('static-heat'),
+										attrs),
+									_List_fromArray(
+										[
+											cell(n)
+										]));
+							}
 						}),
-					s.ar.bX,
-					values(s.ar)));
+					s.as.b1,
+					values(s.as)));
 		};
 		var row = function (s) {
 			return _List_fromArray(
 				[
 					A2(
 					$author$project$Modern$Ui$action,
-					s.kM,
-					go(
-						$author$project$Modern$Route$Person(s.kM))),
+					s.kT,
+					nav.bw(s.kT)),
 					cell(
-					$elm$core$List$length(s.ap)),
+					$elm$core$List$length(s.aq)),
 					cell(
-					$elm$core$List$length(s.cD)),
+					$elm$core$List$length(s.cJ)),
 					cell(
-					$elm$core$List$length(s.jv)),
-					cell(s.cr),
-					cell(s.d6),
+					$elm$core$List$length(s.jC)),
+					cell(s.cx),
+					cell(s.ee),
 					$elm$html$Html$text(
-					$author$project$Modern$Format$signed(s.cr - s.d6)),
+					$author$project$Modern$Format$signed(s.cx - s.ee)),
 					$elm$html$Html$text(
 					A2(
 						$elm$core$Maybe$withDefault,
 						'—',
-						A2($elm$core$Maybe$map, $author$project$Modern$Format$days, s.cZ))),
-					A2($author$project$Modern$Chart$spark, 'var(--added)', s.ar.cr)
+						A2($elm$core$Maybe$map, $author$project$Modern$Format$days, s.c3))),
+					A2($author$project$Modern$Chart$spark, 'var(--added)', s.as.cx)
 				]);
 		};
 		return A2(
@@ -15313,7 +15408,18 @@ var $author$project$Modern$Activity$people = F7(
 							$author$project$Modern$Ui$card,
 							12,
 							'Activity heatmap',
-							(metric === 2) ? 'All states, by creation month.' : 'Select a cell to inspect the merged PRs behind it.',
+							function () {
+								if (metric === 2) {
+									return 'All states, by creation month.';
+								} else {
+									var _v2 = nav.ag;
+									if (!_v2.$) {
+										return 'Select a cell to inspect the merged PRs behind it.';
+									} else {
+										return 'Merged PRs, by completion month.';
+									}
+								}
+							}(),
 							_List_fromArray(
 								[
 									A2(
@@ -15324,9 +15430,9 @@ var $author$project$Modern$Activity$people = F7(
 										]),
 									A2(
 										$elm$core$List$map,
-										function (_v2) {
-											var key = _v2.a;
-											var label = _v2.b;
+										function (_v3) {
+											var key = _v3.a;
+											var label = _v3.b;
 											return A2(
 												$elm$html$Html$button,
 												_List_fromArray(
@@ -15363,9 +15469,9 @@ var $author$project$Modern$Activity$people = F7(
 						]))
 				]));
 	});
-var $author$project$Modern$Activity$person = F5(
-	function (go, inspect, filters, report, user) {
-		var s = A4($author$project$Modern$Stats$personStats, filters, report, report.bu, user);
+var $author$project$Modern$Activity$person = F4(
+	function (nav, filters, report, user) {
+		var s = A4($author$project$Modern$Stats$personStats, filters, report, report.bx, user);
 		var metric = F3(
 			function (l, v, foot) {
 				return A4($author$project$Modern$Ui$metric, l, v, foot, $elm$core$Maybe$Nothing);
@@ -15383,17 +15489,17 @@ var $author$project$Modern$Activity$person = F5(
 							metric,
 							'Merged PRs',
 							$author$project$Modern$Format$int(
-								$elm$core$List$length(s.ap)),
+								$elm$core$List$length(s.aq)),
 							'Delivered'),
 							A3(
 							metric,
 							'Lines added',
-							$author$project$Modern$Format$int(s.cr),
+							$author$project$Modern$Format$int(s.cx),
 							'Merged PRs'),
 							A3(
 							metric,
 							'Lines removed',
-							$author$project$Modern$Format$int(s.d6),
+							$author$project$Modern$Format$int(s.ee),
 							'Merged PRs'),
 							A3(
 							metric,
@@ -15401,7 +15507,7 @@ var $author$project$Modern$Activity$person = F5(
 							A2(
 								$elm$core$Maybe$withDefault,
 								'—',
-								A2($elm$core$Maybe$map, $author$project$Modern$Format$pct, s.kl)),
+								A2($elm$core$Maybe$map, $author$project$Modern$Format$pct, s.ks)),
 							'Of added lines')
 						])),
 					$author$project$Modern$Ui$grid(
@@ -15411,14 +15517,14 @@ var $author$project$Modern$Activity$person = F5(
 							$author$project$Modern$Ui$card,
 							6,
 							'Monthly PR flow',
-							'Choose a month to inspect merged PRs.',
+							A2($author$project$Modern$Activity$drillDescription, nav.ag, 'PR activity by month.'),
 							_List_fromArray(
 								[
 									A3(
 									$author$project$Modern$Activity$flow,
-									go,
+									nav.ag,
 									$elm$core$Maybe$Just(user),
-									s.ar)
+									s.as)
 								])),
 							A4(
 							$author$project$Modern$Ui$card,
@@ -15427,23 +15533,16 @@ var $author$project$Modern$Activity$person = F5(
 							'Lines from merged PRs',
 							_List_fromArray(
 								[
-									A3(
-									$author$project$Modern$Chart$monthly,
-									s.ar.bX,
+									A4(
+									$author$project$Modern$Activity$monthly,
+									nav.ag,
+									$elm$core$Maybe$Just(user),
+									s.as.b1,
 									_List_fromArray(
 										[
-											_Utils_Tuple3('Added', 'var(--added)', s.ar.cr),
-											_Utils_Tuple3('Removed', 'var(--removed)', s.ar.d6)
-										]),
-									function (m) {
-										return go(
-											$author$project$Modern$Route$PullRequests(
-												{
-													iy: $elm$core$Maybe$Just(m),
-													ci: 0,
-													kM: $elm$core$Maybe$Just(user)
-												}));
-									})
+											_Utils_Tuple3('Added', 'var(--added)', s.as.cx),
+											_Utils_Tuple3('Removed', 'var(--removed)', s.as.ee)
+										]))
 								])),
 							A4(
 							$author$project$Modern$Ui$card,
@@ -15465,7 +15564,7 @@ var $author$project$Modern$Activity$person = F5(
 												$author$project$Modern$Stats$Segment,
 												key,
 												label,
-												A2($author$project$Modern$Stats$sumLines, f, s.ap));
+												A2($author$project$Modern$Stats$sumLines, f, s.aq));
 										},
 										_List_fromArray(
 											[
@@ -15473,13 +15572,13 @@ var $author$project$Modern$Activity$person = F5(
 												'production',
 												'Production',
 												function ($) {
-													return $.jK;
+													return $.jR;
 												}),
 												_Utils_Tuple3(
 												'test',
 												'Test',
 												function ($) {
-													return $.kj;
+													return $.kq;
 												})
 											])))
 								])),
@@ -15493,13 +15592,13 @@ var $author$project$Modern$Activity$person = F5(
 									A2(
 									$author$project$Modern$Chart$composition,
 									'nv',
-									$author$project$Modern$Stats$noveltySegments(s.ap))
+									$author$project$Modern$Stats$noveltySegments(s.aq))
 								])),
 							A4(
 							$author$project$Modern$Ui$card,
 							12,
 							'Pull requests',
-							'Select a PR to inspect its files.',
+							'PRs in the selected period.',
 							_List_fromArray(
 								[
 									A2(
@@ -15511,19 +15610,16 @@ var $author$project$Modern$Activity$person = F5(
 										function (p) {
 											return _List_fromArray(
 												[
-													A2(
-													$author$project$Modern$Ui$action,
-													'#' + ($elm$core$String$fromInt(p.dk) + (' ' + p.eC)),
-													inspect(p)),
+													nav.b8(p),
 													$elm$html$Html$text(
-													$author$project$Modern$Data$prStateLabel(p.ka)),
+													$author$project$Modern$Data$prStateLabel(p.kh)),
 													$elm$html$Html$text(
-													$author$project$Modern$Format$int(p.cr)),
+													$author$project$Modern$Format$int(p.cx)),
 													$elm$html$Html$text(
-													$author$project$Modern$Format$int(p.d6))
+													$author$project$Modern$Format$int(p.ee))
 												]);
 										},
-										s.e2))
+										s.fa))
 								]))
 						]))
 				]));
@@ -15534,7 +15630,7 @@ var $author$project$Modern$Effort$noveltyFormula = F2(
 	function (buckets, complexity) {
 		var fmt = $author$project$Modern$Format$decimal(2);
 		var exampleSize = 10;
-		var effective = $elm$core$Basics$min(complexity.fC);
+		var effective = $elm$core$Basics$min(complexity.fK);
 		var multiplier = F2(
 			function (shape, configured) {
 				return A2(
@@ -15585,7 +15681,7 @@ var $author$project$Modern$Effort$noveltyFormula = F2(
 					_List_fromArray(
 						[
 							$elm$html$Html$text(
-							'Cap (' + (fmt(complexity.fC) + ') limits each shape’s multiplier, not the total. Effective multipliers:'))
+							'Cap (' + (fmt(complexity.fK) + ') limits each shape’s multiplier, not the total. Effective multipliers:'))
 						])),
 					A2(
 					$elm$html$Html$ul,
@@ -15595,9 +15691,9 @@ var $author$project$Modern$Effort$noveltyFormula = F2(
 						]),
 					_List_fromArray(
 						[
-							A2(multiplier, 'Plain', complexity.fE),
-							A2(multiplier, 'Branching', complexity.fB),
-							A2(multiplier, 'Nested', complexity.fD)
+							A2(multiplier, 'Plain', complexity.fM),
+							A2(multiplier, 'Branching', complexity.fJ),
+							A2(multiplier, 'Nested', complexity.fL)
 						])),
 					A2(
 					$elm$html$Html$p,
@@ -15615,9 +15711,9 @@ var $author$project$Modern$Effort$noveltyFormula = F2(
 									$elm$html$Html$text('Live example — High novelty, Nested: ')
 								])),
 							$elm$html$Html$text(
-							'10 size units × ' + (fmt(buckets.fj) + (' × ' + (fmt(
-								effective(complexity.fD)) + (' = ' + (fmt(
-								(exampleSize * buckets.fj) * effective(complexity.fD)) + ' points.'))))))
+							'10 size units × ' + (fmt(buckets.fr) + (' × ' + (fmt(
+								effective(complexity.fL)) + (' = ' + (fmt(
+								(exampleSize * buckets.fr) * effective(complexity.fL)) + ' points.'))))))
 						]))
 				]));
 	});
@@ -15630,13 +15726,13 @@ var $author$project$Modern$Effort$addedPointsComparison = F4(
 				$elm$core$List$foldl,
 				F2(
 					function (pr, running) {
-						return {dV: running.dV + pr.dV, jJ: running.jJ + pr.jJ, ki: running.ki + pr.ki};
+						return {d0: running.d0 + pr.d0, jQ: running.jQ + pr.jQ, kp: running.kp + pr.kp};
 					}),
 				A3($author$project$Modern$Data$AddedPoints, 0, 0, 0),
 				A2(
 					$elm$core$List$filterMap,
 					function ($) {
-						return $.cs;
+						return $.cy;
 					},
 					merged));
 			var signedDecimal = F2(
@@ -15646,7 +15742,7 @@ var $author$project$Modern$Effort$addedPointsComparison = F4(
 			var scanned = A2(
 				$author$project$Modern$Stats$sumBy,
 				function ($) {
-					return $.e1;
+					return $.e9;
 				},
 				A2(
 					$elm$core$List$filterMap,
@@ -15701,8 +15797,8 @@ var $author$project$Modern$Effort$addedPointsComparison = F4(
 									])),
 								A2(
 								$author$project$Modern$Effort$noveltyFormula,
-								A2($author$project$WeightsPanel$effectiveBuckets, weights.fp, sliders),
-								A2($author$project$WeightsPanel$effectiveComplexity, weights.cH, sliders)),
+								A2($author$project$WeightsPanel$effectiveBuckets, weights.fx, sliders),
+								A2($author$project$WeightsPanel$effectiveComplexity, weights.cN, sliders)),
 								A2(
 								$elm$html$Html$p,
 								_List_Nil,
@@ -15766,7 +15862,7 @@ var $author$project$Modern$Stats$contentSegments = function (prs) {
 			'Production',
 			total(
 				function ($) {
-					return $.jL;
+					return $.jS;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -15774,7 +15870,7 @@ var $author$project$Modern$Stats$contentSegments = function (prs) {
 			'Test',
 			total(
 				function ($) {
-					return $.kk;
+					return $.kr;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -15782,7 +15878,7 @@ var $author$project$Modern$Stats$contentSegments = function (prs) {
 			'Comment',
 			total(
 				function ($) {
-					return $.fz;
+					return $.fH;
 				})),
 			A3(
 			$author$project$Modern$Stats$Segment,
@@ -15790,7 +15886,7 @@ var $author$project$Modern$Stats$contentSegments = function (prs) {
 			'Doc',
 			total(
 				function ($) {
-					return $.f9;
+					return $.gh;
 				}))
 		]);
 };
@@ -15804,9 +15900,9 @@ var $author$project$Modern$Effort$viewScores = F6(
 						A2(
 							$elm$core$Maybe$map,
 							function ($) {
-								return $.es;
+								return $.eA;
 							},
-							p.co),
+							p.cu),
 						$elm$core$Maybe$Just('partial'));
 				},
 				scoped));
@@ -15840,7 +15936,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 							A2(
 								$elm$core$List$filter,
 								function (p) {
-									return _Utils_eq(p.kM, u);
+									return _Utils_eq(p.kT, u);
 								},
 								merged)))
 					]));
@@ -15860,7 +15956,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 				A2(
 					$elm$core$List$map,
 					function ($) {
-						return $.kM;
+						return $.kT;
 					},
 					merged)));
 		var card = F3(
@@ -15899,7 +15995,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 								1,
 								tally(
 									function ($) {
-										return $.e1;
+										return $.e9;
 									})),
 							'Novelty buckets · scored merged PRs'),
 							A3(
@@ -15910,7 +16006,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 								1,
 								tally(
 									function ($) {
-										return $.jS;
+										return $.jZ;
 									})),
 							'Scored merged PRs'),
 							A3(
@@ -15919,7 +16015,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 							$author$project$Modern$Format$int(
 								tally(
 									function ($) {
-										return $.iU;
+										return $.i$;
 									})),
 							'Raw lines, not points'),
 							A3(
@@ -15980,9 +16076,9 @@ var $author$project$Modern$Effort$viewScores = F6(
 												[
 													A2(
 													$author$project$Modern$Ui$action,
-													'#' + ($elm$core$String$fromInt(p.dk) + (' ' + p.eC)),
+													'#' + ($elm$core$String$fromInt(p.bP) + (' ' + p.eK)),
 													inspect(p)),
-													$elm$html$Html$text(p.kM),
+													$elm$html$Html$text(p.kT),
 													$elm$html$Html$text(
 													A2(
 														$elm$core$Maybe$withDefault,
@@ -15992,7 +16088,7 @@ var $author$project$Modern$Effort$viewScores = F6(
 															$author$project$Modern$Format$decimal(1),
 															$author$project$Modern$Stats$points(p)))),
 													$elm$html$Html$text(
-													$author$project$Modern$Format$int(p.cr))
+													$author$project$Modern$Format$int(p.cx))
 												]);
 										},
 										A2($elm$core$List$take, 15, ranked)))
@@ -16020,13 +16116,13 @@ var $author$project$Modern$PullRequests$sort = function (order) {
 				$elm$core$Basics$composeR,
 				$elm$core$List$sortBy(
 					function (p) {
-						return A2($elm$core$Maybe$withDefault, p.f1, p.a$);
+						return A2($elm$core$Maybe$withDefault, p.f9, p.a0);
 					}),
 				$elm$core$List$reverse);
 		case 1:
 			return $elm$core$List$sortBy(
 				function (p) {
-					return -(p.cr + p.d6);
+					return -(p.cx + p.ee);
 				});
 		case 2:
 			return $elm$core$List$sortBy(
@@ -16042,7 +16138,7 @@ var $author$project$Modern$PullRequests$sort = function (order) {
 				A2(
 					$elm$core$Basics$composeR,
 					function ($) {
-						return $.eC;
+						return $.eK;
 					},
 					$elm$core$String$toLower));
 	}
@@ -16067,31 +16163,31 @@ var $author$project$Modern$PullRequests$view = F3(
 					true,
 					A2(
 						$elm$core$Maybe$map,
-						$elm$core$Basics$eq(p.kM),
-						query.kM)) && A2(
+						$elm$core$Basics$eq(p.kT),
+						query.kT)) && A2(
 					$elm$core$Maybe$withDefault,
 					true,
 					A2(
 						$elm$core$Maybe$map,
 						$elm$core$Basics$eq(
 							$author$project$Modern$Data$scopeMonth(p)),
-						query.iy));
+						query.iF));
 			},
 			prs);
 		var matches = function (p) {
 			return A2(
 				$elm$core$String$contains,
-				$elm$core$String$toLower(ui.ei),
+				$elm$core$String$toLower(ui.eq),
 				$elm$core$String$toLower(
 					A2(
 						$elm$core$String$join,
 						' ',
 						_List_fromArray(
 							[
-								p.eC,
-								p.kM,
-								p.d8,
-								'#' + $elm$core$String$fromInt(p.dk)
+								p.eK,
+								p.kT,
+								p.eg,
+								'#' + $elm$core$String$fromInt(p.bP)
 							]))));
 		};
 		var inTab = function (tab) {
@@ -16102,11 +16198,11 @@ var $author$project$Modern$PullRequests$view = F3(
 		};
 		var rows = A2(
 			$author$project$Modern$PullRequests$sort,
-			ui.dU,
+			ui.d$,
 			A2(
 				$elm$core$List$filter,
 				matches,
-				inTab(query.ci)));
+				inTab(query.cp)));
 		var tabs = A2(
 			$elm$core$List$map,
 			function (t) {
@@ -16118,12 +16214,12 @@ var $author$project$Modern$PullRequests$view = F3(
 							$elm$html$Html$Attributes$attribute,
 							'aria-pressed',
 							$author$project$Modern$PullRequests$bool(
-								_Utils_eq(t, query.ci))),
+								_Utils_eq(t, query.cp))),
 							$elm$html$Html$Events$onClick(
-							ui.bY(
+							ui.b2(
 								_Utils_update(
 									query,
-									{ci: t})))
+									{cp: t})))
 						]),
 					_List_fromArray(
 						[
@@ -16147,7 +16243,7 @@ var $author$project$Modern$PullRequests$view = F3(
 			},
 			_List_fromArray(
 				[0, 1, 2]));
-		var columns = ((query.ci === 2) && (ui.cF === 2)) ? 0 : ui.cF;
+		var columns = ((query.cp === 2) && (ui.cL === 2)) ? 0 : ui.cL;
 		var labels = function () {
 			switch (columns) {
 				case 0:
@@ -16161,7 +16257,7 @@ var $author$project$Modern$PullRequests$view = F3(
 						['Added points', 'Removed points', 'Score status']);
 			}
 		}();
-		var choices = (query.ci === 2) ? _List_fromArray(
+		var choices = (query.cp === 2) ? _List_fromArray(
 			[
 				_Utils_Tuple2(0, 'Summary'),
 				_Utils_Tuple2(1, 'Line types')
@@ -16194,10 +16290,10 @@ var $author$project$Modern$PullRequests$view = F3(
 						_List_fromArray(
 							[
 								$author$project$Modern$Format$date(
-								A2($elm$core$Maybe$withDefault, p.f1, p.a$)),
-								$author$project$Modern$Format$int(p.cr),
-								$author$project$Modern$Format$int(p.d6),
-								$author$project$Modern$Format$signed(p.cr - p.d6)
+								A2($elm$core$Maybe$withDefault, p.f9, p.a0)),
+								$author$project$Modern$Format$int(p.cx),
+								$author$project$Modern$Format$int(p.ee),
+								$author$project$Modern$Format$signed(p.cx - p.ee)
 							]));
 				case 1:
 					return A2(
@@ -16210,21 +16306,21 @@ var $author$project$Modern$PullRequests$view = F3(
 									A2(
 										$elm$core$Maybe$map,
 										A2($elm$core$Basics$composeR, f, $author$project$Modern$Format$int),
-										p.du)));
+										p.dA)));
 						},
 						_List_fromArray(
 							[
 								function ($) {
-								return $.jK;
+								return $.jR;
 							},
 								function ($) {
-								return $.kj;
+								return $.kq;
 							},
 								function ($) {
-								return $.dL;
+								return $.dR;
 							},
 								function ($) {
-								return $.dC;
+								return $.dI;
 							}
 							]));
 				default:
@@ -16249,18 +16345,18 @@ var $author$project$Modern$PullRequests$view = F3(
 									A2(
 										$elm$core$Maybe$andThen,
 										function ($) {
-											return $.jE;
+											return $.jL;
 										},
-										p.co))),
+										p.cu))),
 								A2(
 								$elm$core$Maybe$withDefault,
 								'Not scored',
 								A2(
 									$elm$core$Maybe$map,
 									function ($) {
-										return $.es;
+										return $.eA;
 									},
-									p.co))
+									p.cu))
 							]));
 			}
 		};
@@ -16269,14 +16365,14 @@ var $author$project$Modern$PullRequests$view = F3(
 				$elm$core$List$cons,
 				A2(
 					$author$project$Modern$Ui$action,
-					'#' + ($elm$core$String$fromInt(p.dk) + (' ' + p.eC)),
-					ui.hc(p)),
+					'#' + ($elm$core$String$fromInt(p.bP) + (' ' + p.eK)),
+					ui.hk(p)),
 				A2(
 					$elm$core$List$cons,
-					$elm$html$Html$text(p.d8),
+					$elm$html$Html$text(p.eg),
 					A2(
 						$elm$core$List$cons,
-						$elm$html$Html$text(p.kM),
+						$elm$html$Html$text(p.kT),
 						cells(p))));
 		};
 		return A2(
@@ -16310,7 +16406,7 @@ var $author$project$Modern$PullRequests$view = F3(
 								]),
 							_List_fromArray(
 								[
-									A3($author$project$Modern$Ui$search, 'Search title, ID, repo or person', ui.ei, ui.fu),
+									A3($author$project$Modern$Ui$search, 'Search title, ID, repo or person', ui.eq, ui.fC),
 									A2(
 									$elm$core$Maybe$withDefault,
 									$elm$html$Html$text(''),
@@ -16320,12 +16416,12 @@ var $author$project$Modern$PullRequests$view = F3(
 											return A2(
 												chip,
 												u,
-												ui.bY(
+												ui.b2(
 													_Utils_update(
 														query,
-														{kM: $elm$core$Maybe$Nothing})));
+														{kT: $elm$core$Maybe$Nothing})));
 										},
-										query.kM)),
+										query.kT)),
 									A2(
 									$elm$core$Maybe$withDefault,
 									$elm$html$Html$text(''),
@@ -16335,12 +16431,12 @@ var $author$project$Modern$PullRequests$view = F3(
 											return A2(
 												chip,
 												$author$project$Modern$Format$monthLong(m),
-												ui.bY(
+												ui.b2(
 													_Utils_update(
 														query,
-														{iy: $elm$core$Maybe$Nothing})));
+														{iF: $elm$core$Maybe$Nothing})));
 										},
-										query.iy)),
+										query.iF)),
 									A2(
 									$elm$html$Html$div,
 									_List_fromArray(
@@ -16357,7 +16453,7 @@ var $author$project$Modern$PullRequests$view = F3(
 												_List_fromArray(
 													[
 														$elm$html$Html$Events$onClick(
-														ui.fs(k)),
+														ui.fA(k)),
 														A2(
 														$elm$html$Html$Attributes$attribute,
 														'aria-pressed',
@@ -16382,7 +16478,7 @@ var $author$project$Modern$PullRequests$view = F3(
 												[
 													$elm$html$Html$Events$onInput(
 													function (k) {
-														return ui.ft(
+														return ui.fB(
 															function () {
 																switch (k) {
 																	case 'size':
@@ -16409,7 +16505,7 @@ var $author$project$Modern$PullRequests$view = F3(
 															[
 																$elm$html$Html$Attributes$value(key),
 																$elm$html$Html$Attributes$selected(
-																_Utils_eq(ui.dU, order))
+																_Utils_eq(ui.d$, order))
 															]),
 														_List_fromArray(
 															[
@@ -16437,50 +16533,68 @@ var $author$project$Modern$PullRequests$view = F3(
 	});
 var $author$project$ReportApp$viewPage = F2(
 	function (model, data) {
-		var original = data.jU;
+		var original = data.j$;
 		var report = _Utils_update(
 			original,
-			{bu: model.au});
+			{bx: model.av});
+		var navigation = {
+			da: $elm$core$Maybe$Just(
+				$author$project$ReportApp$Navigate($author$project$Modern$Route$Effort)),
+			bW: true,
+			b$: $elm$core$Maybe$Just(
+				$author$project$ReportApp$Navigate($author$project$Modern$Route$Modules)),
+			dZ: $elm$core$Maybe$Nothing,
+			d1: $author$project$ReportApp$Navigate($author$project$Modern$Route$People),
+			bw: A2($elm$core$Basics$composeL, $author$project$ReportApp$Navigate, $author$project$Modern$Route$Person),
+			b8: function (p) {
+				return A2(
+					$author$project$Modern$Ui$action,
+					'#' + ($elm$core$String$fromInt(p.bP) + (' ' + p.eK)),
+					$author$project$ReportApp$Inspect(p));
+			},
+			ag: $elm$core$Maybe$Just(
+				A2($elm$core$Basics$composeL, $author$project$ReportApp$Navigate, $author$project$Modern$Route$PullRequests))
+		};
 		var _v0 = model.N;
 		switch (_v0.$) {
 			case 0:
-				return A4($author$project$Modern$Activity$overview, $author$project$ReportApp$Navigate, $author$project$ReportApp$Inspect, model.V, report);
+				return A3($author$project$Modern$Activity$overview, navigation, model.V, report);
 			case 1:
-				return A7($author$project$Modern$Activity$people, $author$project$ReportApp$Navigate, model.bn, $author$project$ReportApp$Heat, model.bt, $author$project$ReportApp$SortPeople, model.V, report);
+				return A7($author$project$Modern$Activity$people, navigation, model.bp, $author$project$ReportApp$Heat, model.bv, $author$project$ReportApp$SortPeople, model.V, report);
 			case 2:
 				var u = _v0.a;
-				return A5($author$project$Modern$Activity$person, $author$project$ReportApp$Navigate, $author$project$ReportApp$Inspect, model.V, report, u);
+				return A4($author$project$Modern$Activity$person, navigation, model.V, report, u);
 			case 4:
 				var query = _v0.a;
 				return A3(
 					$author$project$Modern$PullRequests$view,
 					{
-						fs: $author$project$ReportApp$SetColumns,
-						ft: $author$project$ReportApp$SetOrder,
-						fu: $author$project$ReportApp$SetSearch,
-						cF: model.cF,
-						hc: $author$project$ReportApp$Inspect,
-						bY: A2($elm$core$Basics$composeL, $author$project$ReportApp$Navigate, $author$project$Modern$Route$PullRequests),
-						dU: model.dU,
-						ei: model.ei
+						fA: $author$project$ReportApp$SetColumns,
+						fB: $author$project$ReportApp$SetOrder,
+						fC: $author$project$ReportApp$SetSearch,
+						cL: model.cL,
+						hk: $author$project$ReportApp$Inspect,
+						b2: A2($elm$core$Basics$composeL, $author$project$ReportApp$Navigate, $author$project$Modern$Route$PullRequests),
+						d$: model.d$,
+						eq: model.eq
 					},
 					query,
-					A2($author$project$Modern$Stats$scoped, model.V, report.bu));
+					A2($author$project$Modern$Stats$scoped, model.V, report.bx));
 			case 3:
 				return $author$project$Modern$Reference$modules(report);
 			case 7:
-				return A3($author$project$Modern$Reference$glossary, model.ei, $author$project$ReportApp$SetSearch, data);
+				return A3($author$project$Modern$Reference$glossary, model.eq, $author$project$ReportApp$SetSearch, data);
 			case 6:
 				return A2($author$project$Modern$Reference$churn, model.V, report);
 			default:
 				return A6(
 					$author$project$Modern$Effort$view,
-					data.kS,
+					data.kZ,
 					model.af,
 					$author$project$ReportApp$WhatIf,
 					$author$project$ReportApp$Inspect,
-					A2($author$project$Modern$Stats$scoped, model.V, original.bu),
-					A2($author$project$Modern$Stats$scoped, model.V, report.bu));
+					A2($author$project$Modern$Stats$scoped, model.V, original.bx),
+					A2($author$project$Modern$Stats$scoped, model.V, report.bx));
 		}
 	});
 var $author$project$ReportApp$ShowMoreSource = {$: 15};
@@ -16499,11 +16613,11 @@ var $author$project$Modern$FileEvidence$forPr = F2(
 var $elm$html$Html$summary = _VirtualDom_node('summary');
 var $author$project$Modern$SourceReview$Points = F2(
 	function (scanned, live) {
-		return {F: live, at: scanned};
+		return {F: live, au: scanned};
 	});
 var $author$project$Modern$SourceReview$add = F2(
 	function (a, b) {
-		return A2($author$project$Modern$SourceReview$Points, a.at + b.at, a.F + b.F);
+		return A2($author$project$Modern$SourceReview$Points, a.au + b.au, a.F + b.F);
 	});
 var $elm$core$Dict$map = F2(
 	function (func, dict) {
@@ -16528,21 +16642,21 @@ var $author$project$Modern$SourceReview$pointFor = F2(
 	function (bucket, b) {
 		switch (bucket) {
 			case 'Formatting':
-				return b.gI;
+				return b.gQ;
 			case 'Low':
-				return b.hJ;
+				return b.hR;
 			case 'MediumLow':
-				return b.$9;
+				return b.iv;
 			case 'MediumHigh':
-				return b.h3;
+				return b.ib;
 			case 'High':
-				return b.g2;
+				return b.ha;
 			case 'Move':
-				return b.iR;
+				return b.iY;
 			case 'Copy':
-				return b.fZ;
+				return b.f5;
 			case 'New':
-				return b.jh;
+				return b.jo;
 			default:
 				return 0;
 		}
@@ -16568,7 +16682,7 @@ var $elm$core$Dict$size = function (dict) {
 	return A2($elm$core$Dict$sizeHelp, 0, dict);
 };
 var $author$project$Modern$SourceReview$units = function (range) {
-	return (!range.eS) ? (range.eo * range.cH) : range.dX;
+	return (!range.e_) ? (range.ew * range.cN) : range.d3;
 };
 var $elm$core$Dict$values = function (dict) {
 	return A3(
@@ -16588,7 +16702,7 @@ var $author$project$Modern$SourceReview$allocate = F4(
 			function (range) {
 				return A2(
 					$elm$core$Dict$update,
-					range.fh,
+					range.fp,
 					A2(
 						$elm$core$Basics$composeR,
 						$elm$core$Maybe$withDefault(0),
@@ -16607,18 +16721,18 @@ var $author$project$Modern$SourceReview$allocate = F4(
 					A2(
 						$elm$core$List$filterMap,
 						function (line) {
-							return (line.a4 === '+') ? A2(
+							return (line.a5 === '+') ? A2(
 								$elm$core$Maybe$map,
 								function (n) {
-									return _Utils_Tuple2(n, line.eG);
+									return _Utils_Tuple2(n, line.eO);
 								},
-								line.i$) : $elm$core$Maybe$Nothing;
+								line.i6) : $elm$core$Maybe$Nothing;
 						},
-						file.b5));
+						file.cc));
 				var place = F2(
 					function (range, acc) {
-						var candidates = (range.kT || ((range.aS < 1) || (_Utils_cmp(
-							range.bk - range.aS,
+						var candidates = (range.k_ || ((range.aT < 1) || (_Utils_cmp(
+							range.bl - range.aT,
 							$elm$core$Dict$size(addedLines)) > -1))) ? _List_Nil : A2(
 							$elm$core$List$filterMap,
 							function (n) {
@@ -16627,12 +16741,12 @@ var $author$project$Modern$SourceReview$allocate = F4(
 									$elm$core$Tuple$pair(n),
 									A2($elm$core$Dict$get, n, addedLines));
 							},
-							A2($elm$core$List$range, range.aS, range.bk));
+							A2($elm$core$List$range, range.aT, range.bl));
 						var tokenCount = $elm$core$List$sum(
 							A2($elm$core$List$map, $elm$core$Tuple$second, candidates));
 						if ((!tokenCount) || (!_Utils_eq(
 							$elm$core$List$length(candidates),
-							(range.bk - range.aS) + 1))) {
+							(range.bl - range.aT) + 1))) {
 							return acc;
 						} else {
 							var denominator = A2(
@@ -16642,18 +16756,18 @@ var $author$project$Modern$SourceReview$allocate = F4(
 									0,
 									A2(
 										$elm$core$Maybe$map,
-										$author$project$Modern$SourceReview$pointFor(range.fh),
+										$author$project$Modern$SourceReview$pointFor(range.fp),
 										$author$project$Modern$Data$breakdownOf(original))),
 								A2(
 									$elm$core$Maybe$withDefault,
 									0,
-									A2($elm$core$Dict$get, range.fh, totals)));
+									A2($elm$core$Dict$get, range.fp, totals)));
 							var preview = (denominator > 0) ? (($author$project$Modern$SourceReview$units(range) / denominator) * A2(
 								$elm$core$Maybe$withDefault,
 								0,
 								A2(
 									$elm$core$Maybe$map,
-									$author$project$Modern$SourceReview$pointFor(range.fh),
+									$author$project$Modern$SourceReview$pointFor(range.fp),
 									$author$project$Modern$Data$breakdownOf(live)))) : 0;
 							return A3(
 								$elm$core$List$foldl,
@@ -16671,7 +16785,7 @@ var $author$project$Modern$SourceReview$allocate = F4(
 												A2(
 													$elm$core$Basics$composeR,
 													$author$project$Modern$SourceReview$add(
-														A2($author$project$Modern$SourceReview$Points, share * range.dX, share * preview)),
+														A2($author$project$Modern$SourceReview$Points, share * range.d3, share * preview)),
 													$elm$core$Maybe$Just)));
 									} else {
 										return $elm$core$Basics$identity;
@@ -16682,8 +16796,8 @@ var $author$project$Modern$SourceReview$allocate = F4(
 						}
 					});
 				return {
-					aP: file.aP,
-					du: A3(
+					aQ: file.aQ,
+					dA: A3(
 						$elm$core$List$foldl,
 						place,
 						$elm$core$Dict$empty,
@@ -16697,21 +16811,21 @@ var $author$project$Modern$SourceReview$allocate = F4(
 	});
 var $author$project$Modern$SourceReview$allocatedLine = F2(
 	function (points, line) {
-		return (line.a4 === '+') ? A2(
+		return (line.a5 === '+') ? A2(
 			$elm$core$Maybe$andThen,
 			function (n) {
 				return A2($elm$core$Dict$get, n, points);
 			},
-			line.i$) : $elm$core$Maybe$Nothing;
+			line.i6) : $elm$core$Maybe$Nothing;
 	});
 var $author$project$Modern$SourceReview$pointCells = function (points) {
-	var delta = points.F - points.at;
+	var delta = points.F - points.au;
 	return A2(
 		$elm$core$List$map,
 		$elm$html$Html$text,
 		_List_fromArray(
 			[
-				A2($author$project$Modern$Format$decimal, 3, points.at),
+				A2($author$project$Modern$Format$decimal, 3, points.au),
 				A2($author$project$Modern$Format$decimal, 3, points.F),
 				_Utils_ap(
 				(delta >= 0.0005) ? '+' : '',
@@ -16774,7 +16888,7 @@ var $author$project$Modern$SourceReview$sourceRow = F2(
 			$elm$core$Maybe$withDefault(
 				$elm$html$Html$text('')));
 		var kindClass = function () {
-			var _v0 = line.a4;
+			var _v0 = line.a5;
 			switch (_v0) {
 				case '+':
 					return 'source-added';
@@ -16788,10 +16902,10 @@ var $author$project$Modern$SourceReview$sourceRow = F2(
 		}();
 		return A2(
 			$elm$core$List$cons,
-			number(line.dS),
+			number(line.dY),
 			A2(
 				$elm$core$List$cons,
-				number(line.i$),
+				number(line.i6),
 				A2(
 					$elm$core$List$cons,
 					A2(
@@ -16803,7 +16917,7 @@ var $author$project$Modern$SourceReview$sourceRow = F2(
 						_List_fromArray(
 							[
 								$elm$html$Html$text(
-								_Utils_ap(line.a4, line.eq))
+								_Utils_ap(line.a5, line.ey))
 							])),
 					values)));
 	});
@@ -16818,20 +16932,20 @@ var $author$project$Modern$SourceReview$view = F3(
 			A2(
 				$elm$core$Maybe$withDefault,
 				0,
-				$author$project$Modern$Stats$points(model.bs)),
+				$author$project$Modern$Stats$points(model.bu)),
 			A2(
 				$elm$core$Maybe$withDefault,
 				A2(
 					$elm$core$Maybe$withDefault,
 					0,
 					$author$project$Modern$Stats$points(model.F)),
-				A2($elm$core$Maybe$map, $author$project$Modern$Data$addedPointsTotal, model.F.cs)));
-		var key = _Utils_Tuple2(model.bs.d8, model.bs.dk);
+				A2($elm$core$Maybe$map, $author$project$Modern$Data$addedPointsTotal, model.F.cy)));
+		var key = _Utils_Tuple2(model.bu.eg, model.bu.bP);
 		var files = A2(
 			$elm$core$Maybe$withDefault,
 			$elm$core$Dict$empty,
-			A2($elm$core$Dict$get, key, model.ha));
-		var allocated = A4($author$project$Modern$SourceReview$allocate, model.bs, model.F, model.ge, files);
+			A2($elm$core$Dict$get, key, model.hi));
+		var allocated = A4($author$project$Modern$SourceReview$allocate, model.bu, model.F, model.gm, files);
 		var factor = F3(
 			function (isTest, base, adjustedPart) {
 				var eligible = $elm$core$List$sum(
@@ -16840,7 +16954,7 @@ var $author$project$Modern$SourceReview$view = F3(
 						A2(
 							$elm$core$Basics$composeR,
 							function ($) {
-								return $.du;
+								return $.dA;
 							},
 							A2(
 								$elm$core$Basics$composeR,
@@ -16851,7 +16965,7 @@ var $author$project$Modern$SourceReview$view = F3(
 						A2(
 							$elm$core$List$filter,
 							function (entry) {
-								return _Utils_eq(entry.aP, isTest);
+								return _Utils_eq(entry.aQ, isTest);
 							},
 							$elm$core$Dict$values(allocated))));
 				var denominator = A2($elm$core$Basics$max, base, eligible);
@@ -16860,18 +16974,18 @@ var $author$project$Modern$SourceReview$view = F3(
 		var adjusted = A2(
 			$elm$core$Maybe$withDefault,
 			A3($author$project$Modern$Data$AddedPoints, 0, 0, 0),
-			model.F.cs);
-		var neutral = A2($elm$core$Maybe$withDefault, adjusted, model.i_.cs);
-		var productionFactor = A3(factor, false, neutral.jJ, adjusted.jJ);
-		var testFactor = A3(factor, true, neutral.ki, adjusted.ki);
+			model.F.cy);
+		var neutral = A2($elm$core$Maybe$withDefault, adjusted, model.i5.cy);
+		var productionFactor = A3(factor, false, neutral.jQ, adjusted.jQ);
+		var testFactor = A3(factor, true, neutral.kp, adjusted.kp);
 		var preview = A2(
 			$elm$core$Dict$map,
 			F2(
 				function (_v0, entry) {
 					return A2(
 						$author$project$Modern$SourceReview$scaled,
-						entry.aP ? testFactor : productionFactor,
-						entry.du);
+						entry.aQ ? testFactor : productionFactor,
+						entry.dA);
 				}),
 			allocated);
 		var mappedTotal = A3(
@@ -16885,18 +16999,18 @@ var $author$project$Modern$SourceReview$view = F3(
 		var pointsForFile = A2(
 			$elm$core$Maybe$withDefault,
 			$elm$core$Dict$empty,
-			A2($elm$core$Dict$get, model.jB, preview));
+			A2($elm$core$Dict$get, model.jI, preview));
 		var fileTotal = $author$project$Modern$SourceReview$total(pointsForFile);
 		var rows = A2(
 			$elm$core$List$filter,
 			function (line) {
-				return (!model.eh) || A2(
+				return (!model.ep) || A2(
 					$elm$core$Maybe$withDefault,
 					false,
 					A2(
 						$elm$core$Maybe$map,
 						function (points) {
-							return (points.at > 0) || (points.F > 0);
+							return (points.au > 0) || (points.F > 0);
 						},
 						A2($author$project$Modern$SourceReview$allocatedLine, pointsForFile, line)));
 			},
@@ -16906,9 +17020,9 @@ var $author$project$Modern$SourceReview$view = F3(
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.b5;
+						return $.cc;
 					},
-					A2($elm$core$Dict$get, model.jB, files))));
+					A2($elm$core$Dict$get, model.jI, files))));
 		return A2(
 			$elm$html$Html$div,
 			_List_fromArray(
@@ -16935,7 +17049,7 @@ var $author$project$Modern$SourceReview$view = F3(
 							A2(
 							$author$project$Modern$SourceReview$pointsRow,
 							'PR · not attributed to displayed source',
-							A2($author$project$Modern$SourceReview$Points, prTotal.at - mappedTotal.at, prTotal.F - mappedTotal.F)),
+							A2($author$project$Modern$SourceReview$Points, prTotal.au - mappedTotal.au, prTotal.F - mappedTotal.F)),
 							A2($author$project$Modern$SourceReview$pointsRow, 'PR · total', prTotal)
 						])),
 					A2(
@@ -16957,7 +17071,7 @@ var $author$project$Modern$SourceReview$view = F3(
 							A2(
 							$elm$html$Html$Attributes$attribute,
 							'aria-pressed',
-							model.eh ? 'true' : 'false')
+							model.ep ? 'true' : 'false')
 						]),
 					_List_fromArray(
 						[
@@ -16978,11 +17092,11 @@ var $author$project$Modern$SourceReview$view = F3(
 							A2(
 								$elm$core$List$map,
 								$author$project$Modern$SourceReview$sourceRow(pointsForFile),
-								A2($elm$core$List$take, model.dt, rows)))
+								A2($elm$core$List$take, model.dz, rows)))
 						])),
 					(_Utils_cmp(
 					$elm$core$List$length(rows),
-					model.dt) > 0) ? A2(
+					model.dz) > 0) ? A2(
 					$elm$html$Html$button,
 					_List_fromArray(
 						[
@@ -16998,22 +17112,22 @@ var $author$project$Modern$SourceReview$view = F3(
 var $author$project$ReportApp$viewSourceReview = F4(
 	function (model, data, pr, path) {
 		var panel = model.af;
-		var original = A2($author$project$ReportApp$currentPr, data.jU.bu, pr);
-		var factors = A2($author$project$WeightsPanel$effectiveContentFactors, data.kS.bD, model.af);
-		var neutral = ((factors.gl === 1) && (factors.gm === 1)) ? A2($author$project$ReportApp$currentPr, model.au, pr) : A2(
+		var original = A2($author$project$ReportApp$currentPr, data.j$.bx, pr);
+		var factors = A2($author$project$WeightsPanel$effectiveContentFactors, data.kZ.bH, model.af);
+		var neutral = ((factors.gt === 1) && (factors.gu === 1)) ? A2($author$project$ReportApp$currentPr, model.av, pr) : A2(
 			$elm$core$Maybe$withDefault,
 			original,
 			$elm$core$List$head(
 				A3(
 					$author$project$Modern$Scoring$score,
-					data.kS,
+					data.kZ,
 					_Utils_update(
 						panel,
 						{
-							dz: $elm$core$Maybe$Just(
+							dF: $elm$core$Maybe$Just(
 								_Utils_update(
 									factors,
-									{gl: 1, gm: 1}))
+									{gt: 1, gu: 1}))
 						}),
 					_List_fromArray(
 						[original]))));
@@ -17054,7 +17168,7 @@ var $author$project$ReportApp$viewSourceReview = F4(
 					_List_fromArray(
 						[
 							$elm$html$Html$text(
-							pr.d8 + (' #' + ($elm$core$String$fromInt(pr.dk) + (' · ' + pr.eC))))
+							pr.eg + (' #' + ($elm$core$String$fromInt(pr.bP) + (' · ' + pr.eK))))
 						])),
 					A2(
 					$elm$html$Html$button,
@@ -17070,17 +17184,17 @@ var $author$project$ReportApp$viewSourceReview = F4(
 					A3(
 					$author$project$Modern$SourceReview$view,
 					{
-						ge: A2(
+						gm: A2(
 							$author$project$Modern$FileEvidence$forPr,
-							data.gp,
-							_Utils_Tuple2(pr.d8, pr.dk)),
-						ha: data.j7,
-						dt: model.aG,
-						F: A2($author$project$ReportApp$currentPr, model.au, pr),
-						i_: neutral,
-						bs: original,
-						jB: path,
-						eh: model.eh
+							data.gx,
+							_Utils_Tuple2(pr.eg, pr.bP)),
+						hi: data.ke,
+						dz: model.aH,
+						F: A2($author$project$ReportApp$currentPr, model.av, pr),
+						i5: neutral,
+						bu: original,
+						jI: path,
+						ep: model.ep
 					},
 					$author$project$ReportApp$ToggleScoredLines,
 					$author$project$ReportApp$ShowMoreSource),
@@ -17101,8 +17215,8 @@ var $author$project$ReportApp$viewSourceReview = F4(
 								])),
 							A3(
 							$author$project$Modern$FileEvidence$view,
-							data.gp,
-							_Utils_Tuple2(pr.d8, pr.dk),
+							data.gx,
+							_Utils_Tuple2(pr.eg, pr.bP),
 							path)
 						]))
 				]));
@@ -17202,7 +17316,7 @@ var $author$project$WeightsPanel$complexitySliderRow = F4(
 				]));
 	});
 var $author$project$WeightsPanel$contentFactorWarning = function (factors) {
-	return ((factors.gl !== 1.0) || (factors.gm !== 1.0)) ? _List_fromArray(
+	return ((factors.gt !== 1.0) || (factors.gu !== 1.0)) ? _List_fromArray(
 		[
 			A2(
 			$elm$html$Html$p,
@@ -17281,11 +17395,11 @@ var $author$project$WeightsPanel$contentSliderRow = F4(
 	});
 var $author$project$WeightsPanel$effectiveCopyMatchThreshold = F2(
 	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.ho);
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.hw);
 	});
 var $author$project$WeightsPanel$effectiveMoveMatchThreshold = F2(
 	function (reportDefault, state) {
-		return A2($elm$core$Maybe$withDefault, reportDefault, state.hp);
+		return A2($elm$core$Maybe$withDefault, reportDefault, state.hx);
 	});
 var $author$project$WeightsPanel$h3_ = A2(
 	$elm$html$Html$h3,
@@ -17540,67 +17654,67 @@ var $author$project$WeightsPanel$view = F9(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Formatting',
-					current.fi,
+					current.fq,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fi: v});
+								{fq: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Low',
-					current.fk,
+					current.fs,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fk: v});
+								{fs: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Medium-Low',
-					current.fm,
+					current.fu,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fm: v});
+								{fu: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Medium-High',
-					current.fl,
+					current.ft,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fl: v});
+								{ft: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'High',
-					current.fj,
+					current.fr,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fj: v});
+								{fr: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$sliderRow,
 					current,
 					'Move',
-					current.fn,
+					current.fv,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{fn: v});
+								{fv: v});
 						}))
 				]),
 			_Utils_ap(
@@ -17610,12 +17724,12 @@ var $author$project$WeightsPanel$view = F9(
 						$author$project$WeightsPanel$sliderRow,
 						current,
 						'Copy',
-						current.cB,
+						current.cH,
 						F2(
 							function (c, v) {
 								return _Utils_update(
 									c,
-									{cB: v});
+									{cH: v});
 							}))
 					]) : _List_Nil,
 				_List_fromArray(
@@ -17624,12 +17738,12 @@ var $author$project$WeightsPanel$view = F9(
 						$author$project$WeightsPanel$sliderRow,
 						current,
 						'New',
-						current.fo,
+						current.fw,
 						F2(
 							function (c, v) {
 								return _Utils_update(
 									c,
-									{fo: v});
+									{fw: v});
 							}))
 					])));
 		var contentRows = _Utils_ap(
@@ -17639,45 +17753,45 @@ var $author$project$WeightsPanel$view = F9(
 					$author$project$WeightsPanel$contentSliderRow,
 					currentContentFactors,
 					'Production',
-					currentContentFactors.gl,
+					currentContentFactors.gt,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{gl: v});
+								{gt: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$contentSliderRow,
 					currentContentFactors,
 					'Test',
-					currentContentFactors.gm,
+					currentContentFactors.gu,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{gm: v});
+								{gu: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$contentSliderRow,
 					currentContentFactors,
 					'Comment',
-					currentContentFactors.gj,
+					currentContentFactors.gr,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{gj: v});
+								{gr: v});
 						})),
 					A4(
 					$author$project$WeightsPanel$contentSliderRow,
 					currentContentFactors,
 					'Doc',
-					currentContentFactors.gk,
+					currentContentFactors.gs,
 					F2(
 						function (c, v) {
 							return _Utils_update(
 								c,
-								{gk: v});
+								{gs: v});
 						}))
 				]),
 			$author$project$WeightsPanel$contentFactorWarning(currentContentFactors));
@@ -17687,45 +17801,45 @@ var $author$project$WeightsPanel$view = F9(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Plain',
-				currentComplexity.fE,
+				currentComplexity.fM,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fE: v});
+							{fM: v});
 					})),
 				A4(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Branching',
-				currentComplexity.fB,
+				currentComplexity.fJ,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fB: v});
+							{fJ: v});
 					})),
 				A4(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Nested',
-				currentComplexity.fD,
+				currentComplexity.fL,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fD: v});
+							{fL: v});
 					})),
 				A4(
 				$author$project$WeightsPanel$complexitySliderRow,
 				currentComplexity,
 				'Cap',
-				currentComplexity.fC,
+				currentComplexity.fK,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{fC: v});
+							{fK: v});
 					}))
 			]);
 		var classificationRows = _List_fromArray(
@@ -17735,41 +17849,41 @@ var $author$project$WeightsPanel$view = F9(
 				canRescan,
 				current,
 				'Low / Medium-Low cutoff',
-				current.km,
+				current.kt,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{km: v});
+							{kt: v});
 					})),
 				A5(
 				$author$project$WeightsPanel$thresholdSliderRow,
 				canRescan,
 				current,
 				'Medium-Low / Medium-High cutoff',
-				current.kn,
+				current.ku,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{kn: v});
+							{ku: v});
 					})),
 				A5(
 				$author$project$WeightsPanel$thresholdSliderRow,
 				canRescan,
 				current,
 				'Medium-High / High cutoff',
-				current.eB,
+				current.eJ,
 				F2(
 					function (c, v) {
 						return _Utils_update(
 							c,
-							{eB: v});
+							{eJ: v});
 					})),
 				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Move match threshold', currentMoveMatchThreshold, $author$project$WeightsPanel$SetMoveMatchThreshold),
 				A4($author$project$WeightsPanel$matchThresholdSliderRow, canRescan, 'Copy match threshold', currentCopyMatchThreshold, $author$project$WeightsPanel$SetCopyMatchThreshold)
 			]);
-		var adjusted = (!_Utils_eq(state.dx, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dA, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dy, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dz, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.hp, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.ho, $elm$core$Maybe$Nothing))))));
+		var adjusted = (!_Utils_eq(state.dD, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dG, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dE, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.dF, $elm$core$Maybe$Nothing)) || ((!_Utils_eq(state.hx, $elm$core$Maybe$Nothing)) || (!_Utils_eq(state.hw, $elm$core$Maybe$Nothing))))));
 		return A2(
 			$elm$html$Html$div,
 			_List_fromArray(
@@ -17883,7 +17997,7 @@ var $author$project$Modern$Effort$panel = F8(
 				A2(
 				$elm$html$Html$map,
 				change,
-				A9($author$project$WeightsPanel$view, w.fp, w.cH, w.bD, w.kD.kH, w.dG.dH, w.cI.cL, copied, false, state))
+				A9($author$project$WeightsPanel$view, w.fx, w.cN, w.bH, w.kK.kO, w.dM.dN, w.cO.cR, copied, false, state))
 			]);
 	});
 var $author$project$ReportApp$weightsDock = F2(
@@ -17897,10 +18011,10 @@ var $author$project$ReportApp$weightsDock = F2(
 					$elm$core$Basics$composeR,
 					$elm$core$Maybe$map(
 						function (b) {
-							return b.fH > 0;
+							return b.fP > 0;
 						}),
 					$elm$core$Maybe$withDefault(false))),
-			model.au);
+			model.av);
 		return A2(
 			$elm$html$Html$aside,
 			_List_fromArray(
@@ -17922,14 +18036,14 @@ var $author$project$ReportApp$weightsDock = F2(
 							]),
 						_List_fromArray(
 							[
-								$elm$html$Html$text(model.aT)
+								$elm$html$Html$text(model.aU)
 							])),
 					A8(
 						$author$project$Modern$Effort$panel,
-						data.kS,
+						data.kZ,
 						model.af,
 						hasCopiedLines,
-						!_Utils_eq(model.a8, $elm$core$Maybe$Nothing),
+						!_Utils_eq(model.a9, $elm$core$Maybe$Nothing),
 						$author$project$ReportApp$Adjust,
 						$author$project$ReportApp$Save,
 						$author$project$ReportApp$Restore,
@@ -17945,14 +18059,14 @@ var $author$project$ReportApp$viewShell = F2(
 					A3(
 					$author$project$Modern$Shell$view,
 					{
-						bC: model.a9,
-						dc: A2($author$project$ReportApp$navGroups, model.N, data.jU),
-						dK: 'Report sections',
-						ew: A2($elm$core$String$join, ', ', data.jU.d9),
-						eA: model.eA,
-						eC: 'LOC Report',
-						eE: $author$project$ReportApp$ToggleSidebar,
-						eF: $author$project$ReportApp$ToggleTheme
+						bG: model.ba,
+						dj: A2($author$project$ReportApp$navGroups, model.N, data.j$),
+						dQ: 'Report sections',
+						eE: A2($elm$core$String$join, ', ', data.j$.eh),
+						eI: model.eI,
+						eK: 'LOC Report',
+						eM: $author$project$ReportApp$ToggleSidebar,
+						eN: $author$project$ReportApp$ToggleTheme
 					},
 					function () {
 						var _v0 = model.x;
@@ -17967,7 +18081,7 @@ var $author$project$ReportApp$viewShell = F2(
 						}
 					}(),
 					{
-						e$: A2($author$project$Modern$Scoring$isCustom, data.kS, model.af) ? _List_fromArray(
+						e7: A2($author$project$Modern$Scoring$isCustom, data.kZ, model.af) ? _List_fromArray(
 							[
 								A2(
 								$elm$html$Html$button,
@@ -17981,7 +18095,7 @@ var $author$project$ReportApp$viewShell = F2(
 										$elm$html$Html$text('Custom weights')
 									]))
 							]) : _List_Nil,
-						fd: A2(
+						fl: A2(
 							$elm$html$Html$div,
 							_List_fromArray(
 								[
@@ -18016,7 +18130,7 @@ var $author$project$ReportApp$viewShell = F2(
 											$elm$html$Html$Attributes$tabindex(-1)
 										]),
 									function () {
-										var _v4 = model.ah;
+										var _v4 = model.ai;
 										if (!_v4.$) {
 											var _v5 = _v4.a;
 											var pr = _v5.a;
@@ -18034,7 +18148,7 @@ var $author$project$ReportApp$viewShell = F2(
 										}
 									}())
 								])),
-						fG: A2($author$project$ReportApp$viewFilters, model.V, data.jU)
+						fO: A3($author$project$Modern$Filters$view, $author$project$ReportApp$Filter, model.V, data.j$)
 					}),
 					function () {
 					var _v6 = model.x;
@@ -18044,13 +18158,13 @@ var $author$project$ReportApp$viewShell = F2(
 						var selected = _v7.b;
 						return A2(
 							$author$project$ReportApp$drawerView,
-							pr.eC,
+							pr.eK,
 							function () {
 								if (selected.$ === 1) {
 									return A4(
 										$author$project$Modern$PullRequests$drawer,
 										pr,
-										model.a3,
+										model.a4,
 										$author$project$ReportApp$FileSearch,
 										A2($elm$core$Basics$composeL, $author$project$ReportApp$SelectFile, $elm$core$Maybe$Just));
 								} else {
@@ -18083,8 +18197,8 @@ var $author$project$ReportApp$viewShell = F2(
 												])),
 											A3(
 											$author$project$Modern$FileEvidence$view,
-											data.gp,
-											_Utils_Tuple2(pr.d8, pr.dk),
+											data.gx,
+											_Utils_Tuple2(pr.eg, pr.bP),
 											path)
 										]);
 								}
@@ -18098,11 +18212,11 @@ var $author$project$ReportApp$viewShell = F2(
 var $author$project$ReportApp$view = function (model) {
 	return A2(
 		$author$project$Modern$Shell$root,
-		model.eA,
+		model.eI,
 		_List_fromArray(
 			[
 				function () {
-				var _v0 = model.aM;
+				var _v0 = model.aN;
 				if (!_v0.$) {
 					var data = _v0.a;
 					return A2($author$project$ReportApp$viewShell, model, data);
@@ -18115,8 +18229,8 @@ var $author$project$ReportApp$view = function (model) {
 };
 var $author$project$ReportApp$main = $elm$browser$Browser$element(
 	{
-		hb: $author$project$ReportApp$init,
-		ke: function (m) {
+		hj: $author$project$ReportApp$init,
+		kl: function (m) {
 			return $elm$core$Platform$Sub$batch(
 				_List_fromArray(
 					[
@@ -18124,8 +18238,8 @@ var $author$project$ReportApp$main = $elm$browser$Browser$element(
 						$author$project$ReportApp$storageResult($author$project$ReportApp$Stored)
 					]));
 		},
-		kK: $author$project$ReportApp$update,
-		kO: $author$project$ReportApp$view
+		kR: $author$project$ReportApp$update,
+		kV: $author$project$ReportApp$view
 	});
 _Platform_export({'ReportApp':{'init':$author$project$ReportApp$main(
 	A2(
@@ -18141,7 +18255,7 @@ _Platform_export({'ReportApp':{'init':$author$project$ReportApp$main(
 								$elm$json$Json$Decode$andThen,
 								function (pageData) {
 									return $elm$json$Json$Decode$succeed(
-										{b1: pageData, b6: savedTheme, b7: savedWeights, ch: systemDark});
+										{b7: pageData, cd: savedTheme, ce: savedWeights, co: systemDark});
 								},
 								A2($elm$json$Json$Decode$field, 'pageData', $elm$json$Json$Decode$string));
 						},

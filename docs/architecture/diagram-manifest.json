@@ -11,7 +11,7 @@
         "src/bitbucket/mod.rs",
         "python/bb_loc_report/__main__.py"
       ],
-      "reviewed_hash": "05b429ac099abff3a1ef1e3d812bce3af7f82f67aa48f50a7c91debf61eaec1a"
+      "reviewed_hash": "68dc72060f8e3bd353e382a47bf284546f3a7d73c5dba3239265aa2ee8683b1c"
     },
     {
       "file": "diagrams/sequence-scan-report.mmd",
@@ -28,7 +28,7 @@
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "5b1fe6e56be4a005bd6b3cadc191d0a0a6c9d735637182f93b8dcde49550709e"
+      "reviewed_hash": "8977f7327ef67ff7e1bca73eb43896d0a2b0744f28e0b444a99060924a3b618d"
     },
     {
       "file": "diagrams/weighted-scoring.mmd",
@@ -41,7 +41,7 @@
         "src/weighted_loc/cross_pr_move.rs",
         "src/weighted_loc/copy_detect.rs"
       ],
-      "reviewed_hash": "90c928b79a9b797b6acb01d3615112111cb0b7b255727d95df42a0057d6ef94b"
+      "reviewed_hash": "4e70338fe672a35b3e075207b2e7f25c9e4bfe54a47ab5b01a0100b789603ad5"
     },
     {
       "file": "diagrams/cache-reuse.mmd",
@@ -56,21 +56,23 @@
         "src/dashboard/server.rs",
         "migrations/0007_add_scan_cache.sql"
       ],
-      "reviewed_hash": "d5b9ca85aedea4632ebaa07ec6364e2465ab6bafcdbe5b11824206bd3170b4ea"
+      "reviewed_hash": "d1ade87ff18013bbb393cb76c5196e4a8b9ed646640b77e49a1fdc121984aba3"
     },
     {
       "file": "diagrams/dashboard.mmd",
-      "description": "Browser reads and edits, background refresh and SQLite storage.",
+      "description": "Browser reads and edits, background refresh and atomic report publication.",
       "sources": [
         "frontend/elm/src/DashboardMain.elm",
+        "frontend/elm/src/Dashboard/Report.elm",
         "frontend/elm/src/Dashboard/Scan.elm",
         "src/dashboard/server.rs",
         "src/dashboard/refresh.rs",
         "src/dashboard/store.rs",
         "src/dashboard/sync.rs",
-        "migrations/0001_init.sql"
+        "migrations/0001_init.sql",
+        "migrations/0008_add_report_snapshot.sql"
       ],
-      "reviewed_hash": "941ba44e24bc9d84faa586077385367f0ba6f70211b0a2d4a2133b7fcdda6baa"
+      "reviewed_hash": "89570feaf76fc4cbd7ea725a0d83b88ff4a858f6d4569bb4687c926e56e5c82c"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -83,7 +85,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "1093b2579d376a30fd0752b936cca247bfd2307950eaed1c3307f9958256d032"
+      "reviewed_hash": "bdb254162bb175f1c8f9a07fecd792b6bd58551d81442246f21c7797f15ff46a"
     }
   ]
 }

@@ -182,8 +182,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .card.flush { padding: 0; overflow: hidden; }
 .card.flush > .card-head { padding: 14px 18px 0; }
 .kpi { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: inherit; }
-button.kpi { cursor: pointer; transition: border-color .15s, transform .15s; }
-button.kpi:hover { border-color: var(--primary); transform: translateY(-1px); }
+button.kpi, a.kpi { cursor: pointer; transition: border-color .15s, transform .15s; }
+.app a.kpi { color: inherit; text-decoration: none; }
+button.kpi:hover, a.kpi:hover { border-color: var(--primary); transform: translateY(-1px); }
 .kpi .label { font-size: 12px; color: var(--muted); font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .kpi .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .kpi .foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); min-height: 28px; }
@@ -299,6 +300,9 @@ table.data tbody tr.clickable:hover td.first { background: var(--surface-2); }
 .dashboard-scan p { margin: 0; overflow-wrap: anywhere; }
 .scan-progress { flex: 1 1 240px; min-width: 0; }
 .scan-progress progress { display: block; width: min(100%, 360px); height: 10px; margin-top: 5px; accent-color: var(--primary); }
+.hosted-report-context { overflow-wrap: anywhere; }
+.hosted-report-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.hosted-report-controls .filters { flex: 0 1 auto; }
 .dashboard-weights summary { cursor: pointer; font-weight: 600; }
 .dashboard-weights .weights-panel { max-width: 660px; margin-bottom: 12px; }
 .dashboard-weights .weights-panel-row { grid-template-columns: minmax(104px, 170px) minmax(0, 1fr) 36px; }

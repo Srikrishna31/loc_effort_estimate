@@ -1,21 +1,17 @@
 //! Phases 3 (`DASHBOARD_DESIGN.md` §10) through 7: an `axum` server over
 //! the store phases 1/2 already populate. `GET /` is the open/WIP board,
 //! `GET /history` is the merged/closed history (`?state=merged`/
-//! `?state=closed`-filterable), and `GET /trends` is the monthly PR chart
-//! plus per-user LOC velocity pivot (`?bucket=week`/`?bucket=month`) --
-//! Phase 6 Slices 6a/6b/6c moved all three onto the same
-//! `render_dashboard_shell` empty mount plus `DashboardMain.elm`'s own
-//! compiled bundle, differing only in the `data-page`/`data-state-filter`/
-//! `data-bucket` flags that mount passes into Elm -- none of the three
-//! routes render their content server-side anymore; `DashboardMain.elm`
-//! fetches its own data from `GET /api/prs`/`GET /api/trends/monthly`/
-//! `GET /api/trends/loc` once mounted. `GET /api/prs`
+//! `?state=closed`-filterable), `GET /trends` is monthly PR activity and
+//! per-user LOC velocity, and `GET /report` is read-only analytics from the
+//! last published scan. These routes share one Elm shell and fetch their
+//! data after mounting. `GET /api/prs`
 //! returns the same joined rows as JSON (any/all states, unlike the
 //! Elm-rendered pages' own default filtering),
 //! paginated (`?limit=&offset=`, via an `X-Total-Count` response header)
 //! and optionally token-gated (`DASHBOARD_API_TOKEN`) now that it also
-//! serves as Grafana's JSON API/Infinity datasource feed per §9 (phase
-//! 6); `GET /api/version` (phase 6) returns the running binary's own
+//! serves as Grafana's JSON API/Infinity datasource feed per §9. The
+//! versioned `GET /api/report` snapshot uses the same optional token.
+//! `GET /api/version` (phase 6) returns the running binary's own
 //! `CARGO_PKG_VERSION` so the Elm dashboard can detect a server restart
 //! onto a newer build and prompt a refresh; `PATCH
 //! /api/prs/{workspace}/{repo}/{pr_id}` (§6/§7) edits one PR's
@@ -82,13 +78,8 @@ struct ScanContext {
     scan: ScanHandle,
 }
 
-/// §9 phase 6 hardening: when `api_token` is set (from
-/// `DASHBOARD_API_TOKEN`), `GET /api/prs` requires `Authorization:
-/// Bearer <token>`. `None` (the default) skips the check entirely --
-/// same zero-config, "small, trusted" posture as every other route
-/// (§1/§8); this only exists because `/api/prs` may now be hit by an
-/// external BI tool instead of just the single trusted browser session
-/// the rest of the app assumes.
+/// Optional bearer token for the PR feed and report snapshot. Other
+/// dashboard routes retain the trusted deployment model (§1/§8).
 #[derive(Clone)]
 struct SecurityConfig {
     api_token: Option<String>,
@@ -112,8 +103,7 @@ struct AppState {
 /// caller *before* entering the Tokio runtime -- `reqwest::blocking`
 /// panics (debug builds) if constructed from a thread that already has
 /// a runtime entered, so `serve` cannot build it itself. `api_token`
-/// (from `DASHBOARD_API_TOKEN`, optional) gates `GET /api/prs` only --
-/// see `AppState::api_token`'s doc comment.
+/// gates `/api/prs` and `/api/report`.
 pub(crate) async fn serve(
     bind: &str,
     database_url: &str,
@@ -154,9 +144,11 @@ fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(dashboard_html))
         .route("/history", get(history_html))
+        .route("/report", get(report_html))
         .route("/api/version", get(get_version))
         .route("/api/weights", get(get_weights))
         .route("/api/prs", get(dashboard_json))
+        .route("/api/report", get(report_json))
         .route("/api/prs/{workspace}/{repo}/{pr_id}", patch(patch_pr))
         .route("/api/scan", post(post_scan))
         .route("/api/scan/status", get(get_scan_status))
@@ -251,6 +243,44 @@ async fn dashboard_json(
         }
         Err(e) => internal_error("error listing PRs", e),
     }
+}
+
+/// Same data boundary as the PR feed; don't expose the snapshot as a
+/// second unauthenticated route when the dashboard token is configured.
+async fn report_json(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Some(unauthorized) = check_api_token(&state, &headers) {
+        return unauthorized;
+    }
+
+    match store::report_snapshot(&state.db.pool, &state.db.workspace).await {
+        Ok(payload) => {
+            let snapshot = match payload
+                .map(serde_json::value::RawValue::from_string)
+                .transpose()
+            {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    return internal_error("invalid stored report snapshot", error.into());
+                }
+            };
+            (
+                [(axum::http::header::CACHE_CONTROL, "no-store")],
+                Json(snapshot),
+            )
+                .into_response()
+        }
+        Err(error) => internal_error("error reading report snapshot", error),
+    }
+}
+
+async fn report_html(State(state): State<Arc<AppState>>) -> Response {
+    Html(render_dashboard_shell(
+        &state.db.workspace,
+        "report",
+        None,
+        None,
+    ))
+    .into_response()
 }
 
 /// `GET /` (the open/WIP board, §0's original ask): Phase 6 Slice 6a
@@ -395,7 +425,7 @@ async fn patch_pr(
 /// /api/scan/status` for that. The blocking scan pipeline itself runs on
 /// `spawn_blocking` (§5) so it never ties up an async worker thread;
 /// success or failure is written back into `state.scan_ctx.scan` and, on success,
-/// into the store via `sync::sync_rows_on_pool`.
+/// into the store via `sync::publish_scan`.
 async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
     if !state
         .scan_ctx
@@ -411,6 +441,7 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
 
     let client = state.scan_ctx.client.clone();
     let config = state.scan_ctx.config.clone();
+    let repos = config.scope.repos.clone();
     let pool = state.db.pool.clone();
     let workspace = state.db.workspace.clone();
     let scan = state.scan_ctx.scan.clone();
@@ -432,8 +463,8 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
             )
         })
         .await;
-        let rows = match scan_result {
-            Ok(Ok(rows)) => rows,
+        let completed = match scan_result {
+            Ok(Ok(completed)) => completed,
             Ok(Err(e)) => {
                 scan.finish_err(&e);
                 return;
@@ -444,7 +475,20 @@ async fn post_scan(State(state): State<Arc<AppState>>) -> Response {
             }
         };
 
-        match super::sync::sync_rows_on_pool(&pool, &workspace, &rows).await {
+        match super::sync::publish_scan(
+            &pool,
+            &workspace,
+            &completed.rows,
+            &completed.weights,
+            super::sync::ReportScope {
+                repos: &repos,
+                since: completed.since,
+                until: completed.until,
+                includes_open: true,
+            },
+        )
+        .await
+        {
             Ok(count) => scan.finish_ok(count),
             Err(e) => scan.finish_err(&e),
         }
@@ -795,20 +839,8 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// `GET /` (board), `GET /history` (merged/closed), and `GET /trends`
-/// (monthly charts) all render this: an empty `#dashboard-app-root` mount
-/// carrying `data-workspace`/`data-version`/`data-page`
-/// (`"board"`/`"history"`/`"trends"`) attributes, plus `DashboardMain.elm`'s
-/// own compiled bundle/mount script -- `page`/`state_filter`/`bucket` are
-/// the only things that differ between the callers (`dashboard_html`
-/// always passes `("board", None, None)`; `history_html` passes
-/// `("history", state_filter(&params), None)`; `trends_html` passes
-/// `("trends", None, Some(bucket.as_str()))`), carried through as
-/// `data-page`/`data-state-filter`/`data-bucket` for `dashboard_mount.js`
-/// to read into `DashboardMain.elm`'s own `Flags` (its module doc comment
-/// has the rest: fetch-rows-from-`/api/prs`, editable-cell, and
-/// refresh/scan-poll logic -- the latter only actually rendered on the
-/// board, see `DashboardMain.elm`'s `viewRefreshControls`/`view`).
+/// All HTML routes render the same Elm mount and differ only in which
+/// page/filter/bucket flags the app reads. Report data is not embedded.
 /// `env!("CARGO_PKG_VERSION")` is the same value `GET /api/version`
 /// serves -- `DashboardMain.elm` compares its own periodic poll of that
 /// route against this page-load-time baseline to detect a server restart
@@ -822,6 +854,7 @@ fn render_dashboard_shell(
     let title = match page {
         "history" => "PR History",
         "trends" => "Monthly Trends",
+        "report" => "LOC Report",
         _ => "Dashboard",
     };
     let mut out = crate::webtemplates::ModernHeadTemplate::render_static(title);

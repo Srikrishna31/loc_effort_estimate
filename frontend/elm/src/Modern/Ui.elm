@@ -1,4 +1,4 @@
-module Modern.Ui exposing (action, addedPointsCards, card, grid, heading, kpis, listTable, metric, search, searchField)
+module Modern.Ui exposing (action, addedPointsCards, card, grid, heading, kpis, listTable, metric, metricLink, search, searchField)
 
 import Html exposing (Html, button, div, h2, h3, p, span, text)
 import Html.Attributes as A
@@ -30,17 +30,22 @@ card width title description body =
 
 metric : String -> String -> String -> Maybe msg -> Html msg
 metric label value foot link =
-    let
-        body : List (Html msg)
-        body =
-            [ span [ A.class "label" ] [ text label ], span [ A.class "value" ] [ text value ], span [ A.class "foot" ] [ text foot ] ]
-    in
     case link of
         Just msg ->
-            button [ A.class "card kpi", onClick msg ] body
+            button [ A.class "card kpi", onClick msg ] (metricBody label value foot)
 
         Nothing ->
-            div [ A.class "card kpi" ] body
+            div [ A.class "card kpi" ] (metricBody label value foot)
+
+
+metricLink : String -> String -> String -> String -> Html msg
+metricLink label value foot href =
+    Html.a [ A.class "card kpi", A.href href ] (metricBody label value foot)
+
+
+metricBody : String -> String -> String -> List (Html msg)
+metricBody label value foot =
+    [ span [ A.class "label" ] [ text label ], span [ A.class "value" ] [ text value ], span [ A.class "foot" ] [ text foot ] ]
 
 
 kpis : List (Html msg) -> Html msg

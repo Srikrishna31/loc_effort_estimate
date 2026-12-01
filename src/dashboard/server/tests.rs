@@ -133,6 +133,62 @@ async fn seeded_app() -> Router {
 }
 
 #[tokio::test]
+async fn report_routes_work_before_a_snapshot_and_protect_its_data() {
+    let app = seeded_app().await;
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/report")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("data-page=\"report\""));
+
+    let request = || {
+        Request::get("/api/report")
+            .body(axum::body::Body::empty())
+            .unwrap()
+    };
+    let response = app.oneshot(request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[axum::http::header::CACHE_CONTROL],
+        "no-store"
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(body.as_ref(), b"null");
+
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    let state = test_state_with_token(pool, "ws", "http://127.0.0.1:1", Some("test")).await;
+    let app = build_router(state);
+    assert_eq!(
+        app.clone().oneshot(request()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let response = app
+        .oneshot(
+            Request::get("/api/report")
+                .header("Authorization", "Bearer test")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn api_prs_returns_all_rows_as_json() {
     let app = seeded_app().await;
     let response = app
@@ -823,6 +879,21 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     }
     merged_diffstat.assert_async().await;
 
+    let response = app
+        .oneshot(
+            Request::get("/api/report")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["rows"][0]["identity"]["pr_id"], 1);
+    assert!(!report["rows"][0]["weighted_loc"].is_null());
+    assert_eq!(report["scope"]["repos"], serde_json::json!(["eve"]));
+
     let written = store::list_prs(&pool, "ws", None).await.unwrap();
     assert_eq!(written.len(), 1);
     assert_eq!(written[0].identity.pr_id, 1);
@@ -832,6 +903,49 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
         crate::cache::cached_files(&cached, "ws/eve/1").unwrap()[0].lines_added,
         20
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_scan_leaves_the_last_report_available() {
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    super::super::sync::publish_scan(
+        &pool,
+        "ws",
+        &[],
+        &EffortWeights::default(),
+        super::super::sync::ReportScope {
+            repos: &[],
+            since: None,
+            until: None,
+            includes_open: true,
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = store::report_snapshot(&pool, "ws").await.unwrap();
+    let mut state = test_state(pool.clone(), "ws", "http://127.0.0.1:1").await;
+    let state_ref = Arc::get_mut(&mut state).unwrap();
+    state_ref.scan_ctx.config.scope.users.clear();
+    let scan = state_ref.scan_ctx.scan.clone();
+    let response = build_router(state)
+        .oneshot(
+            Request::post("/api/scan")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while scan.snapshot().run.running {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(scan.snapshot().last.last_result.as_deref(), Some("error"));
+    assert_eq!(store::report_snapshot(&pool, "ws").await.unwrap(), snapshot);
 }
 
 #[tokio::test]

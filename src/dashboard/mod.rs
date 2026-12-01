@@ -22,7 +22,7 @@
 //!
 //! Phase 5 (`refresh`): `POST /api/scan` re-runs the existing blocking
 //! scan pipeline on a `spawn_blocking` thread and writes the result into
-//! the store via `sync::sync_rows_on_pool`, guarded by `refresh::
+//! the store via `sync::publish_scan`, guarded by `refresh::
 //! ScanHandle`'s in-process "scan in progress" flag (§5) so a second
 //! click mid-scan is rejected instead of racing the DB with two
 //! concurrent writers; `GET /api/scan/status` polls the same handle.

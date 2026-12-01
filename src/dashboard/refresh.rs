@@ -27,6 +27,7 @@ use crate::scan::{scan_all_open_repos, scan_all_repos};
 use crate::stats::{PrDetail, RepoStats};
 use crate::weighted_loc::{EffortWeights, WeightedLocConfig};
 use anyhow::{Result, bail};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -46,24 +47,27 @@ pub(crate) fn resolve_effort_weights(config: &Config) -> EffortWeights {
     }
 }
 
-/// Runs one full merged+closed scan pass plus one open-PR scan pass
-/// against `config`'s workspace/repos/users using `client`, producing the
-/// same flat `Vec<Row>` a plain CLI run would -- minus `--file-details`/
-/// `--line-stats`/module-summary rows, none of which
-/// `sync::rows_to_pr_records` keeps anyway (it only looks at `Pr`/
-/// `OpenPr` rows), so there's no point paying for them here. The caller
-/// supplies the same cache and checkpoint callback as the CLI.
+pub(super) struct CompletedScan {
+    pub(super) rows: Vec<Row>,
+    pub(super) weights: EffortWeights,
+    pub(super) since: Option<DateTime<Utc>>,
+    pub(super) until: Option<DateTime<Utc>>,
+}
+
+/// Run the merged/closed and open PR passes for this workspace. The
+/// dashboard publishes the PR rows with the same date bounds and weights
+/// used during scanning, without fetching optional file or source details.
 ///
 /// Split out from `run_scan_blocking` so tests can pass a
 /// `BitbucketClient::for_tests` pointed at a local mock server instead of
 /// a real token/Bitbucket.
-pub(crate) fn run_scan_with_client(
+pub(super) fn run_scan_with_client(
     client: &BitbucketClient,
     config: &Config,
     cache: &mut Cache,
     checkpoint: impl FnMut(&Cache) -> Result<()>,
     scan: &ScanHandle,
-) -> Result<Vec<Row>> {
+) -> Result<CompletedScan> {
     let since = to_utc_dt(config.scope.since.as_deref())?;
     let until = to_utc_dt(config.scope.until.as_deref())?;
 
@@ -160,7 +164,7 @@ pub(crate) fn run_scan_with_client(
         &mut pr_details,
         false,
         false,
-        false,
+        weighted_loc.enabled,
     );
 
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
@@ -198,7 +202,12 @@ pub(crate) fn run_scan_with_client(
         false,
     ));
 
-    Ok(rows)
+    Ok(CompletedScan {
+        rows,
+        weights: weighted_loc.weights,
+        since,
+        until,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -464,7 +473,8 @@ mod tests {
             },
             &scan,
         )
-        .unwrap();
+        .unwrap()
+        .rows;
         assert_eq!(
             scan.snapshot().run.progress,
             Some(ScanProgress {
@@ -509,8 +519,10 @@ mod tests {
         let client = BitbucketClient::for_tests("tok", "http://127.0.0.1:1").unwrap();
         let scan = ScanHandle::new();
         assert!(scan.try_start(1));
-        let err = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(()), &scan)
-            .unwrap_err();
+        let Err(err) = run_scan_with_client(&client, &config, &mut Cache::new(), |_| Ok(()), &scan)
+        else {
+            panic!("scan without tracked users unexpectedly succeeded");
+        };
         assert!(err.to_string().contains("no users could be resolved"));
         assert_eq!(
             scan.snapshot().run.progress.unwrap().phase,

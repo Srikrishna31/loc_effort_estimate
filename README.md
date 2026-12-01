@@ -962,13 +962,17 @@ BB_API_TOKEN=xxxx bb_loc_report dashboard \
 The Board, History, and Trends share the modern standalone report's layout
 and theme controls. The dashboard still uses live server data; the standalone
 report still works offline. See [Modern dashboard UI](./MODERN_DASHBOARD_UI_PLAN.md).
+The dashboard's **Report** section adds read-only Overview and People analytics
+from the last successful full scan. See [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | Open/WIP board — sortable, filterable table with editable status text, color, and remarks. |
 | `GET` | `/history` | Merged/closed history — same table scoped to non-open PRs; `?state=merged\|closed` narrows to one state. |
+| `GET` | `/report` | Overview, People, and contributor analytics from the last successful full scan. Run **Refresh** from the Board to create the first report. |
 | `GET` | `/trends` | Time-bucketed trend charts — monthly opened/merged PR counts and per-user LOC velocity, with a `?bucket=week\|month` toggle. |
 | `GET` | `/api/prs` | JSON feed of all PRs (any state via `?state=open\|merged\|closed`), paginated with `?limit=&offset=` and an `X-Total-Count` response header (Grafana/Infinity datasource compatible). Optionally gated by `DASHBOARD_API_TOKEN` — if set, requires `Authorization: Bearer <token>`; unset by default. |
+| `GET` | `/api/report` | Versioned report snapshot, or JSON `null` before the first publication. Uses the same optional token as `/api/prs`. |
 | `PATCH` | `/api/prs/{workspace}/{repo}/{pr_id}` | Partial-update a PR's `status_text`, `status_color`, or `remarks` override. Fields omitted from the JSON body are left unchanged. |
 | `POST` | `/api/scan` | Triggers a background re-scan; rejects a second concurrent request. |
 | `GET` | `/api/scan/status` | Background scan state and last result. While running, `progress` gives the phase and completed/total repository passes. |

@@ -76,10 +76,11 @@ The Axum server in `src/dashboard/server.rs` serves the Elm UI and API.
 Reads combine scanned PR rows with overrides. Edits such as status and
 remarks are saved separately from scanned rows, so a refresh preserves them.
 
-A manual refresh runs the shared Rust scanner in the background and writes
-updated PR rows to SQLite. The CLI can also populate those rows when invoked
-with `--dashboard-db`. Dashboard trends and the LOC trends XLSX export read
-stored PR data without starting a scan. See the
+A manual refresh runs the shared Rust scanner in the background and publishes
+the updated PR rows and read-only report snapshot in a single SQLite
+transaction. The CLI can also publish to the same database with
+`--dashboard-db`. Report, Trends, and the LOC trends XLSX export read stored
+data without starting a scan. See the
 [deployment guide](../../DASHBOARD_DEPLOYMENT.md) for setup and operation.
 
 ### Dashboard rescoring: what does Apply do to an existing PR?
@@ -94,7 +95,7 @@ On a miss, it fetches those inputs from Bitbucket and caches them after
 successful scoring. Changing weights does not invalidate the raw inputs
 in `raw_hunk_cache`, which is separate from `scan_cache`. A rescore updates
 the PR's weighted score without a workspace refresh or changes to the
-saved status and remarks.
+saved status, remarks, or report snapshot.
 
 **Save as defaults** is a separate action: it updates the YAML and records
 an audit entry, but does not rescore any PRs.

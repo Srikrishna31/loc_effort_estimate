@@ -19,10 +19,8 @@ standalone viewer and non-HTML exports are outside this change.
    links, history state filters, weekly/monthly LOC velocity, and its XLSX
    download. The monthly PR chart still counts openings by creation month and
    merges by completion month; the week switch only affects LOC velocity.
-3. **Deferred: live Overview.** Decide separately which report analytics
-   belong in the dashboard. Do not compute workspace totals from the first
-   page of `/api/prs` (200 rows by default), or assume standalone-only data
-   such as scored source details is available from the dashboard API.
+3. **Hosted report.** Overview and People are tracked separately in
+   [Report inside the dashboard](./DASHBOARD_REPORT_PLAN.md).
 
 ## Workflow boundaries
 

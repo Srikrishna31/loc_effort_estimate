@@ -186,7 +186,17 @@ pub(crate) use crate::database::migrate;
 /// transaction -- the "always safe to truncate+reinsert" refresh model
 /// from §4 (scanned data has no history to preserve; `pr_overrides` is a
 /// separate table and is never touched here).
+#[cfg(test)]
 pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord]) -> Result<()> {
+    replace_scan(pool, workspace, records, None).await
+}
+
+pub(super) async fn replace_scan(
+    pool: &SqlitePool,
+    workspace: &str,
+    records: &[PrRecord],
+    snapshot_json: Option<&str>,
+) -> Result<()> {
     let mut tx = pool
         .begin()
         .await
@@ -230,9 +240,29 @@ pub async fn replace_prs(pool: &SqlitePool, workspace: &str, records: &[PrRecord
         })?;
     }
 
+    if let Some(payload) = snapshot_json {
+        sqlx::query(
+            "INSERT INTO report_snapshots (workspace, payload_json) VALUES (?, ?) \
+             ON CONFLICT (workspace) DO UPDATE SET payload_json = excluded.payload_json",
+        )
+        .bind(workspace)
+        .bind(payload)
+        .execute(&mut *tx)
+        .await
+        .context("publishing the report snapshot")?;
+    }
+
     tx.commit()
         .await
         .context("committing replace_prs transaction")
+}
+
+pub(super) async fn report_snapshot(pool: &SqlitePool, workspace: &str) -> Result<Option<String>> {
+    sqlx::query_scalar("SELECT payload_json FROM report_snapshots WHERE workspace = ?")
+        .bind(workspace)
+        .fetch_optional(pool)
+        .await
+        .context("reading the report snapshot")
 }
 
 /// Upserts `patch` onto the override row for one PR. A field left `None`

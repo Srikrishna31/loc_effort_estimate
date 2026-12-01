@@ -26,6 +26,7 @@ data after success. A separate version poll detects a stale client.
 -}
 
 import Browser
+import Dashboard.Report as Report
 import Dashboard.Scan as Scan
 import Dict exposing (Dict)
 import Generated.Types as GT
@@ -73,14 +74,11 @@ type alias Flags =
     }
 
 
-{-| `server.rs`'s `render_dashboard_shell` only ever passes `"board"`,
-`"history"`, or `"trends"` (its own `data-page` attribute) -- anything
-else falls back to `Board` rather than crashing on a flags mismatch.
--}
 type Page
     = Board
     | History
     | Trends
+    | ReportPage
 
 
 pageFromFlag : String -> Page
@@ -91,6 +89,9 @@ pageFromFlag s =
 
         "trends" ->
             Trends
+
+        "report" ->
+            ReportPage
 
         _ ->
             Board
@@ -205,6 +206,7 @@ type alias Model =
     , weightsPanel : WeightsPanel.State
     , monthlyTrend : MonthlyTrendRows
     , locTrend : LocTrendRows
+    , report : Report.State
     , table : Table.State
     , theme : Theme
     , sidebarCollapsed : Bool
@@ -226,6 +228,13 @@ init flags =
 
         ( scan, scanCmd ) =
             Scan.init
+
+        ( report, reportCmd ) =
+            if page == ReportPage then
+                Report.load Report.init
+
+            else
+                ( Report.init, Cmd.none )
     in
     ( { workspace = flags.workspace
       , startupVersion = flags.version
@@ -237,6 +246,7 @@ init flags =
       , weightsPanel = WeightsPanel.init
       , monthlyTrend = Loading
       , locTrend = Loading
+      , report = report
       , table = Table.init
       , theme = Theme.initial flags.savedTheme flags.systemDark
       , sidebarCollapsed = False
@@ -249,12 +259,13 @@ init flags =
       }
     , Cmd.batch
         [ loadPage page flags.stateFilter flags.bucket
-        , if page == Trends then
-            Cmd.none
+        , if page == Board || page == History then
+            fetchWeights
 
           else
-            fetchWeights
+            Cmd.none
         , Cmd.map ScanMsg scanCmd
+        , Cmd.map ReportMsg reportCmd
         ]
     )
 
@@ -267,6 +278,7 @@ type Msg
     | EditField String Int String String
     | GotPatchResult (Result Http.Error GT.DashboardPrRow)
     | ScanMsg Scan.Msg
+    | ReportMsg Report.Msg
     | CheckVersion
     | GotVersion (Result Http.Error String)
     | GotMonthlyTrend (Result Http.Error (List GT.MonthlyTrendInfo))
@@ -310,6 +322,9 @@ fetchRowsFor page stateFilter =
 
                 -- `loadPage` uses the trends endpoints instead.
                 ( Trends, _ ) ->
+                    ""
+
+                ( ReportPage, _ ) ->
                     ""
     in
     Http.get
@@ -505,6 +520,9 @@ loadPage page stateFilter bucket =
         Trends ->
             Cmd.batch [ fetchMonthlyTrend, fetchLocTrend bucket ]
 
+        ReportPage ->
+            Cmd.none
+
         _ ->
             fetchRowsFor page stateFilter
 
@@ -588,17 +606,29 @@ update msg model =
             let
                 ( scan, cmd, refresh ) =
                     Scan.update scanMsg model.scan
-            in
-            ( { model | scan = scan }
-            , Cmd.batch
-                [ Cmd.map ScanMsg cmd
-                , if refresh then
-                    loadPage model.page model.stateFilter model.bucket
 
-                  else
-                    Cmd.none
-                ]
-            )
+                ( report, reload ) =
+                    if refresh && model.page == ReportPage then
+                        let
+                            ( next, fetch ) =
+                                Report.load model.report
+                        in
+                        ( next, Cmd.map ReportMsg fetch )
+
+                    else if refresh then
+                        ( model.report, loadPage model.page model.stateFilter model.bucket )
+
+                    else
+                        ( model.report, Cmd.none )
+            in
+            ( { model | scan = scan, report = report }, Cmd.batch [ Cmd.map ScanMsg cmd, reload ] )
+
+        ReportMsg reportMsg ->
+            let
+                ( next, cmd ) =
+                    Report.update reportMsg model.report
+            in
+            ( { model | report = next }, Cmd.map ReportMsg cmd )
 
         CheckVersion ->
             ( model, checkVersion )
@@ -1067,12 +1097,9 @@ tableConfig page =
             History ->
                 "dashboard-history-table"
 
-            -- Unreachable: `viewRows` (this config's only caller) is
-            -- never rendered on `Trends` (see `view`'s own page-mode
-            -- branch), but `Page` is a 3-constructor type now, so this
-            -- match still has to be exhaustive.
-            Trends ->
-                "dashboard-trends-table"
+            -- Only Board and History render this table.
+            _ ->
+                "dashboard-pr-table"
     , columns =
         [ Table.textColumn { label = "Repo", sticky = True, toText = \r -> r.identity.repo }
         , Table.linkColumn
@@ -1388,6 +1415,7 @@ navGroups current =
     in
     [ ( "Dashboard"
       , [ item Board "Board" Icon.dashboard "/"
+        , item ReportPage "Report" Icon.book "/report"
         , item History "History" Icon.pullRequest "/history"
         , item Trends "Trends" Icon.activity "/trends"
         ]
@@ -1410,6 +1438,9 @@ view model =
                 Trends ->
                     Ui.heading "Trends" "Follow pull request activity and delivered lines over time."
 
+                ReportPage ->
+                    Ui.heading "Report" "Read-only analytics from the last successful full scan."
+
         body : List (Html Msg)
         body =
             case model.page of
@@ -1421,6 +1452,9 @@ view model =
 
                 Trends ->
                     [ viewTrends model ]
+
+                ReportPage ->
+                    [ Html.map ReportMsg (Report.view model.report) ]
     in
     Shell.root model.theme
         [ Shell.view

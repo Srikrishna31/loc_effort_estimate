@@ -170,8 +170,8 @@ sort order =
             List.sortBy (.title >> String.toLower)
 
 
-drawer : Pr -> String -> (String -> msg) -> (String -> msg) -> List (Html msg)
-drawer pr search change openFile =
+drawer : String -> Pr -> String -> (String -> msg) -> (String -> msg) -> List (Html msg)
+drawer emptyFiles pr search change openFile =
     [ div [ A.class "meta" ]
         [ span [ A.class ("pill " ++ Data.prStateLabel pr.state) ] [ text (Data.prStateLabel pr.state) ]
         , text (String.join " · " [ pr.repo ++ " #" ++ String.fromInt pr.id, pr.user, "Opened " ++ F.date pr.created ])
@@ -229,7 +229,7 @@ drawer pr search change openFile =
     , Html.section []
         [ Html.h3 [] [ text ("Files · " ++ String.fromInt (List.length pr.files)) ]
         , if List.isEmpty pr.files then
-            text "No file rows supplied. Generate with --file-details for file-level changes."
+            text emptyFiles
 
           else
             let

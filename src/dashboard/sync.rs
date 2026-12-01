@@ -18,6 +18,12 @@ pub(crate) struct ReportScope<'a> {
     pub(crate) includes_open: bool,
 }
 
+#[derive(Default)]
+pub(crate) struct ReportEvidence {
+    pub(crate) files: Option<serde_json::Value>,
+    pub(crate) review_inputs: Vec<emit::evidence::ReviewInput>,
+}
+
 fn pr_rows(rows: &[Row]) -> impl Iterator<Item = (u64, &Row)> {
     rows.iter()
         .filter(|row| matches!(row.identity.row_type, RowType::Pr | RowType::OpenPr))
@@ -69,7 +75,7 @@ pub(crate) async fn publish_scan(
     rows: &[Row],
     weights: &EffortWeights,
     scope: ReportScope<'_>,
-    evidence: Option<serde_json::Value>,
+    evidence: ReportEvidence,
 ) -> Result<usize> {
     let scanned_at = Utc::now().to_rfc3339();
     let records = rows_to_pr_records(rows, &scanned_at);
@@ -87,9 +93,14 @@ pub(crate) async fn publish_scan(
     let mut payload = emit::page_data_payload(report_rows, weights, true);
     payload["version"] = 1.into();
     payload["scanned_at"] = scanned_at.into();
+    payload["file_details"] = true.into();
     payload["scope"] = serde_json::to_value(scope).context("serializing report scope")?;
-    if let Some(evidence) = evidence {
+    if let Some(evidence) = evidence.files {
         payload["file_evidence"] = evidence;
+    }
+    if !evidence.review_inputs.is_empty() {
+        payload["file_review"] = serde_json::to_value(evidence.review_inputs)
+            .context("serializing hosted file review inputs")?;
     }
     let payload = serde_json::to_string(&payload).context("serializing the report snapshot")?;
     store::replace_scan(pool, workspace, &records, Some(&payload)).await?;
@@ -205,7 +216,7 @@ mod tests {
                 until: None,
                 includes_open: true,
             },
-            None,
+            ReportEvidence::default(),
         )
         .await
         .unwrap();
@@ -243,7 +254,7 @@ mod tests {
         let open = open_pr_row("Alice", "eve", &pr_detail(1, PrState::Open, 10, 0));
         let merged = pr_row("Alice", "eve", &pr_detail(1, PrState::Merged, 20, 1), false);
         let weights = EffortWeights::default();
-        publish_scan(&pool, "ws", &[open], &weights, scope(), None)
+        publish_scan(&pool, "ws", &[open], &weights, scope(), ReportEvidence::default())
             .await
             .unwrap();
         let previous = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
@@ -269,7 +280,7 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            publish_scan(&pool, "ws", std::slice::from_ref(&merged), &weights, scope(), None)
+            publish_scan(&pool, "ws", std::slice::from_ref(&merged), &weights, scope(), ReportEvidence::default())
                 .await
                 .is_err()
         );
@@ -291,7 +302,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        publish_scan(&pool, "ws", &[merged], &weights, scope(), None)
+        publish_scan(&pool, "ws", &[merged], &weights, scope(), ReportEvidence::default())
             .await
             .unwrap();
         let current = store::report_snapshot(&pool, "ws").await.unwrap().unwrap();
@@ -321,7 +332,7 @@ mod tests {
                 until: None,
                 includes_open: true,
             },
-            None,
+            ReportEvidence::default(),
         )
         .await
         .unwrap();

@@ -1,4 +1,4 @@
-module Modern.SourceReview exposing (Index, SourceLine, decoder, hasFile, view)
+module Modern.SourceReview exposing (File, Index, SourceLine, decoder, filesDecoder, hasFile, view)
 
 {-| Allocates range scores over added lines, without pretending those
 lines were independently scored. The PR's preview remains the authority.
@@ -22,7 +22,7 @@ type alias Index =
 
 
 type alias File =
-    { isTest : Bool, rows : List SourceLine }
+    { isTest : Bool, hasSourceText : Bool, rows : List SourceLine }
 
 
 type alias SourceLine =
@@ -35,29 +35,29 @@ decoder =
         (D.map3 (\repo id files -> ( ( repo, id ), files ))
             (D.field "repo" D.string)
             (D.field "pr_id" D.int)
-            (D.oneOf
-                [ D.field "source"
-                    (D.dict
-                        (D.map2 File
-                            (D.field "is_test" D.bool)
-                            (D.field "rows"
-                                (D.list
-                                    (D.map5 SourceLine
-                                        (D.field "kind" D.string)
-                                        (D.field "old" (D.nullable D.int))
-                                        (D.field "new" (D.nullable D.int))
-                                        (D.field "text" D.string)
-                                        (D.field "tokens" D.int)
-                                    )
-                                )
-                            )
-                        )
-                    )
-                , D.succeed Dict.empty
-                ]
-            )
+            (D.oneOf [ D.field "source" filesDecoder, D.succeed Dict.empty ])
         )
         |> D.map Dict.fromList
+
+
+filesDecoder : Decoder (Dict String File)
+filesDecoder =
+    D.dict
+        (D.map3 File
+            (D.field "is_test" D.bool)
+            (D.oneOf [ D.field "has_source_text" D.bool, D.succeed True ])
+            (D.field "rows"
+                (D.list
+                    (D.map5 SourceLine
+                        (D.field "kind" D.string)
+                        (D.field "old" (D.nullable D.int))
+                        (D.field "new" (D.nullable D.int))
+                        (D.oneOf [ D.field "text" D.string, D.succeed "" ])
+                        (D.field "tokens" D.int)
+                    )
+                )
+            )
+        )
 
 
 hasFile : Index -> Pr -> String -> Bool
@@ -321,16 +321,20 @@ view model toggle more =
                         not model.scoredOnly
                             || (allocatedLine pointsForFile line |> Maybe.map (\points -> points.scanned > 0 || points.live > 0) |> Maybe.withDefault False)
                     )
+
+        hasSourceText : Bool
+        hasSourceText =
+            Dict.get model.path files |> Maybe.map .hasSourceText |> Maybe.withDefault False
     in
     div [ A.class "source-review" ]
         [ p [] [ text "Points are allocated from scored ranges by token count. Context and removed lines are shown for orientation, not charged Added Points. The preview uses the PR’s current weights; any points without line evidence are shown separately." ]
         , Ui.listTable [ "Scope", "Original", "What-if", "Change" ]
             [ pointsRow "This file · attributed lines" fileTotal
             , pointsRow "PR · all attributed lines" mappedTotal
-            , pointsRow "PR · not attributed to displayed source" (Points (prTotal.scanned - mappedTotal.scanned) (prTotal.live - mappedTotal.live))
+            , pointsRow "PR · not attributed to reviewed lines" (Points (prTotal.scanned - mappedTotal.scanned) (prTotal.live - mappedTotal.live))
             , pointsRow "PR · total" prTotal
             ]
-        , p [ A.class "muted" ] [ text "The preview apportions Production/Test adjustments over available lines of that file type. Unmatched ranges, unavailable text and any remaining adjustments stay in the PR remainder." ]
+        , p [ A.class "muted" ] [ text "The preview apportions Production/Test adjustments over available lines of that file type. Unmatched ranges, unavailable lines and any remaining adjustments stay in the PR remainder." ]
         , button
             [ A.class "btn"
             , onClick toggle
@@ -343,9 +347,25 @@ view model toggle more =
                 )
             ]
             [ text "Scored lines only" ]
+        , if hasSourceText then
+            text ""
+
+          else
+            p [ A.class "muted" ] [ text "Showing line numbers and significant token counts. Source text is not included in this report." ]
         , div [ A.class "source-diff" ]
-            [ Ui.listTable [ "Old", "New", "Source", "Original", "What-if", "Change" ]
-                (List.map (sourceRow pointsForFile) (List.take model.limit rows))
+            [ Ui.listTable
+                [ "Old"
+                , "New"
+                , if hasSourceText then
+                    "Source"
+
+                  else
+                    "Line detail"
+                , "Original"
+                , "What-if"
+                , "Change"
+                ]
+                (List.map (sourceRow hasSourceText pointsForFile) (List.take model.limit rows))
             ]
         , if List.length rows > model.limit then
             button [ A.class "btn", onClick more ] [ text "Show more lines" ]
@@ -389,8 +409,8 @@ pointCells points =
         ]
 
 
-sourceRow : Dict Int Points -> SourceLine -> List (Html msg)
-sourceRow points line =
+sourceRow : Bool -> Dict Int Points -> SourceLine -> List (Html msg)
+sourceRow hasSourceText points line =
     let
         number : Maybe Int -> Html msg
         number =
@@ -414,8 +434,27 @@ sourceRow points line =
         values : List (Html msg)
         values =
             allocatedLine points line |> Maybe.map pointCells |> Maybe.withDefault (List.repeat 3 (text "—"))
+
+        detail : String
+        detail =
+            if hasSourceText then
+                line.kind ++ line.source
+
+            else
+                case line.kind of
+                    "+" ->
+                        "+ Added · " ++ F.int line.tokens ++ " tokens"
+
+                    "-" ->
+                        "− Removed"
+
+                    "@" ->
+                        "Changed range"
+
+                    _ ->
+                        "Context"
     in
     number line.old
         :: number line.new
-        :: Html.code [ A.class kindClass ] [ text (line.kind ++ line.source) ]
+        :: Html.code [ A.class kindClass ] [ text detail ]
         :: values

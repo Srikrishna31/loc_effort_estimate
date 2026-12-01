@@ -20,6 +20,7 @@ import Modern.Data as Data
 import Modern.FileEvidence as FileEvidence
 import Modern.SourceReview as SourceReview
 import Notices
+import Set exposing (Set)
 
 
 type alias PageData =
@@ -30,12 +31,14 @@ type alias PageData =
     , fileEvidence : Maybe FileEvidence.Index
     , sourceReview : SourceReview.Index
     , snapshot : Maybe Snapshot
+    , fileReview : Set ( String, Int )
     }
 
 
 type alias Snapshot =
     { scannedAt : String
     , scope : Scope
+    , fileDetails : Bool
     }
 
 
@@ -55,7 +58,7 @@ decode text =
 
 decoder : Decoder PageData
 decoder =
-    D.map7 PageData
+    D.map8 PageData
         (D.field "rows" (D.map Data.fromRows (D.list GT.rowDecoder)))
         (D.field "weights" GT.effortWeightsDecoder)
         (optionalField "legends" Legend.decoder emptyLegends)
@@ -63,7 +66,7 @@ decoder =
         (optionalField "file_evidence" (D.map Just FileEvidence.decoder) Nothing)
         (optionalField "file_evidence" SourceReview.decoder Dict.empty)
         (D.maybe
-            (D.map2 Snapshot
+            (D.map3 Snapshot
                 (D.field "scanned_at" D.string)
                 (D.field "scope"
                     (D.map4 Scope
@@ -73,7 +76,12 @@ decoder =
                         (D.field "includes_open" D.bool)
                     )
                 )
+                (optionalField "file_details" D.bool False)
             )
+        )
+        (optionalField "file_review"
+            (D.list (D.map2 Tuple.pair (D.field "repo" D.string) (D.field "pr_id" D.int)) |> D.map Set.fromList)
+            Set.empty
         )
 
 

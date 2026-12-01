@@ -1513,5 +1513,5 @@ view model =
                     Html.main_ [ HA.class "main" ]
                         (viewVersionBanner model :: heading :: Html.map ScanMsg (Scan.view (model.page == Board) model.scan) :: body)
             }
-        , Maybe.map (Viewer.overlay >> Html.map liftViewer) viewer |> Maybe.withDefault (Html.text "")
+        , Report.overlay ReportMsg model.report
         ]

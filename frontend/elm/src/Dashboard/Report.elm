@@ -1,19 +1,23 @@
-module Dashboard.Report exposing (Msg(..), State, init, load, snapshotDecoder, update, view)
+module Dashboard.Report exposing (Msg(..), State, init, load, overlay, snapshotDecoder, update, view)
 
 {-| Loads a published report without losing the previous one while a
 refresh is underway. All report navigation and interactions are shared
 with the offline viewer.
 -}
 
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as A
 import Html.Events exposing (onClick)
 import Http
 import Json.Decode as D
 import Modern.PageData as PageData exposing (PageData)
+import Modern.SourceReview as SourceReview
 import Modern.Ui as Ui
 import Modern.Viewer as Viewer
+import Set
 import Url
+import Url.Builder
 
 
 type alias State =
@@ -22,18 +26,27 @@ type alias State =
     , loading : Bool
     , error : Maybe Http.Error
     , request : Int
+    , fileReviews : Dict ( String, Int ) FileReviewStatus
     }
 
 
 init : Maybe String -> State
 init savedWeights =
-    { viewer = Nothing, savedWeights = savedWeights, loading = False, error = Nothing, request = 0 }
+    { viewer = Nothing, savedWeights = savedWeights, loading = False, error = Nothing, request = 0, fileReviews = Dict.empty }
+
+
+type FileReviewStatus
+    = Fetching
+    | Ready
+    | Failed Http.Error
 
 
 type Msg
     = Loaded Int (Result Http.Error (Maybe PageData))
     | ViewerMsg Viewer.Msg
     | Retry
+    | RetryFileReview
+    | FileReviewLoaded String ( String, Int ) (Result Http.Error (Dict String SourceReview.File))
 
 
 snapshotDecoder : D.Decoder (Maybe PageData)
@@ -84,7 +97,18 @@ update persist msg state =
                         ( { state | loading = False, error = Just error }, Cmd.none )
 
                     Ok data ->
-                        ( { state | viewer = Maybe.map (viewerFor state) data, loading = False, error = Nothing }, Cmd.none )
+                        let
+                            next =
+                                Maybe.map (viewerFor state) data
+
+                            reviews =
+                                if Maybe.andThen (.data >> .snapshot) next == Maybe.andThen (.data >> .snapshot) state.viewer then
+                                    state.fileReviews
+
+                                else
+                                    Dict.empty
+                        in
+                        ( { state | viewer = next, loading = False, error = Nothing, fileReviews = reviews }, Cmd.none )
 
         ViewerMsg child ->
             case state.viewer of
@@ -93,13 +117,99 @@ update persist msg state =
                         ( next, cmd ) =
                             Viewer.update persist child viewer
                     in
-                    ( { state | viewer = Just next }, Cmd.map ViewerMsg cmd )
+                    case child of
+                        Viewer.SelectFile (Just _) ->
+                            let
+                                ( updated, fetch ) =
+                                    requestFileReview False { state | viewer = Just next }
+                            in
+                            ( updated, Cmd.batch [ Cmd.map ViewerMsg cmd, fetch ] )
+
+                        _ ->
+                            ( { state | viewer = Just next }, Cmd.map ViewerMsg cmd )
 
                 Nothing ->
                     ( state, Cmd.none )
 
         Retry ->
             load state
+
+        RetryFileReview ->
+            requestFileReview True state
+
+        FileReviewLoaded scan key result ->
+            case state.viewer of
+                Just viewer ->
+                    if Maybe.map .scannedAt viewer.data.snapshot /= Just scan then
+                        ( state, Cmd.none )
+
+                    else
+                        case result of
+                            Err error ->
+                                ( { state | fileReviews = Dict.insert key (Failed error) state.fileReviews }, Cmd.none )
+
+                            Ok files ->
+                                let
+                                    next =
+                                        Viewer.addFileReview key files viewer
+
+                                    ( selected, cmd ) =
+                                        case Viewer.selectedFile viewer of
+                                            Just ( selectedKey, path ) ->
+                                                if selectedKey == key && Dict.member path files then
+                                                    Viewer.update persist (Viewer.SelectFile (Just path)) next
+
+                                                else
+                                                    ( next, Cmd.none )
+
+                                            Nothing ->
+                                                ( next, Cmd.none )
+                                in
+                                ( { state | viewer = Just selected, fileReviews = Dict.insert key Ready state.fileReviews }
+                                , Cmd.map ViewerMsg cmd
+                                )
+
+                Nothing ->
+                    ( state, Cmd.none )
+
+
+requestFileReview : Bool -> State -> ( State, Cmd Msg )
+requestFileReview retry state =
+    case state.viewer |> Maybe.andThen (\viewer -> Maybe.map2 Tuple.pair (Viewer.selectedFile viewer) viewer.data.snapshot) of
+        Just ( ( key, _ ), snapshot ) ->
+            let
+                available =
+                    state.viewer |> Maybe.map (.data >> .fileReview >> Set.member key) |> Maybe.withDefault False
+
+                fetch =
+                    case Dict.get key state.fileReviews of
+                        Nothing ->
+                            True
+
+                        Just (Failed _) ->
+                            retry
+
+                        _ ->
+                            False
+            in
+            if available && fetch then
+                ( { state | fileReviews = Dict.insert key Fetching state.fileReviews }
+                , Http.get
+                    { url =
+                        Url.Builder.absolute [ "api", "report", "file-review" ]
+                            [ Url.Builder.string "scan" snapshot.scannedAt
+                            , Url.Builder.string "repo" (Tuple.first key)
+                            , Url.Builder.int "pr_id" (Tuple.second key)
+                            ]
+                    , expect = Http.expectJson (FileReviewLoaded snapshot.scannedAt key) SourceReview.filesDecoder
+                    }
+                )
+
+            else
+                ( state, Cmd.none )
+
+        Nothing ->
+            ( state, Cmd.none )
 
 
 viewerFor : State -> PageData -> Viewer.Model
@@ -114,6 +224,37 @@ viewerFor state data =
 
         Nothing ->
             Viewer.init state.savedWeights data
+
+
+overlay : (Msg -> msg) -> State -> Html msg
+overlay lift state =
+    case state.viewer of
+        Just viewer ->
+            let
+                status =
+                    case Viewer.selectedFile viewer |> Maybe.andThen (\( key, _ ) -> Dict.get key state.fileReviews) of
+                        Just Fetching ->
+                            Html.p [ A.attribute "role" "status" ] [ Html.text "Loading line-level effort details…" ]
+
+                        Just Ready ->
+                            Html.p [ A.class "muted" ] [ Html.text "No matched diff lines are available for this file. The original scored ranges are shown below when available." ]
+
+                        Just (Failed (Http.BadStatus 409)) ->
+                            Html.p [ A.class "callout warn", A.attribute "role" "alert" ] [ Html.text "The published scan or PR diff has changed. Refresh the dashboard to review matching lines." ]
+
+                        Just (Failed _) ->
+                            Html.div [ A.class "callout warn", A.attribute "role" "alert" ]
+                                [ Html.p [] [ Html.text "Could not load line-level effort details. The original ranges are still available below." ]
+                                , Html.button [ A.class "btn", A.type_ "button", onClick (lift RetryFileReview) ] [ Html.text "Retry file review" ]
+                                ]
+
+                        Nothing ->
+                            Html.text ""
+            in
+            Viewer.overlay (lift << ViewerMsg) { hosted = True, fileStatus = status } viewer
+
+        Nothing ->
+            Html.text ""
 
 
 view : (Msg -> msg) -> List (Html msg) -> State -> Html msg

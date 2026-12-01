@@ -8,7 +8,51 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
 
-mod source;
+pub(crate) mod source;
+
+/// Exact input and allowlist for on-demand line review in a hosted snapshot.
+/// File classification must come from the original scan, not today's config.
+#[cfg(feature = "dashboard")]
+#[derive(Debug, Serialize, serde::Deserialize)]
+pub(crate) struct ReviewInput {
+    pub(crate) repo: String,
+    pub(crate) pr_id: u64,
+    pub(crate) fingerprint: String,
+    pub(crate) source_commit_hash: String,
+    pub(crate) dest_commit_hash: String,
+    pub(crate) files: BTreeMap<String, bool>,
+}
+
+#[cfg(feature = "dashboard")]
+pub(crate) fn review_inputs(
+    details: &HashMap<String, HashMap<String, Vec<PrDetail>>>,
+    tests: &ExcludeMatcher,
+) -> Vec<ReviewInput> {
+    let mut inputs: Vec<_> = details
+        .values()
+        .flat_map(|repos| repos.iter())
+        .flat_map(|(repo, prs)| prs.iter().map(move |pr| (repo, pr)))
+        .filter_map(|(repo, pr)| {
+            let fingerprint = pr.weighted_loc.as_ref()?.provenance.diff_fingerprint.clone()?;
+            if pr.files.is_empty() {
+                return None;
+            }
+            Some(ReviewInput {
+                repo: repo.clone(),
+                pr_id: pr.id,
+                fingerprint,
+                source_commit_hash: pr.source_commit_hash.clone(),
+                dest_commit_hash: pr.dest_commit_hash.clone(),
+                files: pr.files
+                    .iter()
+                    .map(|file| (file.path.clone(), tests.is_test_file(&file.path)))
+                    .collect(),
+            })
+        })
+        .collect();
+    inputs.sort_by(|a, b| (&a.repo, a.pr_id).cmp(&(&b.repo, b.pr_id)));
+    inputs
+}
 
 #[derive(Debug, Serialize)]
 pub(crate) struct PrEvidence<'a> {

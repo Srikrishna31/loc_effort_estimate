@@ -70,6 +70,7 @@ async fn test_state_with_token(
         security: SecurityConfig {
             api_token: api_token.map(str::to_string),
         },
+        report_diffs: Arc::default(),
     })
 }
 
@@ -196,6 +197,137 @@ async fn report_routes_work_before_a_snapshot_and_protect_its_data() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+const REVIEW_DIFF: &str = "\
+diff --git a/src/widget.py b/src/widget.py\n--- a/src/widget.py\n+++ b/src/widget.py\n@@ -1 +1 @@\n-old_widget = 1\n+secret_widget = make_widget(42)\n\
+diff --git a/private.py b/private.py\n--- a/private.py\n+++ b/private.py\n@@ -1 +1 @@\n-absent\n+excluded_content\n";
+
+async fn publish_review_fixture(pool: &SqlitePool, scan: &str, diff: &str) {
+    let payload = serde_json::json!({
+        "version": 1,
+        "scanned_at": scan,
+        "file_review": [{
+            "repo": "eve",
+            "pr_id": 1,
+            "fingerprint": crate::weighted_loc::diff_fingerprint(diff),
+            "source_commit_hash": "source",
+            "dest_commit_hash": "dest",
+            "files": {"src/widget.py": true}
+        }]
+    });
+    store::replace_scan(pool, "ws", &[], Some(&payload.to_string()))
+        .await
+        .unwrap();
+}
+
+fn review_request(scan: &str, pr_id: u64) -> Request<axum::body::Body> {
+    Request::get(format!("/api/report/file-review?scan={scan}&repo=eve&pr_id={pr_id}"))
+        .body(axum::body::Body::empty())
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_review_coalesces_fetches_and_persists_only_source_free_metadata() {
+    let mut bitbucket = mockito::Server::new_async().await;
+    let fetch = bitbucket
+        .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
+        .with_body(REVIEW_DIFF)
+        .expect(1)
+        .create_async()
+        .await;
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    publish_review_fixture(&pool, "scan-1", REVIEW_DIFF).await;
+    let app = build_router(test_state(pool.clone(), "ws", &bitbucket.url()).await);
+
+    assert_eq!(
+        app.clone().oneshot(review_request("different", 1)).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        app.clone().oneshot(review_request("scan-1", 99)).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    let (a, b) = tokio::join!(
+        app.clone().oneshot(review_request("scan-1", 1)),
+        app.oneshot(review_request("scan-1", 1)),
+    );
+    for response in [a.unwrap(), b.unwrap()] {
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[axum::http::header::CACHE_CONTROL], "no-store");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let files: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let file = &files["src/widget.py"];
+        assert_eq!(file["is_test"], true);
+        assert_eq!(file["has_source_text"], false);
+        assert!(file["rows"][2]["tokens"].as_u64().unwrap() > 0);
+        assert!(file["rows"][2].get("text").is_none());
+        assert!(files.get("private.py").is_none());
+    }
+
+    // A new server state and publication reuse the persisted fingerprint.
+    publish_review_fixture(&pool, "scan-2", REVIEW_DIFF).await;
+    let reopened = build_router(test_state(pool.clone(), "ws", "http://127.0.0.1:1").await);
+    assert_eq!(
+        reopened.oneshot(review_request("scan-2", 1)).await.unwrap().status(),
+        StatusCode::OK
+    );
+    fetch.assert_async().await;
+
+    let saved: String = sqlx::query_scalar("SELECT files_json FROM report_diff_cache")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!saved.contains("secret_widget"));
+    assert!(!saved.contains("excluded_content"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn file_review_checks_token_and_fingerprint_and_can_reuse_a_cached_rescore_diff() {
+    let pool = connect("sqlite::memory:").await.unwrap();
+    migrate(&pool).await.unwrap();
+    publish_review_fixture(&pool, "scan-1", REVIEW_DIFF).await;
+    raw_hunk_cache::store(
+        &pool,
+        "ws",
+        "eve",
+        1,
+        "source",
+        "dest",
+        &raw_hunk_cache::CachedHunk {
+            diff_text: REVIEW_DIFF.to_owned(),
+            original_snapshots: HashMap::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut bitbucket = mockito::Server::new_async().await;
+    let updated = bitbucket
+        .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
+        .with_body("different diff")
+        .expect(1)
+        .create_async()
+        .await;
+    let app = build_router(test_state_with_token(pool.clone(), "ws", &bitbucket.url(), Some("test")).await);
+    assert_eq!(
+        app.clone().oneshot(review_request("scan-1", 1)).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let authorized = |scan| {
+        let mut request = review_request(scan, 1);
+        request.headers_mut().insert(axum::http::header::AUTHORIZATION, HeaderValue::from_static("Bearer test"));
+        request
+    };
+    assert_eq!(app.clone().oneshot(authorized("scan-1")).await.unwrap().status(), StatusCode::OK);
+    publish_review_fixture(&pool, "scan-2", "expected other diff").await;
+    assert_eq!(app.oneshot(authorized("scan-2")).await.unwrap().status(), StatusCode::CONFLICT);
+    updated.assert_async().await;
+    let fingerprint: String = sqlx::query_scalar("SELECT fingerprint FROM report_diff_cache")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(fingerprint, crate::weighted_loc::diff_fingerprint(REVIEW_DIFF));
 }
 
 #[tokio::test]
@@ -904,10 +1036,14 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     assert_eq!(report["rows"][0]["identity"]["pr_id"], 1);
     assert!(!report["rows"][0]["weighted_loc"].is_null());
     assert_eq!(report["scope"]["repos"], serde_json::json!(["eve"]));
+    assert_eq!(report["file_details"], true);
     assert!(
         report["rows"].as_array().unwrap().iter().any(|r| r["file"]["path"] == "a.py")
     );
     assert!(report["file_evidence"].is_array());
+    assert_eq!(report["file_review"][0]["repo"], "eve");
+    assert_eq!(report["file_review"][0]["pr_id"], 1);
+    assert_eq!(report["file_review"][0]["files"]["a.py"], false);
 
     let download_uri = format!(
         "/report/download?scan={}",
@@ -961,7 +1097,7 @@ async fn failed_scan_leaves_the_last_report_available() {
             until: None,
             includes_open: true,
         },
-        None,
+        super::super::sync::ReportEvidence::default(),
     )
     .await
     .unwrap();
@@ -1129,6 +1265,7 @@ async fn test_state_with_config_path(
             report_options: DashboardReportOptions::default(),
         },
         security: SecurityConfig { api_token: None },
+        report_diffs: Arc::default(),
     })
 }
 

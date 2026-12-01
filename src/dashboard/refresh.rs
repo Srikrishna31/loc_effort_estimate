@@ -57,6 +57,7 @@ pub(super) struct CompletedScan {
     pub(super) since: Option<DateTime<Utc>>,
     pub(super) until: Option<DateTime<Utc>>,
     pub(super) evidence: serde_json::Value,
+    pub(super) review_inputs: Vec<evidence::ReviewInput>,
 }
 
 /// Run the merged/closed and open PR passes for this workspace. The
@@ -111,7 +112,7 @@ pub(super) fn run_scan_with_client(
     // The open/WIP pass still does not score open PRs.
     let mut weighted_loc = WeightedLocConfig::new(true, resolve_effort_weights(config))
         .map_err(|e| anyhow::anyhow!("config `effort_weights`: {e}"))?;
-    weighted_loc.require_diff_fingerprint = options.embed_source;
+    weighted_loc.require_diff_fingerprint = true;
     let module_matchers = build_module_matchers(config.output.modules.as_deref())?;
 
     scan.set_phase(ScanPhase::MergedClosed);
@@ -179,6 +180,7 @@ pub(super) fn run_scan_with_client(
         );
     }
     let evidence = serde_json::to_value(ranges)?;
+    let review_inputs = evidence::review_inputs(&pr_details, &test_matcher);
 
     let mut open_results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
     let mut open_pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
@@ -221,6 +223,7 @@ pub(super) fn run_scan_with_client(
         since,
         until,
         evidence,
+        review_inputs,
     })
 }
 

@@ -124,7 +124,7 @@ view model =
                     , actions = List.map (Html.map ViewerMsg) (Viewer.actions viewer)
                     , body = Viewer.layout ViewerMsg Nothing [ Viewer.snapshotContext Nothing viewer.data ] viewer
                     }
-                , Html.map ViewerMsg (Viewer.overlay viewer)
+                , Viewer.overlay ViewerMsg { hosted = False, fileStatus = text "" } viewer
                 ]
 
             Err error ->

@@ -22,7 +22,9 @@ Board overrides. Neither editing a PR nor applying a per-PR rescore updates
 the last full-scan report.
 
 The dashboard always collects file rows, configured module totals, and
-available scored ranges during Refresh. Optional inputs work like their
+available scored ranges during Refresh. CLI scans with `--dashboard-db`
+also keep file rows in the dashboard snapshot even when `--file-details`
+is omitted from the CLI output. Optional inputs work like their
 standalone equivalents:
 
 | Dashboard flag | What the next successful Refresh adds |
@@ -43,9 +45,29 @@ passes, run those with `--dashboard-db`.
 
 The last published report remains readable while a scan runs or after a failed
 scan. Existing snapshots still open, but omitted details cannot be recovered
-from them; refresh to get the richer snapshot. A database with no snapshot
+from them; run **Refresh** on the Board to get the richer snapshot. A database with no snapshot
 shows a prompt to run a refresh. After a successful dashboard scan the open
 Report reloads automatically; after a CLI publication reload the page.
+
+## On-demand file effort
+
+Open a scored PR in **Report → Pull requests**, then select a file. The
+dashboard loads line numbers and significant-token counts on demand and shows
+the file's attributed **Original**, **What-if**, and **Change** points. Use
+**What-if weights** there to adjust the preview without another request or
+changing the scan score. Unattributed points remain separate at PR level.
+
+The first request obtains one PR diff if needed, verifies its fingerprint
+against the published scan, and caches source-free line metadata in SQLite.
+Other files of the PR, browser reloads, and new scans with the same diff reuse
+that cache. A matching diff already stored by dashboard rescoring can avoid
+the first network request as well. If the diff no longer matches, the viewer
+keeps the original scanned ranges and asks for a refresh instead of mixing
+the two versions. Refresh once after upgrading to publish review fingerprints.
+
+On-demand review does not store raw source in its cache or change what goes
+into the standalone download. The existing `--embed-source` option still
+embeds matching code text when explicitly enabled.
 
 ## Download
 
@@ -56,8 +78,10 @@ What-if edits, or Board notes. The link pins the displayed scan; if it was
 replaced before the download starts, reload the Report page and try again.
 
 `GET /api/report` returns the snapshot or `null` before publication.
+`GET /api/report/file-review` serves cached or fetched line metadata for a
+PR in that snapshot (`scan`, `repo`, and `pr_id`).
 `GET /report/download` returns the latest snapshot as an attachment, with
-optional `?scan=` timestamp checking. Both data routes honor the same optional
+optional `?scan=` timestamp checking. These data routes honor the same optional
 dashboard bearer token as `/api/prs`; a trusted reverse proxy can supply the
 header for browser navigation.
 

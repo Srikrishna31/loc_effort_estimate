@@ -926,11 +926,29 @@ fn cross_pr_move_detect_flag_off_is_byte_identical_flag_on_resolves_the_move() {
     let scored = &sanity_pr_details["{alice}"]["repo"];
     assert_eq!(scored.len(), 2);
     assert!(
-        scored.iter().find(|p| p.id == 1).unwrap().weighted_loc.as_ref().unwrap().result.removed_points > 0.0,
+        scored
+            .iter()
+            .find(|p| p.id == 1)
+            .unwrap()
+            .weighted_loc
+            .as_ref()
+            .unwrap()
+            .result
+            .removed_points
+            > 0.0,
         "sanity: PR 1's deletion must have scored as Removed before any correction"
     );
     assert!(
-        scored.iter().find(|p| p.id == 2).unwrap().weighted_loc.as_ref().unwrap().result.added_points > 0.0,
+        scored
+            .iter()
+            .find(|p| p.id == 2)
+            .unwrap()
+            .weighted_loc
+            .as_ref()
+            .unwrap()
+            .result
+            .added_points
+            > 0.0,
         "sanity: PR 2's addition must have scored as New before any correction"
     );
 
@@ -1072,6 +1090,7 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
                 {"id": 1, "state": "MERGED", "title": "add shipping cost helper",
                  "updated_on": "2026-01-01T00:00:00Z",
                  "author": {"uuid": "{alice}", "display_name": "Alice"},
+                 "source": {"commit": {"hash": "src1"}},
                  "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst1"}}}
             ]}"#,
         )
@@ -1129,19 +1148,49 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
         .with_body(diff_body)
         .create();
 
-    // The repo tree at the PR's destination commit, `dst1`, already
-    // contains the identical content under a different, never-touched
-    // path -- what `walk_repo_tree`/`fetch_tree_file_contents` index.
+    // The destination reference gives three identical hints, but the
+    // merge base confirms only a different, preexisting path.
+    let _base = server
+        .mock("GET", "/repositories/ws/repo/merge-base/src1..dst1")
+        .with_body(r#"{"hash":"base1"}"#)
+        .create();
     let _tree_root = server
         .mock("GET", "/repositories/ws/repo/src/dst1/")
         .match_query(mockito::Matcher::Any)
         .with_status(200)
-        .with_body(r#"{"values": [{"type": "commit_file", "path": "shipping_lib.rs"}]}"#)
+        .with_body(
+            r#"{"values": [
+          {"type": "commit_file", "path": "shipping_lib.rs"},
+          {"type": "commit_file", "path": "new_shipping.rs"},
+          {"type": "commit_file", "path": "later.rs"}
+        ]}"#,
+        )
         .create();
     let _tree_content = server
         .mock("GET", "/repositories/ws/repo/src/dst1/shipping_lib.rs")
         .with_status(200)
         .with_body(copied_text)
+        .create();
+    let _later_hint = server
+        .mock("GET", "/repositories/ws/repo/src/dst1/later.rs")
+        .with_body(copied_text)
+        .create();
+    let _self_hint = server
+        .mock("GET", "/repositories/ws/repo/src/dst1/new_shipping.rs")
+        .with_body(copied_text)
+        .create();
+    let _later = server
+        .mock("GET", "/repositories/ws/repo/src/base1/later.rs")
+        .with_status(404)
+        .create();
+    let historical = server
+        .mock("GET", "/repositories/ws/repo/src/base1/shipping_lib.rs")
+        .with_body(copied_text)
+        .create();
+    let same_path = server
+        .mock("GET", "/repositories/ws/repo/src/base1/new_shipping.rs")
+        .with_body(copied_text)
+        .expect(0)
         .create();
 
     let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
@@ -1204,7 +1253,12 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
         "sanity: PR 1's addition must have scored as New before any correction"
     );
     assert_eq!(
-        scored[0].weighted_loc.as_ref().unwrap().metadata.copied_lines,
+        scored[0]
+            .weighted_loc
+            .as_ref()
+            .unwrap()
+            .metadata
+            .copied_lines,
         0,
         "sanity: copied_lines must be 0 before any correction"
     );
@@ -1240,7 +1294,10 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
         "with --copy-detect absent, output must be byte-identical across runs"
     );
 
-    let unflagged = pr_details_flag_off["{alice}"]["repo"][0].weighted_loc.as_ref().unwrap();
+    let unflagged = pr_details_flag_off["{alice}"]["repo"][0]
+        .weighted_loc
+        .as_ref()
+        .unwrap();
     assert!(
         unflagged.result.added_points > 0.0,
         "flag absent: PR 1's addition must stay a plain New charge"
@@ -1264,14 +1321,27 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
         &pool,
         &mut cache_on,
         &HashSet::new(),
-    )
-    .unwrap();
+    );
 
-    let corrected = pr_details_flag_on["{alice}"]["repo"][0].weighted_loc.as_ref().unwrap();
+    let corrected = pr_details_flag_on["{alice}"]["repo"][0]
+        .weighted_loc
+        .as_ref()
+        .unwrap();
     assert!(
         corrected.metadata.copied_lines > 0,
         "flag present: the matched addition must carry a non-zero copied_lines"
     );
+    let copy = corrected
+        .provenance
+        .evidence
+        .iter()
+        .find(|e| !e.copy_sources.is_empty())
+        .unwrap();
+    assert_eq!(copy.copy_sources.len(), 1);
+    assert_eq!(copy.copy_sources[0].path, "shipping_lib.rs");
+    assert_eq!(copy.copy_sources[0].commit, "base1");
+    historical.assert();
+    same_path.assert();
 
     let rows_flag_on = crate::build_rows::build_rows(
         &uuid_to_name_on,
@@ -1286,4 +1356,38 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
         json_flag_off, json_flag_on,
         "flag present must visibly change rendered output versus flag absent"
     );
+
+    // The standalone workbook exposes verified sources even without
+    // --file-details. Verify the commit-pinned hyperlink, not just totals.
+    let evidence =
+        crate::emit::evidence::collect(&pr_details_flag_on, &weighted_loc.weights, false, "ws");
+    let path = std::env::temp_dir().join(format!("copy-evidence-{}.xlsx", std::process::id()));
+    crate::emit::emit(
+        &rows_flag_on,
+        crate::cli::OutputFormat::Xlsx,
+        path.to_str(),
+        false,
+        crate::cli::HtmlUi::Modern,
+        &weighted_loc.weights,
+        Some(&evidence),
+    )
+    .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let mut xlsx = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut workbook = String::new();
+    std::io::Read::read_to_string(&mut xlsx.by_name("xl/workbook.xml").unwrap(), &mut workbook)
+        .unwrap();
+    assert!(workbook.contains("Copy Sources"));
+    let mut relationships = String::new();
+    for i in 0..xlsx.len() {
+        let mut member = xlsx.by_index(i).unwrap();
+        if member
+            .name()
+            .is_ok_and(|name| name.starts_with("xl/worksheets/_rels/"))
+        {
+            std::io::Read::read_to_string(&mut member, &mut relationships).unwrap();
+        }
+    }
+    assert!(relationships.contains("https://bitbucket.org/ws/repo/src/base1/shipping_lib.rs"));
 }

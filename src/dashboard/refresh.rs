@@ -29,11 +29,11 @@ use crate::resolve_users::resolve_users;
 use crate::rows::Row;
 use crate::scan::{scan_all_open_repos, scan_all_repos};
 use crate::stats::{PrDetail, RepoStats};
-use crate::weighted_loc::{EffortWeights, WeightedLocConfig};
+use crate::weighted_loc::{EffortWeights, WeightedLocConfig, run_copy_detect};
 use anyhow::{Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use threadpool::ThreadPool;
 
@@ -72,7 +72,7 @@ pub(super) fn run_scan_with_client(
     client: &BitbucketClient,
     config: &Config,
     cache: &mut Cache,
-    checkpoint: impl FnMut(&Cache) -> Result<()>,
+    mut checkpoint: impl FnMut(&Cache) -> Result<()>,
     scan: &ScanHandle,
     options: DashboardReportOptions,
 ) -> Result<CompletedScan> {
@@ -137,9 +137,24 @@ pub(super) fn run_scan_with_client(
         &weighted_loc,
         &pool,
         1,
-        checkpoint,
+        &mut checkpoint,
         || scan.repository_completed(),
     )?;
+
+    if !options.no_copy_detect {
+        scan.set_phase(ScanPhase::CopyDetection);
+        run_copy_detect(
+            client,
+            &config.scope.workspace,
+            &mut pr_details,
+            &matcher,
+            &weighted_loc.weights,
+            &pool,
+            cache,
+            &HashSet::new(),
+        );
+        checkpoint(cache)?;
+    }
 
     scan.set_phase(ScanPhase::BuildingHistory);
     // Best-effort display-name lookup for any UUID with zero matching
@@ -169,7 +184,12 @@ pub(super) fn run_scan_with_client(
         rows.extend(build_churn_file_rows(&pr_details, &uuid_to_name, true));
     }
 
-    let mut ranges = evidence::collect(&pr_details, &weighted_loc.weights, options.embed_source);
+    let mut ranges = evidence::collect(
+        &pr_details,
+        &weighted_loc.weights,
+        options.embed_source,
+        &config.scope.workspace,
+    );
     if options.embed_source {
         evidence::attach_source(
             &mut ranges,
@@ -232,6 +252,7 @@ pub(super) fn run_scan_with_client(
 pub(crate) enum ScanPhase {
     Preparing,
     MergedClosed,
+    CopyDetection,
     BuildingHistory,
     Open,
     Saving,
@@ -428,7 +449,8 @@ mod tests {
                     {"id": 1, "state": "MERGED", "title": "Add widget",
                      "updated_on": "2026-01-01T00:00:00Z",
                      "author": {"uuid": "{alice}", "display_name": "Alice"},
-                     "destination": {"branch": {"name": "main"}}}
+                     "source": {"commit": {"hash": "src"}},
+                     "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst"}}}
                 ]}"#,
             )
             .create();
@@ -444,12 +466,35 @@ mod tests {
             .create();
         // The added file needs no pre-PR snapshot. Its scored diff also
         // gives the explicit source option matching input to attach.
+        let content = "answer = compute_value(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)\n";
         let _merged_diff = server
             .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
             .with_status(200)
-            .with_body(
-                "diff --git a/a.py b/a.py\nnew file mode 100644\n--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+answer = compute_value()\n",
-            )
+            .with_body(format!(
+                "diff --git a/a.py b/a.py\nnew file mode 100644\n--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+{content}"
+            ))
+            .create();
+        let historical = server
+            .mock("GET", "/repositories/ws/eve/src/base/helper.py")
+            .with_body(content)
+            .expect(2)
+            .create();
+        let _base = server
+            .mock("GET", "/repositories/ws/eve/merge-base/src..dst")
+            .with_body(r#"{"hash":"base"}"#)
+            .create();
+        let _tree = server
+            .mock("GET", "/repositories/ws/eve/src/dst/")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"values":[{"type":"commit_file","path":"helper.py"}]}"#)
+            .create();
+        let _hint = server
+            .mock("GET", "/repositories/ws/eve/src/dst/helper.py")
+            .with_body(content)
+            .create();
+        let _pre_pr_churn = server
+            .mock("GET", "/repositories/ws/eve/src/dst/a.py")
+            .with_status(404)
             .create();
         let _open_list = server
             .mock("GET", "/repositories/ws/eve/pullrequests")
@@ -493,10 +538,10 @@ mod tests {
             &config,
             &mut cache,
             |_| {
-                assert_eq!(
+                assert!(matches!(
                     scan.snapshot().run.progress.unwrap().phase,
-                    ScanPhase::MergedClosed
-                );
+                    ScanPhase::MergedClosed | ScanPhase::CopyDetection
+                ));
                 Ok(())
             },
             &scan,
@@ -506,6 +551,10 @@ mod tests {
         let rows = completed.rows;
         assert!(completed.evidence[0]["files"]["a.py"].is_array());
         assert!(completed.evidence[0].get("source").is_none());
+        assert_eq!(
+            completed.evidence[0]["files"]["a.py"][0]["copy_sources"][0]["path"],
+            "helper.py"
+        );
         assert_eq!(
             scan.snapshot().run.progress,
             Some(ScanProgress {
@@ -525,9 +574,18 @@ mod tests {
             })
             .collect();
         assert_eq!(pr_rows.len(), 2, "expected one merged row + one open row");
-        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::Module)));
-        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::File)));
-        assert!(rows.iter().any(|r| matches!(r.identity.row_type, crate::rows::RowType::OpenFile)));
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.identity.row_type, crate::rows::RowType::Module))
+        );
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.identity.row_type, crate::rows::RowType::File))
+        );
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.identity.row_type, crate::rows::RowType::OpenFile))
+        );
         assert!(
             pr_rows
                 .iter()
@@ -555,8 +613,29 @@ mod tests {
         )
         .unwrap();
         assert!(with_source.evidence[0]["source"].get("a.py").is_some());
-        assert!(with_source.evidence.to_string().contains("compute_value()"));
+        assert!(with_source.evidence.to_string().contains("compute_value(0"));
         assert!(with_source.rows.iter().any(|r| r.churn.is_some()));
+
+        scan.finish_ok(pr_rows.len());
+        assert!(scan.try_start(1));
+        let without_copies = run_scan_with_client(
+            &client,
+            &config,
+            &mut cache,
+            |_| Ok(()),
+            &scan,
+            DashboardReportOptions {
+                no_copy_detect: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            without_copies.evidence[0]["files"]["a.py"][0]
+                .get("copy_sources")
+                .is_none()
+        );
+        historical.assert();
     }
 
     #[test]
@@ -579,8 +658,7 @@ mod tests {
             |_| Ok(()),
             &scan,
             DashboardReportOptions::default(),
-        )
-        else {
+        ) else {
             panic!("scan without tracked users unexpectedly succeeded");
         };
         assert!(err.to_string().contains("no users could be resolved"));

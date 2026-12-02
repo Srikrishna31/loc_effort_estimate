@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view)
+module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view, viewCopySources, viewCopyWarnings)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -13,7 +13,22 @@ import Modern.Ui as Ui
 
 
 type alias Index =
-    Dict ( String, Int ) (Dict String (List Range))
+    Dict ( String, Int ) PrEvidence
+
+
+type alias PrEvidence =
+    { files : Dict String (List Range)
+    , copyWarnings : List String
+    }
+
+
+type alias CopySource =
+    { path : String
+    , commit : String
+    , lines : ( Int, Int )
+    , kind : String
+    , url : String
+    }
 
 
 type alias Range =
@@ -25,16 +40,18 @@ type alias Range =
     , complexity : Float
     , points : Float
     , wholeFileMove : Bool
+    , copySources : List CopySource
     }
 
 
 decoder : Decoder Index
 decoder =
     D.list
-        (D.map3 (\repo id files -> ( ( repo, id ), files ))
+        (D.map4 (\repo id files warnings -> ( ( repo, id ), PrEvidence files warnings ))
             (D.field "repo" D.string)
             (D.field "pr_id" D.int)
             (D.field "files" (D.dict rangeList))
+            (D.oneOf [ D.field "copy_warnings" (D.list D.string), D.succeed [] ])
         )
         |> D.map Dict.fromList
 
@@ -42,21 +59,96 @@ decoder =
 rangeList : Decoder (List Range)
 rangeList =
     D.list
-        (D.map8 Range
-            (D.field "start" D.int)
-            (D.field "end" D.int)
-            (D.field "bucket" D.string)
-            (D.field "size_units" D.float)
-            (D.field "weight" D.float)
-            (D.field "complexity" D.float)
-            (D.field "points" D.float)
-            (D.oneOf [ D.field "whole_file_move" D.bool, D.succeed False ])
+        (D.map2 (\makeRange sources -> makeRange sources)
+            (D.map8 Range
+                (D.field "start" D.int)
+                (D.field "end" D.int)
+                (D.field "bucket" D.string)
+                (D.field "size_units" D.float)
+                (D.field "weight" D.float)
+                (D.field "complexity" D.float)
+                (D.field "points" D.float)
+                (D.oneOf [ D.field "whole_file_move" D.bool, D.succeed False ])
+            )
+            (D.oneOf [ D.field "copy_sources" (D.list copySourceDecoder), D.succeed [] ])
         )
+
+
+copySourceDecoder : Decoder CopySource
+copySourceDecoder =
+    D.map5 CopySource
+        (D.field "path" D.string)
+        (D.field "commit" D.string)
+        (D.field "line_range" (D.map2 Tuple.pair (D.index 0 D.int) (D.index 1 D.int)))
+        (D.field "kind" D.string)
+        (D.field "url" D.string)
 
 
 forPr : Maybe Index -> ( String, Int ) -> Dict String (List Range)
 forPr index pr =
-    index |> Maybe.andThen (Dict.get pr) |> Maybe.withDefault Dict.empty
+    index |> Maybe.andThen (Dict.get pr) |> Maybe.map .files |> Maybe.withDefault Dict.empty
+
+
+viewCopyWarnings : Maybe Index -> ( String, Int ) -> List (Html msg)
+viewCopyWarnings index pr =
+    index
+        |> Maybe.andThen (Dict.get pr)
+        |> Maybe.map .copyWarnings
+        |> Maybe.withDefault []
+        |> List.map (\warning -> Html.p [ A.class "muted" ] [ text warning ])
+
+
+viewCopySources : Maybe Index -> ( String, Int ) -> String -> Html msg
+viewCopySources index pr path =
+    let
+        matching =
+            forPr index pr
+                |> Dict.get path
+                |> Maybe.withDefault []
+                |> List.filter (\range -> not (List.isEmpty range.copySources))
+
+        sourceRow source =
+            let
+                ( first, last ) =
+                    source.lines
+
+                kind =
+                    case source.kind of
+                        "integer_suffix_rewrite" ->
+                            "same ordered values; uniform unsigned suffix rewrite"
+
+                        "integer_initializer" ->
+                            "same ordered integer values"
+
+                        _ ->
+                            "exact token match"
+            in
+            Html.li []
+                [ Html.a [ A.href source.url ] [ text source.path ]
+                , text (" · " ++ F.int first ++ "–" ++ F.int last ++ " · ")
+                , Html.code [] [ text source.commit ]
+                , text (" · " ++ kind)
+                ]
+
+        rangeRowWithSources range =
+            Html.li []
+                [ text ("Destination lines " ++ F.int range.start ++ "–" ++ F.int range.end)
+                , if List.length range.copySources > 1 then
+                    text " · Multiple matching sources"
+
+                  else
+                    text ""
+                , Html.ul [] (List.map sourceRow range.copySources)
+                ]
+    in
+    if List.isEmpty matching then
+        text ""
+
+    else
+        Html.div []
+            [ Html.h4 [] [ text "Copied from" ]
+            , Html.ul [] (List.map rangeRowWithSources matching)
+            ]
 
 
 view : Maybe Index -> ( String, Int ) -> String -> Html msg
@@ -65,8 +157,8 @@ view evidence pr path =
         Nothing ->
             Html.p [ A.class "muted" ] [ text "This report doesn't include scoring ranges. Generate a modern HTML report with --weighted-loc and --file-details to view them." ]
 
-        Just index ->
-            case Dict.get pr index |> Maybe.andThen (Dict.get path) of
+        Just _ ->
+            case Dict.get path (forPr evidence pr) of
                 Just ranges ->
                     Html.div []
                         [ Html.p [] [ text "Scanned Added Points by range. Line numbers usually refer to the new side of the scored diff; rename evidence can summarize reused content across a whole file. Points apply to the range as a whole. Overlapping entries can represent separate contributions." ]

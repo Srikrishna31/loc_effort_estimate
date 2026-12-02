@@ -355,6 +355,7 @@ fn correct_new_side(
             other_repo: Some(old.locator.repo.clone()),
             other_pr_id: Some(old.pr_id),
         }),
+        copy_sources: Vec::new(),
     });
 
     let residual_units = residual.map_or(0.0, |r| r.score.size_units);
@@ -393,6 +394,7 @@ fn correct_new_side(
                 other_repo: Some(old.locator.repo.clone()),
                 other_pr_id: Some(old.pr_id),
             }),
+            copy_sources: Vec::new(),
         });
     }
 }
@@ -558,6 +560,7 @@ mod tests {
                     edit_fraction: None,
                     complexity_multiplier: 1.0,
                     move_pairing: None,
+                    copy_sources: Vec::new(),
                 });
             }
             SpanOrigin::Old => {

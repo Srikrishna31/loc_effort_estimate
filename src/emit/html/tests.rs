@@ -13,7 +13,10 @@ use crate::weighted_loc::{BucketWeights, ComplexityWeights};
 fn page_data(text: &str) -> serde_json::Value {
     let open_tag = "<script type=\"application/json\" id=\"page-data\">";
     let start = text.find(open_tag).expect("flags script present") + open_tag.len();
-    let end = text[start..].find("</script>").expect("flags script closed") + start;
+    let end = text[start..]
+        .find("</script>")
+        .expect("flags script closed")
+        + start;
     serde_json::from_str(&text[start..end]).expect("page-data payload is valid JSON")
 }
 
@@ -218,7 +221,10 @@ fn html_has_no_server_rendered_tables_or_legacy_table_controls_script() {
     // fought Elm's virtual-DOM diffing of the exact same elements. This
     // substring check still guards that its characteristic call never
     // reappears here.
-    assert_eq!(text.matches("querySelectorAll('table.data-table')").count(), 0);
+    assert_eq!(
+        text.matches("querySelectorAll('table.data-table')").count(),
+        0
+    );
 }
 
 #[test]
@@ -260,9 +266,7 @@ fn html_embeds_module_rows_as_json_flags_for_elm_table_mount() {
 
     let comms = payload
         .iter()
-        .find(|row| {
-            row["identity"]["row_type"] == "module" && row["module"]["module"] == "Comms"
-        })
+        .find(|row| row["identity"]["row_type"] == "module" && row["module"]["module"] == "Comms")
         .expect("Comms module row present");
     assert_eq!(comms["module"]["delivered"]["prs"], 2);
     assert_eq!(comms["module"]["delivered"]["lines"]["added"], 40);
@@ -473,7 +477,11 @@ fn html_renders_open_prs_table_mount_even_when_no_open_rows() {
     // itself carries no `open_pr` rows for `OpenPrsTable.elm` to find.
     let text = render_legacy_html(&sample_rows(), false, &EffortWeights::default());
     let payload = page_data_rows(&text);
-    assert!(!payload.iter().any(|row| row["identity"]["row_type"] == "open_pr"));
+    assert!(
+        !payload
+            .iter()
+            .any(|row| row["identity"]["row_type"] == "open_pr")
+    );
 }
 
 #[test]
@@ -887,8 +895,7 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     use crate::filters::ExcludeMatcher;
     use crate::stats::PrDetail;
     use crate::weighted_loc::{
-        ComparisonMode, CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput,
-        score_pr_diff,
+        ComparisonMode, CompiledTagPatterns, ComplexityStyleTable, DiffAnalysisInput, score_pr_diff,
     };
     use std::collections::HashMap;
 
@@ -949,7 +956,7 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
         "user".to_string(),
         HashMap::from([("repo".to_string(), vec![pr])]),
     )]);
-    let mut evidence = evidence::collect(&details, &weights, false);
+    let mut evidence = evidence::collect(&details, &weights, false, "ws");
     let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
     assert!(!doc.contains("example_source_marker"));
     let payload = page_data(&doc);
@@ -986,7 +993,7 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
         .mock("GET", endpoint)
         .with_body(diff.replace("example_source_marker", "different_source"))
         .create();
-    let mut evidence = evidence::collect(&details, &weights, true);
+    let mut evidence = evidence::collect(&details, &weights, true, "ws");
     evidence::attach_source(&mut evidence, &client, "ws", &matcher, &pool);
     mock.assert();
     let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
@@ -998,7 +1005,13 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
 fn modern_html_escapes_script_close_in_payload() {
     let mut rows = sample_rows();
     rows[0].identity.user = "Fix </script><script>alert(1)</script>".to_string();
-    let text = render_html(&rows, false, HtmlUi::Modern, &EffortWeights::default(), None);
+    let text = render_html(
+        &rows,
+        false,
+        HtmlUi::Modern,
+        &EffortWeights::default(),
+        None,
+    );
     assert!(!text.contains("</script><script>alert(1)"));
     assert_eq!(
         page_data_rows(&text)[0]["identity"]["user"],

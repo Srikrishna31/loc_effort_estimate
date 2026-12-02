@@ -144,6 +144,30 @@ impl BitbucketClient {
         self.get_text(&url, &[])
     }
 
+    /// Resolve the historical common ancestor of the PR's two immutable refs.
+    pub(crate) fn fetch_merge_base(
+        &self,
+        workspace: &str,
+        repo: &str,
+        source: &str,
+        destination: &str,
+    ) -> Result<String> {
+        anyhow::ensure!(
+            !source.is_empty() && !destination.is_empty(),
+            "missing PR commit refs"
+        );
+        let url = format!(
+            "{}/repositories/{workspace}/{repo}/merge-base/{source}..{destination}",
+            self.base_url
+        );
+        self.get(&url, &[])?
+            .get("hash")
+            .and_then(serde_json::Value::as_str)
+            .filter(|hash| !hash.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| anyhow::anyhow!("Bitbucket did not return a merge-base hash"))
+    }
+
     /// Fetch one file's full raw content at `commit` (`GET
     /// /repositories/{ws}/{repo}/src/{commit}/{path}`), for High-Churn
     /// Files' pre-PR line-count denominator (`churn_stats`). Returns
@@ -161,11 +185,8 @@ impl BitbucketClient {
         if commit.is_empty() {
             return Ok(None);
         }
-        let url = format!(
-            "{}/repositories/{workspace}/{repo}/src/{commit}/{path}",
-            self.base_url
-        );
-        match self.get_text(&url, &[]) {
+        let url = self.file_url(workspace, repo, commit, path)?;
+        match self.get_text(url.as_str(), &[]) {
             Ok(text) => Ok(Some(text)),
             Err(e) => {
                 if let Some(http_err) = e.downcast_ref::<HttpError>()
@@ -176,6 +197,22 @@ impl BitbucketClient {
                 Err(e)
             }
         }
+    }
+
+    fn file_url(
+        &self,
+        workspace: &str,
+        repo: &str,
+        commit: &str,
+        path: &str,
+    ) -> Result<reqwest::Url> {
+        let mut url = reqwest::Url::parse(&self.base_url)?;
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("invalid Bitbucket API URL"))?
+            .pop_if_empty()
+            .extend(["repositories", workspace, repo, "src", commit])
+            .extend(path.split('/'));
+        Ok(url)
     }
 
     /// List the direct (non-recursive) children of `path` in `repo`'s
@@ -208,12 +245,9 @@ impl BitbucketClient {
         } else {
             format!("{path}/")
         };
-        let url = format!(
-            "{}/repositories/{workspace}/{repo}/src/{commit}/{path}",
-            self.base_url
-        );
+        let url = self.file_url(workspace, repo, commit, &path)?;
         let params = [("pagelen", PAGELEN.to_string())];
-        let entries = self.paginate(&url, &params, |_, _| {})?;
+        let entries = self.paginate(url.as_str(), &params, |_, _| {})?;
         Ok(entries.iter().filter_map(extract_tree_entry).collect())
     }
 }

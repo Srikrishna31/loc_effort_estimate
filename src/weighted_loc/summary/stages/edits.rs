@@ -44,8 +44,7 @@ pub(crate) fn score_mixed_blocks(
         let points = unit.score.size_units * weights.buckets.weight(bucket) * complexity.multiplier;
         acc.totals.added_points += points;
         *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += points;
-        *acc
-            .totals
+        *acc.totals
             .block_bucket_raw_units
             .entry((block_id, bucket))
             .or_insert(0.0) += unit.score.size_units;
@@ -64,6 +63,7 @@ pub(crate) fn score_mixed_blocks(
             edit_fraction: unit.score.edit_fraction,
             complexity_multiplier: complexity.multiplier,
             move_pairing: mixed_block_pairing.get(&block_id).cloned(),
+            copy_sources: Vec::new(),
         });
     }
 }
@@ -172,8 +172,7 @@ pub(crate) fn score_pure_block_spans(
                     reused_size_units * weights.buckets.bucket_move * complexity.multiplier;
                 acc.totals.added_points += move_points;
                 *acc.totals.block_added_points.entry(block_id).or_insert(0.0) += move_points;
-                *acc
-                    .totals
+                *acc.totals
                     .block_bucket_raw_units
                     .entry((block_id, Bucket::Move))
                     .or_insert(0.0) += *reused_size_units;
@@ -226,6 +225,7 @@ pub(crate) fn score_pure_block_spans(
                         other_repo: None,
                         other_pr_id: None,
                     }),
+                    copy_sources: Vec::new(),
                 });
 
                 if let Some(residual) = residual {
@@ -236,8 +236,7 @@ pub(crate) fn score_pure_block_spans(
                     acc.totals.added_points += residual_points;
                     *acc.totals.block_added_points.entry(block_id).or_insert(0.0) +=
                         residual_points;
-                    *acc
-                        .totals
+                    *acc.totals
                         .block_bucket_raw_units
                         .entry((block_id, residual_bucket))
                         .or_insert(0.0) += residual.score.size_units;
@@ -268,6 +267,7 @@ pub(crate) fn score_pure_block_spans(
                             other_repo: None,
                             other_pr_id: None,
                         }),
+                        copy_sources: Vec::new(),
                     });
                 }
             }
@@ -379,6 +379,7 @@ fn score_unmatched_pure_span(
                 edit_fraction: None,
                 complexity_multiplier: complexity.multiplier,
                 move_pairing: None,
+                copy_sources: Vec::new(),
             });
             unresolved_spans.push(UnresolvedSpan {
                 file_path: block.file_path.clone(),

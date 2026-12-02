@@ -1,54 +1,8 @@
-//! Copy-from-untouched-code detection
-//! (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`): finds a PR's near-
-//! verbatim copies of content that already exists elsewhere in the repo
-//! tree and was never touched by any PR's diff, so `cross_pr_move.rs`'s
-//! delete-then-readd matching (which can only ever see content *some*
-//! PR's diff touched) structurally cannot catch it. Only runs when
-//! `--copy-detect` is passed (`CopyDetectParams`, `types.rs`); not yet
-//! wired into the CLI/scan pipeline.
-//!
-//! This module implements the plan's Step 3 ("tree-walk + fetch") and
-//! Step 4 ("shingle/MinHash/LSH index build"): `walk_repo_tree`
-//! recursively lists a repo's tree at one commit via
-//! `BitbucketClient::fetch_tree_entries`, applying the same
-//! `ExcludeMatcher` used for diffstat filtering and enforcing
-//! `CopyDetectParams::copy_detect_max_tree_files` as a per-repo hard cap
-//! (plan sub-decision E: log + skip the whole repo over the cap, not a
-//! partial index or a hard failure -- see `TreeWalkOutcome::
-//! LimitExceeded`); `fetch_tree_file_contents` then fetches every
-//! surviving file's content concurrently on the shared worker pool, the
-//! same shape as `fetch.rs`'s `fetch_diffstats`/`fetch_line_stats`.
-//!
-//! `build_repo_tree_index` turns that `(path, text)` output into a
-//! `RepoTreeIndex`: one `FileFingerprint` per file (its deduplicated
-//! k-token shingle set, hashed to `u64`s, plus a `copy_detect_minhash_count`-
-//! long MinHash signature over that set), banded into
-//! `copy_detect_lsh_bands` LSH buckets of `copy_detect_lsh_rows` rows
-//! each.
-//!
-//! `find_copy_candidates` (Step 5, the matching pass) takes it from
-//! there: shingles/MinHashes a `New`-origin `UnresolvedSpan`'s own
-//! tokens the identical way, probes `RepoTreeIndex::lsh_buckets` for a
-//! sub-linear candidate set instead of a pairwise scan of every indexed
-//! file, then Jaccard-verifies each survivor against its real shingle
-//! set (not the MinHash estimate) before accepting a copy.
-//!
-//! `apply_copy_detect_corrections`/`correct_span_to_copy` (Step 6, the
-//! scoring correction) consume `find_copy_candidates`'s `CopyMatch`
-//! results: a matched `New`-origin span is reclassified to the new
-//! `Bucket::Copy`/`bucket_copy` weight (`types.rs`), mirroring
-//! `cross_pr_move.rs`'s own "adjust totals in place" correction, scoped
-//! to one `WeightedLocSummary` at a time since a copy's source stays put
-//! (no second PR/side to also correct, unlike a move). Still not wired
-//! into the scan pipeline -- no caller outside this module's own tests
-//! yet; Step 7 adds the `--copy-detect` CLI flag and the `main.rs` pass
-//! that calls both functions per repo/PR. All hashing here is a plain,
-//! explicitly-specified FNV-1a/splitmix64 mix -- deliberately not
-//! Rust's default `HashMap` hasher (randomized per-process), since a
-//! `RepoTreeIndex` is meant to round-trip through `CacheEntry::TreeIndex`
-//! (`cache.rs`) and be reused by a later run without rebuilding.
+//! Candidate discovery (paths and MinHash) is not evidence. Only matching
+//! content read from a different, unchanged path at the PR's historical
+//! merge base earns a discount. Adjustments never enter the PR score cache.
 use crate::bitbucket::{BitbucketClient, TreeEntryKind};
-use crate::cache::{Cache, cached_repo_tree_index, store_repo_tree_index};
+use crate::cache::{Cache, CacheEntry, cached_repo_tree_index, store_repo_tree_index};
 use crate::dateutil::parse_bb_ts;
 use crate::filters::ExcludeMatcher;
 use crate::stats::PrDetail;
@@ -59,16 +13,57 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::mpsc;
 use threadpool::ThreadPool;
 
+use super::types::{CopyKind, CopySource};
 use super::{
-    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, RawContentRatio, SpanOrigin, Token,
-    TokenKind, UnresolvedSpan, WeightedLocSummary, lang_for_path, tokenize,
+    Bucket, ChangeEvidence, CopyDetectParams, EffortWeights, Lang, RawContentRatio,
+    RawContentSplit, SpanOrigin, Token, TokenKind, UnresolvedSpan, WeightedLocSummary,
+    lang_for_path, tokenize,
 };
-// Only the test module below constructs a `RawContentSplit` literal directly
-// (production code only reads/writes through `summary.result.raw_grid`'s
-// existing entries); a plain `use` above would warn as unused in a non-test
-// build.
+
+mod correct;
+mod verify;
+use verify::{VerifiedRanges, lines, verify};
+
 #[cfg(test)]
-use super::RawContentSplit;
+pub(super) fn apply_test_copy(
+    summary: &mut WeightedLocSummary,
+    span: &UnresolvedSpan,
+    weights: &EffortWeights,
+) -> bool {
+    let mut ranges = VerifiedRanges::new();
+    verify(
+        &span.tokens,
+        &span.tokens,
+        lang_for_path(&span.file_path),
+        "shared/helpers.c",
+        "base",
+        0,
+        &mut ranges,
+    );
+    apply_verified(summary, span, ranges, weights)
+}
+
+fn apply_verified(
+    summary: &mut WeightedLocSummary,
+    span: &UnresolvedSpan,
+    ranges: VerifiedRanges,
+    weights: &EffortWeights,
+) -> bool {
+    let ratio = summary
+        .metadata
+        .block_content_ratios
+        .iter()
+        .find(|r| r.file_path == span.file_path && r.new_range == span.line_range)
+        .cloned();
+    !ranges.is_empty()
+        && ratio.is_some_and(|ratio| correct::apply(summary, span, ranges, weights, &ratio))
+}
+
+const MAX_TREE_DIRECTORIES: usize = 128;
+const MAX_INDEX_FILES: usize = 64;
+const MAX_SOURCE_LOOKUPS: usize = 384;
+const MAX_CANDIDATES_PER_SPAN: usize = 12;
+pub(crate) const COPY_INCOMPLETE: &str = "Copy detection incomplete";
 
 /// Outcome of `walk_repo_tree`: every surviving file path (binary-
 /// attributed and `ExcludeMatcher`-matched entries already dropped), or
@@ -87,10 +82,8 @@ pub(crate) enum TreeWalkOutcome {
 /// explicit queue of pending directories -- each `commit_directory`
 /// entry's own `path` feeds back into `fetch_tree_entries` rather than
 /// the API's own `max_depth` (see that function's own doc for why).
-/// Stops the moment the surviving file count would exceed `max_files`,
-/// without walking any further subdirectories (plan sub-decision E: the
-/// caller logs this as a documented limitation and skips copy-detection
-/// for the whole repo, rather than indexing a silently-partial tree).
+/// Stops at the directory or file budget. The caller then falls back to
+/// nearby path candidates instead of treating a partial catalog as complete.
 pub(crate) fn walk_repo_tree(
     client: &BitbucketClient,
     workspace: &str,
@@ -102,8 +95,13 @@ pub(crate) fn walk_repo_tree(
     let mut paths = Vec::new();
     let mut pending: VecDeque<String> = VecDeque::new();
     pending.push_back(String::new());
+    let mut directories = 0;
 
     while let Some(dir_path) = pending.pop_front() {
+        directories += 1;
+        if directories > MAX_TREE_DIRECTORIES {
+            return Ok(TreeWalkOutcome::LimitExceeded);
+        }
         let entries = client.fetch_tree_entries(workspace, repo, commit, &dir_path)?;
         for entry in entries {
             if exclude.is_excluded(&entry.path) {
@@ -426,7 +424,11 @@ pub(crate) fn find_copy_candidates(
     index: &RepoTreeIndex,
     params: &CopyDetectParams,
 ) -> Vec<CopyMatch> {
-    let substantive_count = span.tokens.iter().filter(|token| is_substantive(token)).count();
+    let substantive_count = span
+        .tokens
+        .iter()
+        .filter(|token| is_substantive(token))
+        .count();
     if substantive_count < params.copy_detect_min_tokens {
         return Vec::new();
     }
@@ -484,201 +486,6 @@ fn substantive_count(tokens: &[Token]) -> f64 {
         .count() as f64
 }
 
-/// Physical line count a token span covers -- duplicated from
-/// `summary/stages/edits.rs`'s own `span_line_count` for the same
-/// module-boundary reason as `substantive_count` above.
-fn span_line_count(tokens: &[Token]) -> u64 {
-    tokens
-        .iter()
-        .map(|t| t.line_offset)
-        .collect::<HashSet<_>>()
-        .len() as u64
-}
-
-/// One accepted copy match for one of this PR's own `New`-origin
-/// `UnresolvedSpan`s -- pairs the span back with `find_copy_candidates`'s
-/// own best (highest-Jaccard, ties broken by path) survivor, so
-/// `apply_copy_detect_corrections` knows which span to reclassify.
-/// `best_match` is retained for traceability/future reporting use (Step
-/// 8) even though today's correction logic only needs `span`'s own
-/// charged-points/token data to compute the `Bucket::Copy` replacement
-/// charge -- see `correct_span_to_copy`'s own doc for why no per-match
-/// detail (path, Jaccard) is folded into scoring itself.
-pub(crate) struct CopyCorrection<'a> {
-    pub span: &'a UnresolvedSpan,
-    #[allow(dead_code)] // retained for Step 8's traceability/reporting use, see doc comment above
-    pub best_match: &'a CopyMatch,
-}
-
-/// Apply every accepted copy match against a single PR's own already-
-/// built `WeightedLocSummary`, mutating it in place -- the "adjust
-/// totals" approach `cross_pr_move.rs`'s `apply_cross_pr_corrections`
-/// uses, scoped to one side only: unlike a move, a copy's source stays
-/// in place and untouched (it is not "relocated"), so there is no second
-/// PR/side to also correct here -- no `correct_old_side` analog needed.
-pub(crate) fn apply_copy_detect_corrections(
-    summary: &mut WeightedLocSummary,
-    corrections: &[CopyCorrection],
-    weights: &EffortWeights,
-) {
-    // Built once per call, not per correction, and *owned* (cloned out of
-    // `summary.metadata` up front) rather than borrowed: the loop below
-    // needs `&mut summary` on every iteration, which a lookup still
-    // borrowing from `summary` would conflict with. Keyed by the same
-    // `(file_path, new_range)` convention `RawContentRatio` and
-    // `UnresolvedSpan::line_range` both use for a `SpanOrigin::New` span
-    // -- see `RawContentRatio`'s own doc. `summary.metadata` itself stays
-    // a flat `Vec` (JSON-serializable); this index is purely in-memory/
-    // ephemeral for this one pass.
-    let ratio_lookup: HashMap<(String, (u64, u64)), RawContentRatio> = summary
-        .metadata
-        .block_content_ratios
-        .iter()
-        .map(|r| ((r.file_path.clone(), r.new_range), r.clone()))
-        .collect();
-    for correction in corrections {
-        let ratio = ratio_lookup.get(&(
-            correction.span.file_path.clone(),
-            correction.span.line_range,
-        ));
-        correct_span_to_copy(summary, correction.span, weights, ratio);
-    }
-}
-
-/// Subtract a matched `New`-origin span's already-charged `New`-bucket
-/// points from `summary`, then add the `Copy`-bucket replacement --
-/// mirrors `cross_pr_move.rs`'s `correct_new_side` move-side half
-/// exactly, including its algebraic back-derivation of
-/// `complexity_multiplier` from `charged_points` (see that function's own
-/// doc for the full rationale: `size_units` is independently
-/// reproducible from `span.tokens`, so `complexity_multiplier` falls out
-/// without needing the span's original raw source text, which
-/// `UnresolvedSpan` never retained). Simpler than `correct_new_side` in
-/// one respect: a copy has no "residual" concept (`find_copy_candidates`
-/// verifies the whole span's shingle set against one tree file, not a
-/// partial match), so there is nothing to additionally charge beyond the
-/// single `Bucket::Copy` replacement.
-///
-/// Known, deliberate limitations:
-/// - the pushed `ChangeEvidence` row's `move_pairing` stays `None`.
-///   `MovePairing`'s shape (confidence tiers, another PR's id) is
-///   specific to a move's "other side" and does not fit a copy's
-///   untouched-tree source; adding a parallel pairing type is deferred
-///   rather than forcing an awkward reuse.
-/// - `by_artifact` is never corrected here (pre-existing gap, not
-///   introduced by this function -- see this module's own doc). `ratio`
-///   (`None` for a span whose originating block predates
-///   `RawContentRatio` existing, e.g. an older cache entry) fixes up
-///   `raw_grid` specifically: `raw_grid[Bucket::New]`'s four fields lose
-///   exactly this span's own `size_units`-worth share, and
-///   `raw_grid[Bucket::Copy]` gains the identical split -- the content-
-///   type *composition* of a span's text cannot change just because its
-///   bucket did. When `ratio` is `None`, `raw_grid` is left as-is for
-///   this span (degraded fidelity, not a panic).
-/// - `raw_grid_by_shape`/`neutral_content_grid` (Stage 3/Slice 2's own
-///   per-bucket grids) are never corrected here either, in the same
-///   pre-existing-gap spirit as `by_artifact` above: `RawContentRatio`
-///   retains only the four content-type fractions this function needs
-///   for `raw_grid`, not this span's `ComplexityShape` or its unweighted
-///   comment/doc token split, so there is no stored data to move
-///   `Bucket::New`'s share of either grid into `Bucket::Copy` with. Left
-///   as `Bucket::New`-attributed in both grids for a copy-detected span
-///   (degraded fidelity, not a panic) -- same scope boundary `ratio ==
-///   None` already draws for `raw_grid` itself, just unconditional here
-///   rather than cache-age-dependent.
-fn correct_span_to_copy(
-    summary: &mut WeightedLocSummary,
-    span: &UnresolvedSpan,
-    weights: &EffortWeights,
-    ratio: Option<&RawContentRatio>,
-) {
-    let charged = span.charged_points;
-    let size_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
-    let denom = size_units * weights.buckets.bucket_new;
-    let complexity_multiplier = if denom > 0.0 { charged / denom } else { 1.0 };
-
-    summary.result.added_points = (summary.result.added_points - charged).max(0.0);
-    {
-        let totals = summary.result.by_category.entry(Bucket::New).or_default();
-        totals.points = (totals.points - charged).max(0.0);
-        totals.unit_count = totals.unit_count.saturating_sub(1);
-    }
-    if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
-        file.added_points = (file.added_points - charged).max(0.0);
-        let totals = file.by_category.entry(Bucket::New).or_default();
-        totals.points = (totals.points - charged).max(0.0);
-        totals.unit_count = totals.unit_count.saturating_sub(1);
-    }
-    if let Some(idx) = summary.provenance.evidence.iter().position(|e| {
-        e.path == span.file_path && e.line_range == span.line_range && e.bucket == Bucket::New
-    }) {
-        summary.provenance.evidence.remove(idx);
-    }
-
-    let copy_points = size_units * weights.buckets.bucket_copy * complexity_multiplier;
-    summary.result.added_points += copy_points;
-    {
-        let totals = summary.result.by_category.entry(Bucket::Copy).or_default();
-        totals.points += copy_points;
-        totals.unit_count += 1;
-    }
-    {
-        let file = summary.result.per_file.entry(span.file_path.clone()).or_default();
-        file.added_points += copy_points;
-        let totals = file.by_category.entry(Bucket::Copy).or_default();
-        totals.points += copy_points;
-        totals.unit_count += 1;
-    }
-    summary.provenance.evidence.push(ChangeEvidence {
-        path: span.file_path.clone(),
-        line_range: span.line_range,
-        bucket: Bucket::Copy,
-        size_units,
-        edit_fraction: None,
-        complexity_multiplier,
-        move_pairing: None,
-    });
-
-    if let Some(ratio) = ratio {
-        let comment = size_units * ratio.comment_frac;
-        let doc = size_units * ratio.doc_frac;
-        let production = size_units * ratio.production_frac;
-        let test = size_units * ratio.test_frac;
-
-        let new_cell = summary.result.raw_grid.entry(Bucket::New).or_default();
-        new_cell.comment = (new_cell.comment - comment).max(0.0);
-        new_cell.doc = (new_cell.doc - doc).max(0.0);
-        new_cell.production = (new_cell.production - production).max(0.0);
-        new_cell.test = (new_cell.test - test).max(0.0);
-
-        let copy_cell = summary.result.raw_grid.entry(Bucket::Copy).or_default();
-        copy_cell.comment += comment;
-        copy_cell.doc += doc;
-        copy_cell.production += production;
-        copy_cell.test += test;
-
-        if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
-            let new_cell = file.raw_grid.entry(Bucket::New).or_default();
-            new_cell.comment = (new_cell.comment - comment).max(0.0);
-            new_cell.doc = (new_cell.doc - doc).max(0.0);
-            new_cell.production = (new_cell.production - production).max(0.0);
-            new_cell.test = (new_cell.test - test).max(0.0);
-
-            let copy_cell = file.raw_grid.entry(Bucket::Copy).or_default();
-            copy_cell.comment += comment;
-            copy_cell.doc += doc;
-            copy_cell.production += production;
-            copy_cell.test += test;
-        }
-    }
-
-    let copied_lines = span_line_count(&span.tokens);
-    summary.metadata.copied_lines += copied_lines;
-    if let Some(file) = summary.result.per_file.get_mut(&span.file_path) {
-        file.copied_lines += copied_lines;
-    }
-}
-
 /// Picks each scanned repo's tree-index commit: the `dest_commit_hash`
 /// of the chronologically-latest (`merged_on`) PR seen for that repo
 /// across every author this run scanned (plan sub-decision B -- "branch
@@ -704,7 +511,9 @@ fn pick_repo_tree_commits(
                     continue;
                 };
                 match latest.get_mut(repo) {
-                    Some(existing) if merged > existing.1 => {
+                    Some(existing)
+                        if (merged, &pr.dest_commit_hash) > (existing.1, &existing.0) =>
+                    {
                         *existing = (pr.dest_commit_hash.clone(), merged);
                     }
                     Some(_) => {}
@@ -715,75 +524,131 @@ fn pick_repo_tree_commits(
             }
         }
     }
-    latest.into_iter().map(|(repo, (commit, _))| (repo, commit)).collect()
+    latest
+        .into_iter()
+        .map(|(repo, (commit, _))| (repo, commit))
+        .collect()
 }
 
-/// Builds (or reuses, via `CacheEntry::TreeIndex`) every repo's own
-/// `RepoTreeIndex` at `pick_repo_tree_commits`' chosen commit. A repo
-/// whose tree walk reports `TreeWalkOutcome::LimitExceeded` (plan
-/// sub-decision E) is left out of the returned map entirely and its
-/// name added to `limited_repos` instead, so `run_copy_detect`'s caller
-/// can log the documented limitation on every one of that repo's PRs
-/// rather than silently skipping them.
-fn build_or_load_indexes(
+#[derive(Default)]
+struct Discovery {
+    paths_by_name: HashMap<String, Vec<String>>,
+    index: Option<RepoTreeIndex>,
+    limited: bool,
+}
+
+fn basename(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn discover(
     client: &BitbucketClient,
     workspace: &str,
-    repo_commits: &HashMap<String, String>,
+    repo: &str,
+    reference: &str,
     exclude: &ExcludeMatcher,
     params: &CopyDetectParams,
     pool: &ThreadPool,
     cache: &mut Cache,
-    limited_repos: &mut HashSet<String>,
-) -> Result<HashMap<String, RepoTreeIndex>> {
-    let mut indexes = HashMap::new();
-    for (repo, commit) in repo_commits {
-        if let Some(cached) = cached_repo_tree_index(cache, workspace, repo, commit) {
-            indexes.insert(repo.clone(), cached);
-            continue;
+) -> Result<Discovery> {
+    let key = format!(
+        "copy-paths::{workspace}/{repo}/{reference}/{}",
+        exclude.fingerprint()
+    );
+    let paths = match cache.get(&key) {
+        Some(CacheEntry::CopyTreePaths { copy_paths })
+            if copy_paths.len() as u64 <= params.copy_detect_max_tree_files =>
+        {
+            copy_paths.clone()
         }
-        let paths = match walk_repo_tree(
+        _ => match walk_repo_tree(
             client,
             workspace,
             repo,
-            commit,
+            reference,
             exclude,
             params.copy_detect_max_tree_files,
         )? {
             TreeWalkOutcome::LimitExceeded => {
-                limited_repos.insert(repo.clone());
-                continue;
+                return Ok(Discovery {
+                    limited: true,
+                    ..Discovery::default()
+                });
             }
-            TreeWalkOutcome::Paths(paths) => paths,
-        };
-        let contents = fetch_tree_file_contents(client, workspace, repo, commit, paths, pool)?;
-        let index = build_repo_tree_index(contents, params);
-        store_repo_tree_index(cache, workspace, repo, commit, index.clone());
-        indexes.insert(repo.clone(), index);
+            TreeWalkOutcome::Paths(paths) => {
+                cache.insert(
+                    key,
+                    CacheEntry::CopyTreePaths {
+                        copy_paths: paths.clone(),
+                    },
+                );
+                paths
+            }
+        },
+    };
+    // Fingerprints are hints only. For cold runs only build an index for
+    // small trees; never download an entire large repo to discount a span.
+    let index_ref = format!(
+        "{reference}:{}:{}:{}:{}:{}",
+        exclude.fingerprint(),
+        params.copy_detect_shingle_size,
+        params.copy_detect_minhash_count,
+        params.copy_detect_lsh_bands,
+        params.copy_detect_lsh_rows
+    );
+    let mut index = cached_repo_tree_index(cache, workspace, repo, &index_ref);
+    if index.is_none() && paths.len() <= MAX_INDEX_FILES {
+        let contents =
+            fetch_tree_file_contents(client, workspace, repo, reference, paths.clone(), pool)?;
+        let built = build_repo_tree_index(contents, params);
+        store_repo_tree_index(cache, workspace, repo, &index_ref, built.clone());
+        index = Some(built);
     }
-    Ok(indexes)
+    let mut discovery = Discovery {
+        limited: index.is_none(),
+        index,
+        ..Discovery::default()
+    };
+    for path in paths {
+        discovery
+            .paths_by_name
+            .entry(basename(&path).to_owned())
+            .or_default()
+            .push(path);
+    }
+    Ok(discovery)
 }
 
-/// Step 7's scan-pipeline orchestration, called from `main.rs` only when
-/// `--copy-detect` was passed: picks each scanned repo's tree commit,
-/// builds/reuses its `RepoTreeIndex`, then matches and corrects every
-/// PR's own `New`-origin `UnresolvedSpan`s against it -- skipping any
-/// span whose `(author_uuid, repo, pr_index, span_index)` locator
-/// already appears in `resolved_by_cross_pr_move`
-/// (`resolved_new_span_locators`, `cross_pr_move.rs`), so a span already
-/// resolved as a cross-PR move is never double-evaluated for
-/// copy-detection too (plan's architecture sketch). A repo whose tree
-/// walk hit `copy_detect_max_tree_files` gets a documented limitation
-/// pushed onto every one of its PRs' `ScoringMetadata.limitations`
-/// instead of a match attempt (plan sub-decision E).
-///
-/// Matches are collected into an owned `Vec` per PR before that PR's
-/// `WeightedLocSummary` is borrowed mutably for
-/// `apply_copy_detect_corrections` -- the same two-phase shape
-/// `cross_pr_move.rs`'s `collect_cross_pr_spans`/
-/// `apply_cross_pr_corrections` split achieves, just scoped to one PR's
-/// inner loop instead of the whole run, since a copy's "other side" is
-/// always the *same* PR's own summary (never a second PR to also look
-/// up).
+/// Try the same filename with one contiguous directory insertion undone.
+/// This covers relocations such as `aeva/safe/lib/math/detail` back to
+/// `aeva/math/detail` even when the older path is absent in the hint tree.
+fn nearby_paths(path: &str) -> impl Iterator<Item = String> + '_ {
+    let parts: Vec<_> = path.split('/').collect();
+    let dirs = parts.len().saturating_sub(1);
+    (1..=dirs).flat_map({
+        move |len| {
+            let parts = parts.clone();
+            (0..=dirs - len).map(move |start| {
+                parts[..start]
+                    .iter()
+                    .chain(&parts[start + len..])
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+        }
+    })
+}
+
+fn warn_incomplete(summary: &mut WeightedLocSummary, reason: &str) {
+    let warning = format!("{COPY_INCOMPLETE}: {reason}");
+    if !summary.metadata.limitations.contains(&warning) {
+        summary.metadata.limitations.push(warning);
+    }
+}
+
+/// Standalone and dashboard scans share this pass. Its output affects only
+/// this publication, not an ordinary PR score cache hit.
 pub(crate) fn run_copy_detect(
     client: &BitbucketClient,
     workspace: &str,
@@ -793,79 +658,220 @@ pub(crate) fn run_copy_detect(
     pool: &ThreadPool,
     cache: &mut Cache,
     resolved_by_cross_pr_move: &HashSet<(String, String, usize, usize)>,
-) -> Result<()> {
+) {
+    let params = &weights.copy_detect;
     let repo_commits = pick_repo_tree_commits(pr_details);
-    let mut limited_repos: HashSet<String> = HashSet::new();
-    let indexes = build_or_load_indexes(
-        client,
-        workspace,
-        &repo_commits,
-        exclude,
-        &weights.copy_detect,
-        pool,
-        cache,
-        &mut limited_repos,
-    )?;
-
-    for (author_uuid, by_repo) in pr_details.iter_mut() {
-        for (repo, prs) in by_repo.iter_mut() {
-            if limited_repos.contains(repo) {
-                for pr in prs.iter_mut() {
-                    if let Some(summary) = pr.weighted_loc.as_mut() {
-                        summary.metadata.limitations.push(format!(
-                            "copy-detect skipped: {repo}'s tree exceeds the {}-file cap",
-                            weights.copy_detect.copy_detect_max_tree_files
-                        ));
-                    }
-                }
-                continue;
-            }
-            let Some(index) = indexes.get(repo) else {
-                continue;
-            };
-            for (pr_index, pr) in prs.iter_mut().enumerate() {
-                let Some(summary) = pr.weighted_loc.as_mut() else {
+    let mut discoveries = HashMap::new();
+    let mut lookups = MAX_SOURCE_LOOKUPS;
+    let mut jobs: Vec<_> = pr_details
+        .iter_mut()
+        .flat_map(|(author, repos)| {
+            repos.iter_mut().flat_map(move |(repo, prs)| {
+                prs.iter_mut()
+                    .enumerate()
+                    .map(move |(index, pr)| (author, repo, index, pr))
+            })
+        })
+        .collect();
+    // A cold run that consumes its budget consistently checks newer PRs first.
+    jobs.sort_by(|a, b| {
+        (&b.3.merged_on, b.3.id, b.1, b.0).cmp(&(&a.3.merged_on, a.3.id, a.1, a.0))
+    });
+    let mut unavailable = HashSet::new();
+    for (author, repo, pr_index, pr) in jobs {
+        let Some(summary) = pr.weighted_loc.as_mut() else {
+            continue;
+        };
+        let mut spans: Vec<_> = summary
+            .metadata
+            .unresolved_spans
+            .iter()
+            .enumerate()
+            .filter(|(index, span)| {
+                span.origin == SpanOrigin::New
+                    && span.tokens.iter().filter(|t| is_substantive(t)).count()
+                        >= params.copy_detect_min_tokens
+                    && !resolved_by_cross_pr_move.contains(&(
+                        author.clone(),
+                        repo.clone(),
+                        pr_index,
+                        *index,
+                    ))
+            })
+            .collect();
+        if spans.is_empty() {
+            continue;
+        }
+        if lookups == 0 || unavailable.contains(repo) {
+            warn_incomplete(
+                summary,
+                "historical lookup budget exhausted or Bitbucket lookup unavailable",
+            );
+            continue;
+        }
+        if pr.source_commit_hash.is_empty() || pr.dest_commit_hash.is_empty() {
+            warn_incomplete(summary, "missing historical PR commit refs");
+            continue;
+        }
+        let key = format!(
+            "copy-base::{workspace}/{repo}/{}..{}",
+            pr.source_commit_hash, pr.dest_commit_hash
+        );
+        let base = match cache.get(&key) {
+            Some(CacheEntry::CopyMergeBase { copy_base }) => copy_base.clone(),
+            _ => {
+                lookups -= 1;
+                let result = client.fetch_merge_base(
+                    workspace,
+                    repo,
+                    &pr.source_commit_hash,
+                    &pr.dest_commit_hash,
+                );
+                let Ok(base) = result else {
+                    warn_incomplete(summary, "historical merge base could not be resolved");
                     continue;
                 };
-                let mut owned: Vec<(UnresolvedSpan, CopyMatch)> = Vec::new();
-                for (span_index, span) in summary.metadata.unresolved_spans.iter().enumerate() {
-                    if span.origin != SpanOrigin::New {
-                        continue;
+                cache.insert(
+                    key,
+                    CacheEntry::CopyMergeBase {
+                        copy_base: base.clone(),
+                    },
+                );
+                base
+            }
+        };
+        let discovery = discoveries.entry(repo.clone()).or_insert_with(|| {
+            let reference = repo_commits.get(repo).unwrap_or(&base);
+            discover(
+                client, workspace, repo, reference, exclude, params, pool, cache,
+            )
+            .unwrap_or_else(|_| Discovery {
+                limited: true,
+                ..Discovery::default()
+            })
+        });
+        let changed: HashSet<&str> = pr
+            .files
+            .iter()
+            .flat_map(|file| [Some(file.path.as_str()), file.old_path.as_deref()])
+            .flatten()
+            .collect();
+        spans.sort_by_key(|(_, span)| std::cmp::Reverse(span.tokens.len()));
+        let mut verified = Vec::new();
+        let mut contents = HashMap::new();
+        let mut limited = discovery.limited;
+        let mut failed = false;
+        'spans: for (index, span) in spans {
+            let lang = lang_for_path(&span.file_path);
+            let mut candidates = Vec::new();
+            if let Some(paths) = discovery.paths_by_name.get(basename(&span.file_path)) {
+                candidates.extend(paths.iter().cloned());
+            }
+            if let Some(tree) = discovery.index.as_ref() {
+                candidates.extend(
+                    find_copy_candidates(span, tree, params)
+                        .into_iter()
+                        .map(|m| m.path),
+                );
+            }
+            let mut seen = HashSet::new();
+            candidates.retain(|p| {
+                p != &span.file_path
+                    && !changed.contains(p.as_str())
+                    && !exclude.is_excluded(p)
+                    && lang_for_path(p) == lang
+                    && seen.insert(p.clone())
+            });
+            if candidates.is_empty() {
+                candidates.extend(
+                    nearby_paths(&span.file_path)
+                        .filter(|p| !changed.contains(p.as_str()) && !exclude.is_excluded(p)),
+                );
+            }
+            limited |= candidates.len() > MAX_CANDIDATES_PER_SPAN;
+            let mut matches = VerifiedRanges::new();
+            for path in candidates.into_iter().take(MAX_CANDIDATES_PER_SPAN) {
+                if !contents.contains_key(&path) {
+                    if lookups == 0 {
+                        failed = true;
+                        break 'spans;
                     }
-                    let key = (author_uuid.clone(), repo.clone(), pr_index, span_index);
-                    if resolved_by_cross_pr_move.contains(&key) {
-                        continue;
-                    }
-                    if let Some(best) =
-                        find_copy_candidates(span, index, &weights.copy_detect).into_iter().next()
-                    {
-                        owned.push((span.clone(), best));
-                    }
+                    lookups -= 1;
+                    let result = client.fetch_file_content_at(workspace, repo, &base, &path);
+                    let Ok(text) = result else {
+                        unavailable.insert(repo.clone());
+                        failed = true;
+                        break 'spans;
+                    };
+                    contents.insert(path.clone(), text.map(|text| tokenize(&text, lang)));
                 }
-                if owned.is_empty() {
-                    continue;
+                if let Some(Some(tokens)) = contents.get(&path) {
+                    verify(
+                        &span.tokens,
+                        tokens,
+                        lang,
+                        &path,
+                        &base,
+                        params.copy_detect_min_tokens,
+                        &mut matches,
+                    );
                 }
-                let corrections: Vec<CopyCorrection> = owned
-                    .iter()
-                    .map(|(span, best_match)| CopyCorrection { span, best_match })
-                    .collect();
-                apply_copy_detect_corrections(summary, &corrections, weights);
+            }
+            if !matches.is_empty() {
+                verified.push((index, matches));
+            }
+        }
+        if failed {
+            warn_incomplete(
+                summary,
+                "historical content lookup failed or reached the scan budget",
+            );
+            continue;
+        }
+        if limited {
+            warn_incomplete(
+                summary,
+                "candidate search was bounded; only verified matches are discounted",
+            );
+        }
+        for (index, matches) in verified {
+            let span = summary.metadata.unresolved_spans[index].clone();
+            if !apply_verified(summary, &span, matches, weights) {
+                warn_incomplete(
+                    summary,
+                    "missing original score attribution for a matched span",
+                );
             }
         }
     }
-
-    Ok(())
+    let incomplete = pr_details
+        .values()
+        .flat_map(|repos| repos.values().flatten())
+        .filter_map(|pr| pr.weighted_loc.as_ref())
+        .filter(|summary| {
+            summary
+                .metadata
+                .limitations
+                .iter()
+                .any(|message| message.starts_with(COPY_INCOMPLETE))
+        })
+        .count();
+    if incomplete > 0 {
+        eprintln!(
+            "{COPY_INCOMPLETE} for {incomplete} PR(s); only verified historical matches were discounted."
+        );
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
-    use super::*;
     use super::super::{
         BaselineScope, CategoryTotals, ComparisonIdentity, ComparisonMode, ExcludedCounts,
         InputCompleteness, Lang, RawCounts, ScoringMetadata, ScoringProvenance, ScoringResult,
         SpanOrigin,
     };
+    use super::*;
     use mockito::Server;
 
     fn no_excludes() -> ExcludeMatcher {
@@ -905,8 +911,7 @@ mod tests {
             .create();
 
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
-        let outcome =
-            walk_repo_tree(&client, "ws", "repo", "abc123", &no_excludes(), 100).unwrap();
+        let outcome = walk_repo_tree(&client, "ws", "repo", "abc123", &no_excludes(), 100).unwrap();
 
         assert_eq!(
             outcome,
@@ -991,8 +996,7 @@ mod tests {
             .create();
 
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
-        let outcome =
-            walk_repo_tree(&client, "ws", "repo", "abc123", &no_excludes(), 100).unwrap();
+        let outcome = walk_repo_tree(&client, "ws", "repo", "abc123", &no_excludes(), 100).unwrap();
 
         assert_eq!(
             outcome,
@@ -1067,9 +1071,11 @@ mod tests {
         // `Structural` token -- interleaving one must not change the
         // shingle set computed from the surrounding substantive tokens.
         let plain = tokenize("alpha beta gamma delta epsilon", Lang::C);
-        let with_directive =
-            tokenize("alpha beta gamma\n#define X 1\ndelta epsilon", Lang::C);
-        assert_eq!(shingle_hashes(&plain, 3), shingle_hashes(&with_directive, 3));
+        let with_directive = tokenize("alpha beta gamma\n#define X 1\ndelta epsilon", Lang::C);
+        assert_eq!(
+            shingle_hashes(&plain, 3),
+            shingle_hashes(&with_directive, 3)
+        );
     }
 
     #[test]
@@ -1089,8 +1095,7 @@ mod tests {
     fn estimate_jaccard_from_signatures_matches_true_jaccard_within_tolerance() {
         let a: HashSet<u64> = (1..=100).collect();
         let b: HashSet<u64> = (51..=150).collect();
-        let true_jaccard =
-            a.intersection(&b).count() as f64 / a.union(&b).count() as f64;
+        let true_jaccard = a.intersection(&b).count() as f64 / a.union(&b).count() as f64;
 
         let sig_a = minhash_signature(&a, 256);
         let sig_b = minhash_signature(&b, 256);
@@ -1209,8 +1214,10 @@ mod tests {
 
     #[test]
     fn find_copy_candidates_returns_empty_below_the_token_floor() {
-        let index =
-            build_repo_tree_index(vec![("a.rs".to_string(), BASE_TEXT.to_string())], &matching_params());
+        let index = build_repo_tree_index(
+            vec![("a.rs".to_string(), BASE_TEXT.to_string())],
+            &matching_params(),
+        );
         let params = CopyDetectParams {
             copy_detect_min_tokens: 1000,
             ..matching_params()
@@ -1221,8 +1228,10 @@ mod tests {
 
     #[test]
     fn find_copy_candidates_returns_empty_when_span_shingle_set_is_empty() {
-        let index =
-            build_repo_tree_index(vec![("a.rs".to_string(), BASE_TEXT.to_string())], &matching_params());
+        let index = build_repo_tree_index(
+            vec![("a.rs".to_string(), BASE_TEXT.to_string())],
+            &matching_params(),
+        );
         let params = CopyDetectParams {
             copy_detect_min_tokens: 0,
             ..matching_params()
@@ -1322,10 +1331,13 @@ mod tests {
         let line_range = (1, tokens.len() as u64);
         let mut summary = bare_summary();
         summary.result.added_points = charged_points;
-        summary
-            .result
-            .by_category
-            .insert(Bucket::New, CategoryTotals { points: charged_points, unit_count: 1 });
+        summary.result.by_category.insert(
+            Bucket::New,
+            CategoryTotals {
+                points: charged_points,
+                unit_count: 1,
+            },
+        );
         summary.provenance.evidence.push(ChangeEvidence {
             path: "src/widget.rs".into(),
             line_range,
@@ -1334,6 +1346,7 @@ mod tests {
             edit_fraction: None,
             complexity_multiplier: 1.0,
             move_pairing: None,
+            copy_sources: Vec::new(),
         });
         let span = UnresolvedSpan {
             file_path: "src/widget.rs".into(),
@@ -1357,9 +1370,20 @@ mod tests {
         let charged = size_units * weights.buckets.bucket_new;
         let (span, mut summary) = new_span_with_summary(charged);
 
-        correct_span_to_copy(&mut summary, &span, &weights, None);
+        assert!(correct::apply(
+            &mut summary,
+            &span,
+            sample_match(0, span.tokens.len()),
+            &weights,
+            &sample_ratio(&span, 0.0, 0.0)
+        ));
 
-        let new_totals = summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default();
+        let new_totals = summary
+            .result
+            .by_category
+            .get(&Bucket::New)
+            .copied()
+            .unwrap_or_default();
         assert_eq!(new_totals.unit_count, 0);
         assert_eq!(new_totals.points, 0.0);
 
@@ -1375,7 +1399,11 @@ mod tests {
         assert!((summary.result.added_points - expected_copy_points).abs() < 1e-9);
 
         assert!(
-            summary.provenance.evidence.iter().all(|e| e.bucket != Bucket::New),
+            summary
+                .provenance
+                .evidence
+                .iter()
+                .all(|e| e.bucket != Bucket::New),
             "the New-bucket evidence row must be removed, not left stale"
         );
         let copy_evidence = summary
@@ -1385,82 +1413,88 @@ mod tests {
             .find(|e| e.bucket == Bucket::Copy)
             .expect("a Bucket::Copy evidence row must be pushed");
         assert_eq!(copy_evidence.path, span.file_path);
-        assert_eq!(copy_evidence.line_range, span.line_range);
+        assert_eq!(copy_evidence.line_range, (1, 1));
         assert!(copy_evidence.move_pairing.is_none());
 
-        assert_eq!(summary.metadata.copied_lines, span_line_count(&span.tokens));
+        assert_eq!(summary.metadata.copied_lines, 1);
     }
 
-    #[test]
-    fn apply_copy_detect_corrections_applies_every_correction() {
-        let weights = EffortWeights::default();
-        let tokens = tokenize(BASE_TEXT, Lang::Other);
-        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
-        let charged = size_units * weights.buckets.bucket_new;
-        let (span, mut summary) = new_span_with_summary(charged);
-        let best_match = CopyMatch { path: "tree/a.rs".to_string(), jaccard: 0.95 };
-        let corrections = vec![CopyCorrection { span: &span, best_match: &best_match }];
-
-        apply_copy_detect_corrections(&mut summary, &corrections, &weights);
-
-        assert_eq!(summary.result.by_category.get(&Bucket::New).copied().unwrap_or_default().unit_count, 0);
-        assert_eq!(summary.result.by_category.get(&Bucket::Copy).copied().unwrap_or_default().unit_count, 1);
-        assert!(summary.metadata.copied_lines > 0);
+    fn sample_match(start: usize, end: usize) -> VerifiedRanges {
+        BTreeMap::from([(
+            (start, end),
+            vec![CopySource {
+                path: "tree/a.rs".into(),
+                commit: "base".into(),
+                line_range: (2, 2),
+                kind: CopyKind::ExactTokens,
+            }],
+        )])
     }
 
-    #[test]
-    fn apply_copy_detect_corrections_moves_raw_grid_units_using_the_ratio_side_table() {
-        let weights = EffortWeights::default();
-        let tokens = tokenize(BASE_TEXT, Lang::Other);
-        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
-        let charged = size_units * weights.buckets.bucket_new;
-        let (span, mut summary) = new_span_with_summary(charged);
-
-        summary.result.raw_grid.insert(
-            Bucket::New,
-            RawContentSplit { production: size_units * 0.7, test: 0.0, comment: size_units * 0.2, doc: size_units * 0.1 },
-        );
-        summary.metadata.block_content_ratios.push(RawContentRatio {
+    fn sample_ratio(span: &UnresolvedSpan, comment: f64, doc: f64) -> RawContentRatio {
+        let code = 1.0 - comment - doc;
+        RawContentRatio {
             file_path: span.file_path.clone(),
             new_range: span.line_range,
-            comment_frac: 0.2,
-            doc_frac: 0.1,
-            production_frac: 0.7,
+            comment_frac: comment,
+            doc_frac: doc,
+            production_frac: code,
             test_frac: 0.0,
-        });
-
-        let best_match = CopyMatch { path: "tree/a.rs".to_string(), jaccard: 0.95 };
-        let corrections = vec![CopyCorrection { span: &span, best_match: &best_match }];
-
-        apply_copy_detect_corrections(&mut summary, &corrections, &weights);
-
-        let new_cell = summary.result.raw_grid.get(&Bucket::New).copied().unwrap_or_default();
-        assert!(new_cell.production.abs() < 1e-9);
-        assert!(new_cell.comment.abs() < 1e-9);
-        assert!(new_cell.doc.abs() < 1e-9);
-
-        let copy_cell = summary
-            .result
-            .raw_grid
-            .get(&Bucket::Copy)
-            .copied()
-            .expect("Bucket::Copy raw_grid cell must exist after a ratio-driven correction");
-        assert!((copy_cell.production - size_units * 0.7).abs() < 1e-9);
-        assert!((copy_cell.comment - size_units * 0.2).abs() < 1e-9);
-        assert!((copy_cell.doc - size_units * 0.1).abs() < 1e-9);
-        assert_eq!(copy_cell.test, 0.0);
+            copy_attribution: Some(super::super::types::CopyAttribution {
+                shape: super::super::ComplexityShape::Branch,
+                neutral: super::super::NeutralContentSplit { comment, doc, code },
+            }),
+        }
     }
 
     #[test]
-    fn apply_copy_detect_corrections_is_a_noop_on_an_empty_slice() {
+    fn partial_copy_moves_units_in_every_scoring_grid() {
         let weights = EffortWeights::default();
-        let (_span, mut summary) = new_span_with_summary(1.0);
-        let before_points = summary.result.added_points;
+        let tokens = tokenize(BASE_TEXT, Lang::Other);
+        let size_units = tokens.len() as f64 / weights.complexity.tokens_per_unit;
+        let charged = size_units * weights.buckets.bucket_new;
+        let (span, mut summary) = new_span_with_summary(charged);
 
-        apply_copy_detect_corrections(&mut summary, &[], &weights);
-
-        assert_eq!(summary.result.added_points, before_points);
-        assert_eq!(summary.result.by_category.get(&Bucket::New).unwrap().unit_count, 1);
-        assert_eq!(summary.metadata.copied_lines, 0);
+        let initial = RawContentSplit {
+            production: size_units * 0.7,
+            test: 0.0,
+            comment: size_units * 0.2,
+            doc: size_units * 0.1,
+        };
+        summary.result.raw_grid.insert(Bucket::New, initial);
+        summary
+            .result
+            .raw_grid_by_shape
+            .entry(Bucket::New)
+            .or_default()
+            .branch = initial;
+        summary.result.neutral_content_grid.insert(
+            Bucket::New,
+            super::super::NeutralContentSplit {
+                code: initial.production,
+                comment: initial.comment,
+                doc: initial.doc,
+            },
+        );
+        summary.result.by_artifact.production = charged * 0.7;
+        summary.result.by_artifact.comment = charged * 0.2;
+        summary.result.by_artifact.doc = charged * 0.1;
+        assert!(correct::apply(
+            &mut summary,
+            &span,
+            sample_match(5, 15),
+            &weights,
+            &sample_ratio(&span, 0.2, 0.1)
+        ));
+        for bucket in [Bucket::New, Bucket::Copy] {
+            assert!((summary.result.raw_grid[&bucket].production - 0.7).abs() < 1e-9);
+            assert!(
+                (summary.result.raw_grid_by_shape[&bucket].branch.production - 0.7).abs() < 1e-9
+            );
+            assert!((summary.result.neutral_content_grid[&bucket].code - 0.7).abs() < 1e-9);
+        }
+        assert!((summary.result.added_points - 1.125).abs() < 1e-9);
+        assert!((summary.result.by_artifact.production - 1.125 * 0.7).abs() < 1e-9);
+        assert_eq!(summary.provenance.evidence.len(), 3);
     }
 }

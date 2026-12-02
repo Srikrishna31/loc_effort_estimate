@@ -37,8 +37,8 @@ pub(crate) use summary::{hash_weights, score_pr_diff};
 
 pub(crate) use version::{ALGORITHM_VERSION, MODEL_ID};
 
-pub(crate) use tokenize::{Lang, Token, TokenKind, lang_for_path, tokenize};
 pub(crate) use diff_blocks::parse_hunk_header;
+pub(crate) use tokenize::{Lang, Token, TokenKind, lang_for_path, tokenize};
 
 pub(crate) use classify::{
     ArtifactCategory, ContentKind, classify_c_style_span, classify_span, content_factor,
@@ -53,8 +53,8 @@ pub(crate) use edit_score::{
 };
 
 pub(crate) use move_detect::{
-    LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome, UnresolvedSpan,
-    collect_leftover_spans, detect_moves,
+    LeftoverSpan, ScoredFileBlock, SpanOrigin, SpanOutcome, UnresolvedSpan, collect_leftover_spans,
+    detect_moves,
 };
 
 pub(crate) use cross_pr_move::{
@@ -70,7 +70,7 @@ pub(crate) use traceability::{
 
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals, ChangeEvidence,
-    ComparisonIdentity, ComparisonMode, CopyDetectParams, CrossPrMoveDetectParams,
+    ComparisonIdentity, ComparisonMode, CopyDetectParams, CopySource, CrossPrMoveDetectParams,
     DiffAnalysisInput, ExcludedCounts, FileScoringTotals, InputCompleteness, MoveConfidence,
     MoveDetectParams, MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts,
     ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
@@ -89,7 +89,7 @@ pub(crate) use copy_detect::RepoTreeIndex;
 // below.
 #[cfg(test)]
 pub(crate) use copy_detect::FileFingerprint;
-pub(crate) use copy_detect::run_copy_detect;
+pub(crate) use copy_detect::{COPY_INCOMPLETE, run_copy_detect};
 pub use types::{EffortWeights, EffortWeightsOverride};
 // `BucketWeights`/`ComplexityWeights`/`ContentFactors`/`TraceabilityConfig`
 // are only named from outside this module by tests (constructing a

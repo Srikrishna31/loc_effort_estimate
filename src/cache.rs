@@ -68,7 +68,16 @@ pub enum CacheEntry {
     /// object with `v`/`index`, no `files`) never structurally matches
     /// `V2` (which requires `files`), so adding this variant can't
     /// change how an existing `V2`/`Legacy` entry round-trips.
-    TreeIndex { v: u8, index: RepoTreeIndex },
+    TreeIndex {
+        v: u8,
+        index: RepoTreeIndex,
+    },
+    CopyTreePaths {
+        copy_paths: Vec<String>,
+    },
+    CopyMergeBase {
+        copy_base: String,
+    },
     Legacy(i64, i64),
 }
 
@@ -755,7 +764,7 @@ mod tests {
             CacheEntry::V2 { weighted_loc, .. } => {
                 *weighted_loc = Some(Box::new(stale_entry));
             }
-            CacheEntry::Legacy(..) | CacheEntry::TreeIndex { .. } => {
+            _ => {
                 unreachable!("store_cache_files always writes v2")
             }
         }
@@ -797,7 +806,7 @@ mod tests {
             CacheEntry::V2 { weighted_loc, .. } => {
                 *weighted_loc = Some(Box::new(pre_raw_grid_entry));
             }
-            CacheEntry::Legacy(..) | CacheEntry::TreeIndex { .. } => {
+            _ => {
                 unreachable!("store_cache_files always writes v2")
             }
         }
@@ -838,7 +847,12 @@ mod tests {
     fn cached_weighted_loc_is_unaffected_by_later_mutation_of_the_live_summary() {
         let mut cache = Cache::new();
         let mut live_summary = sample_weighted_loc_summary(42);
-        store_cache_weighted_loc(&mut cache, "ws/repo/4".to_string(), live_summary.clone(), 42);
+        store_cache_weighted_loc(
+            &mut cache,
+            "ws/repo/4".to_string(),
+            live_summary.clone(),
+            42,
+        );
 
         // Simulate what `apply_cross_pr_corrections` does to a PR the
         // cross-PR pass matched: zero out `removed_points` and bump
@@ -885,7 +899,11 @@ mod tests {
 
         assert!(cached_files(&cache, "ws/repo/123", SRC, DST).is_some());
         assert!(cached_repo_tree_index(&cache, "ws", "repo", "123").is_some());
-        assert_eq!(cache.len(), 2, "the two keys must land as distinct cache entries");
+        assert_eq!(
+            cache.len(),
+            2,
+            "the two keys must land as distinct cache entries"
+        );
     }
 
     #[test]

@@ -996,13 +996,10 @@ fn production_test_factor_away_from_default_breaks_the_sum_to_added_points_invar
     // fields it is applied to post hoc do.
     assert!((scaled.result.added_points - baseline.result.added_points).abs() < 1e-9);
     assert!(
-        (scaled.result.by_artifact.production - baseline.result.by_artifact.production * 2.0)
-            .abs()
+        (scaled.result.by_artifact.production - baseline.result.by_artifact.production * 2.0).abs()
             < 1e-9
     );
-    assert!(
-        (scaled.result.by_artifact.test - baseline.result.by_artifact.test * 0.5).abs() < 1e-9
-    );
+    assert!((scaled.result.by_artifact.test - baseline.result.by_artifact.test * 0.5).abs() < 1e-9);
 
     let by_artifact_total = scaled.result.by_artifact.production
         + scaled.result.by_artifact.test
@@ -1586,12 +1583,24 @@ fn raw_grid_parity_fixture_for_elm_score_test() {
         // four weight sets -- the whole point of the "recompute cache"
         // design this fixture is proving.
         assert_eq!(
-            summary.result.raw_grid.get(&Bucket::Low).copied().unwrap_or_default().production,
+            summary
+                .result
+                .raw_grid
+                .get(&Bucket::Low)
+                .copied()
+                .unwrap_or_default()
+                .production,
             0.5,
             "[{label}] Low/production raw unit must stay 0.5 regardless of weights"
         );
         assert_eq!(
-            summary.result.raw_grid.get(&Bucket::New).copied().unwrap_or_default().production,
+            summary
+                .result
+                .raw_grid
+                .get(&Bucket::New)
+                .copied()
+                .unwrap_or_default()
+                .production,
             1.6,
             "[{label}] New/production raw unit must stay 1.6 regardless of weights"
         );
@@ -1704,7 +1713,15 @@ fn golden_fixture_covers_all_buckets_including_move_and_copy() {
     assert_eq!(bucket_of("src/calc_high.c"), Bucket::High);
     assert_eq!(bucket_of("src/legacy/util_new.c"), Bucket::Move);
 
-    let raw = |b: Bucket| summary.result.raw_grid.get(&b).copied().unwrap_or_default().production;
+    let raw = |b: Bucket| {
+        summary
+            .result
+            .raw_grid
+            .get(&b)
+            .copied()
+            .unwrap_or_default()
+            .production
+    };
     assert!((raw(Bucket::Formatting) - 0.7).abs() < 1e-9);
     assert!((raw(Bucket::Low) - 0.5).abs() < 1e-9);
     assert!((raw(Bucket::MediumLow) - 1.2).abs() < 1e-9);
@@ -1728,16 +1745,25 @@ fn golden_fixture_covers_all_buckets_including_move_and_copy() {
         .find(|s| s.file_path == "src/calc_copied.c")
         .expect("calc_copied.c span present")
         .clone();
-    let best_match = crate::weighted_loc::copy_detect::CopyMatch {
-        path: "tree/shared_helpers.c".to_string(),
-        jaccard: 0.92,
-    };
-    let corrections =
-        vec![crate::weighted_loc::copy_detect::CopyCorrection { span: &copy_span, best_match: &best_match }];
-    crate::weighted_loc::copy_detect::apply_copy_detect_corrections(&mut summary, &corrections, &weights);
+    assert!(crate::weighted_loc::copy_detect::apply_test_copy(
+        &mut summary,
+        &copy_span,
+        &weights
+    ));
 
-    let raw = |b: Bucket| summary.result.raw_grid.get(&b).copied().unwrap_or_default().production;
-    assert!((raw(Bucket::Copy) - 1.7).abs() < 1e-9, "calc_copied.c must move New -> Copy");
+    let raw = |b: Bucket| {
+        summary
+            .result
+            .raw_grid
+            .get(&b)
+            .copied()
+            .unwrap_or_default()
+            .production
+    };
+    assert!(
+        (raw(Bucket::Copy) - 1.7).abs() < 1e-9,
+        "calc_copied.c must move New -> Copy"
+    );
     assert!(
         (raw(Bucket::New) - 0.5).abs() < 1e-9,
         "New must drop back to just calc_new.c's 0.5 after copy correction"

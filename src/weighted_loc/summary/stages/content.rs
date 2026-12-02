@@ -213,6 +213,13 @@ pub(crate) fn score_content_type_and_traceability(
                     doc_frac,
                     production_frac,
                     test_frac,
+                    copy_attribution: {
+                        let (comment, doc, code) = ratio.split_neutral(1.0);
+                        Some(crate::weighted_loc::types::CopyAttribution {
+                            shape,
+                            neutral: NeutralContentSplit { comment, doc, code },
+                        })
+                    },
                 });
             }
             acc.diag.pr_touched_lines += block.new_text.lines().count() as u64;
@@ -353,6 +360,7 @@ pub(crate) fn score_pure_renames(
                 other_repo: None,
                 other_pr_id: None,
             }),
+            copy_sources: Vec::new(),
         });
 
         // Content-type axis: scored once over the unchanged text, same
@@ -370,7 +378,13 @@ pub(crate) fn score_pure_renames(
             .cloned()
             .unwrap_or_else(empty_comment_style);
         let ratio = content_ratio(text, lang, &style, weights, &HashSet::new());
-        apply_content_split(&ratio, is_test, move_points, weights, &mut acc.artifact.by_artifact);
+        apply_content_split(
+            &ratio,
+            is_test,
+            move_points,
+            weights,
+            &mut acc.artifact.by_artifact,
+        );
         apply_content_split_raw(
             &ratio,
             is_test,
@@ -382,12 +396,18 @@ pub(crate) fn score_pure_renames(
             is_test,
             size_units,
             complexity.shape,
-            acc.artifact.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+            acc.artifact
+                .raw_grid_by_shape
+                .entry(Bucket::Move)
+                .or_default(),
         );
         apply_neutral_content_split(
             &ratio,
             size_units,
-            acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
+            acc.artifact
+                .neutral_content_grid
+                .entry(Bucket::Move)
+                .or_default(),
         );
         {
             let file = acc.per_file.entry(rename.new_path.clone()).or_default();
@@ -535,6 +555,7 @@ pub(crate) fn score_renamed_with_edits(
                 other_repo: None,
                 other_pr_id: None,
             }),
+            copy_sources: Vec::new(),
         });
 
         // Content-type axis, same treatment as Step D's pure rename --
@@ -546,7 +567,13 @@ pub(crate) fn score_renamed_with_edits(
             .cloned()
             .unwrap_or_else(empty_comment_style);
         let ratio = content_ratio(&untouched_text, lang, &style, weights, &HashSet::new());
-        apply_content_split(&ratio, is_test, move_points, weights, &mut acc.artifact.by_artifact);
+        apply_content_split(
+            &ratio,
+            is_test,
+            move_points,
+            weights,
+            &mut acc.artifact.by_artifact,
+        );
         apply_content_split_raw(
             &ratio,
             is_test,
@@ -558,12 +585,18 @@ pub(crate) fn score_renamed_with_edits(
             is_test,
             size_units,
             complexity.shape,
-            acc.artifact.raw_grid_by_shape.entry(Bucket::Move).or_default(),
+            acc.artifact
+                .raw_grid_by_shape
+                .entry(Bucket::Move)
+                .or_default(),
         );
         apply_neutral_content_split(
             &ratio,
             size_units,
-            acc.artifact.neutral_content_grid.entry(Bucket::Move).or_default(),
+            acc.artifact
+                .neutral_content_grid
+                .entry(Bucket::Move)
+                .or_default(),
         );
         {
             let file_totals = acc.per_file.entry(file.path.clone()).or_default();
@@ -766,7 +799,12 @@ fn apply_content_split(
 /// (pre-weight) size-units share of this same text across `cell`'s four
 /// categories using the same `ratio`, so `RawContentSplit`'s per-bucket
 /// cells partition the same way `ArtifactTotals` does, just pre-weight.
-fn apply_content_split_raw(ratio: &ContentRatio, is_test: bool, amount: f64, cell: &mut RawContentSplit) {
+fn apply_content_split_raw(
+    ratio: &ContentRatio,
+    is_test: bool,
+    amount: f64,
+    cell: &mut RawContentSplit,
+) {
     let (comment, doc, code) = ratio.split(amount);
     cell.comment += comment;
     cell.doc += doc;

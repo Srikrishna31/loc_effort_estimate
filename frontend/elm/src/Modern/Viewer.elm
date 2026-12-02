@@ -613,7 +613,8 @@ viewReview lift fileStatus hosted model review =
             , Html.section [ HA.id "pr-review-detail", HA.class "pr-review-detail", HA.attribute "aria-label" "PR review detail" ]
                 (case review.file of
                     Nothing ->
-                        List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing)
+                        FileEvidence.viewCopyWarnings model.data.fileEvidence ( pr.repo, pr.id )
+                            ++ List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing)
 
                     Just path ->
                         let
@@ -625,6 +626,7 @@ viewReview lift fileStatus hosted model review =
                             , div [ HA.class "pr-file-step" ]
                                 [ switchFile "← Previous file" previous, switchFile "Next file →" next ]
                             ]
+                        , FileEvidence.viewCopySources model.data.fileEvidence ( pr.repo, pr.id ) path
                         , if hasSelectedFileReview model then
                             Html.map lift (viewSourceReview model model.data pr path)
 

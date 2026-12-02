@@ -32,6 +32,7 @@ standalone equivalents:
 | `--line-stats` | Source, comment, and blank line counts from diffs |
 | `--file-churn` | High-churn files; may fetch pre-PR file contents |
 | `--embed-source` | Changed lines and diff context for scored files when the diff matches the scored input |
+| `--no-copy-detect` | Skips historical copy verification (on by default) |
 
 `--embed-source` is **off by default**. When enabled on the dashboard
 subcommand, source is saved in SQLite and included in both the served report
@@ -40,8 +41,11 @@ source. Disabling it takes effect when the next successful scan replaces the
 snapshot; it does not delete already downloaded reports. The CLI's
 `--embed-source` flag applies to its explicit outfile only; CLI
 `--dashboard-db` publishes ranges without source, even in the same run.
-To publish data from the CLI's optional cross-PR move or copy detection
-passes, run those with `--dashboard-db`.
+Dashboard Refresh discounts only copy ranges verified against the PR's
+historical merge base. The report and download list matching source paths,
+commits, and ranges independently of `--embed-source`. An incomplete check is
+reported on the PR rather than failing Refresh. Standalone CLI scans, including
+those publishing via `--dashboard-db`, follow their own feature flags.
 
 The last published report remains readable while a scan runs or after a failed
 scan. Existing snapshots still open, but omitted details cannot be recovered

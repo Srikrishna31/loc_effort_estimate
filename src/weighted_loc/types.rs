@@ -263,16 +263,10 @@ impl CrossPrMoveDetectParams {
 /// Copy-from-untouched-code detection parameters
 /// (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`) -- the follow-on
 /// feature to `CrossPrMoveDetectParams` above, matching a PR's `New`-side
-/// unresolved spans (above `copy_detect_min_tokens`) against a
-/// shingled/MinHashed/LSH-banded index of the *whole repo tree* at scan
-/// time (`RepoTreeIndex`, built once per `(workspace, repo, commit)`),
-/// rather than against other PRs' leftover spans. A separate struct from
-/// `CrossPrMoveDetectParams` per that plan's decision B: a dedicated
-/// near-duplicate index, independently tunable from the cross-PR-move
-/// matcher's own thresholds. Only consulted when `--copy-detect` is
-/// passed; an absent config section/CLI flag means the tree-index build
-/// and matching pass never run at all, independent of these defaults --
-/// same opt-in spirit as `cross_pr_move`.
+/// unresolved spans against historical repository content rather than
+/// other PRs' leftover spans. Tree paths and MinHash are used for bounded
+/// discovery, not to verify Copy credit. Used by dashboard Refresh unless
+/// disabled, and by standalone scans with `--copy-detect`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "elm_codegen",
@@ -297,17 +291,11 @@ pub struct CopyDetectParams {
     /// higher than `cross_pr_move_min_tokens`: whole-tree-scale candidate
     /// volume makes small spans both noisier and costlier to evaluate.
     pub copy_detect_min_tokens: usize,
-    /// Minimum Jaccard similarity estimate for a span/file candidate
-    /// pair to be accepted as a copy -- deliberately stricter than
-    /// `cross_pr_move_match_threshold`, same reasoning as
-    /// `copy_detect_min_tokens`.
+    /// Minimum shingle-set Jaccard similarity for an indexed file to be
+    /// suggested as a candidate. Historical verification is separate.
     pub copy_detect_match_threshold: f64,
-    /// Hard cap on the number of files indexed per repo tree
-    /// (sub-decision E's cost ceiling) -- a repo whose tree exceeds this
-    /// is skipped for copy-detection and logged as a documented
-    /// limitation (`ScoringMetadata.limitations`), not a run failure.
-    /// Provisional value pending empirical tuning, same caveat as
-    /// `move_candidate_budget`.
+    /// Hard cap on the number of files cataloged per repository tree.
+    /// Above it only nearby path candidates are tried.
     pub copy_detect_max_tree_files: u64,
 }
 
@@ -1385,6 +1373,16 @@ pub(crate) struct RawContentRatio {
     pub doc_frac: f64,
     pub production_frac: f64,
     pub test_frac: f64,
+    #[serde(default)]
+    pub copy_attribution: Option<CopyAttribution>,
+}
+
+/// Extra axes needed to move a verified share of a New span into Copy
+/// without leaving the What-if grids or artifact totals at the old score.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct CopyAttribution {
+    pub shape: ComplexityShape,
+    pub neutral: NeutralContentSplit,
 }
 
 /// Raw physical line counts, scoped to changed files only -- never to be
@@ -1445,6 +1443,36 @@ pub(crate) struct ChangeEvidence {
     pub edit_fraction: Option<f64>,
     pub complexity_multiplier: f64,
     pub move_pairing: Option<MovePairing>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy_sources: Vec<CopySource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) struct CopySource {
+    pub path: String,
+    pub commit: String,
+    pub line_range: (u64, u64),
+    pub kind: CopyKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CopyKind {
+    ExactTokens,
+    IntegerInitializer,
+    IntegerSuffixRewrite,
+}
+
+impl CopyKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::ExactTokens => "Exact token match",
+            Self::IntegerInitializer => "Same ordered integer values",
+            Self::IntegerSuffixRewrite => {
+                "Same ordered integer values; uniform unsigned suffix rewrite"
+            }
+        }
+    }
 }
 
 /// Per-file original/final-count availability across the whole PR --

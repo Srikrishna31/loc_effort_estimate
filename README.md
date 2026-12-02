@@ -1351,3 +1351,21 @@ Dependencies (`python/pyproject.toml`):
   by Bitbucket (`added` → new; anything else, including `removed`/
   `renamed`, is counted as modified) — it is not a line-level diff
   classification.
+### Historical copy detection (Rust)
+
+Use `--weighted-loc --copy-detect` to discount added content verified at a
+different, unchanged path in the PR's historical merge base. Modern HTML
+includes the file drill-down automatically; XLSX lists the matches on
+**Copy Sources**. Use `--weighted-loc-detail detail.json` for machine-readable
+evidence with any output format. Raw added/removed LOC is not changed.
+
+Dashboard **Refresh** applies the same detector by default. Start the server
+with `dashboard --no-copy-detect` to skip it. The published report and its HTML
+download show matching source paths, commits, and line ranges without
+embedding source text. A CLI run with `--dashboard-db` follows its own flags.
+
+Discovery is bounded: same-name paths and available fingerprints are hints,
+not proof. The scanner can miss copies, particularly differently named files
+in large repositories. A matching source is evidence of prior content, not
+proof of which file was actually copied. Unavailable historical verification
+leaves the ordinary score in place and is reported as incomplete.

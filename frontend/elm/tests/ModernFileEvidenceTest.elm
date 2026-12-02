@@ -17,7 +17,8 @@ suite =
                     """
                     [
                         {"repo":"alpha","pr_id":7,"files":{"same.rs":[
-                            {"start":1,"end":2,"bucket":"New","size_units":2,"weight":1,"complexity":1,"points":2}
+                            {"start":1,"end":2,"bucket":"Copy","size_units":2,"weight":0.5,"complexity":1,"points":1,
+                             "copy_sources":[{"path":"original.rs","commit":"base","line_range":[4,5],"kind":"exact_tokens","url":"https://bitbucket.org/ws/alpha/src/base/original.rs"}]}
                         ]}},
                         {"repo":"beta","pr_id":7,"files":{"same.rs":[
                             {"start":9,"end":9,"bucket":"Formatting","size_units":1,"weight":0,"complexity":1,"points":0}
@@ -25,12 +26,12 @@ suite =
                     ]
                     """
 
-                lookup : String -> FileEvidence.Index -> Maybe (List ( Int, Float ))
+                lookup : String -> FileEvidence.Index -> Maybe (List ( Int, Float, List String ))
                 lookup repo index =
-                    Dict.get ( repo, 7 ) index
-                        |> Maybe.andThen (Dict.get "same.rs")
-                        |> Maybe.map (List.map (\range -> ( range.start, range.points )))
+                    FileEvidence.forPr (Just index) ( repo, 7 )
+                        |> Dict.get "same.rs"
+                        |> Maybe.map (List.map (\range -> ( range.start, range.points, List.map .path range.copySources )))
             in
             Json.Decode.decodeString FileEvidence.decoder input
                 |> Result.map (\index -> ( lookup "alpha" index, lookup "beta" index, lookup "unknown" index ))
-                |> Expect.equal (Ok ( Just [ ( 1, 2 ) ], Just [ ( 9, 0 ) ], Nothing ))
+                |> Expect.equal (Ok ( Just [ ( 1, 1, [ "original.rs" ] ) ], Just [ ( 9, 0, [] ) ], Nothing ))

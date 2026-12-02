@@ -462,7 +462,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "Formatting/Low/Medium-Low/Medium-High/High/Move/Copy/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
         "Move Pts = content matched to another location in this same PR instead of being charged as both a deletion and a fresh addition -- a code block moved/renamed between files, or a whole file renamed with identical content (git mv, no diff hunk at all).".to_string(),
         "Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
-        "Copy Pts = content matched to a file ELSEWHERE in the repo that nobody touched this run (the optional --copy-detect pass) instead of being charged as brand-new work -- e.g. a boilerplate block copy-pasted in from an untouched module.".to_string(),
+        "Copy Pts = verified reused content from a different, unchanged file at the PR's historical merge base. Copy detection runs by default on dashboard Refresh and is opt-in with --copy-detect for standalone reports.".to_string(),
         "Copied Lines sits next to Copy Pts and shows the same matches at RAW (unweighted) size, same relationship Moved Lines has to Move Pts.".to_string(),
         "Production/Test/Comment/Doc Pts are a split BY content type of this same row's Added Points. Comment/Doc Pts are always an exact carve-out of it; Production/Test Pts are too at the default factor_production/factor_test (1.0), the same guarantee the eight bucket columns above give -- but if your config tunes factor_production/factor_test away from 1.0, Production + Test + Comment + Doc no longer sums to Added Points exactly (see Coefficients below).".to_string(),
         "Traceability Pts is the one column on this table that stays independent: it counts only tag occurrences inside this PR's own edited diff, scored separately from (not added on top of) Added/Removed Points, and never double-charged against Comment/Doc Pts.".to_string(),
@@ -508,7 +508,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Formatting / Low / Medium-Low / Medium-High / High / Move / Copy / New Pts",
-            "points by novelty bucket (whitespace-only reflow through brand-new code; \"Move\" = content the model matched to another location in this same PR rather than charging as both a deletion and a fresh addition -- either a block of code moved/lightly adapted between files (an adapted move's edited remainder is priced separately, under its own edit-fraction bucket, not under Move) or a whole file renamed with byte-identical content (\"git mv\", no diff hunk at all, scored from the pre-PR snapshot); \"Copy\" = content the optional `--copy-detect` pass matched against a file ELSEWHERE in the repo that nobody touched this run, priced like Move rather than New -- see coefficients below for each bucket's weight). These eight columns sum back to this row's own Added Points exactly. Zero, never blank, when a bucket had no matching content.",
+            "points by novelty bucket (whitespace-only reflow through brand-new code). Move represents relocated content; adapted moves keep their unpaired edits separate. Copy represents only reused content verified at a different source path at the PR's historical base. The novelty columns sum to Added Points; each is zero when it has no matching content.",
         ),
         (
             "Moved Lines / % PR Moved",
@@ -520,7 +520,7 @@ pub(super) fn weighted_loc_breakdown_legend_columns() -> Vec<(&'static str, &'st
         ),
         (
             "Copied Lines",
-            "the RAW (unweighted) magnitude behind this row's Copy Pts -- same relationship Moved Lines has to Move Pts, deliberately not run through bucket_copy/complexity. Always 0 when `--copy-detect` was not passed for this run. Like Cross-PR Moved Lines, this is a heuristic near-duplicate content match (shingled/MinHash-matched against the repo's own tree at scan time) rather than a provenance guarantee -- treat a large value here the same way, as a signal worth a human second look.",
+            "the raw number of added lines containing content verified against a historical copy source. Zero when detection is disabled or found no verified match. A match shows the content already existed, but does not prove which file the author used.",
         ),
         (
             "Comment / Doc / Traceability Pts",
@@ -644,7 +644,7 @@ pub(super) fn weighted_loc_coefficients_tables(
                 vec![
                     "Copy".to_string(),
                     format!("{:.2}", w.buckets.bucket_copy),
-                    "Matched verbatim against untouched repo tree (--copy-detect)".to_string(),
+                    "Verified reused content at a different historical source path".to_string(),
                 ],
                 vec![
                     "New".to_string(),

@@ -1,15 +1,13 @@
 # Copy-from-Untouched-Code Detection — Design & Implementation Plan
 
-Status: **design confirmed, implementation not started.** Follow-on
-feature to `CROSS_PR_MOVE_DETECTION_PLAN.md` (see that doc's "Correction"
-section, lines 56-83) — PR 19128 (`aevainc/eve`) remains an open, unfixed
-case until this plan is implemented. All architecture questions below are
-resolved; only the shingle/MinHash numeric parameters (sub-decision C)
-remain explicitly open to recalibration once this runs against real data,
-same spirit as the other two plans' own tunable defaults. Same working
-agreement as the other two plans in this repo: step by step, explicit
-go-ahead before each step, on its own branch based on `main` (not yet
-created).
+Status: **implemented with historical verification.** The sections below
+record the original design. The current detector uses the reference tree only
+to discover candidates; it verifies a different, unchanged path at the PR's
+merge base before applying a discount. It charges only verified ranges.
+Exact token matches and named hexadecimal `std::array` payloads (including
+uniform `U`-suffix rewrites) are supported. Standalone CLI usage remains
+opt-in, while dashboard Refresh runs verification by default. See the README
+for usage and reporting.
 
 ## Goal
 

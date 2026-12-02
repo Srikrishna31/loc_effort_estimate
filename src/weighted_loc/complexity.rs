@@ -51,8 +51,8 @@ use std::collections::{HashMap, HashSet};
 use crate::comments::CommentStyle;
 
 use super::{
-    classify_c_style_span, python_docstring_confidence, ContentKind, EffortWeights, Lang, Token,
-    TokenKind,
+    ContentKind, EffortWeights, Lang, Token, TokenKind, classify_c_style_span,
+    python_docstring_confidence,
 };
 
 /// One language family's lexical complexity vocabulary -- see the
@@ -96,10 +96,7 @@ impl ComplexityStyleTable {
             .iter()
             .map(|s| s.to_string())
             .collect(),
-            bool_operators: ["and", "or", "not"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+            bool_operators: ["and", "or", "not"].iter().map(|s| s.to_string()).collect(),
         };
 
         let mut extensions = HashMap::new();
@@ -139,8 +136,21 @@ impl ComplexityStyleTable {
 /// sliders (`Score.elm`) need this to live-recompute, the same way
 /// Tier-1's bucket-weight sliders already do from the bucket axis
 /// alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub(crate) enum ComplexityShape {
+    #[default]
     Plain,
     Branch,
     Nested,
@@ -392,7 +402,14 @@ mod tests {
         let table = ComplexityStyleTable::built_in();
         let rules = c_rules(&table);
         let new = "// if this had been code it would branch\nfoo();";
-        let result = score_complexity("", new, Lang::C, Some(&rules), false, &EffortWeights::default());
+        let result = score_complexity(
+            "",
+            new,
+            Lang::C,
+            Some(&rules),
+            false,
+            &EffortWeights::default(),
+        );
         assert_eq!(result.shape, ComplexityShape::Plain);
     }
 
@@ -401,7 +418,14 @@ mod tests {
         let table = ComplexityStyleTable::built_in();
         let rules = py_rules(&table);
         let new = "def foo():\n    \"\"\"if this were code it would branch\"\"\"\n    return 1\n";
-        let result = score_complexity("", new, Lang::Python, Some(&rules), false, &EffortWeights::default());
+        let result = score_complexity(
+            "",
+            new,
+            Lang::Python,
+            Some(&rules),
+            false,
+            &EffortWeights::default(),
+        );
         assert_eq!(result.shape, ComplexityShape::Plain);
     }
 
@@ -483,7 +507,14 @@ mod tests {
         let rules = c_rules(&table);
         let old = "if (a) { if (b) { foo(); } }";
         let new = "foo();";
-        let result = score_complexity(old, new, Lang::C, Some(&rules), false, &EffortWeights::default());
+        let result = score_complexity(
+            old,
+            new,
+            Lang::C,
+            Some(&rules),
+            false,
+            &EffortWeights::default(),
+        );
         assert_eq!(result.shape, ComplexityShape::Nested);
     }
 

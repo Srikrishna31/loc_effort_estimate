@@ -290,11 +290,8 @@ pub struct FeatureFlags {
     #[arg(long = "cross-pr-move-detect", requires = "weighted_loc")]
     pub cross_pr_move_detect: bool,
 
-    /// with --weighted-loc: also run the global, post-scan copy-from-
-    /// untouched-code detector (`COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md`)
-    /// -- near-verbatim `New`-origin content whose source still exists
-    /// elsewhere in the repo tree, untouched by any PR's diff, scores at
-    /// the reduced `bucket_copy` rate instead of full `bucket_new`. Runs
+    /// With --weighted-loc: discount content verified at a different
+    /// unchanged path in the PR's historical base. Runs
     /// after `--cross-pr-move-detect`'s own correction pass, if both are
     /// given, so a span already resolved as a cross-PR move is never
     /// double-evaluated for copy-detection too. Off by default (zero
@@ -411,6 +408,10 @@ pub(crate) struct DashboardReportOptions {
     /// report. Only enable where every report reader may see the source.
     #[arg(long)]
     pub(crate) embed_source: bool,
+
+    /// Skip historical copy verification during dashboard Refresh.
+    #[arg(long)]
+    pub(crate) no_copy_detect: bool,
 }
 
 #[cfg(test)]

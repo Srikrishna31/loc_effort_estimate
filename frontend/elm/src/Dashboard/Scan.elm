@@ -364,6 +364,9 @@ viewPhase ago phase =
                         "merged_closed" ->
                             viewProgress "Scanning merged and closed pull requests…" (Just p)
 
+                        "copy_detection" ->
+                            viewProgress "Verifying historical copies…" Nothing
+
                         "building_history" ->
                             viewProgress "Preparing history…" Nothing
 

@@ -59,11 +59,17 @@ const TAB_COLOR_VELOCITY: u32 = 0x2E86AB;
 const TAB_COLOR_CHURN: u32 = 0xC00000;
 const TAB_COLOR_WEIGHTED: u32 = 0x7030A0;
 
-pub(super) fn write_xlsx(
+#[cfg(test)]
+fn write_xlsx(rows: &[Row], outfile: &str, charts: bool, weights: &EffortWeights) -> Result<()> {
+    write_xlsx_with_evidence(rows, outfile, charts, weights, &[])
+}
+
+pub(super) fn write_xlsx_with_evidence(
     rows: &[Row],
     outfile: &str,
     charts: bool,
     weights: &EffortWeights,
+    evidence: &[super::evidence::PrEvidence<'_>],
 ) -> Result<()> {
     let mut workbook = Workbook::new();
 
@@ -156,6 +162,20 @@ pub(super) fn write_xlsx(
         contents_entries.push((
             "Open-WIP PRs",
             "Still-open/WIP PRs, same column layout as LOC Report.",
+        ));
+    }
+    let has_copy_evidence = evidence.iter().any(|pr| {
+        !pr.copy_warnings.is_empty()
+            || pr
+                .files
+                .values()
+                .flatten()
+                .any(|range| !range.copy_sources.is_empty())
+    });
+    if has_copy_evidence {
+        contents_entries.push((
+            "Copy Sources",
+            "Verified historical sources and copy detection limitations.",
         ));
     }
     write_contents_sheet(&mut workbook, &header_fmt, &link_fmt, &contents_entries)?;
@@ -659,7 +679,69 @@ pub(super) fn write_xlsx(
         &link_fmt,
     )?;
 
+    if has_copy_evidence {
+        write_copy_sources(&mut workbook, evidence, &header_fmt, &link_fmt)?;
+    }
     workbook.save(outfile)?;
+    Ok(())
+}
+
+fn write_copy_sources(
+    workbook: &mut Workbook,
+    evidence: &[super::evidence::PrEvidence<'_>],
+    header: &Format,
+    link: &Format,
+) -> Result<()> {
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Copy Sources")?;
+    apply_standard_page_setup(sheet, 2)?;
+    for (col, (title, width)) in [
+        ("Repo", 20.0),
+        ("PR", 10.0),
+        ("Destination file", 52.0),
+        ("Destination lines", 18.0),
+        ("Matching source", 52.0),
+        ("Source commit", 44.0),
+        ("Source lines", 18.0),
+        ("Evidence", 75.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sheet.write_string_with_format(0, col as u16, title, header)?;
+        sheet.set_column_width(col as u16, width)?;
+    }
+    let mut row = 1;
+    for pr in evidence {
+        for (path, ranges) in &pr.files {
+            for range in ranges {
+                for source in &range.copy_sources {
+                    sheet.write_string(row, 0, pr.repo)?;
+                    sheet.write_string(row, 1, pr.pr_id.to_string())?;
+                    sheet.write_string(row, 2, *path)?;
+                    sheet.write_string(row, 3, format!("{}–{}", range.start, range.end))?;
+                    sheet.write_url_with_format(
+                        row,
+                        4,
+                        Url::new(&source.url).set_text(&source.source.path),
+                        link,
+                    )?;
+                    sheet.write_string(row, 5, &source.source.commit)?;
+                    let (start, end) = source.source.line_range;
+                    sheet.write_string(row, 6, format!("{start}–{end}"))?;
+                    sheet.write_string(row, 7, source.source.kind.label())?;
+                    row += 1;
+                }
+            }
+        }
+        for warning in &pr.copy_warnings {
+            sheet.write_string(row, 0, pr.repo)?;
+            sheet.write_string(row, 1, pr.pr_id.to_string())?;
+            sheet.write_string(row, 7, *warning)?;
+            row += 1;
+        }
+    }
+    sheet.autofilter(0, 0, row - 1, 7)?;
     Ok(())
 }
 
@@ -1662,7 +1744,13 @@ fn write_weighted_loc_breakdown_sheet(
                 Some(g.novelty.formatting_points),
                 None,
             )?;
-            write_cell_opt_f64(sheet, data_row, data_col + 2, Some(g.novelty.low_points), None)?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 2,
+                Some(g.novelty.low_points),
+                None,
+            )?;
             write_cell_opt_f64(
                 sheet,
                 data_row,
@@ -1677,10 +1765,34 @@ fn write_weighted_loc_breakdown_sheet(
                 Some(g.novelty.medium_high_points),
                 None,
             )?;
-            write_cell_opt_f64(sheet, data_row, data_col + 5, Some(g.novelty.high_points), None)?;
-            write_cell_opt_f64(sheet, data_row, data_col + 6, Some(g.novelty.move_points), None)?;
-            write_cell_opt_f64(sheet, data_row, data_col + 7, Some(g.novelty.copy_points), None)?;
-            write_cell_opt_f64(sheet, data_row, data_col + 8, Some(g.novelty.new_points), None)?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 5,
+                Some(g.novelty.high_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 6,
+                Some(g.novelty.move_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 7,
+                Some(g.novelty.copy_points),
+                None,
+            )?;
+            write_cell_opt_f64(
+                sheet,
+                data_row,
+                data_col + 8,
+                Some(g.novelty.new_points),
+                None,
+            )?;
             write_cell_opt_f64(
                 sheet,
                 data_row,

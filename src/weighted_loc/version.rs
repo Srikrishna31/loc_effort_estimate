@@ -109,4 +109,6 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// mechanics.
 /// Bumped to 10: cached scores must include the new per-file breakdown
 /// even if their PR-level totals are still valid.
-pub(crate) const ALGORITHM_VERSION: u32 = 10;
+/// Bumped to 11: retain the shape and neutral fractions needed to
+/// reclassify verified Copy ranges consistently in all scoring views.
+pub(crate) const ALGORITHM_VERSION: u32 = 11;

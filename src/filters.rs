@@ -91,17 +91,26 @@ pub fn resolve_test_file_patterns(
 /// are orthogonal classifiers run over the same file list.
 pub struct ExcludeMatcher {
     set: GlobSet,
+    fingerprint: u64,
 }
 
 impl ExcludeMatcher {
     pub fn new(patterns: &[String]) -> Result<Self> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        patterns.hash(&mut hasher);
         let mut builder = GlobSetBuilder::new();
         for pattern in patterns {
             builder.add(Glob::new(pattern)?);
         }
         Ok(Self {
             set: builder.build()?,
+            fingerprint: hasher.finish(),
         })
+    }
+
+    pub(crate) fn fingerprint(&self) -> u64 {
+        self.fingerprint
     }
 
     fn matches(&self, path: &str) -> bool {

@@ -165,7 +165,10 @@ fn run() -> Result<()> {
     }
     // Both outputs use the same scan, but the dashboard snapshot always
     // keeps files, even when the requested CLI output is a summary.
-    let collect_file_rows = args.features.file_details || dashboard_db.is_some();
+    let modern_html = fmt == cli::OutputFormat::Html && args.output.html_ui == cli::HtmlUi::Modern;
+    let standalone_file_rows =
+        args.features.file_details || (modern_html && args.features.copy_detect);
+    let collect_file_rows = standalone_file_rows || dashboard_db.is_some();
     let cache_options = match dashboard_db {
         Some(db) => database::options(db)?,
         None => database::path_options(&cache_path),
@@ -271,7 +274,7 @@ fn run() -> Result<()> {
     // ordering requirement. Same `requires = "weighted_loc"` CLI
     // guarantee as cross-pr-move-detect above.
     if args.features.copy_detect {
-        let result = run_copy_detect(
+        run_copy_detect(
             &client,
             &config.scope.workspace,
             &mut pr_details,
@@ -282,7 +285,6 @@ fn run() -> Result<()> {
             &resolved_by_cross_pr_move,
         );
         runtime.block_on(checkpoint.save(&cache))?;
-        result?;
     }
 
     // Any UUID with zero matching merged PRs never got a display_name from
@@ -391,15 +393,16 @@ fn run() -> Result<()> {
         ));
     }
 
-    let modern_html = fmt == cli::OutputFormat::Html && args.output.html_ui == cli::HtmlUi::Modern;
-    let mut file_evidence = ((modern_html || dashboard_db.is_some())
-        && collect_file_rows
+    let xlsx_copies = fmt == cli::OutputFormat::Xlsx && args.features.copy_detect;
+    let mut file_evidence = ((((modern_html || dashboard_db.is_some()) && collect_file_rows)
+        || xlsx_copies)
         && args.features.weighted_loc)
         .then(|| {
             emit::evidence::collect(
                 &pr_details,
                 &weighted_loc.weights,
                 args.features.embed_source,
+                &config.scope.workspace,
             )
         });
 
@@ -417,7 +420,10 @@ fn run() -> Result<()> {
                 includes_open: !args.features.no_open_prs,
             },
             dashboard::sync::ReportEvidence {
-                files: file_evidence.as_ref().map(serde_json::to_value).transpose()?,
+                files: file_evidence
+                    .as_ref()
+                    .map(serde_json::to_value)
+                    .transpose()?,
                 review_inputs: if args.features.weighted_loc {
                     emit::evidence::review_inputs(&pr_details, &test_matcher)
                 } else {
@@ -428,14 +434,16 @@ fn run() -> Result<()> {
         status(&format!("Dashboard: wrote {count} PR row(s) to {db}"));
     }
 
-    if collect_file_rows && !args.features.file_details {
+    if collect_file_rows && !standalone_file_rows {
         rows.retain(|row| {
             !matches!(
                 row.identity.row_type,
                 rows::RowType::File | rows::RowType::OpenFile
             )
         });
-        file_evidence = None;
+        if !xlsx_copies {
+            file_evidence = None;
+        }
     }
 
     // CLI source embedding is for the explicit outfile, not the shared

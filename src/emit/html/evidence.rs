@@ -2,7 +2,7 @@
 use crate::bitbucket::BitbucketClient;
 use crate::filters::ExcludeMatcher;
 use crate::stats::PrDetail;
-use crate::weighted_loc::{Bucket, EffortWeights};
+use crate::weighted_loc::{Bucket, COPY_INCOMPLETE, CopySource, EffortWeights};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
@@ -33,7 +33,12 @@ pub(crate) fn review_inputs(
         .flat_map(|repos| repos.iter())
         .flat_map(|(repo, prs)| prs.iter().map(move |pr| (repo, pr)))
         .filter_map(|(repo, pr)| {
-            let fingerprint = pr.weighted_loc.as_ref()?.provenance.diff_fingerprint.clone()?;
+            let fingerprint = pr
+                .weighted_loc
+                .as_ref()?
+                .provenance
+                .diff_fingerprint
+                .clone()?;
             if pr.files.is_empty() {
                 return None;
             }
@@ -43,7 +48,8 @@ pub(crate) fn review_inputs(
                 fingerprint,
                 source_commit_hash: pr.source_commit_hash.clone(),
                 dest_commit_hash: pr.dest_commit_hash.clone(),
-                files: pr.files
+                files: pr
+                    .files
                     .iter()
                     .map(|file| (file.path.clone(), tests.is_test_file(&file.path)))
                     .collect(),
@@ -56,9 +62,11 @@ pub(crate) fn review_inputs(
 
 #[derive(Debug, Serialize)]
 pub(crate) struct PrEvidence<'a> {
-    repo: &'a str,
-    pr_id: u64,
-    files: BTreeMap<&'a str, Vec<ScoredRange>>,
+    pub(crate) repo: &'a str,
+    pub(crate) pr_id: u64,
+    pub(crate) files: BTreeMap<&'a str, Vec<ScoredRange<'a>>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) copy_warnings: Vec<&'a str>,
     #[serde(skip)]
     paths: Vec<&'a str>,
     #[serde(skip)]
@@ -68,9 +76,9 @@ pub(crate) struct PrEvidence<'a> {
 }
 
 #[derive(Debug, Serialize)]
-struct ScoredRange {
-    start: u64,
-    end: u64,
+pub(crate) struct ScoredRange<'a> {
+    pub(crate) start: u64,
+    pub(crate) end: u64,
     bucket: Bucket,
     size_units: f64,
     weight: f64,
@@ -78,12 +86,35 @@ struct ScoredRange {
     points: f64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     whole_file_move: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) copy_sources: Vec<CopySourceLink<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct CopySourceLink<'a> {
+    #[serde(flatten)]
+    pub(crate) source: &'a CopySource,
+    pub(crate) url: String,
+}
+
+fn copy_source_url(workspace: &str, repo: &str, source: &CopySource) -> String {
+    let segments = [workspace, repo, "src", &source.commit]
+        .into_iter()
+        .chain(source.path.split('/'))
+        .map(urlencoding::encode)
+        .collect::<Vec<_>>()
+        .join("/");
+    format!(
+        "https://bitbucket.org/{segments}#lines-{}",
+        source.line_range.0
+    )
 }
 
 pub(crate) fn collect<'a>(
     details: &'a HashMap<String, HashMap<String, Vec<PrDetail>>>,
     weights: &EffortWeights,
     include_source: bool,
+    workspace: &str,
 ) -> Vec<PrEvidence<'a>> {
     let mut output = Vec::new();
     for repos in details.values() {
@@ -99,7 +130,14 @@ pub(crate) fn collect<'a>(
                     .filter(|file| file.old_path.is_some())
                     .map(|file| file.path.as_str())
                     .collect();
-                let mut files: BTreeMap<&str, Vec<ScoredRange>> = BTreeMap::new();
+                let mut files: BTreeMap<&str, Vec<ScoredRange<'_>>> = BTreeMap::new();
+                let copy_warnings: Vec<_> = scoring
+                    .metadata
+                    .limitations
+                    .iter()
+                    .filter(|message| message.starts_with(COPY_INCOMPLETE))
+                    .map(String::as_str)
+                    .collect();
                 for evidence in &scoring.provenance.evidence {
                     if !paths.contains(evidence.path.as_str()) {
                         continue;
@@ -121,9 +159,20 @@ pub(crate) fn collect<'a>(
                             && start == 1
                             && renamed.contains(evidence.path.as_str())
                             && evidence.edit_fraction == Some(0.0),
+                        copy_sources: evidence
+                            .copy_sources
+                            .iter()
+                            .map(|source| CopySourceLink {
+                                source,
+                                url: copy_source_url(workspace, repo, source),
+                            })
+                            .collect(),
                     });
                 }
-                if !files.is_empty() || (include_source && !paths.is_empty()) {
+                if !files.is_empty()
+                    || (include_source && !paths.is_empty())
+                    || !copy_warnings.is_empty()
+                {
                     for ranges in files.values_mut() {
                         ranges.sort_by_key(|r| (r.start, r.end));
                     }
@@ -131,6 +180,7 @@ pub(crate) fn collect<'a>(
                         repo,
                         pr_id: pr.id,
                         files,
+                        copy_warnings,
                         paths: paths.into_iter().collect(),
                         fingerprint: scoring.provenance.diff_fingerprint.as_deref(),
                         source: BTreeMap::new(),

@@ -20,10 +20,10 @@ use crate::cli::{HtmlUi, OutputFormat};
 use crate::progress::status;
 use crate::rows::Row;
 use crate::weighted_loc::EffortWeights;
+use anyhow::Result;
 pub(crate) use html::evidence;
 #[cfg(feature = "dashboard")]
 pub(crate) use html::{add_report_documentation, page_data_payload, render_modern_payload};
-use anyhow::Result;
 use std::fs;
 
 pub fn emit(
@@ -43,7 +43,13 @@ pub fn emit(
             let Some(path) = outfile else {
                 unreachable!("xlsx format implies an outfile");
             };
-            xlsx::write_xlsx(rows, path, charts, weights)?;
+            xlsx::write_xlsx_with_evidence(
+                rows,
+                path,
+                charts,
+                weights,
+                evidence.unwrap_or_default(),
+            )?;
             status(&format!("Written to {path}"));
         }
         OutputFormat::Json => {

@@ -86,6 +86,10 @@ pub(crate) struct ScoredRange<'a> {
     points: f64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     whole_file_move: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    move_weight_scale: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moved_from: Option<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) copy_sources: Vec<CopySourceLink<'a>>,
 }
@@ -143,7 +147,8 @@ pub(crate) fn collect<'a>(
                         continue;
                     }
                     let (start, end) = evidence.line_range;
-                    let weight = weights.buckets.weight(evidence.bucket);
+                    let move_scale = evidence.move_weight_scale();
+                    let weight = weights.buckets.weight(evidence.bucket) * move_scale;
                     files.entry(&evidence.path).or_default().push(ScoredRange {
                         start,
                         end,
@@ -159,6 +164,12 @@ pub(crate) fn collect<'a>(
                             && start == 1
                             && renamed.contains(evidence.path.as_str())
                             && evidence.edit_fraction == Some(0.0),
+                        move_weight_scale: (move_scale != 1.0).then_some(move_scale),
+                        moved_from: evidence
+                            .move_pairing
+                            .as_ref()
+                            .filter(|_| move_scale != 1.0)
+                            .map(|pair| pair.other_path.as_str()),
                         copy_sources: evidence
                             .copy_sources
                             .iter()

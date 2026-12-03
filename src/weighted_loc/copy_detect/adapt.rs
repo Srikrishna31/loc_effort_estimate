@@ -12,23 +12,23 @@ use super::{
 };
 
 #[derive(PartialEq, Eq)]
-pub(super) struct Edit {
+pub(in crate::weighted_loc) struct Edit {
     pub destination: Range<usize>,
     pub added_tokens: usize,
     pub replaced: bool,
     pub removed_tokens: usize,
 }
 
-pub(super) struct Adaptation {
+pub(in crate::weighted_loc) struct Adaptation {
     pub copied: VerifiedRanges,
     pub edits: Vec<Edit>,
     pub reused: usize,
 }
 
 #[derive(Debug)]
-pub(super) struct AlignmentLimited;
+pub(in crate::weighted_loc) struct AlignmentLimited;
 
-pub(super) fn align(
+pub(in crate::weighted_loc) fn align(
     destination: &[Token],
     source: &[Token],
     path: &str,

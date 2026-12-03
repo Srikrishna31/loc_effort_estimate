@@ -4,7 +4,7 @@ use super::{CopyKind, CopySource, Lang, Token, TokenKind};
 
 /// Half-open destination token range with one or more verified historical
 /// sources. Multiple sources for the same range never multiply the discount.
-pub(super) type VerifiedRanges = BTreeMap<(usize, usize), Vec<CopySource>>;
+pub(in crate::weighted_loc) type VerifiedRanges = BTreeMap<(usize, usize), Vec<CopySource>>;
 
 pub(super) fn lines(tokens: &[Token], first_line: u64) -> (u64, u64) {
     let start = tokens.first().map_or(0, |t| t.line_offset as u64);

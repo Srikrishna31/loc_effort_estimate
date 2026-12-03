@@ -117,7 +117,7 @@ pointFor bucket b =
 units : Range -> Float
 units range =
     if range.weight == 0 then
-        range.sizeUnits * range.complexity
+        range.sizeUnits * range.complexity * range.moveWeightScale
 
     else
         range.points

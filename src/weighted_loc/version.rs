@@ -111,4 +111,6 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// even if their PR-level totals are still valid.
 /// Bumped to 11: retain the shape and neutral fractions needed to
 /// reclassify verified Copy ranges consistently in all scoring views.
-pub(crate) const ALGORITHM_VERSION: u32 = 11;
+/// Bumped to 12: verified relocations use the lower move rate and
+/// split forwarding stubs from relocated implementations.
+pub(crate) const ALGORITHM_VERSION: u32 = 12;

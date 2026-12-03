@@ -331,7 +331,8 @@ pub(crate) fn score_pure_renames(
         let complexity = score_complexity(text, text, lang, rules, false, weights);
         let size_units =
             substantive_count(&tokenize(text, lang)) / weights.complexity.tokens_per_unit;
-        let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
+        let weighted_units = size_units * crate::weighted_loc::types::VERIFIED_MOVE_SCALE;
+        let move_points = weighted_units * weights.buckets.bucket_move * complexity.multiplier;
         acc.totals.added_points += move_points;
         {
             let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
@@ -356,7 +357,7 @@ pub(crate) fn score_pure_renames(
             complexity_multiplier: complexity.multiplier,
             move_pairing: Some(MovePairing {
                 other_path: rename.old_path.clone(),
-                confidence: MoveConfidence::Exact,
+                confidence: MoveConfidence::VerifiedRelocation,
                 other_repo: None,
                 other_pr_id: None,
             }),
@@ -388,13 +389,13 @@ pub(crate) fn score_pure_renames(
         apply_content_split_raw(
             &ratio,
             is_test,
-            size_units,
+            weighted_units,
             acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
         );
         apply_content_split_raw_shape(
             &ratio,
             is_test,
-            size_units,
+            weighted_units,
             complexity.shape,
             acc.artifact
                 .raw_grid_by_shape
@@ -403,7 +404,7 @@ pub(crate) fn score_pure_renames(
         );
         apply_neutral_content_split(
             &ratio,
-            size_units,
+            weighted_units,
             acc.artifact
                 .neutral_content_grid
                 .entry(Bucket::Move)
@@ -415,19 +416,19 @@ pub(crate) fn score_pure_renames(
             apply_content_split_raw(
                 &ratio,
                 is_test,
-                size_units,
+                weighted_units,
                 file.raw_grid.entry(Bucket::Move).or_default(),
             );
             apply_content_split_raw_shape(
                 &ratio,
                 is_test,
-                size_units,
+                weighted_units,
                 complexity.shape,
                 file.raw_grid_by_shape.entry(Bucket::Move).or_default(),
             );
             apply_neutral_content_split(
                 &ratio,
-                size_units,
+                weighted_units,
                 file.neutral_content_grid.entry(Bucket::Move).or_default(),
             );
         }
@@ -526,7 +527,8 @@ pub(crate) fn score_renamed_with_edits(
             score_complexity(&untouched_text, &untouched_text, lang, rules, true, weights);
         let size_units = substantive_count(&tokenize(&untouched_text, lang))
             / weights.complexity.tokens_per_unit;
-        let move_points = size_units * weights.buckets.bucket_move * complexity.multiplier;
+        let weighted_units = size_units * crate::weighted_loc::types::VERIFIED_MOVE_SCALE;
+        let move_points = weighted_units * weights.buckets.bucket_move * complexity.multiplier;
         acc.totals.added_points += move_points;
         {
             let totals = acc.totals.by_category.entry(Bucket::Move).or_default();
@@ -551,7 +553,7 @@ pub(crate) fn score_renamed_with_edits(
             complexity_multiplier: complexity.multiplier,
             move_pairing: Some(MovePairing {
                 other_path: old_path.to_string(),
-                confidence: MoveConfidence::Exact,
+                confidence: MoveConfidence::VerifiedRelocation,
                 other_repo: None,
                 other_pr_id: None,
             }),
@@ -577,13 +579,13 @@ pub(crate) fn score_renamed_with_edits(
         apply_content_split_raw(
             &ratio,
             is_test,
-            size_units,
+            weighted_units,
             acc.artifact.raw_grid.entry(Bucket::Move).or_default(),
         );
         apply_content_split_raw_shape(
             &ratio,
             is_test,
-            size_units,
+            weighted_units,
             complexity.shape,
             acc.artifact
                 .raw_grid_by_shape
@@ -592,7 +594,7 @@ pub(crate) fn score_renamed_with_edits(
         );
         apply_neutral_content_split(
             &ratio,
-            size_units,
+            weighted_units,
             acc.artifact
                 .neutral_content_grid
                 .entry(Bucket::Move)
@@ -604,19 +606,19 @@ pub(crate) fn score_renamed_with_edits(
             apply_content_split_raw(
                 &ratio,
                 is_test,
-                size_units,
+                weighted_units,
                 file_totals.raw_grid.entry(Bucket::Move).or_default(),
             );
             apply_content_split_raw_shape(
                 &ratio,
                 is_test,
-                size_units,
+                weighted_units,
                 complexity.shape,
                 file_totals.raw_grid_by_shape.entry(Bucket::Move).or_default(),
             );
             apply_neutral_content_split(
                 &ratio,
-                size_units,
+                weighted_units,
                 file_totals.neutral_content_grid.entry(Bucket::Move).or_default(),
             );
         }

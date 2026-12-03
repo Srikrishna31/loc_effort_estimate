@@ -241,7 +241,7 @@ pub(crate) fn score_pr_diff(
         .snapshot_fetch_failed_paths
         .extend(newly_failed_snapshot_paths);
 
-    Ok(WeightedLocSummary {
+    let mut summary = WeightedLocSummary {
         result: ScoringResult {
             added_points: acc.totals.added_points,
             removed_points: acc.totals.removed_points,
@@ -283,7 +283,11 @@ pub(crate) fn score_pr_diff(
             unresolved_spans: acc.totals.unresolved_spans,
             block_content_ratios: acc.artifact.block_content_ratios,
         },
-    })
+    };
+    for pair in prepared.relocations {
+        pair.score(&mut summary, weights);
+    }
+    Ok(summary)
 }
 
 fn empty_summary(input: &DiffAnalysisInput, weights: &EffortWeights) -> WeightedLocSummary {

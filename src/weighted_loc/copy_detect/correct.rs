@@ -4,14 +4,33 @@ use super::{
     Token, UnresolvedSpan, VerifiedRanges, WeightedLocSummary, is_substantive, lines,
     substantive_count,
 };
+use crate::weighted_loc::types::VERIFIED_MOVE_SCALE;
+use crate::weighted_loc::{MoveConfidence, MovePairing};
 
 pub(super) fn apply(
+    summary: &mut WeightedLocSummary,
+    span: &UnresolvedSpan,
+    matches: VerifiedRanges,
+    edits: Option<&[Edit]>,
+    weights: &EffortWeights,
+    ratio: &RawContentRatio,
+) -> bool {
+    apply_reuse(summary, span, matches, edits, weights, ratio, Reuse::Copy)
+}
+
+pub(in crate::weighted_loc) enum Reuse<'a> {
+    Copy,
+    Relocation(&'a str),
+}
+
+pub(in crate::weighted_loc) fn apply_reuse(
     summary: &mut WeightedLocSummary,
     span: &UnresolvedSpan,
     mut matches: VerifiedRanges,
     edits: Option<&[Edit]>,
     weights: &EffortWeights,
     ratio: &RawContentRatio,
+    reuse: Reuse<'_>,
 ) -> bool {
     let Some(attribution) = ratio.copy_attribution else {
         return false;
@@ -26,7 +45,20 @@ pub(super) fn apply(
     }
 
     let original = summary.provenance.evidence.remove(idx);
-    let mut copied_lines = BTreeSet::new();
+    let mut reused_lines = BTreeSet::new();
+    let (reuse_bucket, reuse_scale, pairing) = match &reuse {
+        Reuse::Copy => (Bucket::Copy, 1.0, None),
+        Reuse::Relocation(source) => (
+            Bucket::Move,
+            VERIFIED_MOVE_SCALE,
+            Some(MovePairing {
+                other_path: (*source).to_owned(),
+                confidence: MoveConfidence::VerifiedRelocation,
+                other_repo: None,
+                other_pr_id: None,
+            }),
+        ),
+    };
     let mut contributions = BTreeMap::<Bucket, (f64, u64)>::new();
     let mut next = 0;
     let mut emit = |tokens: &[Token], bucket, token_count, copy_sources| {
@@ -35,10 +67,15 @@ pub(super) fn apply(
             return;
         }
         let (units, count) = contributions.entry(bucket).or_default();
-        *units += size_units;
+        *units += size_units
+            * if bucket == reuse_bucket {
+                reuse_scale
+            } else {
+                1.0
+            };
         *count += 1;
-        if bucket == Bucket::Copy {
-            copied_lines.extend(
+        if bucket == reuse_bucket {
+            reused_lines.extend(
                 tokens
                     .iter()
                     .filter(|t| is_substantive(t))
@@ -49,6 +86,11 @@ pub(super) fn apply(
             line_range: lines(tokens, span.line_range.0),
             bucket,
             size_units,
+            move_pairing: if bucket == reuse_bucket {
+                pairing.clone()
+            } else {
+                None
+            },
             copy_sources,
             ..original.clone()
         });
@@ -64,7 +106,10 @@ pub(super) fn apply(
             emit(gap, Bucket::New, substantive_count(gap), Vec::new());
         }
         let reused = &span.tokens[start..end];
-        emit(reused, Bucket::Copy, substantive_count(reused), sources);
+        if matches!(reuse, Reuse::Relocation(_)) {
+            sources.clear();
+        }
+        emit(reused, reuse_bucket, substantive_count(reused), sources);
         next = end;
     }
     let mut removed_points = 0.0;
@@ -117,9 +162,17 @@ pub(super) fn apply(
     file.added_points += delta;
     summary.result.removed_points += removed_points;
     file.removed_points += removed_points;
-    let copied_lines = copied_lines.len() as u64;
-    summary.metadata.copied_lines += copied_lines;
-    file.copied_lines += copied_lines;
+    let reused_lines = reused_lines.len() as u64;
+    match reuse {
+        Reuse::Copy => {
+            summary.metadata.copied_lines += reused_lines;
+            file.copied_lines += reused_lines;
+        }
+        Reuse::Relocation(_) => {
+            summary.metadata.moved_lines += reused_lines;
+            file.moved_lines += reused_lines;
+        }
+    }
 
     // Keep the original scorer's block-level content mix for both shares.
     // Reclassification changes novelty, not shape or artifact attribution.

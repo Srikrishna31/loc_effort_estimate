@@ -1351,6 +1351,19 @@ Dependencies (`python/pyproject.toml`):
   by Bitbucket (`added` → new; anything else, including `removed`/
   `renamed`, is counted as modified) — it is not a line-level diff
   classification.
+### Verified in-PR relocations (Rust)
+
+Weighted LOC also recognizes an in-PR relocation that leaves a small
+forwarding header behind. It must explicitly include a newly added file,
+contain only forwarding declarations and header scaffolding, and pass a
+token comparison against the original implementation. Verified relocations
+and explicit renames charge unchanged content once at one tenth of
+`bucket_move` (0.01 by default).
+Edits and newly written shim code are scored separately. Modern reports
+show **Moved from** for the selected file. Relocation scoring does not require
+`--copy-detect`. For file evidence in standalone HTML, include `--file-details`
+unless `--copy-detect` already enables the drill-down.
+
 ### Historical copy detection (Rust)
 
 Use `--weighted-loc --copy-detect` to discount added content verified at a

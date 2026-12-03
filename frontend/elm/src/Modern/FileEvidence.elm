@@ -120,6 +120,9 @@ viewCopySources index pr path =
                         "integer_initializer" ->
                             "same ordered integer values"
 
+                        "aligned_tokens" ->
+                            "unchanged tokens in an adapted file"
+
                         _ ->
                             "exact token match"
             in

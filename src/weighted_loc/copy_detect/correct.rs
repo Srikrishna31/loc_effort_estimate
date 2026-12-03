@@ -1,3 +1,4 @@
+use super::adapt::Edit;
 use super::{
     BTreeMap, BTreeSet, Bucket, ChangeEvidence, EffortWeights, RawContentRatio, RawContentSplit,
     Token, UnresolvedSpan, VerifiedRanges, WeightedLocSummary, is_substantive, lines,
@@ -8,6 +9,7 @@ pub(super) fn apply(
     summary: &mut WeightedLocSummary,
     span: &UnresolvedSpan,
     mut matches: VerifiedRanges,
+    edits: Option<&[Edit]>,
     weights: &EffortWeights,
     ratio: &RawContentRatio,
 ) -> bool {
@@ -25,17 +27,17 @@ pub(super) fn apply(
 
     let original = summary.provenance.evidence.remove(idx);
     let mut copied_lines = BTreeSet::new();
-    let mut copied_units = 0.0;
+    let mut contributions = BTreeMap::<Bucket, (f64, u64)>::new();
     let mut next = 0;
-    let mut counts = [0_u64; 2];
-    let mut emit = |tokens: &[Token], bucket, copy_sources| {
-        let size_units = substantive_count(tokens) / weights.complexity.tokens_per_unit;
+    let mut emit = |tokens: &[Token], bucket, token_count, copy_sources| {
+        let size_units = token_count / weights.complexity.tokens_per_unit;
         if size_units == 0.0 {
             return;
         }
-        counts[usize::from(bucket == Bucket::Copy)] += 1;
+        let (units, count) = contributions.entry(bucket).or_default();
+        *units += size_units;
+        *count += 1;
         if bucket == Bucket::Copy {
-            copied_units += size_units;
             copied_lines.extend(
                 tokens
                     .iter()
@@ -57,30 +59,64 @@ pub(super) fn apply(
         }
         sources.sort();
         sources.dedup();
-        emit(&span.tokens[next..start], Bucket::New, Vec::new());
-        emit(&span.tokens[start..end], Bucket::Copy, sources);
+        if edits.is_none() {
+            let gap = &span.tokens[next..start];
+            emit(gap, Bucket::New, substantive_count(gap), Vec::new());
+        }
+        let reused = &span.tokens[start..end];
+        emit(reused, Bucket::Copy, substantive_count(reused), sources);
         next = end;
     }
-    emit(&span.tokens[next..], Bucket::New, Vec::new());
-    let effect = copied_units * original.complexity_multiplier;
-    let removed = effect * weights.buckets.bucket_new;
-    let replacement = effect * weights.buckets.bucket_copy;
-    let delta = replacement - removed;
+    let mut removed_points = 0.0;
+    if let Some(edits) = edits {
+        for edit in edits {
+            if edit.added_tokens > 0 {
+                emit(
+                    &span.tokens[edit.destination.clone()],
+                    if edit.replaced {
+                        Bucket::High
+                    } else {
+                        Bucket::New
+                    },
+                    edit.added_tokens as f64,
+                    Vec::new(),
+                );
+            }
+            removed_points += edit.removed_tokens as f64 / weights.complexity.tokens_per_unit
+                * weights.content.removed_content_weight
+                * original.complexity_multiplier;
+        }
+    } else {
+        let gap = &span.tokens[next..];
+        emit(gap, Bucket::New, substantive_count(gap), Vec::new());
+    }
+
     let file = summary
         .result
         .per_file
         .entry(span.file_path.clone())
         .or_default();
+    let points_for =
+        |bucket, units| units * weights.buckets.weight(bucket) * original.complexity_multiplier;
+    let delta = contributions
+        .iter()
+        .map(|(&bucket, &(units, _))| points_for(bucket, units))
+        .sum::<f64>()
+        - span.charged_points;
+    for categories in [&mut summary.result.by_category, &mut file.by_category] {
+        let original_new = categories.entry(Bucket::New).or_default();
+        original_new.points = (original_new.points - span.charged_points).max(0.0);
+        original_new.unit_count = original_new.unit_count.saturating_sub(1);
+        for (&bucket, &(units, count)) in &contributions {
+            let totals = categories.entry(bucket).or_default();
+            totals.points += points_for(bucket, units);
+            totals.unit_count += count;
+        }
+    }
     summary.result.added_points += delta;
     file.added_points += delta;
-    for categories in [&mut summary.result.by_category, &mut file.by_category] {
-        let new = categories.entry(Bucket::New).or_default();
-        new.points = (new.points - removed).max(0.0);
-        new.unit_count = new.unit_count.saturating_sub(1) + counts[0];
-        let copy = categories.entry(Bucket::Copy).or_default();
-        copy.points += replacement;
-        copy.unit_count += counts[1];
-    }
+    summary.result.removed_points += removed_points;
+    file.removed_points += removed_points;
     let copied_lines = copied_lines.len() as u64;
     summary.metadata.copied_lines += copied_lines;
     file.copied_lines += copied_lines;
@@ -93,7 +129,12 @@ pub(super) fn apply(
         cell.production = (cell.production + units * ratio.production_frac).max(0.0);
         cell.test = (cell.test + units * ratio.test_frac).max(0.0);
     };
-    for (bucket, units) in [(Bucket::New, -copied_units), (Bucket::Copy, copied_units)] {
+    let raw_deltas = std::iter::once((Bucket::New, -original.size_units)).chain(
+        contributions
+            .into_iter()
+            .map(|(bucket, (units, _))| (bucket, units)),
+    );
+    for (bucket, units) in raw_deltas {
         adjust(summary.result.raw_grid.entry(bucket).or_default(), units);
         adjust(file.raw_grid.entry(bucket).or_default(), units);
         adjust(

@@ -3,9 +3,11 @@
 Status: **implemented with historical verification.** The sections below
 record the original design. The current detector uses the reference tree only
 to discover candidates; it verifies a different, unchanged path at the PR's
-merge base before applying a discount. It charges only verified ranges.
-Exact token matches and named hexadecimal `std::array` payloads (including
-uniform `U`-suffix rewrites) are supported. Standalone CLI usage remains
+merge base before applying a discount. For a substantially matching added
+file, it aligns the source and destination and scores the residual edits.
+Verified reused tokens default to zero effort points and retain provenance.
+Named hexadecimal `std::array` payloads can also match across uniform
+`U`-suffix rewrites. Standalone CLI usage remains
 opt-in, while dashboard Refresh runs verification by default. See the README
 for usage and reporting.
 

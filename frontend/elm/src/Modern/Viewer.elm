@@ -681,7 +681,14 @@ chartButton model key =
             Maybe.map Tuple.first model.charts == Just key
     in
     button [ HA.class "btn", HA.type_ "button", HA.attribute "aria-expanded" (boolText expanded), onClick (ToggleCharts key) ]
-        [ text (if expanded then "Hide score charts" else "Show score charts") ]
+        [ text
+            (if expanded then
+                "Hide score charts"
+
+             else
+                "Show score charts"
+            )
+        ]
 
 
 chartGallery : Model -> ChartKey -> String -> ScoreModel.WeightedLocBreakdown -> Html Msg

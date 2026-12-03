@@ -207,15 +207,12 @@ container's bridge networking bypasses by construction.
 
 ## 7. Refresh workflow
 
-`POST /api/scan` (clicked via the "Refresh" button on `GET /`) re-runs
-the normal scan pipeline against the `--config` used at server start and
-writes results back into the same DB — no cron/scheduler is part of this
-server; "on demand" is a deliberate v1 scope decision
-(`DASHBOARD_DESIGN.md` §0), not a missing feature. If recurring refresh
-is wanted, schedule it externally (cron/systemd timer) hitting
-`POST /api/scan` on an interval — the single in-process "scan in
-progress" guard (`409 Conflict` on a concurrent attempt) makes this safe
-to call on a timer without extra locking.
+The dashboard scans on startup and then every `--scan-interval-mins`
+minutes (default `60`; set `0` for manual-only scans). The **Refresh**
+button or `POST /api/scan` uses the same pipeline and database as the
+scheduled scans. A scheduled tick skips an active scan; manual requests
+return `409 Conflict` if one is already running. Both triggers verify
+historical copies unless the server was started with `--no-copy-detect`.
 
 `POST /api/rescan` (Phase 7's weights panel "Re-score this PR" button)
 re-scores a single already-scanned PR under a reviewer's live-edited

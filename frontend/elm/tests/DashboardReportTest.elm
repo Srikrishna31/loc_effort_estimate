@@ -14,7 +14,7 @@ import ScoreTest exposing (baseWeights)
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
-import Test.Html.Selector exposing (attribute, class, tag, text)
+import Test.Html.Selector exposing (attribute, class, containing, tag, text)
 
 
 suite : Test
@@ -95,6 +95,73 @@ suite =
                             , \_ -> Expect.equal (Just (Just 2.5)) (Maybe.map (.panel >> .liveTraceabilityWeight) second.viewer)
                             ]
                             ()
+        , test "file overview follows next and previous without showing PR-wide scores" <|
+            \_ ->
+                let
+                    initial =
+                        review reviewSnapshot
+
+                    attachScores viewer =
+                        { viewer
+                            | scored =
+                                List.map
+                                    (\pr ->
+                                        { pr
+                                            | files =
+                                                List.map
+                                                    (\file ->
+                                                        if file.path == "first.rs" then
+                                                            { file | added = 25, removed = 2, breakdown = Just { sampleBreakdown | addedPoints = 7.5 } }
+
+                                                        else
+                                                            { file | added = 11, removed = 3, points = Just 0 }
+                                                    )
+                                                    pr.files
+                                        }
+                                    )
+                                    viewer.scored
+                        }
+
+                    first =
+                        { initial | viewer = Maybe.map attachScores initial.viewer }
+                            |> send (Viewer.SelectFile (Just "first.rs"))
+
+                    navigate label state =
+                        renderReview state
+                            |> Query.find [ tag "button", containing [ text label ] ]
+                            |> Event.simulate Event.click
+                            |> Event.toResult
+                            |> Result.map (\msg -> Report.update (\_ -> Cmd.none) msg state |> Tuple.first)
+
+                    overview state =
+                        renderReview state |> Query.find [ class "file-overview" ]
+
+                    card label value =
+                        Query.find [ class "kpi", containing [ text label ] ] >> Query.has [ class "value", containing [ text value ] ]
+                in
+                case navigate "Next file →" first of
+                    Err message ->
+                        Expect.fail message
+
+                    Ok second ->
+                        case navigate "← Previous file" second of
+                            Err message ->
+                                Expect.fail message
+
+                            Ok previous ->
+                                Expect.all
+                                    [ \_ -> overview first |> card "Lines added" "25"
+                                    , \_ -> overview first |> card "Lines removed" "2"
+                                    , \_ -> overview first |> card "Added points" "7.5"
+                                    , \_ -> overview first |> Query.has [ text "Adjusted added points" ]
+                                    , \_ -> overview second |> card "Lines added" "11"
+                                    , \_ -> overview second |> card "Lines removed" "3"
+                                    , \_ -> overview second |> card "Added points" "0.0"
+                                    , \_ -> overview second |> Query.hasNot [ text "Adjusted added points" ]
+                                    , \_ -> overview previous |> card "Added points" "7.5"
+                                    , \_ -> send (Viewer.SelectFile Nothing) previous |> renderReview |> Query.hasNot [ class "file-overview" ]
+                                    ]
+                                    ()
         , test "a lazy response fills the active file without moving to the original selection or hiding weights" <|
             \_ ->
                 let
@@ -112,6 +179,10 @@ suite =
                 in
                 Expect.all
                     [ \_ -> renderReview state |> Query.has [ class "weights-dock", class "source-review" ]
+                    , \_ ->
+                        renderReview state
+                            |> Query.find [ class "file-overview" ]
+                            |> Query.has [ text "No file-level score was recorded for this file." ]
                     , \_ -> Expect.equal (Just ( ( "example", 1 ), "second.rs" )) (Maybe.andThen Viewer.selectedFile state.viewer)
                     ]
                     ()

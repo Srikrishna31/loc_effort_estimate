@@ -57,10 +57,12 @@ Report reloads automatically; after a CLI publication reload the page.
 ## On-demand file effort
 
 Open a scored PR in **Report → Pull requests**, then select a file. The
-dashboard loads line numbers and significant-token counts on demand and shows
-the file's attributed **Original**, **What-if**, and **Change** points. Use
-**What-if weights** there to adjust the preview without another request or
-changing the scan score. Unattributed points remain separate at PR level.
+**File overview** immediately shows that file's line counts, scanned score,
+and What-if preview from the published report. The dashboard loads line
+numbers and significant-token counts separately and shows the file's
+attributed **Original**, **What-if**, and **Change** points. Use **What-if
+weights** to adjust the preview without another request or changing the scan
+score. Unattributed points remain separate at PR level.
 The file list stays available while reviewing lines. Switch files or select
 **PR overview** without closing the weights panel or resetting its values.
 

@@ -21193,8 +21193,17 @@ var $author$project$Modern$Reference$churn = F4(
 				]));
 	});
 var $author$project$Modern$Viewer$filePreview = F2(
-	function (model, breakdown) {
-		return A2($author$project$Modern$Scoring$isCustom, model.j.lz, model.O) ? A3($author$project$Modern$Scoring$previewBreakdown, model.j.lz, model.O, breakdown).a : breakdown;
+	function (model, original) {
+		var _v0 = A3($author$project$Modern$Scoring$previewBreakdown, model.j.lz, model.O, original);
+		var preview = _v0.a;
+		var _v1 = _v0.b;
+		var production = _v1.a;
+		var test = _v1.b;
+		var other = _v1.c;
+		var visible = A2($author$project$Modern$Scoring$isCustom, model.j.lz, model.O) ? preview : original;
+		return _Utils_Tuple2(
+			visible,
+			A3($author$project$Modern$Data$AddedPoints, production, test, other));
 	});
 var $elm$html$Html$dd = _VirtualDom_node('dd');
 var $elm$html$Html$dl = _VirtualDom_node('dl');
@@ -22565,10 +22574,6 @@ var $author$project$Modern$Stats$monthsIn = F2(
 			$author$project$Modern$Stats$inPeriod(filters),
 			report.cf);
 	});
-var $author$project$Modern$Stats$Segment = F3(
-	function (key, label, value) {
-		return {jy: key, jz: label, a8: value};
-	});
 var $author$project$Modern$Data$breakdownOf = function (pr) {
 	return A2(
 		$elm$core$Maybe$andThen,
@@ -22577,6 +22582,10 @@ var $author$project$Modern$Data$breakdownOf = function (pr) {
 		},
 		pr.cR);
 };
+var $author$project$Modern$Stats$Segment = F3(
+	function (key, label, value) {
+		return {jy: key, jz: label, a8: value};
+	});
 var $author$project$Modern$Stats$sumBy = function (f) {
 	return A2(
 		$elm$core$List$foldl,
@@ -22586,18 +22595,9 @@ var $author$project$Modern$Stats$sumBy = function (f) {
 			}),
 		0);
 };
-var $author$project$Modern$Stats$noveltySegments = function (prs) {
+var $author$project$Modern$Stats$noveltyBreakdowns = function (breakdowns) {
 	var total = function (f) {
-		return A2(
-			$author$project$Modern$Stats$sumBy,
-			A2(
-				$elm$core$Basics$composeR,
-				$author$project$Modern$Data$breakdownOf,
-				A2(
-					$elm$core$Basics$composeR,
-					$elm$core$Maybe$map(f),
-					$elm$core$Maybe$withDefault(0))),
-			prs);
+		return A2($author$project$Modern$Stats$sumBy, f, breakdowns);
 	};
 	return _List_fromArray(
 		[
@@ -22666,6 +22666,10 @@ var $author$project$Modern$Stats$noveltySegments = function (prs) {
 					return $.gQ;
 				}))
 		]);
+};
+var $author$project$Modern$Stats$noveltySegments = function (prs) {
+	return $author$project$Modern$Stats$noveltyBreakdowns(
+		A2($elm$core$List$filterMap, $author$project$Modern$Data$breakdownOf, prs));
 };
 var $author$project$Modern$Stats$ofState = function (state) {
 	return $elm$core$List$filter(
@@ -24697,7 +24701,10 @@ var $author$project$Modern$Viewer$viewPage = F3(
 										A2(
 											$elm$core$Basics$composeR,
 											$author$project$Modern$Viewer$filePreview(model),
-											A3($author$project$Modern$Viewer$chartGallery, model, active, file.g0)),
+											A2(
+												$elm$core$Basics$composeR,
+												$elm$core$Tuple$first,
+												A3($author$project$Modern$Viewer$chartGallery, model, active, file.g0))),
 										file.c2);
 								},
 								$elm$core$List$head(
@@ -24762,6 +24769,129 @@ var $author$project$Modern$Viewer$emptyFilesMessage = F2(
 		} else {
 			return 'No file rows supplied. Generate with --file-details for file-level changes.';
 		}
+	});
+var $author$project$Modern$PullRequests$scoreCards = F5(
+	function (scope, counts, points, pointsLabel, adjusted) {
+		return $author$project$Modern$Ui$kpis(
+			_Utils_ap(
+				_List_fromArray(
+					[
+						A4(
+						$author$project$Modern$Ui$metric,
+						'Lines added',
+						$author$project$Modern$Format$int(counts.cU),
+						scope,
+						$elm$core$Maybe$Nothing),
+						A4(
+						$author$project$Modern$Ui$metric,
+						'Lines removed',
+						$author$project$Modern$Format$int(counts.hg),
+						scope,
+						$elm$core$Maybe$Nothing),
+						A4(
+						$author$project$Modern$Ui$metric,
+						'Added points',
+						A2(
+							$elm$core$Maybe$withDefault,
+							'—',
+							A2(
+								$elm$core$Maybe$map,
+								$author$project$Modern$Format$decimal(1),
+								points)),
+						pointsLabel,
+						$elm$core$Maybe$Nothing)
+					]),
+				function () {
+					if (!adjusted.$) {
+						var split = adjusted.a;
+						return _List_fromArray(
+							[
+								A4(
+								$author$project$Modern$Ui$metric,
+								'Adjusted added points',
+								A2(
+									$author$project$Modern$Format$decimal,
+									1,
+									$author$project$Modern$Data$addedPointsTotal(split)),
+								'What-if total',
+								$elm$core$Maybe$Nothing)
+							]);
+					} else {
+						return _List_Nil;
+					}
+				}()));
+	});
+var $author$project$Modern$PullRequests$scoreComposition = F2(
+	function (breakdown, adjusted) {
+		return A2(
+			$elm$html$Html$div,
+			_List_Nil,
+			_List_fromArray(
+				[
+					A2(
+					$elm$core$Maybe$withDefault,
+					$elm$html$Html$text(''),
+					A2(
+						$elm$core$Maybe$map,
+						function (value) {
+							return A2(
+								$author$project$Modern$Chart$composition,
+								'nv',
+								$author$project$Modern$Stats$noveltyBreakdowns(
+									_List_fromArray(
+										[value])));
+						},
+						breakdown)),
+					A2(
+					$elm$core$Maybe$withDefault,
+					$elm$html$Html$text(''),
+					A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsCards, adjusted))
+				]));
+	});
+var $author$project$Modern$PullRequests$fileOverview = F2(
+	function (file, score) {
+		var recorded = function () {
+			var _v0 = file.c2;
+			if (!_v0.$) {
+				var original = _v0.a;
+				return $elm$core$Maybe$Just(original.cV);
+			} else {
+				return file.g3;
+			}
+		}();
+		var adjusted = A2($elm$core$Maybe$map, $elm$core$Tuple$second, score);
+		return A2(
+			$elm$html$Html$section,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$class('file-overview'),
+					A2($elm$html$Html$Attributes$attribute, 'aria-label', 'File overview')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$h4,
+					_List_Nil,
+					_List_fromArray(
+						[
+							$elm$html$Html$text('File overview')
+						])),
+					A5($author$project$Modern$PullRequests$scoreCards, 'This file', file, recorded, 'Scanned score for this file', adjusted),
+					_Utils_eq(recorded, $elm$core$Maybe$Nothing) ? A2(
+					$elm$html$Html$p,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('muted')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('No file-level score was recorded for this file.')
+						])) : $elm$html$Html$text(''),
+					A2(
+					$author$project$Modern$PullRequests$scoreComposition,
+					A2($elm$core$Maybe$map, $elm$core$Tuple$first, score),
+					adjusted)
+				]));
 	});
 var $author$project$Modern$SourceReview$hasFile = F3(
 	function (index, pr, path) {
@@ -24863,55 +24993,13 @@ var $author$project$Modern$PullRequests$overview = function (pr) {
 							},
 							pr.hZ)))
 				])),
-			$author$project$Modern$Ui$kpis(
-			_Utils_ap(
-				_List_fromArray(
-					[
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Lines added',
-						$author$project$Modern$Format$int(pr.cU),
-						'This PR',
-						$elm$core$Maybe$Nothing),
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Lines removed',
-						$author$project$Modern$Format$int(pr.hg),
-						'This PR',
-						$elm$core$Maybe$Nothing),
-						A4(
-						$author$project$Modern$Ui$metric,
-						'Added points',
-						A2(
-							$elm$core$Maybe$withDefault,
-							'—',
-							A2(
-								$elm$core$Maybe$map,
-								$author$project$Modern$Format$decimal(1),
-								$author$project$Modern$Stats$points(pr))),
-						'Novelty buckets',
-						$elm$core$Maybe$Nothing)
-					]),
-				function () {
-					var _v0 = pr.cW;
-					if (!_v0.$) {
-						var split = _v0.a;
-						return _List_fromArray(
-							[
-								A4(
-								$author$project$Modern$Ui$metric,
-								'Adjusted added points',
-								A2(
-									$author$project$Modern$Format$decimal,
-									1,
-									$author$project$Modern$Data$addedPointsTotal(split)),
-								'What-if total',
-								$elm$core$Maybe$Nothing)
-							]);
-					} else {
-						return _List_Nil;
-					}
-				}())),
+			A5(
+			$author$project$Modern$PullRequests$scoreCards,
+			'This PR',
+			pr,
+			$author$project$Modern$Stats$points(pr),
+			'Novelty buckets',
+			pr.cW),
 			_Utils_eq(
 			A2(
 				$elm$core$Maybe$map,
@@ -24929,22 +25017,14 @@ var $author$project$Modern$PullRequests$overview = function (pr) {
 				[
 					$elm$html$Html$text('Partial diff: these points may understate the change.')
 				])) : $elm$html$Html$text(''),
-			(!_Utils_eq(
-			$author$project$Modern$Data$breakdownOf(pr),
-			$elm$core$Maybe$Nothing)) ? A2(
-			$author$project$Modern$Chart$composition,
-			'nv',
-			$author$project$Modern$Stats$noveltySegments(
-				_List_fromArray(
-					[pr]))) : $elm$html$Html$text(''),
 			A2(
-			$elm$core$Maybe$withDefault,
-			$elm$html$Html$text(''),
-			A2($elm$core$Maybe$map, $author$project$Modern$Ui$addedPointsCards, pr.cW)),
+			$author$project$Modern$PullRequests$scoreComposition,
+			$author$project$Modern$Data$breakdownOf(pr),
+			pr.cW),
 			function () {
-			var _v1 = pr.e_;
-			if (!_v1.$) {
-				var totals = _v1.a;
+			var _v0 = pr.e_;
+			if (!_v0.$) {
+				var totals = _v0.a;
 				return A4(
 					$author$project$Modern$Ui$card,
 					12,
@@ -24971,31 +25051,9 @@ var $author$project$Modern$Viewer$ReviewCharts = F3(
 	function (a, b, c) {
 		return {$: 0, a: a, b: b, c: c};
 	});
-var $author$project$Modern$Viewer$reviewCharts = F3(
-	function (model, pr, path) {
+var $author$project$Modern$Viewer$reviewCharts = F4(
+	function (model, pr, path, breakdown) {
 		var key = A3($author$project$Modern$Viewer$ReviewCharts, pr.hj, pr.b2, path);
-		var breakdown = function () {
-			if (path.$ === 1) {
-				return $author$project$Modern$Data$breakdownOf(pr);
-			} else {
-				var file = path.a;
-				return A2(
-					$elm$core$Maybe$map,
-					$author$project$Modern$Viewer$filePreview(model),
-					A2(
-						$elm$core$Maybe$andThen,
-						function ($) {
-							return $.c2;
-						},
-						$elm$core$List$head(
-							A2(
-								$elm$core$List$filter,
-								function (entry) {
-									return _Utils_eq(entry.g0, file);
-								},
-								pr.aI))));
-			}
-		}();
 		if (breakdown.$ === 1) {
 			return _List_Nil;
 		} else {
@@ -26195,9 +26253,30 @@ var $author$project$Modern$Viewer$viewReview = F5(
 											$elm$html$Html$map(lift),
 											_Utils_ap(
 												$author$project$Modern$PullRequests$overview(pr),
-												A3($author$project$Modern$Viewer$reviewCharts, model, pr, $elm$core$Maybe$Nothing))));
+												A4(
+													$author$project$Modern$Viewer$reviewCharts,
+													model,
+													pr,
+													$elm$core$Maybe$Nothing,
+													$author$project$Modern$Data$breakdownOf(pr)))));
 								} else {
 									var path = _v0.a;
+									var selected = $elm$core$List$head(
+										A2(
+											$elm$core$List$filter,
+											function (file) {
+												return _Utils_eq(file.g0, path);
+											},
+											pr.aI));
+									var score = A2(
+										$elm$core$Maybe$map,
+										$author$project$Modern$Viewer$filePreview(model),
+										A2(
+											$elm$core$Maybe$andThen,
+											function ($) {
+												return $.c2;
+											},
+											selected));
 									var _v1 = neighbors(path);
 									var previous = _v1.a;
 									var next = _v1.b;
@@ -26234,6 +26313,15 @@ var $author$project$Modern$Viewer$viewReview = F5(
 																A2(switchFile, 'Next file →', next)
 															]))
 													])),
+												A2(
+												$elm$core$Maybe$withDefault,
+												$elm$html$Html$text(''),
+												A2(
+													$elm$core$Maybe$map,
+													function (file) {
+														return A2($author$project$Modern$PullRequests$fileOverview, file, score);
+													},
+													selected)),
 												A3(
 												$author$project$Modern$FileEvidence$viewCopySources,
 												model.j.jh,
@@ -26258,11 +26346,12 @@ var $author$project$Modern$Viewer$viewReview = F5(
 										A2(
 											$elm$core$List$map,
 											$elm$html$Html$map(lift),
-											A3(
+											A4(
 												$author$project$Modern$Viewer$reviewCharts,
 												model,
 												pr,
-												$elm$core$Maybe$Just(path))));
+												$elm$core$Maybe$Just(path),
+												A2($elm$core$Maybe$map, $elm$core$Tuple$first, score))));
 								}
 							}())
 						]))

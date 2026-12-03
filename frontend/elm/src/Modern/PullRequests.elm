@@ -1,8 +1,9 @@
-module Modern.PullRequests exposing (Columns(..), Order(..), overview, view)
+module Modern.PullRequests exposing (Columns(..), Order(..), fileOverview, overview, view)
 
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as A
 import Html.Events exposing (onClick, onInput)
+import Model exposing (WeightedLocBreakdown)
 import Modern.Chart as Chart
 import Modern.Data as Data exposing (Pr, PrState(..))
 import Modern.Format as F
@@ -189,30 +190,13 @@ overview pr =
             )
             |> Maybe.withDefault (text "")
         ]
-    , Ui.kpis
-        ([ Ui.metric "Lines added" (F.int pr.added) "This PR" Nothing
-         , Ui.metric "Lines removed" (F.int pr.removed) "This PR" Nothing
-         , Ui.metric "Added points" (Maybe.map (F.decimal 1) (Stats.points pr) |> Maybe.withDefault "—") "Novelty buckets" Nothing
-         ]
-            ++ (case pr.adjustedAddedPoints of
-                    Just split ->
-                        [ Ui.metric "Adjusted added points" (F.decimal 1 (Data.addedPointsTotal split)) "What-if total" Nothing ]
-
-                    Nothing ->
-                        []
-               )
-        )
+    , scoreCards "This PR" pr (Stats.points pr) "Novelty buckets" pr.adjustedAddedPoints
     , if Maybe.map .status pr.weighted == Just "partial" then
         div [ A.class "banner" ] [ text "Partial diff: these points may understate the change." ]
 
       else
         text ""
-    , if Data.breakdownOf pr /= Nothing then
-        Chart.composition "nv" (Stats.noveltySegments [ pr ])
-
-      else
-        text ""
-    , Maybe.map Ui.addedPointsCards pr.adjustedAddedPoints |> Maybe.withDefault (text "")
+    , scoreComposition (Data.breakdownOf pr) pr.adjustedAddedPoints
     , case pr.lines of
         Just totals ->
             Ui.card 12
@@ -227,3 +211,55 @@ overview pr =
         Nothing ->
             text ""
     ]
+
+
+fileOverview : Data.FileChange -> Maybe ( WeightedLocBreakdown, Data.AddedPoints ) -> Html msg
+fileOverview file score =
+    let
+        recorded =
+            case file.breakdown of
+                Just original ->
+                    Just original.addedPoints
+
+                Nothing ->
+                    file.points
+
+        adjusted =
+            Maybe.map Tuple.second score
+    in
+    Html.section [ A.class "file-overview", A.attribute "aria-label" "File overview" ]
+        [ Html.h4 [] [ text "File overview" ]
+        , scoreCards "This file" file recorded "Scanned score for this file" adjusted
+        , if recorded == Nothing then
+            Html.p [ A.class "muted" ] [ text "No file-level score was recorded for this file." ]
+
+          else
+            text ""
+        , scoreComposition (Maybe.map Tuple.first score) adjusted
+        ]
+
+
+scoreCards : String -> { a | added : Int, removed : Int } -> Maybe Float -> String -> Maybe Data.AddedPoints -> Html msg
+scoreCards scope counts points pointsLabel adjusted =
+    Ui.kpis
+        ([ Ui.metric "Lines added" (F.int counts.added) scope Nothing
+         , Ui.metric "Lines removed" (F.int counts.removed) scope Nothing
+         , Ui.metric "Added points" (Maybe.map (F.decimal 1) points |> Maybe.withDefault "—") pointsLabel Nothing
+         ]
+            ++ (case adjusted of
+                    Just split ->
+                        [ Ui.metric "Adjusted added points" (F.decimal 1 (Data.addedPointsTotal split)) "What-if total" Nothing ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+scoreComposition : Maybe WeightedLocBreakdown -> Maybe Data.AddedPoints -> Html msg
+scoreComposition breakdown adjusted =
+    div []
+        [ Maybe.map (\value -> Chart.composition "nv" (Stats.noveltyBreakdowns [ value ])) breakdown
+            |> Maybe.withDefault (text "")
+        , Maybe.map Ui.addedPointsCards adjusted |> Maybe.withDefault (text "")
+        ]

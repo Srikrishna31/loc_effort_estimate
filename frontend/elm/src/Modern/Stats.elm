@@ -11,6 +11,7 @@ module Modern.Stats exposing
     , median
     , monthly
     , monthsIn
+    , noveltyBreakdowns
     , noveltySegments
     , ofState
     , personStats
@@ -312,10 +313,15 @@ formatting-only to brand-new code.
 -}
 noveltySegments : List Pr -> List Segment
 noveltySegments prs =
+    noveltyBreakdowns (List.filterMap Data.breakdownOf prs)
+
+
+noveltyBreakdowns : List WeightedLocBreakdown -> List Segment
+noveltyBreakdowns breakdowns =
     let
         total : (WeightedLocBreakdown -> Float) -> Float
         total f =
-            sumBy (Data.breakdownOf >> Maybe.map f >> Maybe.withDefault 0) prs
+            sumBy f breakdowns
     in
     [ Segment "formatting" "Formatting" (total .formattingPoints)
     , Segment "low" "Low" (total .lowPoints)

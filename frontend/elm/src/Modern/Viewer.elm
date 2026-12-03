@@ -614,18 +614,28 @@ viewReview lift fileStatus hosted model review =
                 (case review.file of
                     Nothing ->
                         FileEvidence.viewCopyWarnings model.data.fileEvidence ( pr.repo, pr.id )
-                            ++ List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing)
+                            ++ List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing (Data.breakdownOf pr))
 
                     Just path ->
                         let
                             ( previous, next ) =
                                 neighbors path
+
+                            selected =
+                                pr.files |> List.filter (\file -> file.path == path) |> List.head
+
+                            score =
+                                selected
+                                    |> Maybe.andThen .breakdown
+                                    |> Maybe.map (filePreview model)
                         in
                         [ div [ HA.class "pr-file-heading" ]
                             [ h3 [ HA.class "file-evidence-title" ] [ text path ]
                             , div [ HA.class "pr-file-step" ]
                                 [ switchFile "← Previous file" previous, switchFile "Next file →" next ]
                             ]
+                        , Maybe.map (\file -> PR.fileOverview file score) selected
+                            |> Maybe.withDefault (text "")
                         , FileEvidence.viewCopySources model.data.fileEvidence ( pr.repo, pr.id ) path
                         , if hasSelectedFileReview model then
                             Html.map lift (viewSourceReview model model.data pr path)
@@ -633,27 +643,15 @@ viewReview lift fileStatus hosted model review =
                           else
                             div [] [ fileStatus, FileEvidence.view model.data.fileEvidence ( pr.repo, pr.id ) path ]
                         ]
-                            ++ List.map (Html.map lift) (reviewCharts model pr (Just path))
+                            ++ List.map (Html.map lift) (reviewCharts model pr (Just path) (Maybe.map Tuple.first score))
                 )
             ]
         ]
 
 
-reviewCharts : Model -> Data.Pr -> Maybe String -> List (Html Msg)
-reviewCharts model pr path =
+reviewCharts : Model -> Data.Pr -> Maybe String -> Maybe ScoreModel.WeightedLocBreakdown -> List (Html Msg)
+reviewCharts model pr path breakdown =
     let
-        breakdown =
-            case path of
-                Nothing ->
-                    Data.breakdownOf pr
-
-                Just file ->
-                    pr.files
-                        |> List.filter (\entry -> entry.path == file)
-                        |> List.head
-                        |> Maybe.andThen .breakdown
-                        |> Maybe.map (filePreview model)
-
         key =
             ReviewCharts pr.repo pr.id path
     in
@@ -665,13 +663,20 @@ reviewCharts model pr path =
             [ chartButton model key, chartGallery model key (Maybe.withDefault ("PR #" ++ String.fromInt pr.id) path) value ]
 
 
-filePreview : Model -> ScoreModel.WeightedLocBreakdown -> ScoreModel.WeightedLocBreakdown
-filePreview model breakdown =
-    if Scoring.isCustom model.data.weights model.panel then
-        Scoring.previewBreakdown model.data.weights model.panel breakdown |> Tuple.first
+filePreview : Model -> ScoreModel.WeightedLocBreakdown -> ( ScoreModel.WeightedLocBreakdown, Data.AddedPoints )
+filePreview model original =
+    let
+        ( preview, ( production, test, other ) ) =
+            Scoring.previewBreakdown model.data.weights model.panel original
 
-    else
-        breakdown
+        visible =
+            if Scoring.isCustom model.data.weights model.panel then
+                preview
+
+            else
+                original
+    in
+    ( visible, Data.AddedPoints production test other )
 
 
 chartButton : Model -> ChartKey -> Html Msg
@@ -894,7 +899,7 @@ viewPage openBoard model data =
                             files
                                 |> List.filter (\file -> key file == active)
                                 |> List.head
-                                |> Maybe.andThen (\file -> Maybe.map (filePreview model >> chartGallery model active file.path) file.breakdown)
+                                |> Maybe.andThen (\file -> Maybe.map (filePreview model >> Tuple.first >> chartGallery model active file.path) file.breakdown)
                                 |> Maybe.withDefault (text "")
 
                         _ ->

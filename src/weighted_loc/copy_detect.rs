@@ -20,6 +20,7 @@ use super::{
     lang_for_path, tokenize,
 };
 
+mod adapt;
 mod correct;
 mod verify;
 use verify::{VerifiedRanges, lines, verify};
@@ -40,13 +41,14 @@ pub(super) fn apply_test_copy(
         0,
         &mut ranges,
     );
-    apply_verified(summary, span, ranges, weights)
+    apply_verified(summary, span, ranges, None, weights)
 }
 
 fn apply_verified(
     summary: &mut WeightedLocSummary,
     span: &UnresolvedSpan,
     ranges: VerifiedRanges,
+    edits: Option<&[adapt::Edit]>,
     weights: &EffortWeights,
 ) -> bool {
     let ratio = summary
@@ -56,7 +58,7 @@ fn apply_verified(
         .find(|r| r.file_path == span.file_path && r.new_range == span.line_range)
         .cloned();
     !ranges.is_empty()
-        && ratio.is_some_and(|ratio| correct::apply(summary, span, ranges, weights, &ratio))
+        && ratio.is_some_and(|ratio| correct::apply(summary, span, ranges, edits, weights, &ratio))
 }
 
 const MAX_TREE_DIRECTORIES: usize = 128;
@@ -625,7 +627,7 @@ fn discover(
 fn nearby_paths(path: &str) -> impl Iterator<Item = String> + '_ {
     let parts: Vec<_> = path.split('/').collect();
     let dirs = parts.len().saturating_sub(1);
-    (1..=dirs).flat_map({
+    let paths = (1..=dirs).flat_map({
         move |len| {
             let parts = parts.clone();
             (0..=dirs - len).map(move |start| {
@@ -637,7 +639,46 @@ fn nearby_paths(path: &str) -> impl Iterator<Item = String> + '_ {
                     .join("/")
             })
         }
+    });
+    paths.flat_map(|path| {
+        let alias = alternate_test_path(&path);
+        std::iter::once(path).chain(alias)
     })
+}
+
+fn alternate_test_path(path: &str) -> Option<String> {
+    let (parent, name) = path.rsplit_once('/')?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    if let Some(name) = stem.strip_prefix("test_") {
+        Some(format!("{parent}/{name}_test.{ext}"))
+    } else {
+        let name = stem.strip_suffix("_test")?;
+        Some(format!("{parent}/test_{name}.{ext}"))
+    }
+}
+
+/// Generalize only across a common directory suffix, e.g.
+/// `aeva/safe/lib/math/detail` and `aeva/math/detail` imply a prefix move.
+/// The mapping is a candidate hint; every subsequent file is verified.
+fn learn_mapping(destination: &str, source: &str, mappings: &mut Vec<(String, String)>) {
+    let (Some((mut to, _)), Some((mut from, _))) =
+        (destination.rsplit_once('/'), source.rsplit_once('/'))
+    else {
+        return;
+    };
+    while let (Some((to_parent, to_name)), Some((from_parent, from_name))) =
+        (to.rsplit_once('/'), from.rsplit_once('/'))
+    {
+        if to_name != from_name {
+            break;
+        }
+        to = to_parent;
+        from = from_parent;
+    }
+    let mapping = (format!("{to}/"), format!("{from}/"));
+    if to != from && !mappings.contains(&mapping) {
+        mappings.push(mapping);
+    }
 }
 
 fn warn_incomplete(summary: &mut WeightedLocSummary, reason: &str) {
@@ -673,11 +714,25 @@ pub(crate) fn run_copy_detect(
             })
         })
         .collect();
-    // A cold run that consumes its budget consistently checks newer PRs first.
-    jobs.sort_by(|a, b| {
-        (&b.3.merged_on, b.3.id, b.1, b.0).cmp(&(&a.3.merged_on, a.3.id, a.1, a.0))
+    // Spend the bounded lookup budget first on changes whose score can be
+    // most distorted by treating migrated files as entirely new.
+    let priority = |pr: &PrDetail| {
+        pr.weighted_loc
+            .as_ref()
+            .and_then(|summary| {
+                summary
+                    .metadata
+                    .unresolved_spans
+                    .iter()
+                    .filter(|span| span.origin == SpanOrigin::New)
+                    .map(|span| span.tokens.len())
+                    .max()
+            })
+            .unwrap_or_default()
+    };
+    jobs.sort_by_cached_key(|(author, repo, _, pr)| {
+        std::cmp::Reverse((priority(pr), pr.merged_on.clone(), pr.id, *repo, *author))
     });
-    let mut unavailable = HashSet::new();
     for (author, repo, pr_index, pr) in jobs {
         let Some(summary) = pr.weighted_loc.as_mut() else {
             continue;
@@ -702,11 +757,8 @@ pub(crate) fn run_copy_detect(
         if spans.is_empty() {
             continue;
         }
-        if lookups == 0 || unavailable.contains(repo) {
-            warn_incomplete(
-                summary,
-                "historical lookup budget exhausted or Bitbucket lookup unavailable",
-            );
+        if lookups == 0 {
+            warn_incomplete(summary, "historical lookup budget exhausted");
             continue;
         }
         if pr.source_commit_hash.is_empty() || pr.dest_commit_hash.is_empty() {
@@ -756,15 +808,41 @@ pub(crate) fn run_copy_detect(
             .flat_map(|file| [Some(file.path.as_str()), file.old_path.as_deref()])
             .flatten()
             .collect();
+        let added_files: HashSet<_> = pr
+            .files
+            .iter()
+            .filter(|file| file.status == "added")
+            .filter_map(|file| {
+                u64::try_from(file.lines_added)
+                    .ok()
+                    .map(|count| (file.path.as_str(), count))
+            })
+            .collect();
         spans.sort_by_key(|(_, span)| std::cmp::Reverse(span.tokens.len()));
         let mut verified = Vec::new();
         let mut contents = HashMap::new();
+        let mut path_mappings = Vec::<(String, String)>::new();
         let mut limited = discovery.limited;
-        let mut failed = false;
+        let mut fetch_failed = false;
         'spans: for (index, span) in spans {
             let lang = lang_for_path(&span.file_path);
+            let whole_added_file = added_files
+                .contains(&(span.file_path.as_str(), span.line_range.1))
+                && span.line_range.0 == 1;
             let mut candidates = Vec::new();
+            for (to, from) in &path_mappings {
+                if let Some(suffix) = span.file_path.strip_prefix(to) {
+                    let path = format!("{from}{suffix}");
+                    candidates.push(path.clone());
+                    candidates.extend(alternate_test_path(&path));
+                }
+            }
             if let Some(paths) = discovery.paths_by_name.get(basename(&span.file_path)) {
+                candidates.extend(paths.iter().cloned());
+            }
+            if let Some(alias) = alternate_test_path(&span.file_path)
+                && let Some(paths) = discovery.paths_by_name.get(basename(&alias))
+            {
                 candidates.extend(paths.iter().cloned());
             }
             if let Some(tree) = discovery.index.as_ref() {
@@ -774,38 +852,49 @@ pub(crate) fn run_copy_detect(
                         .map(|m| m.path),
                 );
             }
-            let mut seen = HashSet::new();
-            candidates.retain(|p| {
+            let eligible = |p: &str| {
                 p != &span.file_path
-                    && !changed.contains(p.as_str())
+                    && !changed.contains(p)
                     && !exclude.is_excluded(p)
                     && lang_for_path(p) == lang
-                    && seen.insert(p.clone())
-            });
-            if candidates.is_empty() {
-                candidates.extend(
-                    nearby_paths(&span.file_path)
-                        .filter(|p| !changed.contains(p.as_str()) && !exclude.is_excluded(p)),
-                );
-            }
-            limited |= candidates.len() > MAX_CANDIDATES_PER_SPAN;
+            };
+            let mut seen = HashSet::new();
+            candidates.retain(|p| eligible(p) && seen.insert(p.clone()));
+            let primary = candidates.len();
+            candidates.extend(
+                nearby_paths(&span.file_path).filter(|p| eligible(p) && seen.insert(p.clone())),
+            );
             let mut matches = VerifiedRanges::new();
-            for path in candidates.into_iter().take(MAX_CANDIDATES_PER_SPAN) {
+            let mut best_adaptation: Option<adapt::Adaptation> = None;
+            let mut exhausted = false;
+            for (candidate, path) in candidates.into_iter().enumerate() {
+                if candidate >= primary && (!matches.is_empty() || best_adaptation.is_some()) {
+                    break;
+                }
+                if candidate >= MAX_CANDIDATES_PER_SPAN {
+                    limited = true;
+                    break;
+                }
                 if !contents.contains_key(&path) {
                     if lookups == 0 {
-                        failed = true;
-                        break 'spans;
+                        exhausted = true;
+                        break;
                     }
                     lookups -= 1;
                     let result = client.fetch_file_content_at(workspace, repo, &base, &path);
-                    let Ok(text) = result else {
-                        unavailable.insert(repo.clone());
-                        failed = true;
-                        break 'spans;
-                    };
-                    contents.insert(path.clone(), text.map(|text| tokenize(&text, lang)));
+                    contents.insert(
+                        path.clone(),
+                        match result {
+                            Ok(text) => text.map(|text| tokenize(&text, lang)),
+                            Err(_) => {
+                                fetch_failed = true;
+                                None
+                            }
+                        },
+                    );
                 }
                 if let Some(Some(tokens)) = contents.get(&path) {
+                    let mut direct = VerifiedRanges::new();
                     verify(
                         &span.tokens,
                         tokens,
@@ -813,20 +902,55 @@ pub(crate) fn run_copy_detect(
                         &path,
                         &base,
                         params.copy_detect_min_tokens,
-                        &mut matches,
+                        &mut direct,
                     );
+                    if direct.is_empty() && whole_added_file {
+                        match adapt::align(&span.tokens, tokens, &path, &base, params) {
+                            Ok(Some(aligned)) => match &mut best_adaptation {
+                                Some(best)
+                                    if best.reused == aligned.reused
+                                        && best.edits == aligned.edits
+                                        && best.copied.keys().eq(aligned.copied.keys()) =>
+                                {
+                                    for (range, sources) in aligned.copied {
+                                        best.copied.entry(range).or_default().extend(sources);
+                                    }
+                                }
+                                Some(best) if best.reused >= aligned.reused => {}
+                                _ => best_adaptation = Some(aligned),
+                            },
+                            Ok(None) => {}
+                            Err(adapt::AlignmentLimited) => limited = true,
+                        }
+                    } else {
+                        for (range, sources) in direct {
+                            matches.entry(range).or_default().extend(sources);
+                        }
+                    }
                 }
             }
+            let mut edits = None;
+            if matches.is_empty()
+                && let Some(aligned) = best_adaptation
+            {
+                matches = aligned.copied;
+                edits = Some(aligned.edits);
+            }
             if !matches.is_empty() {
-                verified.push((index, matches));
+                if let Some(source) = matches.values().flatten().next() {
+                    learn_mapping(&span.file_path, &source.path, &mut path_mappings);
+                }
+                verified.push((index, matches, edits));
+            }
+            if exhausted {
+                break 'spans;
             }
         }
-        if failed {
-            warn_incomplete(
-                summary,
-                "historical content lookup failed or reached the scan budget",
-            );
-            continue;
+        if fetch_failed {
+            warn_incomplete(summary, "some historical source files could not be fetched");
+        }
+        if lookups == 0 {
+            warn_incomplete(summary, "historical lookup budget exhausted");
         }
         if limited {
             warn_incomplete(
@@ -834,9 +958,9 @@ pub(crate) fn run_copy_detect(
                 "candidate search was bounded; only verified matches are discounted",
             );
         }
-        for (index, matches) in verified {
+        for (index, matches, edits) in verified {
             let span = summary.metadata.unresolved_spans[index].clone();
-            if !apply_verified(summary, &span, matches, weights) {
+            if !apply_verified(summary, &span, matches, edits.as_deref(), weights) {
                 warn_incomplete(
                     summary,
                     "missing original score attribution for a matched span",
@@ -1374,6 +1498,7 @@ mod tests {
             &mut summary,
             &span,
             sample_match(0, span.tokens.len()),
+            None,
             &weights,
             &sample_ratio(&span, 0.0, 0.0)
         ));
@@ -1483,6 +1608,7 @@ mod tests {
             &mut summary,
             &span,
             sample_match(5, 15),
+            None,
             &weights,
             &sample_ratio(&span, 0.2, 0.1)
         ));
@@ -1493,8 +1619,65 @@ mod tests {
             );
             assert!((summary.result.neutral_content_grid[&bucket].code - 0.7).abs() < 1e-9);
         }
-        assert!((summary.result.added_points - 1.125).abs() < 1e-9);
-        assert!((summary.result.by_artifact.production - 1.125 * 0.7).abs() < 1e-9);
+        assert!((summary.result.added_points - 1.0).abs() < 1e-9);
+        assert!((summary.result.by_artifact.production - 0.7).abs() < 1e-9);
         assert_eq!(summary.provenance.evidence.len(), 3);
+    }
+
+    #[test]
+    fn adapted_copy_reports_zero_point_reuse_and_charges_the_edit() {
+        let weights = EffortWeights::default();
+        let (span, mut summary) = new_span_with_summary(2.0);
+        summary.result.per_file.insert(
+            span.file_path.clone(),
+            super::super::FileScoringTotals {
+                added_points: summary.result.added_points,
+                by_category: summary.result.by_category.clone(),
+                ..Default::default()
+            },
+        );
+        let mut old = span.tokens.clone();
+        old[10].text = "prior_value".into();
+        let alignment = adapt::align(&span.tokens, &old, "tree/a.rs", "base", &matching_params())
+            .expect("small input fits the alignment budget")
+            .expect("one changed token should preserve the copy match");
+        let ratio = sample_ratio(&span, 0.0, 0.0);
+        assert!(correct::apply(
+            &mut summary,
+            &span,
+            alignment.copied,
+            Some(&alignment.edits),
+            &weights,
+            &ratio,
+        ));
+        assert!((summary.result.added_points - 0.1).abs() < 1e-9);
+        assert_eq!(summary.result.by_category[&Bucket::Copy].points, 0.0);
+        assert_eq!(summary.result.by_category[&Bucket::High].points, 0.1);
+        assert_eq!(summary.metadata.copied_lines, 1);
+        let file = &summary.result.per_file[&span.file_path];
+        assert_eq!(file.added_points, summary.result.added_points);
+        assert_eq!(file.by_category[&Bucket::High].points, 0.1);
+        assert_eq!(file.copied_lines, 1);
+        assert!(summary.provenance.evidence.iter().any(|e| {
+            e.copy_sources
+                .iter()
+                .any(|source| source.path == "tree/a.rs" && source.kind == CopyKind::AlignedTokens)
+        }));
+    }
+
+    #[test]
+    fn a_verified_path_mapping_suggests_renamed_sibling_tests() {
+        let mut mappings = Vec::new();
+        learn_mapping(
+            "repo/safe/lib/math/detail/data.cc",
+            "repo/math/detail/data.cc",
+            &mut mappings,
+        );
+        assert_eq!(mappings, vec![("repo/safe/lib/".into(), "repo/".into())]);
+        let mapped = "repo/math/test/test_fixed.cc";
+        assert_eq!(
+            alternate_test_path(mapped).as_deref(),
+            Some("repo/math/test/fixed_test.cc")
+        );
     }
 }

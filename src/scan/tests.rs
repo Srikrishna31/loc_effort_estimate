@@ -1340,6 +1340,18 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
     assert_eq!(copy.copy_sources.len(), 1);
     assert_eq!(copy.copy_sources[0].path, "shipping_lib.rs");
     assert_eq!(copy.copy_sources[0].commit, "base1");
+    let file = &corrected.result.per_file["new_shipping.rs"];
+    assert_eq!(file.added_points, corrected.result.added_points);
+    assert_eq!(file.copied_lines, corrected.metadata.copied_lines);
+    assert!(file.raw_grid[&crate::weighted_loc::Bucket::Copy].production > 0.0);
+    assert_eq!(
+        file.raw_grid_by_shape[&crate::weighted_loc::Bucket::Copy]
+            .branch
+            .production,
+        corrected.result.raw_grid_by_shape[&crate::weighted_loc::Bucket::Copy]
+            .branch
+            .production,
+    );
     historical.assert();
     same_path.assert();
 

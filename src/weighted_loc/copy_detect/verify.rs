@@ -117,7 +117,12 @@ fn integer_initializers(tokens: &[Token], min_tokens: usize) -> Vec<Table<'_>> {
         {
             continue;
         }
-        let Ok(count) = decl[7].text.parse::<usize>() else {
+        let count_text = &decl[7].text;
+        let Ok(count) = count_text
+            .strip_suffix(['u', 'U'])
+            .unwrap_or(count_text)
+            .parse::<usize>()
+        else {
             continue;
         };
         let mut start = i + decl.len();
@@ -204,7 +209,7 @@ mod tests {
         );
         let new = |values: &str| {
             tokenize(
-                &format!("constexpr std::array<U16, 3> table{{{{\n {values}\n}}}};"),
+                &format!("constexpr std::array<U16, 3U> table{{{{\n {values}\n}}}};"),
                 Lang::C,
             )
         };

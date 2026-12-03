@@ -1358,6 +1358,12 @@ different, unchanged path in the PR's historical merge base. Modern HTML
 includes the file drill-down automatically; XLSX lists the matches on
 **Copy Sources**. Use `--weighted-loc-detail detail.json` for machine-readable
 evidence with any output format. Raw added/removed LOC is not changed.
+Verified reused tokens default to **zero** Copy points. For a substantially
+matching whole added file, only the inserted and replaced tokens earn Added
+Points; deletion-only differences contribute removal effort, not raw removed
+LOC. Same-value hexadecimal table payloads may also be verified across a
+uniform unsigned-suffix rewrite. An explicit `bucket_copy` weight can still
+charge for verified reuse.
 
 Dashboard **Refresh** applies the same detector by default. Start the server
 with `dashboard --no-copy-detect` to skip it. The published report and its HTML

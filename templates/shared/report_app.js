@@ -25153,6 +25153,8 @@ var $author$project$Modern$FileEvidence$viewCopySources = F3(
 						return 'same ordered values; uniform unsigned suffix rewrite';
 					case 'integer_initializer':
 						return 'same ordered integer values';
+					case 'aligned_tokens':
+						return 'unchanged tokens in an adapted file';
 					default:
 						return 'exact token match';
 				}

@@ -48,17 +48,8 @@ pub struct BucketWeights {
     /// not new work, and should always score cheaper than even a
     /// trivially-edited line, not just cheaper than `bucket_high`/`bucket_new`.
     pub bucket_move: f64,
-    /// Weight applied to `New`-origin content `find_copy_candidates`
-    /// matched against untouched repo-tree content (`Bucket::Copy`,
-    /// `COPY_FROM_UNTOUCHED_CODE_DETECTION_PLAN.md` Step 6). Deliberately
-    /// kept *above* `bucket_move` (the source here is not relocated -- it
-    /// stays in place and in active use, so "charge once" does not apply
-    /// the same way) and *below* `bucket_low`/`bucket_new` (copying still
-    /// requires finding the source, adapting it, and wiring it into a new
-    /// location -- real but lesser effort than organic new authorship).
-    /// `0.125` is a provisional starting value, same "open to
-    /// recalibration" spirit as `bucket_move`'s own deviation from its
-    /// design-doc original.
+    /// Weight for verified reused content. Zero by default so the score
+    /// measures the adaptation, not the volume brought over.
     pub bucket_copy: f64,
     /// Weight for content with no match anywhere (new-side leftover with
     /// no acceptable move candidate).
@@ -79,7 +70,7 @@ impl Default for BucketWeights {
             bucket_medium_high: 0.7,
             bucket_high: 1.0,
             bucket_move: 0.1,
-            bucket_copy: 0.125,
+            bucket_copy: 0.0,
             bucket_new: 1.0,
             threshold_low: 0.2,
             threshold_medium_low: 0.5,
@@ -1164,7 +1155,7 @@ pub(crate) struct DiffAnalysisInput {
 /// `New`-origin content `find_copy_candidates` (`copy_detect.rs`)
 /// matched against untouched repo-tree content, reclassified here by
 /// `apply_copy_detect_corrections`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub(crate) enum Bucket {
     Formatting,
     Low,
@@ -1459,6 +1450,7 @@ pub(crate) struct CopySource {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CopyKind {
     ExactTokens,
+    AlignedTokens,
     IntegerInitializer,
     IntegerSuffixRewrite,
 }
@@ -1467,6 +1459,7 @@ impl CopyKind {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::ExactTokens => "Exact token match",
+            Self::AlignedTokens => "Unchanged tokens in an adapted file",
             Self::IntegerInitializer => "Same ordered integer values",
             Self::IntegerSuffixRewrite => {
                 "Same ordered integer values; uniform unsigned suffix rewrite"

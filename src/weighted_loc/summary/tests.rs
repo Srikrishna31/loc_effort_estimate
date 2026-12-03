@@ -1776,7 +1776,7 @@ fn golden_fixture_covers_all_buckets_including_move_and_copy() {
     assert!((raw(Bucket::High) - 0.8).abs() < 1e-9);
     assert!((raw(Bucket::Move) - 2.5).abs() < 1e-9);
     assert!(
-        (summary.result.added_points - 4.4105).abs() < 1e-9,
+        (summary.result.added_points - 4.198).abs() < 1e-9,
         "post-copy-correction added_points drifted: {}",
         summary.result.added_points
     );

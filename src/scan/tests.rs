@@ -1343,15 +1343,17 @@ fn copy_detect_flag_off_is_byte_identical_flag_on_resolves_the_copy() {
     let file = &corrected.result.per_file["new_shipping.rs"];
     assert_eq!(file.added_points, corrected.result.added_points);
     assert_eq!(file.copied_lines, corrected.metadata.copied_lines);
-    assert!(file.raw_grid[&crate::weighted_loc::Bucket::Copy].production > 0.0);
-    assert_eq!(
-        file.raw_grid_by_shape[&crate::weighted_loc::Bucket::Copy]
-            .branch
-            .production,
-        corrected.result.raw_grid_by_shape[&crate::weighted_loc::Bucket::Copy]
-            .branch
-            .production,
+    let copy_bucket = crate::weighted_loc::Bucket::Copy;
+    let copy_units = file.raw_grid[&copy_bucket].production;
+    assert!(copy_units > 0.0);
+    let by_shape = &file.raw_grid_by_shape[&copy_bucket];
+    assert!(
+        (by_shape.plain.production + by_shape.branch.production + by_shape.nested.production
+            - copy_units)
+            .abs()
+            < 1e-9
     );
+    assert!((file.neutral_content_grid[&copy_bucket].code - copy_units).abs() < 1e-9);
     historical.assert();
     same_path.assert();
 

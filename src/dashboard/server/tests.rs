@@ -956,7 +956,8 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
                 {"id": 1, "state": "MERGED", "title": "Add widget </script><script>unexpected</script>",
                  "updated_on": "2026-01-01T00:00:00Z",
                  "author": {"uuid": "{alice}", "display_name": "Alice"},
-                 "destination": {"branch": {"name": "main"}}}
+                 "source": {"commit": {"hash": "src"}},
+                 "destination": {"branch": {"name": "main"}, "commit": {"hash": "dst"}}}
             ]}"#,
         )
         .create();
@@ -970,14 +971,34 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
             ]}"#,
         )
         .create();
-    // Phase 7: `POST /api/scan` -> `run_scan_with_client` now always
-    // scores weighted-loc for the merged/closed pass (see refresh.rs's
-    // equivalent test comment) -- this mock keeps `fetch_pr_diff`'s
-    // network fetch from erroring out and aborting the scan.
+    // Both triggers should publish the corrected score, not just publish
+    // a report with no copy candidates.
+    let source = "answer = compute_value(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)\n";
+    let diff = format!(
+        "diff --git a/a.py b/a.py\nnew file mode 100644\n--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+{source}"
+    );
     let _merged_diff = server
         .mock("GET", "/repositories/ws/eve/pullrequests/1/diff")
         .with_status(200)
-        .with_body("diff --git a/a.py b/a.py\nnew file mode 100644\n")
+        .with_body(diff)
+        .create();
+    let _merge_base = server
+        .mock("GET", "/repositories/ws/eve/merge-base/src..dst")
+        .with_body(r#"{"hash":"base"}"#)
+        .create();
+    let _hint_tree = server
+        .mock("GET", "/repositories/ws/eve/src/dst/")
+        .match_query(mockito::Matcher::Any)
+        .with_body(r#"{"values":[{"type":"commit_file","path":"helper.py"}]}"#)
+        .create();
+    let _hint_file = server
+        .mock("GET", "/repositories/ws/eve/src/dst/helper.py")
+        .with_body(source)
+        .create();
+    let historical = server
+        .mock("GET", "/repositories/ws/eve/src/base/helper.py")
+        .with_body(source)
+        .expect(2)
         .create();
     let _open_list = server
         .mock("GET", "/repositories/ws/eve/pullrequests")
@@ -1012,6 +1033,19 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
     let scheduled = scan.snapshot();
     assert_eq!(scheduled.last.last_result.as_deref(), Some("ok"));
     assert!(scheduled.next_scan_at_unix > scheduled.last.finished_at_unix);
+    let scheduled_response = app
+        .clone()
+        .oneshot(Request::get("/api/report").body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(scheduled_response.status(), StatusCode::OK);
+    let scheduled_report: serde_json::Value =
+        serde_json::from_slice(&to_bytes(scheduled_response.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        scheduled_report["file_evidence"][0]["files"]["a.py"][0]["copy_sources"][0]["path"],
+        "helper.py"
+    );
 
     {
         let response = app
@@ -1061,6 +1095,9 @@ async fn post_scan_runs_in_the_background_and_writes_rows_to_the_store() {
         report["rows"].as_array().unwrap().iter().any(|r| r["file"]["path"] == "a.py")
     );
     assert!(report["file_evidence"].is_array());
+    assert_eq!(scheduled_report["file_evidence"], report["file_evidence"]);
+    assert_eq!(report["rows"][0]["weighted_loc"]["points_added"], 0.0);
+    historical.assert_async().await;
     assert_eq!(report["file_review"][0]["repo"], "eve");
     assert_eq!(report["file_review"][0]["pr_id"], 1);
     assert_eq!(report["file_review"][0]["files"]["a.py"], false);

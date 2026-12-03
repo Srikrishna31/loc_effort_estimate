@@ -14,9 +14,9 @@ browser and never alter server weights or the published report.
 
 ## Publishing
 
-Dashboard **Refresh** and CLI `--dashboard-db` publish the Board's PR data
-and one versioned report snapshot in the same SQLite transaction. The
-snapshot includes all matching PRs, report detail rows, range evidence,
+Scheduled scans, dashboard **Refresh**, and CLI `--dashboard-db` publish
+the Board's PR data and one versioned report snapshot in the same SQLite
+transaction. The snapshot includes all matching PRs, report detail rows, range evidence,
 scan time and scope, and the original scoring defaults. It does not contain
 Board overrides. Neither editing a PR nor applying a per-PR rescore updates
 the last full-scan report.
@@ -41,9 +41,10 @@ source. Disabling it takes effect when the next successful scan replaces the
 snapshot; it does not delete already downloaded reports. The CLI's
 `--embed-source` flag applies to its explicit outfile only; CLI
 `--dashboard-db` publishes ranges without source, even in the same run.
-Dashboard Refresh discounts only copy ranges verified against the PR's
-historical merge base. The report and download list matching source paths,
-commits, and ranges independently of `--embed-source`. An incomplete check is
+Both scheduled and manual dashboard scans discount only copy ranges
+verified against the PR's historical merge base. The report and download
+list matching source paths, commits, and ranges independently of
+`--embed-source`. An incomplete check is
 reported on the PR rather than failing Refresh. Standalone CLI scans, including
 those publishing via `--dashboard-db`, follow their own feature flags.
 

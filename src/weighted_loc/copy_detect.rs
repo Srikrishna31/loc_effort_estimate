@@ -20,8 +20,8 @@ use super::{
     lang_for_path, tokenize,
 };
 
-mod adapt;
-mod correct;
+pub(super) mod adapt;
+pub(super) mod correct;
 mod verify;
 use verify::{VerifiedRanges, lines, verify};
 

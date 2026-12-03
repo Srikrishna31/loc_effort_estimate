@@ -60,6 +60,7 @@ pub(super) struct PreparedBlocks {
     pub(super) parsed: ParsedInput,
     pub(super) stage1: Stage1Blocks,
     pub(super) stage2: Stage2Spans,
+    pub(super) relocations: Vec<crate::weighted_loc::relocation::Relocation>,
 }
 
 /// Parse, filter and Stage-1/Stage-2-score one PR's whole diff -- every
@@ -106,25 +107,60 @@ pub(super) fn prepare_scored_blocks(
         .filter(|r| !exclude_matcher.is_excluded(&r.new_path))
         .collect();
 
-    let scored_blocks: Vec<ReplaceBlock> = parsed
+    let mut scored_blocks: Vec<ReplaceBlock> = parsed
         .blocks
         .into_iter()
         .filter(|b| !exclude_matcher.is_excluded(&b.file_path))
         .collect();
 
+    let relocations = crate::weighted_loc::relocation::prepare(
+        &mut scored_blocks,
+        &files,
+        &input.original_snapshots,
+        &input.dest_commit_hash,
+    );
+    // Keep verified pairs out of the heuristic matcher. Price the stub
+    // and destination as additions first, then apply their single verified
+    // relocation correction to the destination.
+    scored_blocks.sort_by_key(|block| {
+        relocations
+            .iter()
+            .any(|pair| pair.involves(&block.file_path))
+    });
+    let ordinary_blocks = scored_blocks.partition_point(|block| {
+        !relocations
+            .iter()
+            .any(|pair| pair.involves(&block.file_path))
+    });
     let scored_file_blocks: Vec<ScoredFileBlock> = scored_blocks
         .iter()
         .map(|block| {
             let lang = lang_for_path(&block.file_path);
+            let mut scored = score_block(block, lang, weights);
+            if relocations
+                .iter()
+                .any(|pair| pair.is_stub(&block.file_path))
+            {
+                // A forwarding directive is real work in a newly written
+                // stub, even though ordinary pure-addition sizing leaves
+                // C preprocessor tokens out of heuristic move matching.
+                for token in &mut scored.new_tokens {
+                    if token.kind == TokenKind::Structural && token.significant {
+                        token.kind = TokenKind::Punctuation;
+                    }
+                }
+            }
             ScoredFileBlock {
                 file_path: block.file_path.clone(),
-                scored: score_block(block, lang, weights),
+                scored,
             }
         })
         .collect();
 
     let spans = collect_leftover_spans(&scored_file_blocks);
-    let outcomes = detect_moves(&spans, weights);
+    let ordinary_spans = spans.partition_point(|span| span.block_id < ordinary_blocks);
+    let mut outcomes = detect_moves(&spans[..ordinary_spans], weights);
+    outcomes.resize(spans.len(), SpanOutcome::Unmatched);
 
     PreparedBlocks {
         parsed: ParsedInput {
@@ -135,6 +171,7 @@ pub(super) fn prepare_scored_blocks(
         },
         stage1: Stage1Blocks { scored_file_blocks },
         stage2: Stage2Spans { spans, outcomes },
+        relocations,
     }
 }
 

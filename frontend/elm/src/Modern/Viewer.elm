@@ -636,6 +636,7 @@ viewReview lift fileStatus hosted model review =
                             ]
                         , Maybe.map (\file -> PR.fileOverview file score) selected
                             |> Maybe.withDefault (text "")
+                        , FileEvidence.viewMoveSource model.data.fileEvidence ( pr.repo, pr.id ) path
                         , FileEvidence.viewCopySources model.data.fileEvidence ( pr.repo, pr.id ) path
                         , if hasSelectedFileReview model then
                             Html.map lift (viewSourceReview model model.data pr path)

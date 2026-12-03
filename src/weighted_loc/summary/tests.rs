@@ -480,7 +480,8 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
         .as_ref()
         .expect("move has pairing");
     assert_eq!(pairing.other_path, "old.c");
-    assert_eq!(pairing.confidence, MoveConfidence::Exact);
+    assert_eq!(pairing.confidence, MoveConfidence::VerifiedRelocation);
+    assert!((move_rows[0].move_weight_scale() * weights.buckets.bucket_move - 0.01).abs() < 1e-9);
     assert!(summary.result.added_points > 0.0);
     assert!(summary.result.by_category.contains_key(&Bucket::Move));
     // Also folded into baseline counts, same as any other non-new/
@@ -491,6 +492,88 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
     // beyond the final "\n") -- see `types.rs`'s `moved_lines` doc.
     assert_eq!(summary.metadata.moved_lines, 1);
     assert_eq!(summary.metadata.pr_touched_lines, 1);
+}
+
+#[test]
+fn moved_implementation_with_a_forwarding_stub_is_scored_once() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let original = (0..20)
+        .map(|i| format!("int field_{i} = setting_{i} * factor_{i};\n"))
+        .collect::<String>();
+    let moved = original.replacen("setting_7", "updated_setting", 1);
+    let prefixed = |text: &str, prefix: char| {
+        text.lines()
+            .map(|line| format!("{prefix}{line}\n"))
+            .collect::<String>()
+    };
+    let d = format!(
+        "diff --git a/legacy.h b/legacy.h\n--- a/legacy.h\n+++ b/legacy.h\n@@ -1,20 +1,2 @@\n{}+#include \"safe/legacy.h\"\n+using LegacyAlias = SafeType;\n\
+         diff --git a/safe/legacy.h b/safe/legacy.h\n--- /dev/null\n+++ b/safe/legacy.h\n@@ -0,0 +1,20 @@\n{}",
+        prefixed(&original, '-'),
+        prefixed(&moved, '+'),
+    );
+    let mut verified = input(&d);
+    verified
+        .original_snapshots
+        .insert("legacy.h".into(), Some(original.clone()));
+    let score = |input: &DiffAnalysisInput| {
+        score_pr_diff(input, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap()
+    };
+    let result = score(&verified);
+    let old = &result.result.per_file["legacy.h"];
+    let new = &result.result.per_file["safe/legacy.h"];
+    assert_eq!(old.by_category[&Bucket::New].points, 0.6);
+    assert!((new.by_category[&Bucket::Move].points - 0.139).abs() < 1e-9);
+    assert_eq!(new.by_category[&Bucket::High].points, 0.1);
+    // Both PR and file What-if calculations use this grid. They must
+    // reconstruct the verified rate with the ordinary Move coefficient.
+    assert!(
+        (new.raw_grid[&Bucket::Move].production * weights.buckets.bucket_move - 0.139).abs() < 1e-9
+    );
+    assert_eq!(result.result.removed_points, 0.0);
+    assert_eq!(result.metadata.moved_lines, 20);
+    assert_eq!(result.metadata.copied_lines, 0);
+    assert_per_file_sums_reconcile(&result);
+    assert!(result.provenance.evidence.iter().any(|e| {
+        e.bucket == Bucket::Move
+            && e.move_pairing
+                .as_ref()
+                .is_some_and(|pair| pair.other_path == "legacy.h")
+    }));
+    assert!(
+        !result
+            .metadata
+            .unresolved_spans
+            .iter()
+            .any(|s| s.file_path == "safe/legacy.h")
+    );
+
+    // Missing/stale snapshots or a forwarding include with no matching
+    // destination implementation must not suppress the ordinary score.
+    verified.original_snapshots.insert(
+        "legacy.h".into(),
+        Some(original.replacen("setting_0", "stale", 1)),
+    );
+    let fallback = score(&verified);
+    assert!(fallback.result.added_points > result.result.added_points);
+    assert_eq!(fallback.metadata.moved_lines, 0);
+    assert_eq!(
+        fallback.metadata.raw_counts.added,
+        result.metadata.raw_counts.added
+    );
+    assert_eq!(
+        fallback.metadata.raw_counts.removed,
+        result.metadata.raw_counts.removed
+    );
+
+    let unrelated = (0..20)
+        .map(|i| format!("void action_{i}() {{ execute_{i}(); }}\n"))
+        .collect::<String>();
+    let mut wrong_target = input(&d.replace(&prefixed(&moved, '+'), &prefixed(&unrelated, '+')));
+    wrong_target
+        .original_snapshots
+        .insert("legacy.h".into(), Some(original));
+    assert_eq!(score(&wrong_target).metadata.moved_lines, 0);
 }
 
 #[test]
@@ -1129,7 +1212,10 @@ fn assert_per_file_sums_reconcile(summary: &WeightedLocSummary) {
     for bucket in buckets {
         let whole = result.by_category.get(&bucket).copied().unwrap_or_default();
         let summed = agg.by_category.get(&bucket).copied().unwrap_or_default();
-        assert!((whole.points - summed.points).abs() < 1e-9, "{bucket:?} points");
+        assert!(
+            (whole.points - summed.points).abs() < 1e-9,
+            "{bucket:?} points"
+        );
         assert_eq!(whole.unit_count, summed.unit_count, "{bucket:?} unit_count");
     }
 
@@ -1727,13 +1813,13 @@ fn golden_fixture_covers_all_buckets_including_move_and_copy() {
     assert!((raw(Bucket::MediumLow) - 1.2).abs() < 1e-9);
     assert!((raw(Bucket::MediumHigh) - 2.3).abs() < 1e-9);
     assert!((raw(Bucket::High) - 0.8).abs() < 1e-9);
-    assert!((raw(Bucket::Move) - 2.5).abs() < 1e-9);
+    assert!((raw(Bucket::Move) - 0.25).abs() < 1e-9);
     // New carries both calc_new.c (0.5) and calc_copied.c (1.7) before copy
     // correction reclassifies the latter.
     assert!((raw(Bucket::New) - 2.2).abs() < 1e-9);
     assert!(summary.result.raw_grid.get(&Bucket::Copy).is_none());
     assert!(
-        (summary.result.added_points - 5.898).abs() < 1e-9,
+        (summary.result.added_points - 5.673).abs() < 1e-9,
         "pre-copy-correction added_points drifted: {}",
         summary.result.added_points
     );
@@ -1774,9 +1860,9 @@ fn golden_fixture_covers_all_buckets_including_move_and_copy() {
     assert!((raw(Bucket::MediumLow) - 1.2).abs() < 1e-9);
     assert!((raw(Bucket::MediumHigh) - 2.3).abs() < 1e-9);
     assert!((raw(Bucket::High) - 0.8).abs() < 1e-9);
-    assert!((raw(Bucket::Move) - 2.5).abs() < 1e-9);
+    assert!((raw(Bucket::Move) - 0.25).abs() < 1e-9);
     assert!(
-        (summary.result.added_points - 4.198).abs() < 1e-9,
+        (summary.result.added_points - 3.973).abs() < 1e-9,
         "post-copy-correction added_points drifted: {}",
         summary.result.added_points
     );

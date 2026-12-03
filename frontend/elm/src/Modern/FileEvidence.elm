@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view, viewCopySources, viewCopyWarnings)
+module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view, viewCopySources, viewCopyWarnings, viewMoveSource)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -10,6 +10,7 @@ import Html.Attributes as A
 import Json.Decode as D exposing (Decoder)
 import Modern.Format as F
 import Modern.Ui as Ui
+import Set
 
 
 type alias Index =
@@ -41,6 +42,8 @@ type alias Range =
     , points : Float
     , wholeFileMove : Bool
     , copySources : List CopySource
+    , moveWeightScale : Float
+    , movedFrom : Maybe String
     }
 
 
@@ -59,7 +62,7 @@ decoder =
 rangeList : Decoder (List Range)
 rangeList =
     D.list
-        (D.map2 (\makeRange sources -> makeRange sources)
+        (D.map4 (\makeRange sources moveScale movedFrom -> makeRange sources moveScale movedFrom)
             (D.map8 Range
                 (D.field "start" D.int)
                 (D.field "end" D.int)
@@ -71,6 +74,8 @@ rangeList =
                 (D.oneOf [ D.field "whole_file_move" D.bool, D.succeed False ])
             )
             (D.oneOf [ D.field "copy_sources" (D.list copySourceDecoder), D.succeed [] ])
+            (D.oneOf [ D.field "move_weight_scale" D.float, D.succeed 1 ])
+            (D.maybe (D.field "moved_from" D.string))
         )
 
 
@@ -96,6 +101,19 @@ viewCopyWarnings index pr =
         |> Maybe.map .copyWarnings
         |> Maybe.withDefault []
         |> List.map (\warning -> Html.p [ A.class "muted" ] [ text warning ])
+
+
+viewMoveSource : Maybe Index -> ( String, Int ) -> String -> Html msg
+viewMoveSource index pr path =
+    case forPr index pr |> Dict.get path |> Maybe.withDefault [] |> List.filterMap .movedFrom |> Set.fromList |> Set.toList of
+        [] ->
+            text ""
+
+        paths ->
+            Html.p []
+                [ Html.strong [] [ text "Moved from: " ]
+                , text (String.join ", " paths)
+                ]
 
 
 viewCopySources : Maybe Index -> ( String, Int ) -> String -> Html msg

@@ -1396,7 +1396,12 @@ pub(crate) enum MoveConfidence {
     Exact,
     Approximate,
     Ambiguous,
+    VerifiedRelocation,
 }
+
+/// A tenth of the ordinary Move rate (0.01 by default). Keep the Move
+/// slider applicable to both kinds of reuse without changing their ratio.
+pub(crate) const VERIFIED_MOVE_SCALE: f64 = 0.1;
 
 /// The other side of a Stage 2 move/reuse match, when a `ChangeEvidence`
 /// entry's bucket is `Bucket::Move`.
@@ -1436,6 +1441,21 @@ pub(crate) struct ChangeEvidence {
     pub move_pairing: Option<MovePairing>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy_sources: Vec<CopySource>,
+}
+
+impl ChangeEvidence {
+    pub(crate) fn move_weight_scale(&self) -> f64 {
+        if self.bucket == Bucket::Move
+            && self
+                .move_pairing
+                .as_ref()
+                .is_some_and(|pair| pair.confidence == MoveConfidence::VerifiedRelocation)
+        {
+            VERIFIED_MOVE_SCALE
+        } else {
+            1.0
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

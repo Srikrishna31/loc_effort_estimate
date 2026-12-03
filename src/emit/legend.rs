@@ -460,7 +460,7 @@ pub(super) fn weighted_loc_breakdown_orientation() -> Vec<String> {
         "How to read this table:".to_string(),
         "Start with Added Points -- the headline effort-proxy figure; everything else in the row explains how it was built up, not a separate measurement.".to_string(),
         "Formatting/Low/Medium-Low/Medium-High/High/Move/Copy/New Pts describe WHAT KIND of change this was (novelty) and sum exactly to that row's Added Points.".to_string(),
-        "Move Pts = content matched to another location in this same PR instead of being charged as both a deletion and a fresh addition -- a code block moved/renamed between files, or a whole file renamed with identical content (git mv, no diff hunk at all).".to_string(),
+        "Move Pts = reused content matched to another location. Explicit renames and verified moves that leave forwarding files use one tenth of the ordinary Move weight (0.01 by default). Edits and newly written forwarding code are scored separately.".to_string(),
         "Moved Lines / % PR Moved sit next to Move Pts and show the same moves at RAW (unweighted) size -- use these, not Move Pts, to spot a high-move-volume migration PR whose final effort score is deliberately low.".to_string(),
         "Copy Pts = verified reused content from a different, unchanged file at the PR's historical merge base. The default Copy weight is zero; adapted files earn points for their edits. Copy detection runs by default on dashboard Refresh and is opt-in with --copy-detect for standalone reports.".to_string(),
         "Copied Lines sits next to Copy Pts and shows the same matches at RAW (unweighted) size, same relationship Moved Lines has to Move Pts.".to_string(),

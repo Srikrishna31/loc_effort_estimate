@@ -89,6 +89,7 @@ effort_weights:
   # Weight applied to the reused portion of a whole-PR move match.
   # Deliberately kept below bucket_low: moved/renamed content is not new
   # work and should always score cheaper than even a trivially-edited line.
+  # Verified relocations and explicit renames use one tenth of this rate.
   bucket_move: 0.1
   # Weight for content with no match anywhere (new-side leftover with no
   # acceptable move candidate).

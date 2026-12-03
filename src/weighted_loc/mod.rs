@@ -27,6 +27,7 @@ mod cross_pr_move;
 mod diff_blocks;
 mod edit_score;
 mod move_detect;
+mod relocation;
 mod summary;
 mod tokenize;
 mod traceability;

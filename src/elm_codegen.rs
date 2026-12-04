@@ -3,11 +3,9 @@
 //! (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md` Phase 1 task 4). Invoked
 //! manually via the `gen-elm-types` subcommand (`cargo run --features
 //! elm_codegen -- gen-elm-types`, wrapped by `scripts/gen-elm-types.sh`);
-//! never run as part of a normal scan/report/dashboard build, and never
-//! wired into `build.rs` (unlike `templates/shared/app.js`: the generated
-//! output here is committed like the rest of Phase 0's build output,
-//! regenerated only when one of these Rust types' wire shape changes, not
-//! on every `cargo build`).
+//! never run as part of a normal scan/report/dashboard build. Unlike the
+//! JavaScript produced by `build.rs`, these generated Elm source files
+//! are committed and regenerated when the Rust wire formats change.
 //!
 //! `rows::Row`/`rows::WeightedLocInfo`/`rows::WeightedLocBreakdown` can't
 //! derive `elm_rs`'s traits directly: all three transitively carry a

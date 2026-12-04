@@ -3,10 +3,10 @@
 Calculate lines-of-code (LOC) changed from **merged Bitbucket Cloud pull
 requests**, for a given list of users across a given list of repositories.
 
-This is a standard **Rust (Cargo) project** — `Cargo.toml` and `src/` live
-at the repo root, so opening this folder in an IDE with rust-analyzer (or
-running `cargo build`/`cargo test` from here) works out of the box with no
-extra configuration. A secondary Python implementation lives in
+This is a standard **Rust (Cargo) project** with `Cargo.toml` and `src/`
+at the repo root. Building or testing the Rust version also requires
+[Elm 0.19.1](#elm-frontend) to compile the embedded HTML
+report UI. A secondary Python implementation lives in
 [`python/`](./python) for environments without a Rust toolchain; see
 [§ Python version](#python-version) below.
 
@@ -911,6 +911,8 @@ it does not build the HTTP server.
 
 ### Build
 
+Install [Elm 0.19.1](#elm-frontend) before building either variant.
+
 ```bash
 cargo build --release --features dashboard
 # produces: target/release/bb_loc_report  (adds the `dashboard` subcommand)
@@ -1030,7 +1032,8 @@ rationale.
 
 ## Rust version (primary)
 
-**Requirements:** a Rust toolchain (`cargo`/`rustc`), edition 2024.
+**Build requirements:** a Rust toolchain (`cargo`/`rustc`, edition 2024)
+and [Elm 0.19.1](#elm-frontend).
 
 ```bash
 cd bb_loc_report
@@ -1050,67 +1053,45 @@ Opening the repo root in an IDE (VS Code + rust-analyzer, RustRover, etc.)
 picks up `Cargo.toml` automatically — no workspace file or extra config
 needed.
 
-### Elm frontend (`frontend/elm/`)
+### Elm frontend
 
-A plain `cargo build` (no features) never needs this. **`cargo build
---features dashboard` does**: `build.rs` compiles three separate Elm
-programs and **fails if `elm` can't be found**. The standalone bundles
-are checked in so plain Cargo builds can embed them without Elm. The
-dashboard bundle is generated in Cargo's `OUT_DIR` and is not checked in:
+Every Rust build requires the Elm compiler. `build.rs` compiles the
+standalone report UIs into Cargo's `OUT_DIR`; `--features dashboard`
+adds the dashboard UI. No compiled JavaScript is checked in:
 
-- `frontend/elm/src/ReportApp.elm` -> `templates/shared/report_app.js`: the modern static report. See [the design and implementation record](MODERN_HTML_UI_PLAN.md).
-- `frontend/elm/src/Main.elm` -> `templates/shared/app.js`: the legacy
-  single-file static `--outfile *.html` report's Elm app (served via
-  `src/webtemplates.rs`), covering every chart/table/gallery the report
-  renders (Monthly Trends, Weighted Change Breakdown, Delivered Charts,
-  LOC Velocity, the sortable/filterable tables, Open/WIP PRs).
+- `frontend/elm/src/ReportApp.elm` -> `OUT_DIR/report_app.js`: the default
+  modern standalone report. See [the design and implementation record](MODERN_HTML_UI_PLAN.md).
+- `frontend/elm/src/Main.elm` -> `OUT_DIR/app.js`: the legacy standalone
+  report (`--html-ui legacy`).
 - `frontend/elm/src/DashboardMain.elm` -> `OUT_DIR/dashboard_app.js`:
-  the `bb_loc_report dashboard` subcommand's own program, mounted by
-  `src/dashboard/server.rs` for `GET /` (board), `GET /history`,
-  `GET /trends`, and `GET /report`.
+  the dashboard UI, generated only with `--features dashboard`.
 
-Both phases of the Elm rewrite (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`
-Phases 0-7) are complete and in production use on this feature branch;
-there is no longer any server-rendered HTML row/chart path for either the
-static report or the dashboard.
+The Rust binary embeds these bundles, so neither the installed binary
+nor the self-contained HTML reports need Elm or Node at runtime.
 
-`build.rs` looks for `elm` in `.elm-toolchain/bin/` first (the pinned
-toolchain below), falling back to `elm` on `PATH` only if that's absent.
-It only reruns when `frontend/elm/elm.json` or a `.elm` source file
-changes, not on every build.
-
-So: anyone running a **plain** `cargo build` is unaffected, but anyone
-building (or running CI for) `--features dashboard` needs:
+On Linux x86-64 or macOS, install the pinned toolchain from the repo root:
 
 ```bash
-scripts/install-elm-toolchain.sh          # installs pinned elm + elm-format
-export PATH="$PWD/.elm-toolchain/bin:$PATH"
-
-cargo build --features dashboard          # build.rs compiles all three Elm programs
-
-cd frontend/elm && npm install            # elm-test + elm-review -- Node is dev/CI-only,
-npx elm-test                              # never required for production (see
-npx elm-review                            # ELM_FRONTEND_PLAN.md decision 7)
-cd ../..
+bash scripts/install-elm-toolchain.sh
 ```
 
-`scripts/build-elm-assets.sh` rebuilds the two checked-in standalone bundles
-without running Cargo; `--check` verifies that they match the Elm sources.
+On Windows, install [Elm 0.19.1](https://github.com/elm/compiler/releases/tag/0.19.1)
+and verify `elm --version` in a fresh terminal. Cargo checks
+`.elm-toolchain/bin/` before looking for `elm` on `PATH`.
 
-CI (whichever system is wired up for this repo) should run these as
-separately named steps, so they map onto whatever CI product is adopted
-later without restructuring (no specific product is targeted in this
-checkout today — see `ELM_FRONTEND_PLAN.md` §7 Q6):
+For frontend development and CI, add `.elm-toolchain/bin/` to `PATH` if
+you used the install script. Node is only needed for the Elm test and
+review tools:
 
-1. `elm-format --validate frontend/elm/src frontend/elm/tests`
-2. `(cd frontend/elm && npx elm-test)`
-3. `(cd frontend/elm && npx elm-review)`
-4. `cargo build --features dashboard` (compiles the Elm bundles via `build.rs`,
-   hard-failing if `elm` is missing or `elm make` errors)
+```bash
+elm-format --validate frontend/elm/src frontend/elm/tests
+(cd frontend/elm && npm ci && npx elm-test && npx elm-review)
+cargo test
+cargo test --features dashboard
+```
 
-Node's minimum version for CI is whatever `elm-test` requires
-(`frontend/elm/package.json`'s `engines.node`, currently `>=12.20.0`) —
-tracked alongside, not instead of, the Rust toolchain requirement above.
+If you installed an older version of the optional pre-commit hook, rerun
+`bash scripts/install-git-hooks.sh` to remove its obsolete bundle staleness check.
 
 See [`ELM_FRONTEND_PLAN.md`](./ELM_FRONTEND_PLAN.md) and
 [`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`](./ELM_FRONTEND_IMPLEMENTATION_PLAN.md)

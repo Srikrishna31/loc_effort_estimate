@@ -20,8 +20,7 @@ module Model exposing
 output -- see `src/elm_codegen.rs`): other app modules (`Score.elm`,
 section views, ...) import this module instead of `Generated.Types`
 directly, so `Generated.Types` stays a pure "generated, don't hand-edit"
-boundary, the same role `templates/shared/app.js` plays as a build
-artifact boundary on the Rust side.
+boundary.
 
 `RawScoringGrid` is the one real addition here, not just a re-export:
 `elm_rs` 0.2.3 can't express `#[serde(flatten)]`, so the Rust

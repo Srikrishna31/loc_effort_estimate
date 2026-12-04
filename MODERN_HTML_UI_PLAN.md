@@ -39,13 +39,11 @@ flowchart TD
 ```
 
 `src/emit/html.rs` selects only the appropriate bundle and mount markup.
-`ReportApp.elm` compiles to `templates/shared/report_app.js`. It wraps
+`ReportApp.elm` compiles to `OUT_DIR/report_app.js`. It wraps
 `Modern.Viewer`, which also powers the dashboard Report page and its
-[standalone download](./DASHBOARD_REPORT_PLAN.md). A plain Cargo
-build uses the checked-in bundles without Elm; `scripts/build-elm-assets.sh`
-rebuilds both static report bundles, and `--check` verifies them. The
-dashboard-feature build compiles the static and dashboard bundles with the
-same Elm compiler.
+[standalone download](./DASHBOARD_REPORT_PLAN.md). Cargo builds both
+standalone bundles from source and embeds them in the binary. The
+`dashboard` feature also builds the hosted UI's separate bundle.
 
 `report_mount.js` is the only hand-written JavaScript in the modern report.
 It mounts Elm with the raw JSON and initial browser preferences. It handles
@@ -102,7 +100,7 @@ Chart labels and heatmap counts do not rely on color alone.
 ## Verification and follow-ups
 
 Run `cargo build`, `cargo test`, `cargo test --features dashboard`,
-`scripts/build-elm-assets.sh --check`, and `elm-test` from `frontend/elm`.
+and `elm-test` from `frontend/elm`.
 `elm-review` checks the new modules; existing diagnostics in the dashboard
 and shared scoring/panel modules are outside this change. The architecture
 manifest is checked with `scripts/check-architecture-sync.sh`.

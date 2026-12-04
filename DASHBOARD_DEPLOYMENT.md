@@ -22,7 +22,9 @@ files already present in the repo.
 ## 1. Build
 
 The HTTP server is gated behind the `dashboard` Cargo feature. The plain
-CLI uses Tokio and SQLx for the shared SQLite cache but does not include Axum:
+CLI uses Tokio and SQLx for the shared SQLite cache but does not include Axum.
+Both builds need [Elm 0.19.1](./README.md#elm-frontend) to compile and embed
+their HTML assets:
 
 ```bash
 cargo build --release --features dashboard
@@ -177,13 +179,16 @@ Put `EnvironmentFile` on `0600` permissions — it carries `BB_API_TOKEN`.
 
 ### Container alternative
 
-No `Dockerfile` ships in this repo yet. A minimal one, if containerizing
-is preferred over systemd:
+No `Dockerfile` ships in this repo yet. Example for Linux x86-64, where
+the toolchain script can install the pinned Elm compiler:
 
 ```dockerfile
 FROM rust:1-slim AS build
 WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
 COPY . .
+RUN bash scripts/install-elm-toolchain.sh
 RUN cargo build --release --features dashboard
 
 FROM debian:stable-slim

@@ -66,7 +66,7 @@ pub(crate) struct PrEvidence<'a> {
     pub(crate) pr_id: u64,
     pub(crate) files: BTreeMap<&'a str, Vec<ScoredRange<'a>>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    removals: BTreeMap<&'a str, BTreeMap<u64, f64>>,
+    removals: BTreeMap<&'a str, BTreeMap<u64, Vec<RemovalShare>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) copy_warnings: Vec<&'a str>,
     #[serde(skip)]
@@ -75,6 +75,13 @@ pub(crate) struct PrEvidence<'a> {
     fingerprint: Option<&'a str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     source: BTreeMap<String, source::FileDiff>,
+}
+
+#[derive(Debug, Serialize)]
+struct RemovalShare {
+    line_tokens: usize,
+    range_tokens: usize,
+    range_points: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -182,7 +189,8 @@ pub(crate) fn collect<'a>(
                             .collect(),
                     });
                 }
-                let mut removals: BTreeMap<&str, BTreeMap<u64, f64>> = BTreeMap::new();
+                let mut removals: BTreeMap<&str, BTreeMap<u64, Vec<RemovalShare>>> =
+                    BTreeMap::new();
                 for span in &scoring.metadata.unresolved_spans {
                     if span.origin != SpanOrigin::Old
                         || span.charged_points <= 0.0
@@ -197,13 +205,20 @@ pub(crate) fn collect<'a>(
                     if count == 0 {
                         continue;
                     }
-                    let charge = span.charged_points / count as f64;
-                    let lines = removals.entry(&span.file_path).or_default();
+                    let mut line_counts = BTreeMap::<u64, usize>::new();
                     for token in tokens {
                         let number = span.line_range.0 + token.line_offset as u64;
                         if number <= span.line_range.1 {
-                            *lines.entry(number).or_default() += charge;
+                            *line_counts.entry(number).or_default() += 1;
                         }
+                    }
+                    let lines = removals.entry(&span.file_path).or_default();
+                    for (number, line_tokens) in line_counts {
+                        lines.entry(number).or_default().push(RemovalShare {
+                            line_tokens,
+                            range_tokens: count,
+                            range_points: span.charged_points,
+                        });
                     }
                 }
                 if !files.is_empty()

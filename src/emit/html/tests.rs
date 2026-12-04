@@ -992,8 +992,13 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     assert_eq!(range["bucket"], "New");
     assert!(expected > 0.0);
     assert!((range["points"].as_f64().unwrap() - expected).abs() < 1e-9);
-    let first = pr["removals"]["b.rs"]["1"].as_f64().unwrap();
-    let second = pr["removals"]["b.rs"]["2"].as_f64().unwrap();
+    let line_charge = |number| {
+        let part = &pr["removals"]["b.rs"][number][0];
+        part["line_tokens"].as_f64().unwrap() / part["range_tokens"].as_f64().unwrap()
+            * part["range_points"].as_f64().unwrap()
+    };
+    let first = line_charge("1");
+    let second = line_charge("2");
     assert!(first > 0.0 && second > 0.0);
     assert!((first + second - expected_removed).abs() < 1e-9);
 

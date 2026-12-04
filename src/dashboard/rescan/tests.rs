@@ -60,6 +60,7 @@ fn cache_hit_never_calls_bitbucket() {
         "ws",
         "repo",
         42,
+        "merged",
         "src123",
         "dest456",
         Some(cached),
@@ -71,7 +72,10 @@ fn cache_hit_never_calls_bitbucket() {
         fresh.is_none(),
         "a cache hit must not produce a fresh entry to persist"
     );
-    assert!(summary.result.added_points > 0.0, "fixture must score something");
+    assert!(
+        summary.unwrap().result.added_points > 0.0,
+        "fixture must score something"
+    );
 }
 
 #[test]
@@ -102,6 +106,7 @@ fn cache_miss_fetches_from_bitbucket_and_returns_a_fresh_entry() {
         "ws",
         "repo",
         42,
+        "merged",
         "src123",
         "dest456",
         None,
@@ -117,5 +122,39 @@ fn cache_miss_fetches_from_bitbucket_and_returns_a_fresh_entry() {
         fresh.original_snapshots.is_empty(),
         "the only diffstat file is 'added', so no snapshot fetch is needed"
     );
-    assert!(summary.result.added_points > 0.0, "fixture must score something");
+    assert!(
+        summary.unwrap().result.added_points > 0.0,
+        "fixture must score something"
+    );
+}
+
+#[test]
+fn empty_merged_diff_is_unavailable_and_not_cached() {
+    let mut server = Server::new();
+    let diff = server
+        .mock("GET", "/repositories/ws/repo/pullrequests/42/diff")
+        .with_status(200)
+        .with_body("")
+        .create();
+    let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
+    let old_empty_cache_entry = CachedHunk {
+        diff_text: String::new(),
+        original_snapshots: HashMap::new(),
+    };
+    let (summary, fresh) = rescan_blocking(
+        &client,
+        &test_config(),
+        "ws",
+        "repo",
+        42,
+        "merged",
+        "src123",
+        "dest456",
+        Some(old_empty_cache_entry),
+        EffortWeights::default(),
+    )
+    .unwrap();
+    diff.assert();
+    assert!(summary.is_none());
+    assert!(fresh.is_none());
 }

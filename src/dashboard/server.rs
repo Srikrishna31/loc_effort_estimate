@@ -710,20 +710,21 @@ async fn post_rescan(
     }
 
     let workspace = state.db.workspace.clone();
-    let identity = match store::get_pr(&state.db.pool, &workspace, &body.repo, body.pr_id).await {
-        Ok(Some(row)) => row.identity,
-        Ok(None) => {
-            return (
-                StatusCode::NOT_FOUND,
-                format!(
-                    "no such PR: {workspace}/{}/{} (has it been scanned yet?)",
-                    body.repo, body.pr_id
-                ),
-            )
-                .into_response();
-        }
-        Err(e) => return internal_error("error looking up PR", e),
-    };
+    let (identity, pr_state) =
+        match store::get_pr(&state.db.pool, &workspace, &body.repo, body.pr_id).await {
+            Ok(Some(row)) => (row.identity, row.lifecycle.pr_state),
+            Ok(None) => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    format!(
+                        "no such PR: {workspace}/{}/{} (has it been scanned yet?)",
+                        body.repo, body.pr_id
+                    ),
+                )
+                    .into_response();
+            }
+            Err(e) => return internal_error("error looking up PR", e),
+        };
 
     let cached = match raw_hunk_cache::get_cached(
         &state.db.pool,
@@ -760,6 +761,7 @@ async fn post_rescan(
             &workspace_for_blocking,
             &repo,
             pr_id as u64,
+            &pr_state,
             &source_commit_hash,
             &dest_commit_hash,
             cached,
@@ -792,7 +794,7 @@ async fn post_rescan(
         }
     }
 
-    let weighted_loc_info = crate::row_builders::weighted_loc_info_from_summary(Some(&summary));
+    let weighted_loc_info = crate::row_builders::weighted_loc_info_from_summary(summary.as_ref());
     let weighted_loc_json = match serde_json::to_string(&weighted_loc_info) {
         Ok(json) => json,
         Err(e) => return internal_error("error serializing rescan result", anyhow::Error::from(e)),

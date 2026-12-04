@@ -155,7 +155,7 @@ one with `points_added: Nothing`.
 -}
 hasWeightedLocRows : List Row -> Bool
 hasWeightedLocRows rows =
-    List.any (\r -> (r.weightedLoc |> Maybe.andThen .pointsAdded) /= Nothing) rows
+    List.any (\r -> r.weightedLoc /= Nothing) rows
 
 
 config : Bool -> Bool -> Bool -> Dict String WeightedBreakdown.State -> Table.Config Entry Msg

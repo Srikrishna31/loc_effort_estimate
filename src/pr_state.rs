@@ -18,6 +18,13 @@ pub(crate) enum PrState {
 }
 
 impl PrState {
+    /// An empty post-merge comparison does not establish that the PR
+    /// originally changed nothing: Bitbucket can resolve it against refs
+    /// that no longer describe the reviewed change.
+    pub(crate) fn missing_merged_diff(state: &str, diff: &str) -> bool {
+        state == Self::Merged.as_str() && diff.trim().is_empty()
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             PrState::Merged => "merged",

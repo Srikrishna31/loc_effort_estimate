@@ -53,6 +53,57 @@ fn empty_diff_text_returns_empty_summary_not_error() {
 }
 
 #[test]
+fn extracts_multiple_moves_from_one_rewritten_block() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let routine = |name: &str| {
+        [
+            format!("int {name}(int input) {{"),
+            format!("    int {name}_scaled = input * 3;"),
+            format!("    int {name}_offset = {name}_scaled + 2;"),
+            format!("    if ({name}_offset > 7) {{"),
+            format!("        return {name}_offset;"),
+            "    }".into(),
+            format!("    return {name}_scaled;"),
+            "}".into(),
+        ]
+    };
+    let a = routine("alpha");
+    let b = routine("bravo");
+    let mut patch = String::from(
+        "diff --git a/main.c b/main.c\n--- a/main.c\n+++ b/main.c\n@@ -1,16 +1 @@\n",
+    );
+    for line in a.iter().chain(&b) {
+        patch.push_str(&format!("-{line}\n"));
+    }
+    patch.push_str("+int dispatch(void) { return alpha(1) + bravo(2); }\n");
+    for (path, code) in [("alpha.c", a), ("bravo.c", b)] {
+        patch.push_str(&format!(
+            "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,9 @@\n+#include \"common.h\"\n"
+        ));
+        for line in code {
+            patch.push_str(&format!("+{line}\n"));
+        }
+    }
+    let score = score_pr_diff(&input(&patch), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(score.result.by_category[&Bucket::Move].unit_count, 2);
+    for path in ["alpha.c", "bravo.c"] {
+        let evidence = score
+            .provenance
+            .evidence
+            .iter()
+            .find(|e| e.path == path && e.bucket == Bucket::Move)
+            .unwrap();
+        assert_eq!(evidence.line_range, (2, 9));
+        assert_eq!(evidence.move_pairing.as_ref().unwrap().other_path, "main.c");
+    }
+    assert!(score.result.per_file["main.c"].added_points > 0.0);
+    assert_eq!(score.result.removed_points, 0.0);
+    assert_eq!(score.metadata.pr_touched_lines, 19);
+    let moved = score.result.by_category[&Bucket::Move].points;
+    assert!(moved > 0.0 && score.result.added_points > moved);
+}
+
+#[test]
 fn diff_without_git_header_is_unparsable() {
     let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
     let err = score_pr_diff(
@@ -574,15 +625,20 @@ fn moved_implementation_with_a_forwarding_stub_is_scored_once() {
             .any(|s| s.file_path == "safe/legacy.h")
     );
 
-    // Missing/stale snapshots or a forwarding include with no matching
-    // destination implementation must not suppress the ordinary score.
+    // A stale snapshot must not get the verified forwarding-stub rate.
+    // Exact subranges can still be established independently from the diff.
     verified.original_snapshots.insert(
         "legacy.h".into(),
         Some(original.replacen("setting_0", "stale", 1)),
     );
     let fallback = score(&verified);
     assert!(fallback.result.added_points > result.result.added_points);
-    assert_eq!(fallback.metadata.moved_lines, 0);
+    assert_eq!(fallback.metadata.moved_lines, 12);
+    assert!(fallback.provenance.evidence.iter().all(|e| {
+        e.move_pairing
+            .as_ref()
+            .is_none_or(|pair| pair.confidence == MoveConfidence::Exact)
+    }));
     assert_eq!(
         fallback.metadata.raw_counts.added,
         result.metadata.raw_counts.added

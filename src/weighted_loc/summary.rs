@@ -200,6 +200,14 @@ pub(crate) fn score_pr_diff(
         &pure_move_new_to_old,
         &mut acc,
     );
+    // Scoring a different partition of the same diff must not change its
+    // touched-line denominator (e.g. by dropping a trailing blank line).
+    for (path, &lines) in &prepared.extraction_touched_lines {
+        let file = acc.per_file.entry(path.clone()).or_default();
+        acc.diag.pr_touched_lines -= file.pr_touched_lines;
+        acc.diag.pr_touched_lines += lines;
+        file.pr_touched_lines = lines;
+    }
 
     score_pure_renames(
         &prepared.parsed.pure_renames,

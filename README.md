@@ -806,6 +806,9 @@ The model weights changes along three axes:
   existing text (low/medium buckets), heavily rewritten text (high
   bucket), content moved or renamed within the same PR (move bucket, the
   cheapest non-zero bucket), and genuinely new content (new bucket).
+  For C-family file splits, the scorer can also verify exact moved
+  subranges inside larger changed blocks when they land in new files.
+  Edited or ambiguous subranges may still score as ordinary changes.
 - **Lexical control-flow shape** — a complexity multiplier (plain/branch/
   nested, capped) applied on top of the novelty bucket weight.
 - **Artifact type** — the same Added Points are partitioned into

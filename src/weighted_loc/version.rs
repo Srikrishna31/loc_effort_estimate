@@ -115,4 +115,6 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// split forwarding stubs from relocated implementations.
 /// Bumped to 13: invalidate cached zeros from empty merged PR comparisons
 /// and mark cross-PR move breakdowns with their corrected attribution.
-pub(crate) const ALGORITHM_VERSION: u32 = 13;
+/// Bumped to 14: verified cross-file subranges are carved out before
+/// scoring C-family file splits.
+pub(crate) const ALGORITHM_VERSION: u32 = 14;

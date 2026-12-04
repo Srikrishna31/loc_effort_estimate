@@ -24,6 +24,7 @@ pub(super) use crate::filters::ExcludeMatcher;
 
 mod content;
 mod edits;
+mod extractions;
 
 pub(super) use content::{
     score_content_type_and_traceability, score_pure_renames, score_renamed_with_edits,
@@ -61,6 +62,7 @@ pub(super) struct PreparedBlocks {
     pub(super) stage1: Stage1Blocks,
     pub(super) stage2: Stage2Spans,
     pub(super) relocations: Vec<crate::weighted_loc::relocation::Relocation>,
+    pub(super) extraction_touched_lines: HashMap<String, u64>,
 }
 
 /// Parse, filter and Stage-1/Stage-2-score one PR's whole diff -- every
@@ -132,6 +134,22 @@ pub(super) fn prepare_scored_blocks(
             .iter()
             .any(|pair| pair.involves(&block.file_path))
     });
+    let relocation_blocks = scored_blocks.split_off(ordinary_blocks);
+    let new_paths = files
+        .iter()
+        .filter(|f| f.is_new)
+        .map(|f| f.path.as_str())
+        .collect();
+    let renamed_paths = files
+        .iter()
+        .filter(|f| f.old_path.as_deref().is_some_and(|old| old != f.path))
+        .map(|f| f.path.as_str())
+        .collect();
+    let carved = extractions::carve(&mut scored_blocks, &new_paths, &renamed_paths, weights);
+    let ordinary_blocks = scored_blocks.len();
+    scored_blocks.extend(relocation_blocks);
+    let first_extraction = scored_blocks.len();
+    scored_blocks.extend(carved.paired_blocks);
     let scored_file_blocks: Vec<ScoredFileBlock> = scored_blocks
         .iter()
         .map(|block| {
@@ -161,6 +179,25 @@ pub(super) fn prepare_scored_blocks(
     let ordinary_spans = spans.partition_point(|span| span.block_id < ordinary_blocks);
     let mut outcomes = detect_moves(&spans[..ordinary_spans], weights);
     outcomes.resize(spans.len(), SpanOutcome::Unmatched);
+    let first_extraction = spans.partition_point(|span| span.block_id < first_extraction);
+    for (pair, spans) in spans[first_extraction..].chunks_exact(2).enumerate() {
+        let a = first_extraction + 2 * pair;
+        let reused_size_units = spans[1]
+            .tokens
+            .iter()
+            .filter(|t| crate::weighted_loc::move_detect::is_substantive(t))
+            .count() as f64
+            / weights.complexity.tokens_per_unit;
+        for (index, other_index) in [(a, a + 1), (a + 1, a)] {
+            outcomes[index] = SpanOutcome::Matched {
+                other_index,
+                confidence: MoveConfidence::Exact,
+                edit_fraction: 0.0,
+                reused_size_units,
+                residual: None,
+            };
+        }
+    }
 
     PreparedBlocks {
         parsed: ParsedInput {
@@ -172,6 +209,7 @@ pub(super) fn prepare_scored_blocks(
         stage1: Stage1Blocks { scored_file_blocks },
         stage2: Stage2Spans { spans, outcomes },
         relocations,
+        extraction_touched_lines: carved.touched_lines,
     }
 }
 

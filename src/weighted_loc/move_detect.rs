@@ -210,7 +210,7 @@ pub(crate) struct UnresolvedSpan {
 /// `Token::significant` (Stage 2 cares about *all* `Structural` tokens
 /// being excluded, including `INDENT`/`DEDENT`, which `significant`
 /// alone keeps as `true`).
-fn is_substantive(token: &Token) -> bool {
+pub(super) fn is_substantive(token: &Token) -> bool {
     token.kind != TokenKind::Structural
 }
 

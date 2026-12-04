@@ -806,6 +806,9 @@ The model weights changes along three axes:
   existing text (low/medium buckets), heavily rewritten text (high
   bucket), content moved or renamed within the same PR (move bucket, the
   cheapest non-zero bucket), and genuinely new content (new bucket).
+  For C-family file splits, the scorer can also verify exact moved
+  subranges inside larger changed blocks when they land in new files.
+  Edited or ambiguous subranges may still score as ordinary changes.
 - **Lexical control-flow shape** — a complexity multiplier (plain/branch/
   nested, capped) applied on top of the novelty bucket weight.
 - **Artifact type** — the same Added Points are partitioned into
@@ -839,6 +842,10 @@ In **CSV, JSON, and the main Report table/sheet** each PR row gains:
 | **Weighted Change Score Added** | numeric points (heuristic; blank when unavailable) |
 | **Weighted Change Score Removed** | numeric points for unmatched deletions |
 | **Weighted Change Score Status** | `ok` · `partial` (truncated diff/failed snapshot) · `unavailable` |
+
+An empty diff returned for a merged PR is `unavailable`, not a zero:
+the post-merge refs may no longer describe the reviewed change. A non-empty
+formatting-only diff can still score zero with status `ok`.
 
 In **XLSX and HTML** output a separate **"Weighted Change Breakdown"**
 section/sheet appears with one row per scored PR, containing the full

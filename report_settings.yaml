@@ -140,8 +140,8 @@ effort_weights:
   removed_content_weight: 0.3
 
   # Traceability: points awarded per traceability-tag occurrence, and the
-  # regexes (not globs) identifying a tag, searched for as a substring
-  # anywhere in comment/doc text; each match scores Traceability Pts
+  # regexes (not globs) identifying a tag, searched in changed text,
+  # including comments and test identifiers; each match scores Traceability Pts
   # instead of 0 (see CACHE.md/report legend for how this feeds the
   # Weighted Change Breakdown). The trailing numeric ID is generalized to
   # \d+ rather than hardcoded to one example number, so every tag of that
@@ -150,4 +150,5 @@ effort_weights:
   traceability_weight: 1.0
   traceability_tag_patterns:
     - "MPB_SWUnitVer_\\d+"
+    - "MPB_SWUnitVerTest_\\d+"
     - "MPB-SWDES-\\d+"

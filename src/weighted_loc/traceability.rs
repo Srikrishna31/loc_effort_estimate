@@ -1,8 +1,8 @@
 //! Traceability annotation scanning (`WEIGHTED_LOC_IMPLEMENTATION_PLAN.md`
 //! Phase 7's second half): finds occurrences of configured tag patterns
-//! (e.g. a project requirement-ID convention like `REQ-\d+`) inside
-//! comment/doc text and turns an old-side/new-side pair of occurrence
-//! lists into `Added`/`Removed`/`Updated` facts.
+//! (e.g. a project requirement-ID convention like `REQ-\d+`) in changed
+//! text, including comments and identifiers, and turns an old-side/new-side
+//! pair of occurrence lists into `Added`/`Removed`/`Updated` facts.
 //!
 //! Scope, matching this phase's other modules: these functions operate
 //! on one `ReplaceBlock`'s old/new text at a time and are pure/lexical,

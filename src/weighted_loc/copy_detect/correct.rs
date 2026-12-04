@@ -32,9 +32,9 @@ pub(in crate::weighted_loc) fn apply_reuse(
     ratio: &RawContentRatio,
     reuse: Reuse<'_>,
 ) -> bool {
-    let Some(attribution) = ratio.copy_attribution else {
+    if ratio.copy_attribution.is_none() {
         return false;
-    };
+    }
     let Some(idx) = summary.provenance.evidence.iter().position(|e| {
         e.path == span.file_path && e.line_range == span.line_range && e.bucket == Bucket::New
     }) else {
@@ -136,30 +136,19 @@ pub(in crate::weighted_loc) fn apply_reuse(
         emit(gap, Bucket::New, substantive_count(gap), Vec::new());
     }
 
+    reclassify_new_points(
+        summary,
+        span,
+        original.complexity_multiplier,
+        &contributions,
+        Some(ratio),
+        weights,
+    );
     let file = summary
         .result
         .per_file
         .entry(span.file_path.clone())
         .or_default();
-    let points_for =
-        |bucket, units| units * weights.buckets.weight(bucket) * original.complexity_multiplier;
-    let delta = contributions
-        .iter()
-        .map(|(&bucket, &(units, _))| points_for(bucket, units))
-        .sum::<f64>()
-        - span.charged_points;
-    for categories in [&mut summary.result.by_category, &mut file.by_category] {
-        let original_new = categories.entry(Bucket::New).or_default();
-        original_new.points = (original_new.points - span.charged_points).max(0.0);
-        original_new.unit_count = original_new.unit_count.saturating_sub(1);
-        for (&bucket, &(units, count)) in &contributions {
-            let totals = categories.entry(bucket).or_default();
-            totals.points += points_for(bucket, units);
-            totals.unit_count += count;
-        }
-    }
-    summary.result.added_points += delta;
-    file.added_points += delta;
     summary.result.removed_points += removed_points;
     file.removed_points += removed_points;
     let reused_lines = reused_lines.len() as u64;
@@ -173,19 +162,65 @@ pub(in crate::weighted_loc) fn apply_reuse(
             file.moved_lines += reused_lines;
         }
     }
+    true
+}
 
-    // Keep the original scorer's block-level content mix for both shares.
-    // Reclassification changes novelty, not shape or artifact attribution.
+/// Replace one New span's contribution in the PR and file totals.
+/// All reuse passes keep the original scorer's block-level attribution.
+pub(in crate::weighted_loc) fn reclassify_new_points(
+    summary: &mut WeightedLocSummary,
+    span: &UnresolvedSpan,
+    complexity_multiplier: f64,
+    contributions: &BTreeMap<Bucket, (f64, u64)>,
+    ratio: Option<&RawContentRatio>,
+    weights: &EffortWeights,
+) {
+    let file = summary
+        .result
+        .per_file
+        .entry(span.file_path.clone())
+        .or_default();
+    let points_for = |bucket, units| units * weights.buckets.weight(bucket) * complexity_multiplier;
+    let replacement_points = contributions
+        .iter()
+        .map(|(&bucket, &(units, _))| points_for(bucket, units))
+        .sum::<f64>();
+    for categories in [&mut summary.result.by_category, &mut file.by_category] {
+        let original_new = categories.entry(Bucket::New).or_default();
+        original_new.points = (original_new.points - span.charged_points).max(0.0);
+        original_new.unit_count = original_new.unit_count.saturating_sub(1);
+        for (&bucket, &(units, count)) in contributions {
+            let totals = categories.entry(bucket).or_default();
+            totals.points += points_for(bucket, units);
+            totals.unit_count += count;
+        }
+    }
+    for total in [&mut summary.result.added_points, &mut file.added_points] {
+        *total = (*total - span.charged_points).max(0.0) + replacement_points;
+    }
+
+    let Some(ratio) = ratio else { return };
+    let delta = replacement_points - span.charged_points;
+    for artifact in [&mut summary.result.by_artifact, &mut file.by_artifact] {
+        artifact.comment += delta * ratio.comment_frac;
+        artifact.doc += delta * ratio.doc_frac;
+        artifact.production += delta * ratio.production_frac * weights.content.factor_production;
+        artifact.test += delta * ratio.test_frac * weights.content.factor_test;
+    }
+    let Some(attribution) = ratio.copy_attribution else {
+        return;
+    };
     let adjust = |cell: &mut RawContentSplit, units: f64| {
         cell.comment = (cell.comment + units * ratio.comment_frac).max(0.0);
         cell.doc = (cell.doc + units * ratio.doc_frac).max(0.0);
         cell.production = (cell.production + units * ratio.production_frac).max(0.0);
         cell.test = (cell.test + units * ratio.test_frac).max(0.0);
     };
-    let raw_deltas = std::iter::once((Bucket::New, -original.size_units)).chain(
+    let original_units = substantive_count(&span.tokens) / weights.complexity.tokens_per_unit;
+    let raw_deltas = std::iter::once((Bucket::New, -original_units)).chain(
         contributions
-            .into_iter()
-            .map(|(bucket, (units, _))| (bucket, units)),
+            .iter()
+            .map(|(&bucket, &(units, _))| (bucket, units)),
     );
     for (bucket, units) in raw_deltas {
         adjust(summary.result.raw_grid.entry(bucket).or_default(), units);
@@ -216,11 +251,4 @@ pub(in crate::weighted_loc) fn apply_reuse(
             neutral.code = (neutral.code + units * attribution.neutral.code).max(0.0);
         }
     }
-    for artifact in [&mut summary.result.by_artifact, &mut file.by_artifact] {
-        artifact.comment += delta * ratio.comment_frac;
-        artifact.doc += delta * ratio.doc_frac;
-        artifact.production += delta * ratio.production_frac * weights.content.factor_production;
-        artifact.test += delta * ratio.test_frac * weights.content.factor_test;
-    }
-    true
 }

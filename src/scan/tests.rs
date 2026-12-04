@@ -1037,6 +1037,20 @@ fn cross_pr_move_detect_flag_off_is_byte_identical_flag_on_resolves_the_move() {
             || corrected_added.metadata.moved_lines_cross_pr > 0,
         "flag present: at least one side of the matched pair must carry moved_lines_cross_pr"
     );
+    let file = &corrected_added.result.per_file["new_shipping.py"];
+    for (points, artifact, raw) in [
+        (
+            corrected_added.result.added_points,
+            &corrected_added.result.by_artifact,
+            &corrected_added.result.raw_grid,
+        ),
+        (file.added_points, &file.by_artifact, &file.raw_grid),
+    ] {
+        assert!(points > 0.0);
+        assert!((points - artifact.production).abs() < 1e-9);
+        assert!(raw[&crate::weighted_loc::Bucket::New].production.abs() < 1e-9);
+        assert!(raw[&crate::weighted_loc::Bucket::Move].production > 0.0);
+    }
 
     let rows_flag_on = crate::build_rows::build_rows(
         &uuid_to_name_on,

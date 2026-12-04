@@ -840,6 +840,10 @@ In **CSV, JSON, and the main Report table/sheet** each PR row gains:
 | **Weighted Change Score Removed** | numeric points for unmatched deletions |
 | **Weighted Change Score Status** | `ok` · `partial` (truncated diff/failed snapshot) · `unavailable` |
 
+An empty diff returned for a merged PR is `unavailable`, not a zero:
+the post-merge refs may no longer describe the reviewed change. A non-empty
+formatting-only diff can still score zero with status `ok`.
+
 In **XLSX and HTML** output a separate **"Weighted Change Breakdown"**
 section/sheet appears with one row per scored PR, containing the full
 novelty-bucket split (Formatting / Low / Medium-Low / Medium-High / High /

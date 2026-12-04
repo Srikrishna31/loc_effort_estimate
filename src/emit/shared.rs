@@ -23,18 +23,10 @@ pub(super) fn has_open_file_rows(rows: &[Row]) -> bool {
         .any(|r| matches!(r.identity.row_type, RowType::OpenFile))
 }
 
-/// True if `rows` contains at least one row with a computed weighted
-/// change score (i.e. `--weighted-loc` was used). The main report table's
-/// "Weighted Change Score" columns are only ever populated on Pr/Subtotal/
-/// Total/GrandTotal rows when that flag was set, so when this is `false`
-/// every row would show an empty/"N/A" cell for them — noise with no
-/// meaning. Renderers use this to decide whether to include the columns
-/// at all, mirroring `has_file_rows`'s "File Status" gating. Open/WIP PRs
-/// never score weighted-loc (see `row_builders::open_pr_row`), so callers
-/// rendering that table pass `false` outright rather than calling this.
+/// Keep the score columns when scoring was requested, even if every PR
+/// was unavailable. "N/A" is evidence about the scan, not an absent feature.
 pub(super) fn has_weighted_loc_rows(rows: &[Row]) -> bool {
-    rows.iter()
-        .any(|r| r.weighted_loc.as_ref().is_some_and(|w| w.points_added.is_some()))
+    rows.iter().any(|r| r.weighted_loc.is_some())
 }
 
 /// Every `Pr` row carrying a computed `weighted_loc.breakdown` (see
@@ -953,7 +945,9 @@ mod tests {
             breakdown: None,
             per_file: Vec::new(),
         });
-        let (cells, _) = main_row_values(&pr, true, true, Some(1));
+        let include_weighted_loc = has_weighted_loc_rows(std::slice::from_ref(&pr));
+        assert!(include_weighted_loc);
+        let (cells, _) = main_row_values(&pr, true, include_weighted_loc, Some(1));
         assert_eq!(cells[cells.len() - 4], "N/A");
         assert_eq!(cells[cells.len() - 3], "N/A");
         assert_eq!(cells[cells.len() - 2], "unavailable");

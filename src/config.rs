@@ -415,12 +415,20 @@ mod tests {
             patterns,
             vec![
                 "MPB_SWUnitVer_\\d+".to_string(),
+                "MPB_SWUnitVerTest_\\d+".to_string(),
                 "MPB-SWDES-\\d+".to_string(),
             ]
         );
         for (pattern, examples) in [
             (&patterns[0], ["MPB_SWUnitVer_12345", "MPB_SWUnitVer_1"]),
-            (&patterns[1], ["MPB-SWDES-12345", "MPB-SWDES-42"]),
+            (
+                &patterns[1],
+                [
+                    "ChecksValue_MPB_SWUnitVerTest_12345",
+                    "MPB_SWUnitVerTest_42",
+                ],
+            ),
+            (&patterns[2], ["MPB-SWDES-12345", "MPB-SWDES-42"]),
         ] {
             let re = regex::Regex::new(pattern).unwrap();
             for example in examples {

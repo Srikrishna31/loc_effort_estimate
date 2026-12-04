@@ -7,7 +7,7 @@ use crate::bitbucket::{BitbucketClient, DiffstatFile};
 use crate::cache::{self, Cache};
 use crate::comments::{CommentStyleTable, parse_unified_diff_line_stats, summarize_line_stats};
 use crate::filters::ExcludeMatcher;
-use crate::pr_state::MatchedPr;
+use crate::pr_state::{MatchedPr, PrState};
 use crate::progress::{progress, progress_done, verbose};
 use crate::stats::{PrDetail, RepoStats, apply_diffstat, apply_line_stats, apply_weighted_loc};
 use crate::summarize::summarize_diffstat;
@@ -502,6 +502,17 @@ pub(crate) fn fetch_weighted_loc(
     let mut done_count = 0usize;
     for (mp, result, elapsed) in rx {
         let diff_text = match result {
+            Ok(text) if PrState::missing_merged_diff(mp.meta.state.as_str(), &text) => {
+                eprintln!(
+                    "  [{repo}] PR {} weighted-loc unavailable: Bitbucket returned an empty merged PR diff",
+                    mp.meta.pr_id
+                );
+                done_count += 1;
+                progress(&format!(
+                    "  [{repo}] weighted-loc scored: {done_count}/{total}"
+                ));
+                continue;
+            }
             Ok(text) => text,
             Err(err) => {
                 eprintln!(
@@ -742,7 +753,7 @@ mod tests {
     /// PR 2's otherwise-successful score too -- exactly the all-or-nothing
     /// failure `dashboard::refresh`'s full scan hit in practice.
     #[test]
-    fn one_prs_persistent_fetch_failure_does_not_lose_another_prs_score() {
+    fn missing_diffs_do_not_lose_another_prs_score() {
         let mut server = Server::new();
         server
             .mock("GET", "/repositories/ws/repo/pullrequests/1/diff")
@@ -763,23 +774,32 @@ mod tests {
             .with_header("content-type", "text/plain")
             .with_body("one\n")
             .create();
+        let empty = server
+            .mock("GET", "/repositories/ws/repo/pullrequests/3/diff")
+            .with_status(200)
+            .with_body("")
+            .create();
 
         let client = BitbucketClient::for_tests("tok", &server.url()).unwrap();
-        let matched_prs = vec![matched_pr(1), matched_pr(2)];
+        let matched_prs = vec![matched_pr(1), matched_pr(2), matched_pr(3)];
         let files = vec![file("src/a.py", "modified", None)];
         let mut pr_details: HashMap<String, HashMap<String, Vec<PrDetail>>> = HashMap::new();
         pr_details.insert(
             "{author}".to_string(),
             HashMap::from([(
                 "repo".to_string(),
-                vec![pr_detail(1, files.clone()), pr_detail(2, files)],
+                vec![
+                    pr_detail(1, files.clone()),
+                    pr_detail(2, files),
+                    pr_detail(3, vec![]),
+                ],
             )]),
         );
         let mut results: HashMap<String, HashMap<String, RepoStats>> = HashMap::new();
         let mut cache = Cache::new();
         let exclude = ExcludeMatcher::new(&[]).unwrap();
-        let config = WeightedLocConfig::new(true, crate::weighted_loc::EffortWeights::default())
-            .unwrap();
+        let config =
+            WeightedLocConfig::new(true, crate::weighted_loc::EffortWeights::default()).unwrap();
         let pool = ThreadPool::new(2);
 
         fetch_weighted_loc(
@@ -801,6 +821,7 @@ mod tests {
         let details = &pr_details["{author}"]["repo"];
         let pr1 = details.iter().find(|p| p.id == 1).unwrap();
         let pr2 = details.iter().find(|p| p.id == 2).unwrap();
+        let pr3 = details.iter().find(|p| p.id == 3).unwrap();
         assert!(
             pr1.weighted_loc.is_none(),
             "PR 1's persistent fetch failure must leave it unscored, not aborted-but-cached"
@@ -809,5 +830,11 @@ mod tests {
             pr2.weighted_loc.is_some(),
             "PR 2 must still be scored despite PR 1's fetch failure"
         );
+        empty.assert();
+        assert!(pr3.weighted_loc.is_none());
+        assert!(!cache.contains_key("ws/repo/3"));
+        let row = crate::row_builders::weighted_loc_info_from_summary(pr3.weighted_loc.as_ref());
+        assert_eq!(row.status, "unavailable");
+        assert_eq!(row.points_added, None);
     }
 }

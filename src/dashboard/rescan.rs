@@ -49,11 +49,15 @@ fn fetch_fresh_hunk(
     workspace: &str,
     repo: &str,
     pr_id: u64,
+    pr_state: &str,
     dest_commit_hash: &str,
-) -> Result<CachedHunk> {
+) -> Result<Option<CachedHunk>> {
     let diff_text = client
         .fetch_pr_diff(workspace, repo, pr_id)
         .with_context(|| format!("fetching diff for {workspace}/{repo}/{pr_id}"))?;
+    if crate::pr_state::PrState::missing_merged_diff(pr_state, &diff_text) {
+        return Ok(None);
+    }
     let files = client
         .fetch_diffstat_entries(workspace, repo, pr_id)
         .with_context(|| format!("fetching diffstat for {workspace}/{repo}/{pr_id}"))?;
@@ -67,16 +71,17 @@ fn fetch_fresh_hunk(
         &pool,
     )
     .with_context(|| format!("fetching pre-PR snapshots for {workspace}/{repo}/{pr_id}"))?;
-    Ok(CachedHunk {
+    Ok(Some(CachedHunk {
         diff_text,
         original_snapshots,
-    })
+    }))
 }
 
 /// Runs the blocking part of a rescan: obtain the raw hunk (`cached`, if
 /// a prior rescan already has a fresh one; otherwise a live Bitbucket
 /// fetch via `fetch_fresh_hunk`) and score it under `weights`. Returns
-/// the summary plus, only on a cache miss, the freshly-fetched hunk for
+/// the summary (or `None` for an unavailable merged diff) plus, only on
+/// a successful cache miss, the freshly-fetched hunk for
 /// the caller to persist into `raw_hunk_cache` -- `None` on a cache hit
 /// means there's nothing new to write back.
 ///
@@ -91,15 +96,23 @@ pub(crate) fn rescan_blocking(
     workspace: &str,
     repo: &str,
     pr_id: u64,
+    pr_state: &str,
     source_commit_hash: &str,
     dest_commit_hash: &str,
     cached: Option<CachedHunk>,
     weights: EffortWeights,
-) -> Result<(WeightedLocSummary, Option<CachedHunk>)> {
-    let (hunk, fresh): (CachedHunk, Option<CachedHunk>) = match cached {
+) -> Result<(Option<WeightedLocSummary>, Option<CachedHunk>)> {
+    let missing_diff = |hunk: &CachedHunk| {
+        crate::pr_state::PrState::missing_merged_diff(pr_state, &hunk.diff_text)
+    };
+    let (hunk, fresh) = match cached.filter(|hunk| !missing_diff(hunk)) {
         Some(hunk) => (hunk, None),
         None => {
-            let hunk = fetch_fresh_hunk(client, workspace, repo, pr_id, dest_commit_hash)?;
+            let Some(hunk) =
+                fetch_fresh_hunk(client, workspace, repo, pr_id, pr_state, dest_commit_hash)?
+            else {
+                return Ok((None, None));
+            };
             (hunk.clone(), Some(hunk))
         }
     };
@@ -137,7 +150,7 @@ pub(crate) fn rescan_blocking(
     )
     .map_err(|e| anyhow::anyhow!("scoring {workspace}/{repo}/{pr_id}: {e}"))?;
 
-    Ok((summary, fresh))
+    Ok((Some(summary), fresh))
 }
 
 #[cfg(test)]

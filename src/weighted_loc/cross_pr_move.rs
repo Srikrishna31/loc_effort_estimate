@@ -26,34 +26,26 @@
 //! window (or where either side's timestamp failed to parse) is demoted
 //! back to `Unmatched` here, never inside the generic matcher.
 //!
-//! Known simplification: `apply_cross_pr_corrections` adjusts
-//! `ScoringResult::added_points`/`removed_points`/`by_category` (the
-//! headline totals PR 19128's evidence showed double-counting) but
-//! deliberately leaves `ScoringResult::by_artifact` (production/test/
-//! comment/doc split) untouched. Re-deriving which artifact category a
-//! span's points should move to/from would need the same file-path/
-//! test-matcher/content-classification context Step C's
-//! `score_content_factors` had available mid-scoring, which
-//! `UnresolvedSpan` does not retain (only `charged_points`+`bucket`, by
-//! design -- see that type's own doc comment). Left as a known,
-//! documented gap rather than a fabricated rebalancing.
+//! Added-side reclassification reuses the original block's artifact
+//! attribution, the same way copy and verified relocation do.
 //!
 //! Wired in from `main.rs` (step 5) as one extra pass between the
 //! merged+closed scan (`scan_all_repos`) and `build_rows`, gated on
 //! `--cross-pr-move-detect` so passing only `--weighted-loc` is
 //! byte-identical to today's output.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Utc};
 
 use crate::dateutil::parse_bb_ts;
 use crate::stats::PrDetail;
 
+use super::copy_detect::correct::reclassify_new_points;
 use super::move_detect::{MatchSpan, SpanOrigin, SpanOutcome, UnresolvedSpan, detect_moves};
 use super::{
-    Bucket, ChangeEvidence, CrossPrMoveDetectParams, EffortWeights, MoveDetectParams, MoveConfidence,
-    MovePairing, Token, TokenKind,
+    Bucket, ChangeEvidence, CrossPrMoveDetectParams, EffortWeights, MoveConfidence,
+    MoveDetectParams, MovePairing, Token, TokenKind,
 };
 
 /// Where one `CrossPrSpan` came from, so `apply_cross_pr_corrections` can
@@ -311,42 +303,37 @@ fn correct_new_side(
     let denom = size_units * weights.buckets.bucket_new;
     let complexity_multiplier = if denom > 0.0 { charged / denom } else { 1.0 };
 
-    summary.result.added_points = (summary.result.added_points - charged).max(0.0);
-    {
-        let totals = summary.result.by_category.entry(Bucket::New).or_default();
-        totals.points = (totals.points - charged).max(0.0);
-        totals.unit_count = totals.unit_count.saturating_sub(1);
+    let mut contributions = BTreeMap::from([(Bucket::Move, (reused_size_units, 1))]);
+    if let Some(residual) = residual {
+        let bucket = residual.score.category.unwrap_or(Bucket::Low);
+        let (units, count) = contributions.entry(bucket).or_default();
+        *units += residual.score.size_units;
+        *count += 1;
     }
-    if let Some(file) = summary.result.per_file.get_mut(&new.span.file_path) {
-        file.added_points = (file.added_points - charged).max(0.0);
-        let totals = file.by_category.entry(Bucket::New).or_default();
-        totals.points = (totals.points - charged).max(0.0);
-        totals.unit_count = totals.unit_count.saturating_sub(1);
-    }
+    let ratio = summary
+        .metadata
+        .block_content_ratios
+        .iter()
+        .find(|ratio| {
+            ratio.file_path == new.span.file_path && ratio.new_range == new.span.line_range
+        })
+        .cloned();
+    reclassify_new_points(
+        summary,
+        &new.span,
+        complexity_multiplier,
+        &contributions,
+        ratio.as_ref(),
+        weights,
+    );
     if let Some(idx) = summary.provenance.evidence.iter().position(|e| {
-        e.path == new.span.file_path && e.line_range == new.span.line_range && e.bucket == Bucket::New
+        e.path == new.span.file_path
+            && e.line_range == new.span.line_range
+            && e.bucket == Bucket::New
     }) {
         summary.provenance.evidence.remove(idx);
     }
 
-    let move_points = reused_size_units * weights.buckets.bucket_move * complexity_multiplier;
-    summary.result.added_points += move_points;
-    {
-        let totals = summary.result.by_category.entry(Bucket::Move).or_default();
-        totals.points += move_points;
-        totals.unit_count += 1;
-    }
-    {
-        let file = summary
-            .result
-            .per_file
-            .entry(new.span.file_path.clone())
-            .or_default();
-        file.added_points += move_points;
-        let totals = file.by_category.entry(Bucket::Move).or_default();
-        totals.points += move_points;
-        totals.unit_count += 1;
-    }
     summary.provenance.evidence.push(ChangeEvidence {
         path: new.span.file_path.clone(),
         line_range: new.span.line_range,
@@ -374,18 +361,13 @@ fn correct_new_side(
     let reused_lines_rounded = reused_lines.round() as u64;
     summary.metadata.moved_lines += reused_lines_rounded;
     summary.metadata.moved_lines_cross_pr += reused_lines_rounded;
+    if let Some(file) = summary.result.per_file.get_mut(&new.span.file_path) {
+        file.moved_lines += reused_lines_rounded;
+        file.moved_lines_cross_pr += reused_lines_rounded;
+    }
 
     if let Some(residual) = residual {
         let residual_bucket = residual.score.category.unwrap_or(Bucket::Low);
-        let residual_points = residual.score.size_units
-            * weights.buckets.weight(residual_bucket)
-            * complexity_multiplier;
-        summary.result.added_points += residual_points;
-        {
-            let totals = summary.result.by_category.entry(residual_bucket).or_default();
-            totals.points += residual_points;
-            totals.unit_count += 1;
-        }
         summary.provenance.evidence.push(ChangeEvidence {
             path: new.span.file_path.clone(),
             line_range: new.span.line_range,

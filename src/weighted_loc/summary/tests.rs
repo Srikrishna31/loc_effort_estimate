@@ -296,6 +296,32 @@ fn traceability_added_tag_counts_once_into_by_artifact() {
 }
 
 #[test]
+fn traceability_id_changed_in_test_name_counts_once() {
+    let (cs, cx, _, _, excl_m, weights) = fixtures();
+    let tests = ExcludeMatcher::new(&["test_*.cc".into()]).unwrap();
+    let tags = CompiledTagPatterns::new(&[r"MPB_SWUnitVerTest_\d+".into()]).unwrap();
+    let d = diff(&[
+        "diff --git a/test_angle.cc b/test_angle.cc",
+        "--- a/test_angle.cc",
+        "+++ b/test_angle.cc",
+        "@@ -1,2 +1,2 @@",
+        "-TEST(Angle, Empty_MPB_SWUnitVerTest_1008) {",
+        "+TEST(Angle, Empty_MPB_SWUnitVerTest_545) {",
+        " }",
+    ]);
+    let summary = score_pr_diff(&input(&d), &cs, &cx, &tags, &tests, &excl_m, &weights).unwrap();
+    let file = &summary.result.per_file["test_angle.cc"];
+    for artifact in [&summary.result.by_artifact, &file.by_artifact] {
+        assert_eq!(artifact.traceability_added_removed_count, 1.0);
+        assert_eq!(
+            artifact.traceability,
+            weights.traceability.traceability_weight
+        );
+        assert!(artifact.test > 0.0);
+    }
+}
+
+#[test]
 fn config_fingerprint_changes_when_weights_change() {
     let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
     let d = diff(&[

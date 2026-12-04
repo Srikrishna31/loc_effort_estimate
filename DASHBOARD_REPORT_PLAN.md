@@ -63,6 +63,10 @@ numbers and significant-token counts separately and shows the file's
 attributed **Original**, **What-if**, and **Change** points. Use **What-if
 weights** to adjust the preview without another request or changing the scan
 score. Unattributed points remain separate at PR level.
+Select any line score to expand its calculation. Added lines show the
+scored range, the token share, and the What-if bucket and file-type
+adjustments. Removed lines show the allocation of the recorded removal
+charge. Refresh older snapshots to publish removal allocation inputs.
 The file list stays available while reviewing lines. Switch files or select
 **PR overview** without closing the weights panel or resetting its values.
 

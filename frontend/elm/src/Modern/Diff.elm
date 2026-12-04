@@ -18,7 +18,7 @@ type Layout
 
 
 type alias Score =
-    { scanned : Float, live : Float }
+    { scanned : Float, live : Float, calculation : List String }
 
 
 type alias Line =
@@ -316,14 +316,17 @@ viewLine hasSource score numbers line =
                             live =
                                 F.decimal 3 points.live
                         in
-                        span [ A.class "diff-points", A.title ("Scanned: " ++ original ++ " · What-if: " ++ live) ]
-                            [ text
-                                (if original == live then
-                                    original
+                        Html.details [ A.class "diff-calculation" ]
+                            [ Html.summary [ A.class "diff-points", A.title "Show line score calculation" ]
+                                [ text
+                                    (if original == live then
+                                        original
 
-                                 else
-                                    original ++ " → " ++ live
-                                )
+                                     else
+                                        original ++ " → " ++ live
+                                    )
+                                ]
+                            , Html.ul [] (List.map (\step -> Html.li [] [ text step ]) points.calculation)
                             ]
 
                     Nothing ->

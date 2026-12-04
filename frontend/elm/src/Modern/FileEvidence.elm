@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, decoder, forPr, removalsForFile, view, viewCopySources, viewCopyWarnings, viewMoveSource)
+module Modern.FileEvidence exposing (Index, Range, Removal(..), decoder, forPr, removalsForFile, view, viewCopySources, viewCopyWarnings, viewMoveSource)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -19,9 +19,14 @@ type alias Index =
 
 type alias PrEvidence =
     { files : Dict String (List Range)
-    , removals : Dict String (Dict Int Float)
+    , removals : Dict String (Dict Int Removal)
     , copyWarnings : List String
     }
+
+
+type Removal
+    = Allocated (List { lineTokens : Int, rangeTokens : Int, rangePoints : Float })
+    | Legacy Float
 
 
 type alias CopySource =
@@ -55,13 +60,29 @@ decoder =
             (D.field "repo" D.string)
             (D.field "pr_id" D.int)
             (D.field "files" (D.dict rangeList))
-            (D.oneOf [ D.field "removals" (D.dict (D.keyValuePairs D.float |> D.map numberedPoints)), D.succeed Dict.empty ])
+            (D.oneOf [ D.field "removals" (D.dict (D.keyValuePairs removalDecoder |> D.map numberedPoints)), D.succeed Dict.empty ])
             (D.oneOf [ D.field "copy_warnings" (D.list D.string), D.succeed [] ])
         )
         |> D.map Dict.fromList
 
 
-numberedPoints : List ( String, Float ) -> Dict Int Float
+removalDecoder : Decoder Removal
+removalDecoder =
+    D.oneOf
+        [ D.map Allocated
+            (D.list
+                (D.map3
+                    (\lineTokens rangeTokens rangePoints -> { lineTokens = lineTokens, rangeTokens = rangeTokens, rangePoints = rangePoints })
+                    (D.field "line_tokens" D.int)
+                    (D.field "range_tokens" D.int)
+                    (D.field "range_points" D.float)
+                )
+            )
+        , D.map Legacy D.float
+        ]
+
+
+numberedPoints : List ( String, a ) -> Dict Int a
 numberedPoints =
     List.filterMap (\( number, points ) -> String.toInt number |> Maybe.map (\n -> ( n, points )))
         >> Dict.fromList
@@ -102,7 +123,7 @@ forPr index pr =
     index |> Maybe.andThen (Dict.get pr) |> Maybe.map .files |> Maybe.withDefault Dict.empty
 
 
-removalsForFile : Maybe Index -> ( String, Int ) -> String -> Dict Int Float
+removalsForFile : Maybe Index -> ( String, Int ) -> String -> Dict Int Removal
 removalsForFile index pr path =
     index
         |> Maybe.andThen (Dict.get pr)

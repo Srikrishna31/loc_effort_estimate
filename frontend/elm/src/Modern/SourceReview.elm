@@ -11,7 +11,7 @@ import Json.Decode as D exposing (Decoder)
 import Model exposing (WeightedLocBreakdown)
 import Modern.Data as Data exposing (Pr)
 import Modern.Diff as Diff
-import Modern.FileEvidence exposing (Range)
+import Modern.FileEvidence exposing (Range, Removal(..))
 import Modern.Format as F
 import Modern.Stats as Stats
 import Modern.Ui as Ui
@@ -70,7 +70,18 @@ type alias Points =
 
 
 type alias FilePoints =
-    { isTest : Bool, lines : Dict Int Points }
+    { isTest : Bool, lines : Dict Int (List Contribution) }
+
+
+type alias Contribution =
+    { range : Range
+    , lineTokens : Int
+    , rangeTokens : Int
+    , basis : Float
+    , denominator : Float
+    , liveBucket : Float
+    , points : Points
+    }
 
 
 zero : Points
@@ -150,7 +161,7 @@ allocate original live ranges files =
                             )
                         |> Dict.fromList
 
-                place : Range -> Dict Int Points -> Dict Int Points
+                place : Range -> Dict Int (List Contribution) -> Dict Int (List Contribution)
                 place range acc =
                     let
                         candidates : List ( Int, Int )
@@ -182,10 +193,14 @@ allocate original live ranges files =
                                 if denominator > 0 then
                                     units range
                                         / denominator
-                                        * (Data.breakdownOf live |> Maybe.map (pointFor range.bucket) |> Maybe.withDefault 0)
+                                        * liveBucket
 
                                 else
                                     0
+
+                            liveBucket : Float
+                            liveBucket =
+                                Data.breakdownOf live |> Maybe.map (pointFor range.bucket) |> Maybe.withDefault 0
                         in
                         List.foldl
                             (\( n, count ) ->
@@ -195,7 +210,11 @@ allocate original live ranges files =
                                         share =
                                             toFloat count / toFloat tokenCount
                                     in
-                                    Dict.update n (Maybe.withDefault zero >> add (Points (share * range.points) (share * preview)) >> Just)
+                                    Dict.update n
+                                        (Maybe.withDefault []
+                                            >> (::) (Contribution range count tokenCount (units range) denominator liveBucket (Points (share * range.points) (share * preview)))
+                                            >> Just
+                                        )
 
                                 else
                                     identity
@@ -220,8 +239,78 @@ scaled factor =
     Dict.map (\_ points -> { points | live = points.live * factor })
 
 
+contributionPoints : List Contribution -> Points
+contributionPoints =
+    List.foldr (\part -> add part.points) zero
+
+
+type alias Adjustment =
+    { base : Float, adjusted : Float, eligible : Float, factor : Float }
+
+
+calculation : Adjustment -> List Contribution -> Points -> List String
+calculation adjustment parts points =
+    let
+        number =
+            String.fromFloat
+
+        steps part =
+            let
+                range =
+                    part.range
+
+                share =
+                    "(" ++ String.fromInt part.lineTokens ++ " ÷ " ++ String.fromInt part.rangeTokens ++ ")"
+            in
+            [ range.bucket ++ " range " ++ String.fromInt range.start ++ "–" ++ String.fromInt range.end
+            , "Range points: " ++ number range.sizeUnits ++ " size units × " ++ number range.weight ++ " effective bucket weight × " ++ number range.complexity ++ " complexity = " ++ number range.points
+            , "Scanned contribution: " ++ share ++ " × " ++ number range.points ++ " = " ++ number part.points.scanned
+            , if part.denominator > 0 then
+                "What-if contribution before file-type adjustment: " ++ share ++ " × (" ++ number part.basis ++ " ÷ " ++ number part.denominator ++ ") × " ++ number part.liveBucket ++ " = " ++ number part.points.live
+
+              else
+                "What-if contribution: 0 (no bucket allocation basis)."
+            ]
+
+        sum field =
+            parts |> List.map (.points >> field >> number) |> String.join " + "
+    in
+    List.concatMap steps parts
+        ++ [ "Scanned line total: " ++ sum .scanned ++ " ≈ " ++ F.decimal 3 points.scanned
+           , if max adjustment.base adjustment.eligible > 0 then
+                "File-type adjustment: max(0, 1 + (" ++ number adjustment.adjusted ++ " − " ++ number adjustment.base ++ ") ÷ max(" ++ number adjustment.base ++ ", " ++ number adjustment.eligible ++ ")) = " ++ number adjustment.factor
+
+             else
+                "File-type adjustment: 1 (no points to redistribute)."
+           , "What-if line total: (" ++ sum .live ++ ") × " ++ number adjustment.factor ++ " ≈ " ++ F.decimal 3 points.live
+           ]
+
+
+removalScore : Removal -> Diff.Score
+removalScore removal =
+    case removal of
+        Legacy points ->
+            Diff.Score points points [ "Recorded removal charge: " ++ F.decimal 3 points, "This older report does not include the removal allocation inputs. Refresh to publish them." ]
+
+        Allocated parts ->
+            let
+                charge part =
+                    toFloat part.lineTokens / toFloat part.rangeTokens * part.rangePoints
+
+                points =
+                    List.sum (List.map charge parts)
+            in
+            Diff.Score points
+                points
+                (List.map
+                    (\part -> "Removal contribution: (" ++ String.fromInt part.lineTokens ++ " ÷ " ++ String.fromInt part.rangeTokens ++ ") × " ++ String.fromFloat part.rangePoints ++ " range points = " ++ String.fromFloat (charge part))
+                    parts
+                    ++ [ "Total removal charge ≈ " ++ F.decimal 3 points ++ " (unchanged by What-if)." ]
+                )
+
+
 view :
-    { index : Index, evidence : Dict String (List Range), removals : Dict Int Float, original : Pr, live : Pr, neutral : Pr, path : String, layout : Diff.Layout, scoredOnly : Bool, limit : Int }
+    { index : Index, evidence : Dict String (List Range), removals : Dict Int Removal, original : Pr, live : Pr, neutral : Pr, path : String, layout : Diff.Layout, scoredOnly : Bool, limit : Int }
     -> (Diff.Layout -> msg)
     -> msg
     -> msg
@@ -248,33 +337,37 @@ view model select toggle more =
         neutral =
             Maybe.withDefault adjusted model.neutral.adjustedAddedPoints
 
-        factor : Bool -> Float -> Float -> Float
-        factor isTest base adjustedPart =
+        adjustment : Bool -> Float -> Float -> Adjustment
+        adjustment isTest base adjustedPart =
             let
                 eligible : Float
                 eligible =
                     Dict.values allocated
                         |> List.filter (\entry -> entry.isTest == isTest)
-                        |> List.map (.lines >> total >> .live)
+                        |> List.map (.lines >> Dict.map (\_ -> contributionPoints) >> total >> .live)
                         |> List.sum
 
                 denominator : Float
                 denominator =
                     max base eligible
             in
-            if denominator > 0 then
-                max 0 (1 + (adjustedPart - base) / denominator)
+            Adjustment base
+                adjustedPart
+                eligible
+                (if denominator > 0 then
+                    max 0 (1 + (adjustedPart - base) / denominator)
 
-            else
-                1
+                 else
+                    1
+                )
 
-        productionFactor : Float
+        productionFactor : Adjustment
         productionFactor =
-            factor False neutral.production adjusted.production
+            adjustment False neutral.production adjusted.production
 
-        testFactor : Float
+        testFactor : Adjustment
         testFactor =
-            factor True neutral.test adjusted.test
+            adjustment True neutral.test adjusted.test
 
         preview : Dict String (Dict Int Points)
         preview =
@@ -282,12 +375,12 @@ view model select toggle more =
                 (\_ entry ->
                     scaled
                         (if entry.isTest then
-                            testFactor
+                            testFactor.factor
 
                          else
-                            productionFactor
+                            productionFactor.factor
                         )
-                        entry.lines
+                        (Dict.map (\_ -> contributionPoints) entry.lines)
                 )
                 allocated
 
@@ -322,10 +415,36 @@ view model select toggle more =
         score line =
             case line.kind of
                 "+" ->
-                    line.new |> Maybe.andThen (\n -> Dict.get n pointsForFile)
+                    line.new
+                        |> Maybe.andThen
+                            (\n ->
+                                Maybe.map2
+                                    (\points parts ->
+                                        let
+                                            isTest =
+                                                Dict.get model.path files |> Maybe.map .isTest |> Maybe.withDefault False
+                                        in
+                                        Diff.Score points.scanned
+                                            points.live
+                                            (calculation
+                                                (if isTest then
+                                                    testFactor
+
+                                                 else
+                                                    productionFactor
+                                                )
+                                                (List.reverse parts)
+                                                points
+                                            )
+                                    )
+                                    (Dict.get n pointsForFile)
+                                    (Dict.get model.path allocated |> Maybe.andThen (.lines >> Dict.get n))
+                            )
 
                 "-" ->
-                    line.old |> Maybe.andThen (\n -> Dict.get n model.removals) |> Maybe.map (\points -> Points points points)
+                    line.old
+                        |> Maybe.andThen (\n -> Dict.get n model.removals)
+                        |> Maybe.map removalScore
 
                 _ ->
                     Nothing
@@ -335,7 +454,7 @@ view model select toggle more =
             Dict.get model.path files |> Maybe.map .hasSourceText |> Maybe.withDefault False
     in
     div [ A.class "source-review" ]
-        [ p [ A.class "muted" ] [ text "Line points are shares of scored ranges, allocated by token count. Added lines show scanned → What-if points when they differ. Removed lines show a separate removal charge only where one was recorded; — means no line score is available." ]
+        [ p [ A.class "muted" ] [ text "Select a line score to see its calculation. Added-line points are shares of scored ranges, allocated by line tokens ÷ range tokens. What-if uses the range’s share of the PR bucket and then adjusts by file type. Removed lines show a separate charge; — means no line score is available." ]
         , if hasSourceText then
             text ""
 

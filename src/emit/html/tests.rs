@@ -28,10 +28,8 @@ fn page_data_rows(text: &str) -> Vec<serde_json::Value> {
 }
 
 /// The server-rendered markup only, with every `<script>` tag (the
-/// shared `#page-data` payload, and -- now that the compiled Elm bundle
-/// is the real, up-to-date `templates/shared/app.js` rather than a stale
-/// placeholder -- `ElmAppScript`'s own inlined JS) excluded. A migrated
-/// section's heading/legend/notice text is still a *string literal*
+/// shared `#page-data` payload and the compiled Elm bundle) excluded. A
+/// migrated section's heading/legend/notice text is still a *string literal*
 /// inside that compiled bundle's view code regardless of whether the
 /// corresponding Elm model actually has data to render it for, so a bare
 /// `text.contains("some heading")` check over the *whole* document would
@@ -90,7 +88,9 @@ fn html_renders_a_single_app_root_elm_mount() {
         "app-root mount must render before page-data"
     );
     assert_eq!(text.matches("id=\"app-root\"").count(), 1);
-    assert!(text.contains("Elm.Main.init"));
+    let bundle = format!("<script>\n{LEGACY_APP_JS}</script>");
+    let (_, after_bundle) = text.split_once(&bundle).expect("inline legacy Elm bundle");
+    assert!(after_bundle.contains("Elm.Main.init"));
 
     // No leftover per-section server-rendered markup: every heading,
     // `<details>` wrapper, legend table, and the eleven once-separate
@@ -849,8 +849,10 @@ fn modern_html_mounts_report_app_only() {
     let data_idx = text
         .find("<script type=\"application/json\" id=\"page-data\">")
         .unwrap();
-    let init_idx = text.find("Elm.ReportApp.init").unwrap();
-    assert!(mount_idx < data_idx && data_idx < init_idx);
+    let bundle = format!("<script>\n{REPORT_APP_JS}</script>");
+    let (before_bundle, after_bundle) = text.split_once(&bundle).expect("inline modern Elm bundle");
+    assert!(mount_idx < data_idx && data_idx < before_bundle.len());
+    assert!(after_bundle.contains("Elm.ReportApp.init"));
     assert_eq!(text.matches("id=\"report-root\"").count(), 1);
     // None of the legacy UI's head script, mount point, or bundle boot.
     // (Not a bare `Elm.Main.init` check: the Elm runtime itself mentions

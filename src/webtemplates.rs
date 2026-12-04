@@ -18,9 +18,22 @@
 //! Script bodies live in their own `.js` files (not inlined as HTML text)
 //! so they read and lint as plain JavaScript; each gets wrapped in its
 //! `<script>...</script>` tags here in Rust rather than in the template
-//! itself.
+//! itself. Elm bundles are generated in Cargo's `OUT_DIR` and embedded
+//! directly instead of passing through Askama.
 
 use askama::Template;
+
+pub(crate) const LEGACY_APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/app.js"));
+pub(crate) const REPORT_APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/report_app.js"));
+#[cfg(feature = "dashboard")]
+pub(crate) const DASHBOARD_APP_JS: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/dashboard_app.js"));
+
+pub(crate) fn append_elm_bundle(html: &mut String, bundle: &str) {
+    html.push_str("<script>\n");
+    html.push_str(bundle);
+    html.push_str("</script>\n");
+}
 
 /// `<!DOCTYPE html>` through `</head>` (no `<body>`): full stylesheet
 /// (light palette plus the `[data-theme="dark"]` override), the
@@ -56,17 +69,6 @@ pub(crate) struct ThemeToggleButton;
 #[template(path = "shared/theme_toggle_script.js", escape = "none")]
 pub(crate) struct ThemeToggleScript;
 
-/// The compiled `frontend/elm/src/Main.elm` output (see
-/// `scripts/build-elm-assets.sh`/`build.rs`), checked in the same way
-/// `templates/shared/app.js` plays as a build artifact boundary -- this
-/// struct just wraps it in `<script>` tags like every other shared script
-/// here. `elm make --optimize` attaches `Elm.Main` to the global scope, so
-/// nothing in Rust ever calls into it directly; `ElmMountScript` (below) is
-/// what actually invokes `Elm.Main.init`.
-#[derive(Template)]
-#[template(path = "shared/app.js", escape = "none")]
-pub(crate) struct ElmAppScript;
-
 /// Boots the single `Elm.Main.init()` call into `#app-root`
 /// (`emit::html::render_elm_app_mount`), passing it the one shared
 /// `#page-data` JSON payload (`rows`/`weights`/`legends`/`notices`/
@@ -92,13 +94,6 @@ pub(crate) struct ElmMountScript;
 pub(crate) struct ModernHeadTemplate<'a> {
     pub title: &'a str,
 }
-
-/// The compiled `frontend/elm/src/ReportApp.elm` output (the modern report
-/// UI), checked in as `templates/shared/report_app.js` -- the same
-/// build-artifact boundary `ElmAppScript` is for the legacy UI's `app.js`.
-#[derive(Template)]
-#[template(path = "shared/report_app.js", escape = "none")]
-pub(crate) struct ReportAppScript;
 
 /// Boots `Elm.ReportApp.init()` into `#report-root`: hands it the raw
 /// `#page-data` text, the browser-saved theme and weights, and the OS
@@ -148,17 +143,6 @@ impl ModernHeadTemplate<'_> {
     }
 }
 
-impl ReportAppScript {
-    // Guaranteed Ok: no template variables/filters at all, pure static JS.
-    #[allow(clippy::expect_used)]
-    pub(crate) fn render_static() -> String {
-        format!(
-            "<script>\n{}</script>\n",
-            ReportAppScript.render().expect("static template")
-        )
-    }
-}
-
 impl ReportMountScript {
     // Guaranteed Ok: no template variables/filters at all, pure static JS.
     #[allow(clippy::expect_used)]
@@ -187,17 +171,6 @@ impl ThemeToggleScript {
         format!(
             "<script>\n{}</script>\n",
             ThemeToggleScript.render().expect("static template")
-        )
-    }
-}
-
-impl ElmAppScript {
-    // Guaranteed Ok: no template variables/filters at all, pure static JS.
-    #[allow(clippy::expect_used)]
-    pub(crate) fn render_static() -> String {
-        format!(
-            "<script>\n{}</script>\n",
-            ElmAppScript.render().expect("static template")
         )
     }
 }
@@ -271,14 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn elm_app_script_renders() {
-        let js = ElmAppScript::render_static();
-        assert!(js.starts_with("<script>\n"));
-        assert!(js.contains("Elm"));
-        assert!(js.trim_end().ends_with("</script>"));
-    }
-
-    #[test]
     fn elm_mount_script_renders() {
         // The mount-collapsing phase (`ELM_FRONTEND_IMPLEMENTATION_PLAN.md`)
         // replaced the once-separate per-section mounts (and their own
@@ -303,14 +268,6 @@ mod tests {
         assert!(html.contains("--added:"));
         assert!(!html.contains("<script"));
         assert!(html.trim_end().ends_with("</head>"));
-    }
-
-    #[test]
-    fn report_app_script_renders() {
-        let js = ReportAppScript::render_static();
-        assert!(js.starts_with("<script>\n"));
-        assert!(js.contains("ReportApp"));
-        assert!(js.trim_end().ends_with("</script>"));
     }
 
     #[test]

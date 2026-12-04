@@ -29,11 +29,8 @@ if ! "$repo_root/scripts/check-architecture-sync.sh"; then
     exit 1
 fi
 
-# Elm checks (see ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 0): skipped,
-# not failed, when the Elm toolchain isn't on PATH -- a contributor who
-# never touches frontend/elm/ must not be forced to install it
-# (ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 0 exit criteria). CI is the
-# real gate for anyone who does touch it but lacks the toolchain locally.
+# The formatter is optional for this hook. Cargo builds separately require
+# the Elm compiler and regenerate the bundles from source.
 if command -v elm-format >/dev/null 2>&1; then
     if ! elm-format --validate "$repo_root/frontend/elm/src" "$repo_root/frontend/elm/tests"; then
         echo
@@ -61,18 +58,6 @@ if [[ -x "$repo_root/frontend/elm/node_modules/.bin/elm-review" ]]; then
 else
     echo "frontend/elm/node_modules/.bin/elm-review not found -- skipping elm-review check" >&2
     echo "(run 'npm install' in frontend/elm/ to enable)." >&2
-fi
-
-if command -v elm >/dev/null 2>&1; then
-    if ! "$repo_root/scripts/build-elm-assets.sh" --check; then
-        echo
-        echo "Commit blocked: templates/shared/app.js is stale (see above)." >&2
-        echo "Run: scripts/build-elm-assets.sh" >&2
-        exit 1
-    fi
-else
-    echo "elm not found on PATH -- skipping templates/shared/app.js staleness check" >&2
-    echo "(see scripts/install-elm-toolchain.sh)." >&2
 fi
 HOOK
 chmod +x "$hook_path"

@@ -40,8 +40,7 @@ standalone viewer and non-HTML exports are outside this change.
 
 ## Verification
 
-- Run `cargo test --features dashboard`, `elm-test` in `frontend/elm`,
-  `scripts/build-elm-assets.sh --check`, and
+- Run `cargo test --features dashboard`, `elm-test` in `frontend/elm`, and
   `scripts/check-architecture-sync.sh`.
 - Compare the two viewers in both themes at desktop and phone widths. The
   PR and LOC tables should scroll inside the page rather than widen it.

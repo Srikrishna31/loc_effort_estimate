@@ -9,12 +9,7 @@ python/__pycache__/
 *.cache.sqlite-*
 .~lock.*#
 
-# Elm frontend (see ELM_FRONTEND_PLAN.md / ELM_FRONTEND_IMPLEMENTATION_PLAN.md).
-# elm.json, package.json, and package-lock.json ARE committed; only the
-# compiler/test-runner caches and Node's install tree are ignored.
-# templates/shared/app.js (the compiled output) is also committed -- see
-# scripts/build-elm-assets.sh (plain build) and
-# scripts/build-elm-assets.sh --check (staleness/sync check).
+# Elm bundles are generated under Cargo's target directory.
 /.elm-toolchain/
 frontend/elm/elm-stuff/
 frontend/elm/node_modules/

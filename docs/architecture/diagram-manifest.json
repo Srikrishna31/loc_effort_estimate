@@ -28,7 +28,7 @@
         "src/emit/html.rs",
         "src/emit/html/evidence/source.rs"
       ],
-      "reviewed_hash": "77cb287f4cb44ccfe0f99ba36e8758f53f67cd9e10116fa237c712db9cd98203"
+      "reviewed_hash": "ba4d1a6b2996a08916a22994f0a0d4bc4c086411a8fad16d75dc6e51c6115963"
     },
     {
       "file": "diagrams/weighted-scoring.mmd",
@@ -56,7 +56,7 @@
         "src/dashboard/server.rs",
         "migrations/0007_add_scan_cache.sql"
       ],
-      "reviewed_hash": "1c70882a5f38f8072dee78e1d82d5eb76d249ee963ec37c8fe2adb28b9252144"
+      "reviewed_hash": "0847603644a6653df21f689ee082b463e1f5b96470b4a7deea06d459ab281ccb"
     },
     {
       "file": "diagrams/dashboard.mmd",
@@ -76,7 +76,7 @@
         "migrations/0008_add_report_snapshot.sql",
         "migrations/0009_add_report_diff_cache.sql"
       ],
-      "reviewed_hash": "20fb760af2aeb5a21a2532539755d29d6165cc8a6ad911de55b1fa7ab2d7c5a6"
+      "reviewed_hash": "b6a32db81ba0bba32529f857b50ace0940e31ba8c431417e14566cb968d397c3"
     },
     {
       "file": "diagrams/dashboard-rescore.mmd",
@@ -89,7 +89,7 @@
         "src/dashboard/store.rs",
         "migrations/0005_add_raw_hunk_cache.sql"
       ],
-      "reviewed_hash": "be5d79ad46b61dfe961c80b5f1e4fd59583acd59f20034fcdc314f405cfaf694"
+      "reviewed_hash": "12cf048e75ff9748f59bba77fcb28c8e4fba9bdb0c81f21f26e65b115dde6986"
     }
   ]
 }

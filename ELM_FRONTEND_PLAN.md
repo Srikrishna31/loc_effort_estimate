@@ -1,5 +1,8 @@
 # Elm Frontend & Dynamic Weights — Brainstorm / Design Discussion
 
+The original bundle packaging decision below has been superseded; see the
+[README](./README.md#elm-frontend) for the current build workflow.
+
 Status: **brainstorm/design record, nothing implemented.** This document is
 a Q&A transcript of the design discussion that produced the decisions
 below; it is the "why" companion to

@@ -1,9 +1,6 @@
-//! With the `dashboard` feature, compile `DashboardMain.elm` into Cargo's
-//! `OUT_DIR` for the server to embed. Also rebuild the checked-in standalone
-//! report bundles (`app.js` and `report_app.js`).
-//!
-//! Plain Cargo builds skip Elm and use the checked-in standalone bundles.
-//! Dashboard builds fail if Elm is missing or compilation fails.
+//! Compile the standalone report bundles into Cargo's `OUT_DIR` on every
+//! build that runs this script. With the `dashboard` feature, also compile
+//! the dashboard bundle. Rust embeds the generated JavaScript in the binary.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -13,49 +10,37 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=migrations");
 
-    if env::var_os("CARGO_FEATURE_DASHBOARD").is_none() {
-        return;
-    }
-
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let elm_dir = manifest_dir.join("frontend/elm");
-    let elm_json = elm_dir.join("elm.json");
-    let elm_src_dir = elm_dir.join("src");
-
-    println!("cargo:rerun-if-changed={}", elm_json.display());
-    for file in elm_files(&elm_src_dir) {
-        println!("cargo:rerun-if-changed={}", file.display());
-    }
+    println!("cargo:rerun-if-changed=frontend/elm/elm.json");
+    println!("cargo:rerun-if-changed=frontend/elm/src");
+    println!("cargo:rerun-if-env-changed=PATH");
+    println!("cargo:rerun-if-env-changed=ELM_HOME");
 
     let elm_bin = find_elm(&manifest_dir).unwrap_or_else(|| {
         panic!(
-            "elm compiler not found, but the `dashboard` feature requires it to build \
-             the Elm programs under frontend/elm/src/.\n\
-             Run `scripts/install-elm-toolchain.sh`, then either add its bin dir to PATH \
-             or rely on the `.elm-toolchain/bin/elm` fallback this build script checks first.\n\
-             See ELM_FRONTEND_IMPLEMENTATION_PLAN.md Phase 0."
+            "Elm 0.19.1 is required to build the embedded HTML reports, but `elm` was not found.\n\
+             Run `bash scripts/install-elm-toolchain.sh` on Linux/macOS, or install \
+             Elm 0.19.1 for Windows and add it to PATH. See the README's Elm frontend section."
         )
     });
 
-    compile_elm(
-        &elm_bin,
-        &elm_dir,
-        "src/Main.elm",
-        &manifest_dir.join("templates/shared/app.js"),
-    );
+    compile_elm(&elm_bin, &elm_dir, "src/Main.elm", &out_dir.join("app.js"));
     compile_elm(
         &elm_bin,
         &elm_dir,
         "src/ReportApp.elm",
-        &manifest_dir.join("templates/shared/report_app.js"),
+        &out_dir.join("report_app.js"),
     );
-    compile_elm(
-        &elm_bin,
-        &elm_dir,
-        "src/DashboardMain.elm",
-        &out_dir.join("dashboard_app.js"),
-    );
+    if env::var_os("CARGO_FEATURE_DASHBOARD").is_some() {
+        compile_elm(
+            &elm_bin,
+            &elm_dir,
+            "src/DashboardMain.elm",
+            &out_dir.join("dashboard_app.js"),
+        );
+    }
 }
 
 /// Runs `elm make <entry> --optimize --output=<out>` from `elm_dir`,
@@ -79,7 +64,9 @@ fn compile_elm(elm_bin: &Path, elm_dir: &Path, entry: &str, out: &Path) {
         .unwrap_or_else(|e| panic!("failed to run {}: {e}", elm_bin.display()));
 
     if !status.success() {
-        panic!("`elm make` failed ({status}) compiling frontend/elm/{entry} -- see the elm compiler output above.");
+        panic!(
+            "`elm make` failed ({status}) compiling frontend/elm/{entry} -- see the elm compiler output above."
+        );
     }
 }
 
@@ -102,20 +89,4 @@ fn which_on_path(bin: &str) -> Option<PathBuf> {
         let candidate = dir.join(bin);
         candidate.is_file().then_some(candidate)
     })
-}
-
-fn elm_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in read_dir.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            out.extend(elm_files(&path));
-        } else if path.extension().is_some_and(|e| e == "elm") {
-            out.push(path);
-        }
-    }
-    out
 }

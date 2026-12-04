@@ -1,5 +1,9 @@
 # Elm Frontend & Dynamic Weights — Detailed Implementation Plan
 
+The asset workflow below is historical. For current builds, see the
+[README](./README.md#elm-frontend): Cargo generates all Elm bundles in
+`OUT_DIR` rather than checking them into Git.
+
 Implements the design agreed in
 [`ELM_FRONTEND_PLAN.md`](./ELM_FRONTEND_PLAN.md) (the binding
 discussion record — read it first; this document does not restate its

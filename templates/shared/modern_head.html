@@ -354,16 +354,34 @@ body:has(.dashboard-scan) { padding-bottom: 8rem; }
 .file-evidence-title { overflow-wrap: anywhere; }
 .source-review { min-width: 0; }
 .source-review .table-wrap { max-width: 100%; }
-.source-diff { margin: 12px 0; }
+.diff-toolbar, .diff-layouts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.diff-toolbar { justify-content: space-between; }
+.diff-toolbar [aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-text); }
+.source-diff { margin: 12px 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; }
+.source-diff-split > div { min-width: 640px; }
 .source-range-details { margin-top: 16px; }
-.source-diff .data th, .source-diff .data td { padding: 5px 10px; }
-.source-diff table { table-layout: fixed; min-width: 560px; }
-.source-diff .data th:nth-child(1), .source-diff .data th:nth-child(2) { width: 54px; }
-.source-diff .data th:nth-child(n+4) { width: 92px; }
-.source-diff code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
-.source-added { color: var(--added); }
-.source-removed { color: var(--removed); }
-.source-hunk { color: var(--muted); }
+.diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.diff-pair > :nth-child(2) { border-inline-start: 1px solid var(--border); }
+.diff-line {
+  display: grid; grid-template-columns: repeat(2, 6ch) 1ch minmax(0, 1fr) auto;
+  align-items: baseline; gap: 6px; padding: 3px 8px; min-height: 1.6em;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.diff-pair .diff-line { grid-template-columns: 6ch 1ch minmax(0, 1fr) auto; }
+.diff-line > span { font-variant-numeric: tabular-nums; }
+.diff-number { text-align: right; color: var(--muted); }
+.diff-code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.diff-points { padding: 0 5px; border-radius: 4px; background: var(--surface); white-space: nowrap; text-align: right; }
+.diff-unscored { color: var(--muted); background: transparent; }
+.diff-added { background: color-mix(in srgb, var(--added) 13%, var(--surface)); }
+.diff-removed { background: color-mix(in srgb, var(--removed) 13%, var(--surface)); }
+.diff-added .diff-marker { color: var(--added); }
+.diff-removed .diff-marker { color: var(--removed); }
+.diff-heading, .diff-hunk { background: var(--surface-2); color: var(--muted); }
+.diff-heading { font-size: 12px; font-weight: 600; }
+.diff-heading:not(.diff-pair), .diff-heading > span, .diff-hunk { padding: 4px 8px; }
+.diff-hunk { overflow-wrap: anywhere; }
+.diff-empty { background: var(--surface-2); }
 
 /* ---------- What-if panel (WeightsPanel.elm markup) ---------- */
 .report-layout { min-width: 0; }

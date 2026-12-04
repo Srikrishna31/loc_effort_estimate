@@ -5,12 +5,12 @@ lines were independently scored. The PR's preview remains the authority.
 -}
 
 import Dict exposing (Dict)
-import Html exposing (Html, button, div, p, text)
+import Html exposing (Html, div, p, text)
 import Html.Attributes as A
-import Html.Events exposing (onClick)
 import Json.Decode as D exposing (Decoder)
 import Model exposing (WeightedLocBreakdown)
 import Modern.Data as Data exposing (Pr)
+import Modern.Diff as Diff
 import Modern.FileEvidence exposing (Range)
 import Modern.Format as F
 import Modern.Stats as Stats
@@ -26,7 +26,7 @@ type alias File =
 
 
 type alias SourceLine =
-    { kind : String, old : Maybe Int, new : Maybe Int, source : String, tokens : Int }
+    Diff.Line
 
 
 decoder : Decoder Index
@@ -48,7 +48,7 @@ filesDecoder =
             (D.oneOf [ D.field "has_source_text" D.bool, D.succeed True ])
             (D.field "rows"
                 (D.list
-                    (D.map5 SourceLine
+                    (D.map5 Diff.Line
                         (D.field "kind" D.string)
                         (D.field "old" (D.nullable D.int))
                         (D.field "new" (D.nullable D.int))
@@ -221,11 +221,12 @@ scaled factor =
 
 
 view :
-    { index : Index, evidence : Dict String (List Range), original : Pr, live : Pr, neutral : Pr, path : String, scoredOnly : Bool, limit : Int }
+    { index : Index, evidence : Dict String (List Range), removals : Dict Int Float, original : Pr, live : Pr, neutral : Pr, path : String, layout : Diff.Layout, scoredOnly : Bool, limit : Int }
+    -> (Diff.Layout -> msg)
     -> msg
     -> msg
     -> Html msg
-view model toggle more =
+view model select toggle more =
     let
         key : ( String, Int )
         key =
@@ -316,72 +317,47 @@ view model toggle more =
             Dict.get model.path files
                 |> Maybe.map .rows
                 |> Maybe.withDefault []
-                |> List.filter
-                    (\line ->
-                        not model.scoredOnly
-                            || (allocatedLine pointsForFile line |> Maybe.map (\points -> points.scanned > 0 || points.live > 0) |> Maybe.withDefault False)
-                    )
+
+        score : SourceLine -> Maybe Diff.Score
+        score line =
+            case line.kind of
+                "+" ->
+                    line.new |> Maybe.andThen (\n -> Dict.get n pointsForFile)
+
+                "-" ->
+                    line.old |> Maybe.andThen (\n -> Dict.get n model.removals) |> Maybe.map (\points -> Points points points)
+
+                _ ->
+                    Nothing
 
         hasSourceText : Bool
         hasSourceText =
             Dict.get model.path files |> Maybe.map .hasSourceText |> Maybe.withDefault False
     in
     div [ A.class "source-review" ]
-        [ p [] [ text "Points are allocated from scored ranges by token count. Context and removed lines are shown for orientation, not charged Added Points. The preview uses the PR’s current weights; any points without line evidence are shown separately." ]
-        , Ui.listTable [ "Scope", "Original", "What-if", "Change" ]
-            [ pointsRow "This file · attributed lines" fileTotal
-            , pointsRow "PR · all attributed lines" mappedTotal
-            , pointsRow "PR · not attributed to reviewed lines" (Points (prTotal.scanned - mappedTotal.scanned) (prTotal.live - mappedTotal.live))
-            , pointsRow "PR · total" prTotal
-            ]
-        , p [ A.class "muted" ] [ text "The preview apportions Production/Test adjustments over available lines of that file type. Unmatched ranges, unavailable lines and any remaining adjustments stay in the PR remainder." ]
-        , button
-            [ A.class "btn"
-            , onClick toggle
-            , A.attribute "aria-pressed"
-                (if model.scoredOnly then
-                    "true"
-
-                 else
-                    "false"
-                )
-            ]
-            [ text "Scored lines only" ]
+        [ p [ A.class "muted" ] [ text "Line points are shares of scored ranges, allocated by token count. Added lines show scanned → What-if points when they differ. Removed lines show a separate removal charge only where one was recorded; — means no line score is available." ]
         , if hasSourceText then
             text ""
 
           else
             p [ A.class "muted" ] [ text "Showing line numbers and significant token counts. Source text is not included in this report." ]
-        , div [ A.class "source-diff" ]
-            [ Ui.listTable
-                [ "Old"
-                , "New"
-                , if hasSourceText then
-                    "Source"
-
-                  else
-                    "Line detail"
-                , "Original"
-                , "What-if"
-                , "Change"
+        , Diff.view
+            { layout = model.layout, hasSource = hasSourceText, score = score, scoredOnly = model.scoredOnly, limit = model.limit }
+            select
+            toggle
+            more
+            rows
+        , Html.details [ A.class "source-range-details" ]
+            [ Html.summary [] [ text "How line scores add up" ]
+            , Ui.listTable [ "Added Points", "Scanned", "What-if", "Change" ]
+                [ pointsRow "This file · attributed lines" fileTotal
+                , pointsRow "PR · all attributed lines" mappedTotal
+                , pointsRow "PR · not attributed to reviewed lines" (Points (prTotal.scanned - mappedTotal.scanned) (prTotal.live - mappedTotal.live))
+                , pointsRow "PR · total" prTotal
                 ]
-                (List.map (sourceRow hasSourceText pointsForFile) (List.take model.limit rows))
+            , p [ A.class "muted" ] [ text "The preview apportions Production/Test adjustments over available lines of that file type. Unmatched ranges, unavailable lines and any remaining adjustments stay in the PR remainder. Removal charges and traceability are not part of Added Points." ]
             ]
-        , if List.length rows > model.limit then
-            button [ A.class "btn", onClick more ] [ text "Show more lines" ]
-
-          else
-            text ""
         ]
-
-
-allocatedLine : Dict Int Points -> SourceLine -> Maybe Points
-allocatedLine points line =
-    if line.kind == "+" then
-        line.new |> Maybe.andThen (\n -> Dict.get n points)
-
-    else
-        Nothing
 
 
 pointsRow : String -> Points -> List (Html msg)
@@ -407,54 +383,3 @@ pointCells points =
           )
             ++ F.decimal 3 delta
         ]
-
-
-sourceRow : Bool -> Dict Int Points -> SourceLine -> List (Html msg)
-sourceRow hasSourceText points line =
-    let
-        number : Maybe Int -> Html msg
-        number =
-            Maybe.map (F.int >> text) >> Maybe.withDefault (text "")
-
-        kindClass : String
-        kindClass =
-            case line.kind of
-                "+" ->
-                    "source-added"
-
-                "-" ->
-                    "source-removed"
-
-                "@" ->
-                    "source-hunk"
-
-                _ ->
-                    ""
-
-        values : List (Html msg)
-        values =
-            allocatedLine points line |> Maybe.map pointCells |> Maybe.withDefault (List.repeat 3 (text "—"))
-
-        detail : String
-        detail =
-            if hasSourceText then
-                line.kind ++ line.source
-
-            else
-                case line.kind of
-                    "+" ->
-                        "+ Added · " ++ F.int line.tokens ++ " tokens"
-
-                    "-" ->
-                        "− Removed"
-
-                    "@" ->
-                        "Changed range"
-
-                    _ ->
-                        "Context"
-    in
-    number line.old
-        :: number line.new
-        :: Html.code [ A.class kindClass ] [ text detail ]
-        :: values

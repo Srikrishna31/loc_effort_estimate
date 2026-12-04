@@ -587,11 +587,14 @@ scoring evidence in the modern report. Open a PR and click a file path to see
 its scored line ranges, novelty buckets, weights, and original Added Points.
 The scorer charges a whole change range, not each individual line in it.
 To also show changed source and diff context, add `--embed-source`. Clicking
-a file with matching source opens a full-width diff review with Original,
-What-if and Change columns. Per-line points are allocations of range scores
-by token count, not independently scored lines. The PR remainder shows
-anything that can't be tied to displayed source. Removed points and
-traceability are not included. The flag adds a diff request per scored PR with
+a file with a matching diff opens a review with **Side by side** (aligned
+Before/After columns), **Integrated** (one unified diff), and **Over/under**
+(Before above After for each change block). Per-line points are allocations of
+range scores by token count, not independently scored lines. Added lines show
+the scanned and What-if values when they differ; deleted lines show a separate
+removal charge where one was recorded. **How line scores add up** shows Added
+Points that could not be tied to reviewed lines. Traceability is separate.
+The flag adds a diff request per scored PR with
 file evidence; if the fetched diff doesn't match the scored version, the
 range-only view remains available. The source is embedded in the HTML, not
 saved in the scan cache. Treat that HTML as source code when sharing it.

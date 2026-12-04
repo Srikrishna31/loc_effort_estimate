@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, decoder, forPr, view, viewCopySources, viewCopyWarnings, viewMoveSource)
+module Modern.FileEvidence exposing (Index, Range, decoder, forPr, removalsForFile, view, viewCopySources, viewCopyWarnings, viewMoveSource)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -19,6 +19,7 @@ type alias Index =
 
 type alias PrEvidence =
     { files : Dict String (List Range)
+    , removals : Dict String (Dict Int Float)
     , copyWarnings : List String
     }
 
@@ -50,13 +51,20 @@ type alias Range =
 decoder : Decoder Index
 decoder =
     D.list
-        (D.map4 (\repo id files warnings -> ( ( repo, id ), PrEvidence files warnings ))
+        (D.map5 (\repo id files removals warnings -> ( ( repo, id ), PrEvidence files removals warnings ))
             (D.field "repo" D.string)
             (D.field "pr_id" D.int)
             (D.field "files" (D.dict rangeList))
+            (D.oneOf [ D.field "removals" (D.dict (D.keyValuePairs D.float |> D.map numberedPoints)), D.succeed Dict.empty ])
             (D.oneOf [ D.field "copy_warnings" (D.list D.string), D.succeed [] ])
         )
         |> D.map Dict.fromList
+
+
+numberedPoints : List ( String, Float ) -> Dict Int Float
+numberedPoints =
+    List.filterMap (\( number, points ) -> String.toInt number |> Maybe.map (\n -> ( n, points )))
+        >> Dict.fromList
 
 
 rangeList : Decoder (List Range)
@@ -92,6 +100,14 @@ copySourceDecoder =
 forPr : Maybe Index -> ( String, Int ) -> Dict String (List Range)
 forPr index pr =
     index |> Maybe.andThen (Dict.get pr) |> Maybe.map .files |> Maybe.withDefault Dict.empty
+
+
+removalsForFile : Maybe Index -> ( String, Int ) -> String -> Dict Int Float
+removalsForFile index pr path =
+    index
+        |> Maybe.andThen (Dict.get pr)
+        |> Maybe.andThen (.removals >> Dict.get path)
+        |> Maybe.withDefault Dict.empty
 
 
 viewCopyWarnings : Maybe Index -> ( String, Int ) -> List (Html msg)

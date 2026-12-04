@@ -10,6 +10,7 @@ import Json.Decode as Decode
 import Model as ScoreModel
 import Modern.Activity as Activity
 import Modern.Data as Data
+import Modern.Diff as Diff
 import Modern.Effort as EffortPage
 import Modern.FileEvidence as FileEvidence
 import Modern.Filters as Filters
@@ -39,6 +40,7 @@ type alias Model =
     , weightsOpen : Bool
     , search : String
     , scoredOnly : Bool
+    , diffLayout : Diff.Layout
     , sourceLimit : Int
     , columns : PR.Columns
     , order : PR.Order
@@ -71,6 +73,7 @@ init savedWeights data =
     , weightsOpen = False
     , search = ""
     , scoredOnly = False
+    , diffLayout = Diff.Integrated
     , sourceLimit = 250
     , columns = PR.Summary
     , order = PR.Latest
@@ -137,6 +140,7 @@ type Msg
     | SelectFile (Maybe String)
     | CloseReview
     | ToggleScoredLines
+    | SetDiffLayout Diff.Layout
     | ShowMoreSource
     | ToggleCharts ChartKey
     | ChartHover WeightedBreakdown.Msg
@@ -287,6 +291,9 @@ update persist msg model =
 
         ToggleScoredLines ->
             ( { model | scoredOnly = not model.scoredOnly, sourceLimit = 250 }, Cmd.none )
+
+        SetDiffLayout diffLayout ->
+            ( { model | diffLayout = diffLayout }, Cmd.none )
 
         ShowMoreSource ->
             ( { model | sourceLimit = model.sourceLimit + 250 }, Cmd.none )
@@ -777,13 +784,16 @@ viewSourceReview model data pr path =
         [ SourceReview.view
             { index = data.sourceReview
             , evidence = FileEvidence.forPr data.fileEvidence ( pr.repo, pr.id )
+            , removals = FileEvidence.removalsForFile data.fileEvidence ( pr.repo, pr.id ) path
             , original = original
             , live = currentPr model.scored pr
             , neutral = neutral
             , path = path
+            , layout = model.diffLayout
             , scoredOnly = model.scoredOnly
             , limit = model.sourceLimit
             }
+            SetDiffLayout
             ToggleScoredLines
             ShowMoreSource
         , Html.details [ HA.class "source-range-details" ]

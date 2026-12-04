@@ -267,6 +267,11 @@ fn correct_old_side(pr_details: &mut HashMap<String, HashMap<String, Vec<PrDetai
     if let Some(file) = summary.result.per_file.get_mut(&old.span.file_path) {
         file.removed_points = (file.removed_points - old.span.charged_points).max(0.0);
     }
+    // Keep locator indices stable for the copy pass, but don't report
+    // an old-side charge that this correction has already reversed.
+    if let Some(span) = summary.metadata.unresolved_spans.get_mut(old.locator.span_index) {
+        span.charged_points = 0.0;
+    }
 }
 
 /// Subtract a resolved `New`-origin span's already-charged `New`-bucket
@@ -677,6 +682,7 @@ mod tests {
         let new_summary = by_repo.iter().find(|p| p.id == 2).unwrap().weighted_loc.as_ref().unwrap();
 
         assert_eq!(old_summary.result.removed_points, 0.0);
+        assert_eq!(old_summary.metadata.unresolved_spans[0].charged_points, 0.0);
         assert_eq!(
             new_summary
                 .result

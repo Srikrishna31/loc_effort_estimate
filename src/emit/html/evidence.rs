@@ -2,7 +2,7 @@
 use crate::bitbucket::BitbucketClient;
 use crate::filters::ExcludeMatcher;
 use crate::stats::PrDetail;
-use crate::weighted_loc::{Bucket, COPY_INCOMPLETE, CopySource, EffortWeights};
+use crate::weighted_loc::{Bucket, COPY_INCOMPLETE, CopySource, EffortWeights, SpanOrigin, TokenKind};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
@@ -65,6 +65,8 @@ pub(crate) struct PrEvidence<'a> {
     pub(crate) repo: &'a str,
     pub(crate) pr_id: u64,
     pub(crate) files: BTreeMap<&'a str, Vec<ScoredRange<'a>>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    removals: BTreeMap<&'a str, BTreeMap<u64, f64>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) copy_warnings: Vec<&'a str>,
     #[serde(skip)]
@@ -180,9 +182,34 @@ pub(crate) fn collect<'a>(
                             .collect(),
                     });
                 }
+                let mut removals: BTreeMap<&str, BTreeMap<u64, f64>> = BTreeMap::new();
+                for span in &scoring.metadata.unresolved_spans {
+                    if span.origin != SpanOrigin::Old
+                        || span.charged_points <= 0.0
+                        || !paths.contains(span.file_path.as_str())
+                    {
+                        continue;
+                    }
+                    // This is the scorer's substantive-token count for a
+                    // pure deletion. Mixed edits already charge the new side.
+                    let tokens = span.tokens.iter().filter(|t| t.kind != TokenKind::Structural);
+                    let count = tokens.clone().count();
+                    if count == 0 {
+                        continue;
+                    }
+                    let charge = span.charged_points / count as f64;
+                    let lines = removals.entry(&span.file_path).or_default();
+                    for token in tokens {
+                        let number = span.line_range.0 + token.line_offset as u64;
+                        if number <= span.line_range.1 {
+                            *lines.entry(number).or_default() += charge;
+                        }
+                    }
+                }
                 if !files.is_empty()
                     || (include_source && !paths.is_empty())
                     || !copy_warnings.is_empty()
+                    || !removals.is_empty()
                 {
                     for ranges in files.values_mut() {
                         ranges.sort_by_key(|r| (r.start, r.end));
@@ -191,6 +218,7 @@ pub(crate) fn collect<'a>(
                         repo,
                         pr_id: pr.id,
                         files,
+                        removals,
                         copy_warnings,
                         paths: paths.into_iter().collect(),
                         fingerprint: scoring.provenance.diff_fingerprint.as_deref(),

@@ -908,6 +908,12 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
         "@@ -0,0 +1,2 @@\n",
         "+fn example_source_marker() {}\n",
         "+const EXAMPLE: &str = \"</script>\";\n",
+        "diff --git a/b.rs b/b.rs\n",
+        "--- a/b.rs\n",
+        "+++ /dev/null\n",
+        "@@ -1,2 +0,0 @@\n",
+        "-fn removed_source_marker() {}\n",
+        "-const OBSOLETE: i32 = 1;\n",
     );
     let summary = score_pr_diff(
         &DiffAnalysisInput {
@@ -927,6 +933,7 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     )
     .unwrap();
     let expected = summary.result.added_points;
+    let expected_removed = summary.result.removed_points;
     let pr = PrDetail {
         id: 7,
         title: "Add a module".to_string(),
@@ -941,14 +948,24 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
         modified: Default::default(),
         production: Default::default(),
         test: Default::default(),
-        files: vec![DiffstatFile {
-            path: "a.rs".to_string(),
-            status: "added".to_string(),
-            lines_added: 2,
-            lines_removed: 0,
-            old_path: None,
-            pre_pr_lines: None,
-        }],
+        files: vec![
+            DiffstatFile {
+                path: "a.rs".to_string(),
+                status: "added".to_string(),
+                lines_added: 2,
+                lines_removed: 0,
+                old_path: None,
+                pre_pr_lines: None,
+            },
+            DiffstatFile {
+                path: "b.rs".to_string(),
+                status: "removed".to_string(),
+                lines_added: 0,
+                lines_removed: 2,
+                old_path: Some("b.rs".to_string()),
+                pre_pr_lines: None,
+            },
+        ],
         line_stats: None,
         weighted_loc: Some(summary),
     };
@@ -959,6 +976,7 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     let mut evidence = evidence::collect(&details, &weights, false, "ws");
     let doc = render_html(&[], false, HtmlUi::Modern, &weights, Some(&evidence));
     assert!(!doc.contains("example_source_marker"));
+    assert!(!doc.contains("removed_source_marker"));
     let payload = page_data(&doc);
     let pr = &payload["file_evidence"][0];
     assert!(pr.get("source").is_none());
@@ -972,6 +990,10 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     assert_eq!(range["bucket"], "New");
     assert!(expected > 0.0);
     assert!((range["points"].as_f64().unwrap() - expected).abs() < 1e-9);
+    let first = pr["removals"]["b.rs"]["1"].as_f64().unwrap();
+    let second = pr["removals"]["b.rs"]["2"].as_f64().unwrap();
+    assert!(first > 0.0 && second > 0.0);
+    assert!((first + second - expected_removed).abs() < 1e-9);
 
     let mut server = mockito::Server::new();
     let endpoint = "/repositories/ws/repo/pullrequests/7/diff";
@@ -986,6 +1008,10 @@ fn modern_html_source_is_opt_in_and_must_match_the_scored_diff() {
     assert_eq!(rows[1]["new"], 1);
     assert!(rows[1]["tokens"].as_u64().unwrap() > 0);
     assert_eq!(rows[2]["text"], "const EXAMPLE: &str = \"</script>\";");
+    let deleted = &embedded["file_evidence"][0]["source"]["b.rs"]["rows"][1];
+    assert_eq!(deleted["old"], 1);
+    assert!(deleted["new"].is_null());
+    assert_eq!(deleted["text"], "fn removed_source_marker() {}");
     assert!(!doc.contains("</script>\\\";"));
     mock.remove();
 

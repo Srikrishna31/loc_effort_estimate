@@ -580,7 +580,9 @@ The Rust CLI automatically persists completed PR work in `<config filename>.cach
 beside the config. A dashboard-enabled build can use `--dashboard-db dashboard.sqlite`
 to share the scan cache with `dashboard --db dashboard.sqlite`. The Python CLI uses its
 own `<config filename>.python.cache.json`. Open PR details are fetched fresh.
-See [CACHE.md](CACHE.md) for cache reuse and legacy JSON import.
+See [CACHE.md](CACHE.md) for cache reuse and legacy JSON import, or
+[From saving totals to reusing evidence](docs/cache-evolution.md) for the
+history, case studies, and presentation outline.
 
 Generate with `--weighted-loc --file-details --outfile report.html` to include
 scoring evidence in the modern report. Open a PR and click a file path to see
@@ -590,7 +592,9 @@ To also show changed source and diff context, add `--embed-source`. Clicking
 a file with a matching diff opens a review with **Side by side** (aligned
 Before/After columns), **Integrated** (one unified diff), and **Over/under**
 (Before above After for each change block). Per-line points are allocations of
-range scores by token count, not independently scored lines. Added lines show
+range scores by weighted token count, not independently scored lines. A
+recognized trailing line-comment token contributes one quarter of a code
+token to this allocation; the range and PR scores are unchanged. Added lines show
 the scanned and What-if values when they differ; deleted lines show a separate
 removal charge where one was recorded. **How line scores add up** shows Added
 Points that could not be tied to reviewed lines. Traceability is separate.
@@ -785,6 +789,24 @@ bucket range and every user who raised or merged at least one PR, so every
 user appears in every bucket even with zero activity that period.
 
 ### Weighted Change Score (`--weighted-loc`)
+
+Polyspace and CTC justifications score separately from Added/Removed Points
+and from ordinary comments and Doxygen. Set `polyspace_justification_weight`
+and `ctc_justification_weight` under `effort_weights` to control points per
+changed annotation line (default: `1.0` each). The modern report shows both
+dimensions in PR and file review and lets you preview each weight independently.
+Weighted detail JSON includes their counts and points.
+Polyspace recognizes nested `// polyspace-begin` / `// polyspace-end`
+pairs. CTC recognizes `// CTC++ Justify …` and its following contiguous
+line comments, plus `#pragma CTC SKIP` / `ENDSKIP` and immediate
+`#ifdef __CTC__` wrappers. Executable code between those markers is still
+scored as code. Unchanged context establishes which block a line belongs
+to but earns no justification points. An edited annotation can count
+as one removal and one addition; identical lines in the same replacement
+cancel.
+
+For the history of the scoring model and a presentation outline, see
+[From counting lines to explaining change](docs/weighted-scoring-evolution.md).
 
 #### What it does
 

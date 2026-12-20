@@ -27,7 +27,7 @@ suite =
                         (Just
                             { isTest = True
                             , hasSourceText = False
-                            , rows = [ { kind = "+", old = Nothing, new = Just 8, tokens = 4, source = "" } ]
+                            , rows = [ { kind = "+", old = Nothing, new = Just 8, tokens = 4, source = "", inlineCommentTokens = 0 } ]
                             }
                         )
         , test "all layouts display the same scored addition and separate removal charge" <|
@@ -40,7 +40,8 @@ suite =
                                     rendered layout True False 250
                             in
                             Expect.all
-                                [ \_ -> diff |> Query.findAll [ class "diff-added" ] |> Query.index 0 |> Query.has [ text "new()", text "1.500 → 2.500", text "Scanned: (3 ÷ 6) × 3 = 1.5" ]
+                                [ \_ -> diff |> Query.findAll [ class "diff-added" ] |> Query.index 0 |> Query.has [ text "new()", text "1.500 → 2.500", text "Scanned: (3 ÷ 6) × 3 = 1.5", text "Range size: 3 full units + 0.50 of a unit." ]
+                                , \_ -> diff |> Query.findAll [ class "size-unit-cell" ] |> Query.count (Expect.equal 4)
                                 , \_ -> diff |> Query.findAll [ class "diff-removed" ] |> Query.index 0 |> Query.has [ text "old()", text "0.500", text "Removed: (2 ÷ 4) × 1 = 0.5" ]
                                 ]
                                 ()
@@ -55,15 +56,15 @@ suite =
                         Data.Pr 42 "Example" "Author" "repo" Data.Merged Nothing "" Nothing Nothing 2 1 Nothing Nothing Nothing []
 
                     range =
-                        Evidence.Range 8 9 "New" 8 0.5 1 4 False [] 1 Nothing
+                        Evidence.Range 8 9 "New" 7.5 0.5 1 3.75 False [] 1 Nothing
 
                     file =
                         { isTest = False
                         , hasSourceText = True
                         , rows =
-                            [ Diff.Line "-" (Just 8) Nothing "old()" 0
-                            , Diff.Line "+" Nothing (Just 8) "new()" 3
-                            , Diff.Line "+" Nothing (Just 9) "other()" 1
+                            [ Diff.Line "-" (Just 8) Nothing "old()" 0 0
+                            , Diff.Line "+" Nothing (Just 8) "namespace {" 2 0
+                            , Diff.Line "+" Nothing (Just 9) "}  // namespace" 4 3
                             ]
                         }
 
@@ -90,10 +91,13 @@ suite =
                     Diff.Integrated
                     |> Query.fromHtml
                     |> Query.has
-                        [ text "Range points: 8 size units × 0.5 effective bucket weight × 1 complexity = 4"
-                        , text "Scanned contribution: (3 ÷ 4) × 4 = 3"
-                        , text "Scanned contribution: (1 ÷ 4) × 4 = 1"
-                        , text "What-if contribution before file-type adjustment: (3 ÷ 4) × (4 ÷ 4) × 0 = 0"
+                        [ text "Range points: 7.5 size units × 0.5 effective bucket weight × 1 complexity = 3.75"
+                        , text "Detailed calculation"
+                        , text "Range size: 7 full units + 0.50 of a unit."
+                        , text "Line’s share of the range score: 2 of 3.75 weighted tokens."
+                        , text "This line contains 1.75 of the range’s 3.75 weighted tokens, so it gets 1.750 of those points. Its 3 trailing comment tokens each count as 0.25 of a code token."
+                        , text "Scanned contribution: (2 ÷ 3.75) × 3.75 = 2"
+                        , text "Scanned contribution: (1.75 ÷ 3.75) × 3.75 = 1.75"
                         , text "Removal contribution: (2 ÷ 4) × 1 range points = 0.5"
                         ]
         , test "split view aligns only within change blocks and pads unequal sides" <|
@@ -154,16 +158,16 @@ rendered layout hasSource scoredOnly limit =
         score row =
             case ( row.kind, row.old, row.new ) of
                 ( "+", _, Just 8 ) ->
-                    Just { scanned = 1.5, live = 2.5, calculation = [ "Scanned: (3 ÷ 6) × 3 = 1.5" ] }
+                    Just { scanned = 1.5, live = 2.5, explanation = [], calculation = [ "Scanned: (3 ÷ 6) × 3 = 1.5" ], sizeGroups = [ Diff.SizeGrouping "MediumLow · lines 8–9" 3.5 3 6 ] }
 
                 ( "-", Just 8, _ ) ->
-                    Just { scanned = 0.5, live = 0.5, calculation = [ "Removed: (2 ÷ 4) × 1 = 0.5" ] }
+                    Just { scanned = 0.5, live = 0.5, explanation = [], calculation = [ "Removed: (2 ÷ 4) × 1 = 0.5" ], sizeGroups = [] }
 
                 _ ->
                     Nothing
 
         line kind old new source tokens =
-            { kind = kind, old = old, new = new, source = source, tokens = tokens }
+            { kind = kind, old = old, new = new, source = source, tokens = tokens, inlineCommentTokens = 0 }
     in
     Diff.view { layout = layout, hasSource = hasSource, score = score, scoredOnly = scoredOnly, limit = limit }
         identity

@@ -328,7 +328,12 @@ async fn file_review_checks_token_and_fingerprint_and_can_reuse_a_cached_rescore
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(fingerprint, crate::weighted_loc::diff_fingerprint(REVIEW_DIFF));
+    assert_eq!(
+        fingerprint,
+        crate::dashboard::report_diff::metadata_fingerprint(
+            &crate::weighted_loc::diff_fingerprint(REVIEW_DIFF)
+        )
+    );
 }
 
 #[tokio::test]

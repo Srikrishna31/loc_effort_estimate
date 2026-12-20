@@ -14,6 +14,10 @@ use tokio::sync::Mutex;
 
 pub(super) type Files = BTreeMap<String, FileDiff>;
 
+pub(super) fn metadata_fingerprint(diff_fingerprint: &str) -> String {
+    format!("inline-comments-v1:{diff_fingerprint}")
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     // Bound the lock table and coalesce concurrent misses for one PR.
@@ -33,6 +37,9 @@ impl Cache {
         let index = (hash.finish() % self.locks.len() as u64) as usize;
         let _guard = self.locks[index].lock().await;
         let pr_id = i64::try_from(input.pr_id).context("invalid report PR number")?;
+        // Old metadata lacks the inline-comment token split. Keep input
+        // verification on the raw diff fingerprint, not this cache key.
+        let metadata_fingerprint = metadata_fingerprint(&input.fingerprint);
         let cached: Option<String> = sqlx::query_scalar(
             "SELECT files_json FROM report_diff_cache \
              WHERE workspace = ? AND repo = ? AND pr_id = ? AND fingerprint = ?",
@@ -40,7 +47,7 @@ impl Cache {
         .bind(workspace)
         .bind(&input.repo)
         .bind(pr_id)
-        .bind(&input.fingerprint)
+        .bind(&metadata_fingerprint)
         .fetch_optional(pool)
         .await
         .context("reading report diff cache")?;
@@ -85,7 +92,7 @@ impl Cache {
             .bind(workspace)
             .bind(&input.repo)
             .bind(pr_id)
-            .bind(&input.fingerprint)
+            .bind(&metadata_fingerprint)
             .bind(serde_json::to_string(&files)?)
             .execute(pool)
             .await

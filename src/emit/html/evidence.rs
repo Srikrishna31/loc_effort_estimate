@@ -67,6 +67,8 @@ pub(crate) struct PrEvidence<'a> {
     pub(crate) files: BTreeMap<&'a str, Vec<ScoredRange<'a>>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     removals: BTreeMap<&'a str, BTreeMap<u64, Vec<RemovalShare>>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    justifications: BTreeMap<&'a str, crate::weighted_loc::JustificationTotals>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) copy_warnings: Vec<&'a str>,
     #[serde(skip)]
@@ -221,10 +223,21 @@ pub(crate) fn collect<'a>(
                         });
                     }
                 }
+                let justifications: BTreeMap<_, _> = scoring
+                    .result
+                    .per_file
+                    .iter()
+                    .filter_map(|(path, file)| {
+                        let totals = file.by_artifact.justifications;
+                        (totals.polyspace_lines > 0 || totals.ctc_lines > 0)
+                            .then_some((path.as_str(), totals))
+                    })
+                    .collect();
                 if !files.is_empty()
                     || (include_source && !paths.is_empty())
                     || !copy_warnings.is_empty()
                     || !removals.is_empty()
+                    || !justifications.is_empty()
                 {
                     for ranges in files.values_mut() {
                         ranges.sort_by_key(|r| (r.start, r.end));
@@ -234,6 +247,7 @@ pub(crate) fn collect<'a>(
                         pr_id: pr.id,
                         files,
                         removals,
+                        justifications,
                         copy_warnings,
                         paths: paths.into_iter().collect(),
                         fingerprint: scoring.provenance.diff_fingerprint.as_deref(),

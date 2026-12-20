@@ -72,7 +72,7 @@ pub(crate) use traceability::{
 pub(crate) use types::{
     ArtifactTotals, BaselineScope, Bucket, ByShapeRawSplit, CategoryTotals, ChangeEvidence,
     ComparisonIdentity, ComparisonMode, CopyDetectParams, CopySource, CrossPrMoveDetectParams,
-    DiffAnalysisInput, ExcludedCounts, FileScoringTotals, InputCompleteness, MoveConfidence,
+    DiffAnalysisInput, ExcludedCounts, FileScoringTotals, InputCompleteness, JustificationTotals, MoveConfidence,
     MoveDetectParams, MovePairing, NeutralContentSplit, RawContentRatio, RawContentSplit, RawCounts,
     ScoringMetadata, ScoringProvenance, ScoringResult, WeightedLocError, WeightedLocSummary,
     diff_fingerprint,

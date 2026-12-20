@@ -43,6 +43,61 @@ fn fixtures() -> (
 }
 
 #[test]
+fn nested_polyspace_and_both_ctc_forms_score_separately_from_code() {
+    let (cs, cx, tags, test_m, excl_m, mut weights) = fixtures();
+    weights.traceability.polyspace_justification_weight = 2.0;
+    weights.traceability.ctc_justification_weight = 0.5;
+    let lines = [
+        "// polyspace-begin RULE_OUTER",
+        "// outer rationale",
+        "// polyspace-begin RULE_INNER",
+        "// inner rationale",
+        "int wrapped = 1;",
+        "// polyspace-end RULE_INNER",
+        "// still in the outer rationale",
+        "// polyspace-end RULE_OUTER",
+        "// CTC++ Justify False >> |",
+        "// branch cannot be forced",
+        "",
+        "// Coverage: allocation failure cannot be forced.",
+        "#ifdef __CTC__",
+        "#pragma CTC SKIP",
+        "#endif",
+        "int still_code = 2;",
+        "#ifdef __CTC__",
+        "#pragma CTC ENDSKIP",
+        "#endif",
+        "// ordinary comment",
+    ];
+    let mut patch = format!(
+        "diff --git a/a.cc b/a.cc\nnew file mode 100644\n--- /dev/null\n+++ b/a.cc\n@@ -0,0 +1,{} @@\n",
+        lines.len()
+    );
+    for line in lines {
+        patch.push('+');
+        patch.push_str(line);
+        patch.push('\n');
+    }
+    let summary = score_pr_diff(&input(&patch), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    let totals = summary.result.by_artifact.justifications;
+    assert_eq!((totals.polyspace_lines, totals.ctc_lines), (7, 9));
+    assert_eq!((totals.polyspace_points, totals.ctc_points), (14.0, 4.5));
+    let code_only = diff(&[
+        "diff --git a/a.cc b/a.cc",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/a.cc",
+        "@@ -0,0 +1,3 @@",
+        "+int wrapped = 1;",
+        "+int still_code = 2;",
+        "+// ordinary comment",
+    ]);
+    let code = score_pr_diff(&input(&code_only), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(summary.result.added_points, code.result.added_points);
+    assert_eq!(summary.result.by_artifact.comment, code.result.by_artifact.comment);
+}
+
+#[test]
 fn empty_diff_text_returns_empty_summary_not_error() {
     let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
     let summary = score_pr_diff(&input(""), &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
@@ -569,6 +624,35 @@ fn pure_rename_with_known_snapshot_scores_as_bucket_move() {
     // beyond the final "\n") -- see `types.rs`'s `moved_lines` doc.
     assert_eq!(summary.metadata.moved_lines, 1);
     assert_eq!(summary.metadata.pr_touched_lines, 1);
+}
+
+#[test]
+fn forwarding_relocation_aligns_against_destination_with_justifications_masked() {
+    let (cs, cx, tags, test_m, excl_m, weights) = fixtures();
+    let original = (0..20)
+        .map(|i| format!("int field_{i} = setting_{i} * factor_{i};"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let destination = format!(
+        "// polyspace-begin RULE\n// Existing invariant justifies the diagnostic.\n{original}\n// polyspace-end RULE"
+    );
+    let deleted = original.lines().map(|line| format!("-{line}\n")).collect::<String>();
+    let added = destination.lines().map(|line| format!("+{line}\n")).collect::<String>();
+    let patch = format!(
+        "diff --git a/legacy.h b/legacy.h\n--- a/legacy.h\n+++ b/legacy.h\n@@ -1,20 +1 @@\n{deleted}+#include \"safe/legacy.h\"\n\
+         diff --git a/safe/legacy.h b/safe/legacy.h\nnew file mode 100644\n--- /dev/null\n+++ b/safe/legacy.h\n@@ -0,0 +1,23 @@\n{added}"
+    );
+    let mut pr = input(&patch);
+    pr.original_snapshots.insert("legacy.h".into(), Some(original));
+    let result = score_pr_diff(&pr, &cs, &cx, &tags, &test_m, &excl_m, &weights).unwrap();
+    assert_eq!(result.metadata.moved_lines, 20);
+    assert_eq!(result.result.removed_points, 0.0);
+    assert_eq!(result.result.by_artifact.justifications.polyspace_lines, 3);
+    assert!(result.provenance.evidence.iter().any(|e| {
+        e.move_pairing.as_ref().is_some_and(|pair| pair.confidence == MoveConfidence::VerifiedRelocation)
+            && e.line_range == (3, 22)
+    }));
+    assert_per_file_sums_reconcile(&result);
 }
 
 #[test]

@@ -61,6 +61,8 @@ fn distinctive_weights() -> EffortWeights {
             removed_content_weight: 0.35,
         },
         traceability: TraceabilityConfig {
+            polyspace_justification_weight: 1.0,
+            ctc_justification_weight: 1.0,
             traceability_weight: 2.0,
             traceability_tag_patterns: vec!["REQ-\\d+".to_string(), "JIRA-\\d+".to_string()],
         },

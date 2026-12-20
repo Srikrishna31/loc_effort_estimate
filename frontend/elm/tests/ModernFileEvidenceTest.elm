@@ -2,15 +2,37 @@ module ModernFileEvidenceTest exposing (suite)
 
 import Dict
 import Expect
+import Html
 import Json.Decode
 import Modern.FileEvidence as FileEvidence
-import Test exposing (Test, test)
+import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector exposing (text)
 
 
 suite : Test
 suite =
+    describe "File evidence" [ repositoryScope, justificationPreview ]
+
+
+justificationPreview : Test
+justificationPreview =
+    test "adjusting Polyspace leaves CTC at its scanned weight" <|
+        \_ ->
+            """[{"repo":"alpha","pr_id":7,"files":{},"justifications":{"a.cc":{"polyspace_lines":3,"ctc_lines":2,"polyspace_points":3,"ctc_points":1}}}]"""
+                |> Json.Decode.decodeString FileEvidence.decoder
+                |> Result.toMaybe
+                |> (\index -> FileEvidence.viewJustifications index ( "alpha", 7 ) (Just "a.cc") (Dict.singleton "Polyspace" 2) Tuple.pair)
+                |> Html.div []
+                |> Query.fromHtml
+                |> Query.has
+                    [ text " · 3 changed lines · Scanned: 3.00 · What-if: 6.00"
+                    , text " · 2 changed lines · Scanned: 1.00 · What-if: 1.00"
+                    ]
+
+
+repositoryScope : Test
+repositoryScope =
     test "file evidence for the same PR number and path stays scoped to the repository" <|
         \_ ->
             let

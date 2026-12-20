@@ -1573,6 +1573,22 @@ mod tests {
     }
 
     #[test]
+    fn out_of_bounds_reuse_leaves_score_and_evidence_unchanged() {
+        let weights = EffortWeights::default();
+        let (span, mut summary) = new_span_with_summary(2.0);
+        let before = serde_json::to_value(&summary).unwrap();
+        assert!(!correct::apply(
+            &mut summary,
+            &span,
+            sample_match(0, span.tokens.len() + 1),
+            None,
+            &weights,
+            &sample_ratio(&span, 0.0, 0.0),
+        ));
+        assert_eq!(serde_json::to_value(&summary).unwrap(), before);
+    }
+
+    #[test]
     fn partial_copy_moves_units_in_every_scoring_grid() {
         let weights = EffortWeights::default();
         let tokens = tokenize(BASE_TEXT, Lang::Other);

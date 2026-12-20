@@ -641,7 +641,15 @@ pub(crate) fn generate() -> Result<()> {
     })
     .context("elm_rs::export! failed")?;
 
-    let output = String::from_utf8(target).context("elm_rs output wasn't valid UTF-8")?;
+    let mut output = String::from_utf8(target).context("elm_rs output wasn't valid UTF-8")?;
+    // Older published report snapshots don't carry these weights yet.
+    for field in ["polyspace_justification_weight", "ctc_justification_weight"] {
+        let decoder = format!("Json.Decode.field \"{field}\" (Json.Decode.float)");
+        output = output.replace(
+            &decoder,
+            &format!("Json.Decode.oneOf [ {decoder}, Json.Decode.succeed 1 ]"),
+        );
+    }
     fs::write(&out_file, output).with_context(|| format!("writing {}", out_file.display()))?;
     println!("wrote {}", out_file.display());
     Ok(())

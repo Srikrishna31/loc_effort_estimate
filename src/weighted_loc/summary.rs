@@ -126,6 +126,7 @@ use super::{
 use crate::comments::CommentStyleTable;
 use crate::filters::ExcludeMatcher;
 
+mod justifications;
 mod stages;
 #[cfg(test)]
 mod tests;
@@ -165,6 +166,19 @@ pub(crate) fn score_pr_diff(
     let prepared = prepare_scored_blocks(input, comment_styles, exclude_matcher, weights);
     let mut excluded_counts = prepared.parsed.excluded_counts;
     let mut acc = ScoringAccumulator::default();
+    for (path, &[polyspace_lines, ctc_lines]) in &prepared.justifications {
+        let polyspace_points = polyspace_lines as f64 * weights.traceability.polyspace_justification_weight;
+        let ctc_points = ctc_lines as f64 * weights.traceability.ctc_justification_weight;
+        for totals in [
+            &mut acc.artifact.by_artifact.justifications,
+            &mut acc.per_file.entry(path.clone()).or_default().by_artifact.justifications,
+        ] {
+            totals.polyspace_lines += polyspace_lines;
+            totals.ctc_lines += ctc_lines;
+            totals.polyspace_points += polyspace_points;
+            totals.ctc_points += ctc_points;
+        }
+    }
 
     let mixed_block_pairing = build_mixed_block_pairing(
         &prepared.stage2.spans,
@@ -370,6 +384,8 @@ pub(crate) fn hash_weights(weights: &EffortWeights) -> u64 {
         weights.content.factor_blank,
         weights.content.removed_content_weight,
         weights.traceability.traceability_weight,
+        weights.traceability.polyspace_justification_weight,
+        weights.traceability.ctc_justification_weight,
     ];
     for value in floats {
         value.to_bits().hash(&mut hasher);

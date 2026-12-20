@@ -1,4 +1,4 @@
-module Modern.FileEvidence exposing (Index, Range, Removal(..), decoder, forPr, removalsForFile, view, viewCopySources, viewCopyWarnings, viewMoveSource)
+module Modern.FileEvidence exposing (Index, Range, Removal(..), decoder, forPr, removalsForFile, view, viewCopySources, viewCopyWarnings, viewJustifications, viewMoveSource)
 
 {-| Original-scan evidence for inclusive ranges recorded by the scorer.
 The payload contains scores and coordinates, not file contents.
@@ -7,6 +7,7 @@ The payload contains scores and coordinates, not file contents.
 import Dict exposing (Dict)
 import Html exposing (Html, text)
 import Html.Attributes as A
+import Html.Events
 import Json.Decode as D exposing (Decoder)
 import Modern.Format as F
 import Modern.Ui as Ui
@@ -21,7 +22,12 @@ type alias PrEvidence =
     { files : Dict String (List Range)
     , removals : Dict String (Dict Int Removal)
     , copyWarnings : List String
+    , justifications : Dict String Justifications
     }
+
+
+type alias Justifications =
+    { polyspaceLines : Int, ctcLines : Int, polyspacePoints : Float, ctcPoints : Float }
 
 
 type Removal
@@ -56,14 +62,83 @@ type alias Range =
 decoder : Decoder Index
 decoder =
     D.list
-        (D.map5 (\repo id files removals warnings -> ( ( repo, id ), PrEvidence files removals warnings ))
+        (D.map6 (\repo id files removals warnings justifications -> ( ( repo, id ), PrEvidence files removals warnings justifications ))
             (D.field "repo" D.string)
             (D.field "pr_id" D.int)
             (D.field "files" (D.dict rangeList))
             (D.oneOf [ D.field "removals" (D.dict (D.keyValuePairs removalDecoder |> D.map numberedPoints)), D.succeed Dict.empty ])
             (D.oneOf [ D.field "copy_warnings" (D.list D.string), D.succeed [] ])
+            (D.oneOf
+                [ D.field "justifications"
+                    (D.dict
+                        (D.map4 Justifications
+                            (D.field "polyspace_lines" D.int)
+                            (D.field "ctc_lines" D.int)
+                            (D.field "polyspace_points" D.float)
+                            (D.field "ctc_points" D.float)
+                        )
+                    )
+                , D.succeed Dict.empty
+                ]
+            )
         )
         |> D.map Dict.fromList
+
+
+viewJustifications : Maybe Index -> ( String, Int ) -> Maybe String -> Dict String Float -> (String -> String -> msg) -> List (Html msg)
+viewJustifications index pr path overrides change =
+    let
+        files =
+            index |> Maybe.andThen (Dict.get pr) |> Maybe.map .justifications |> Maybe.withDefault Dict.empty
+
+        selected =
+            case path of
+                Nothing ->
+                    Dict.values files
+
+                Just file ->
+                    Dict.get file files |> Maybe.map List.singleton |> Maybe.withDefault []
+
+        show name count scanned =
+            if count == 0 then
+                []
+
+            else
+                let
+                    weight =
+                        Dict.get name overrides |> Maybe.withDefault (scanned / toFloat count)
+                in
+                [ Html.p []
+                    [ Html.label []
+                        [ Html.text (name ++ " points per changed line ")
+                        , Html.input
+                            [ A.type_ "number"
+                            , A.min "0"
+                            , A.step "any"
+                            , A.value (String.fromFloat weight)
+                            , Html.Events.onInput (change name)
+                            ]
+                            []
+                        ]
+                    , Html.text (" · " ++ String.fromInt count ++ " changed lines · Scanned: " ++ F.decimal 2 scanned ++ " · What-if: " ++ F.decimal 2 (toFloat count * weight))
+                    ]
+                ]
+
+        lines =
+            show "Polyspace" (List.sum (List.map .polyspaceLines selected)) (List.sum (List.map .polyspacePoints selected))
+                ++ show "CTC" (List.sum (List.map .ctcLines selected)) (List.sum (List.map .ctcPoints selected))
+    in
+    if List.isEmpty lines then
+        []
+
+    else
+        [ Html.section []
+            ([ Html.h3 [] [ Html.text "Tool justification points" ]
+             , Html.p [] [ Html.text "Scored separately from Added and Removed Points. Preview weights do not change the scan." ]
+             ]
+                ++ lines
+            )
+        ]
 
 
 removalDecoder : Decoder Removal

@@ -63,6 +63,7 @@ pub(super) struct PreparedBlocks {
     pub(super) stage2: Stage2Spans,
     pub(super) relocations: Vec<crate::weighted_loc::relocation::Relocation>,
     pub(super) extraction_touched_lines: HashMap<String, u64>,
+    pub(super) justifications: HashMap<String, [u64; 2]>,
 }
 
 /// Parse, filter and Stage-1/Stage-2-score one PR's whole diff -- every
@@ -115,8 +116,11 @@ pub(super) fn prepare_scored_blocks(
         .filter(|b| !exclude_matcher.is_excluded(&b.file_path))
         .collect();
 
+    let separated =
+        super::justifications::separate(&input.diff_text, &input.original_snapshots, &mut scored_blocks);
     let relocations = crate::weighted_loc::relocation::prepare(
         &mut scored_blocks,
+        &separated.original_blocks,
         &files,
         &input.original_snapshots,
         &input.dest_commit_hash,
@@ -210,6 +214,7 @@ pub(super) fn prepare_scored_blocks(
         stage2: Stage2Spans { spans, outcomes },
         relocations,
         extraction_touched_lines: carved.touched_lines,
+        justifications: separated.totals,
     }
 }
 

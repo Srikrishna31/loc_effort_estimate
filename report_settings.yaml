@@ -148,6 +148,9 @@ effort_weights:
   # family is captured, not just a literal match. An empty list disables
   # traceability scoring entirely.
   traceability_weight: 1.0
+  # Independent points per changed tool-justification line.
+  polyspace_justification_weight: 1.0
+  ctc_justification_weight: 1.0
   traceability_tag_patterns:
     - "MPB_SWUnitVer_\\d+"
     - "MPB_SWUnitVerTest_\\d+"

@@ -38,6 +38,7 @@ type alias Model =
     , filters : Stats.Filters
     , review : Maybe Review
     , weightsOpen : Bool
+    , justificationWeights : Dict.Dict String Float
     , search : String
     , scoredOnly : Bool
     , diffLayout : Diff.Layout
@@ -71,6 +72,7 @@ init savedWeights data =
     , filters = Stats.allFilters data.report
     , review = Nothing
     , weightsOpen = False
+    , justificationWeights = Dict.empty
     , search = ""
     , scoredOnly = False
     , diffLayout = Diff.Integrated
@@ -142,6 +144,7 @@ type Msg
     | ToggleScoredLines
     | SetDiffLayout Diff.Layout
     | ShowMoreSource
+    | SetJustificationWeight String String
     | ToggleCharts ChartKey
     | ChartHover WeightedBreakdown.Msg
     | HideWeights
@@ -209,6 +212,18 @@ historyLimit =
 update : ({ key : String, value : Maybe String } -> Cmd Msg) -> Msg -> Model -> ( Model, Cmd Msg )
 update persist msg model =
     case msg of
+        SetJustificationWeight tool input ->
+            case String.toFloat input of
+                Just weight ->
+                    if weight >= 0 && not (isInfinite weight) then
+                        ( { model | justificationWeights = Dict.insert tool weight model.justificationWeights }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( { model | justificationWeights = Dict.remove tool model.justificationWeights }, Cmd.none )
+
         Navigate route ->
             if route == model.route && model.review == Nothing then
                 ( model, Cmd.none )
@@ -621,6 +636,7 @@ viewReview lift fileStatus hosted model review =
                 (case review.file of
                     Nothing ->
                         FileEvidence.viewCopyWarnings model.data.fileEvidence ( pr.repo, pr.id )
+                            ++ FileEvidence.viewJustifications model.data.fileEvidence ( pr.repo, pr.id ) Nothing model.justificationWeights (\tool -> lift << SetJustificationWeight tool)
                             ++ List.map (Html.map lift) (PR.overview pr ++ reviewCharts model pr Nothing (Data.breakdownOf pr))
 
                     Just path ->
@@ -645,6 +661,7 @@ viewReview lift fileStatus hosted model review =
                             |> Maybe.withDefault (text "")
                         , FileEvidence.viewMoveSource model.data.fileEvidence ( pr.repo, pr.id ) path
                         , FileEvidence.viewCopySources model.data.fileEvidence ( pr.repo, pr.id ) path
+                        , div [] (FileEvidence.viewJustifications model.data.fileEvidence ( pr.repo, pr.id ) (Just path) model.justificationWeights (\tool -> lift << SetJustificationWeight tool))
                         , if hasSelectedFileReview model then
                             Html.map lift (viewSourceReview model model.data pr path)
 

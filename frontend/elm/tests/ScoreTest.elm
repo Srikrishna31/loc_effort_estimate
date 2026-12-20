@@ -142,6 +142,8 @@ baseWeights =
         }
     , traceability =
         { traceabilityWeight = 1.0
+        , polyspaceJustificationWeight = 1.0
+        , ctcJustificationWeight = 1.0
         , traceabilityTagPatterns = []
         }
     }

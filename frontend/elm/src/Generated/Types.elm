@@ -189,7 +189,9 @@ contentFactorsEncoder struct =
 
 
 type alias TraceabilityConfig =
-    { traceabilityWeight : Float
+    { polyspaceJustificationWeight : Float
+    , ctcJustificationWeight : Float
+    , traceabilityWeight : Float
     , traceabilityTagPatterns : List (String)
     }
 
@@ -197,7 +199,9 @@ type alias TraceabilityConfig =
 traceabilityConfigEncoder : TraceabilityConfig -> Json.Encode.Value
 traceabilityConfigEncoder struct =
     Json.Encode.object
-        [ ( "traceability_weight", (Json.Encode.float) struct.traceabilityWeight )
+        [ ( "polyspace_justification_weight", (Json.Encode.float) struct.polyspaceJustificationWeight )
+        , ( "ctc_justification_weight", (Json.Encode.float) struct.ctcJustificationWeight )
+        , ( "traceability_weight", (Json.Encode.float) struct.traceabilityWeight )
         , ( "traceability_tag_patterns", (Json.Encode.list (Json.Encode.string)) struct.traceabilityTagPatterns )
         ]
 
@@ -285,6 +289,8 @@ contentFactorsDecoder =
 traceabilityConfigDecoder : Json.Decode.Decoder TraceabilityConfig
 traceabilityConfigDecoder =
     Json.Decode.succeed TraceabilityConfig
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.oneOf [ Json.Decode.field "polyspace_justification_weight" (Json.Decode.float), Json.Decode.succeed 1 ]))
+        |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.oneOf [ Json.Decode.field "ctc_justification_weight" (Json.Decode.float), Json.Decode.succeed 1 ]))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "traceability_weight" (Json.Decode.float)))
         |> Json.Decode.andThen (\x -> Json.Decode.map x (Json.Decode.field "traceability_tag_patterns" (Json.Decode.list (Json.Decode.string))))
 

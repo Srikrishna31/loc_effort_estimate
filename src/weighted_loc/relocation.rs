@@ -21,13 +21,14 @@ pub(super) struct Relocation {
 /// actual additions. Leave the file baselines and original diff intact.
 pub(super) fn prepare(
     blocks: &mut Vec<ReplaceBlock>,
+    original_blocks: &HashMap<usize, ReplaceBlock>,
     files: &[FileBaseline],
     snapshots: &HashMap<String, Option<String>>,
     base: &str,
 ) -> Vec<Relocation> {
-    let mut by_path: HashMap<&str, Vec<&ReplaceBlock>> = HashMap::new();
-    for block in blocks.iter() {
-        by_path.entry(&block.file_path).or_default().push(block);
+    let mut by_path: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, block) in blocks.iter().enumerate() {
+        by_path.entry(&block.file_path).or_default().push(index);
     }
     let added: HashSet<_> = files
         .iter()
@@ -43,9 +44,15 @@ pub(super) fn prepare(
         if lang_for_path(&file.path) != Lang::C {
             continue;
         }
-        let Some(changes) = by_path.get(file.path.as_str()) else {
+        let Some(indices) = by_path.get(file.path.as_str()) else {
             continue;
         };
+        // Verify the stub against literal diff text, but align the
+        // destination against the same masked text scoring will tokenize.
+        let changes: Vec<_> = indices
+            .iter()
+            .map(|&index| original_blocks.get(&index).unwrap_or(&blocks[index]))
+            .collect();
         // Only a newly introduced forwarding include can nominate a pair.
         let targets: HashSet<_> = changes
             .iter()
@@ -66,13 +73,14 @@ pub(super) fn prepare(
         if without_comments(original)
             .lines()
             .any(|line| include_path(line) == Some(target))
-            || forwarding_stub(original, changes, target).is_none()
+            || forwarding_stub(original, &changes, target).is_none()
         {
             continue;
         }
-        let Some(&[destination]) = by_path.get(target).map(Vec::as_slice) else {
+        let Some(&[destination_index]) = by_path.get(target).map(Vec::as_slice) else {
             continue;
         };
+        let destination = &blocks[destination_index];
         if !destination.old_text.is_empty() || destination.new_range.0 != 1 {
             continue;
         }

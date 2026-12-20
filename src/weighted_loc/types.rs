@@ -476,7 +476,10 @@ impl ContentFactors {
     feature = "elm_codegen",
     derive(elm_rs::Elm, elm_rs::ElmEncode, elm_rs::ElmDecode)
 )]
+#[serde(default)]
 pub struct TraceabilityConfig {
+    pub polyspace_justification_weight: f64,
+    pub ctc_justification_weight: f64,
     /// Points awarded per traceability-tag occurrence (e.g. a requirement
     /// ID comment), counted once even if the same tag reappears across a
     /// relocation vs. a genuinely new occurrence.
@@ -487,9 +490,24 @@ pub struct TraceabilityConfig {
     pub traceability_tag_patterns: Vec<String>,
 }
 
+fn justification_weight_default() -> f64 {
+    1.0
+}
+
+fn validate_justification_weights(polyspace: Option<f64>, ctc: Option<f64>) -> Result<(), String> {
+    for (name, value) in [("polyspace_justification_weight", polyspace), ("ctc_justification_weight", ctc)] {
+        if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
+            return Err(format!("{name}: must be finite and >= 0"));
+        }
+    }
+    Ok(())
+}
+
 impl Default for TraceabilityConfig {
     fn default() -> Self {
         TraceabilityConfig {
+            polyspace_justification_weight: justification_weight_default(),
+            ctc_justification_weight: justification_weight_default(),
             traceability_weight: 1.0,
             traceability_tag_patterns: Vec::new(),
         }
@@ -498,6 +516,10 @@ impl Default for TraceabilityConfig {
 
 impl TraceabilityConfig {
     fn validate(&self) -> Result<(), String> {
+        validate_justification_weights(
+            Some(self.polyspace_justification_weight),
+            Some(self.ctc_justification_weight),
+        )?;
         if !self.traceability_weight.is_finite() || self.traceability_weight < 0.0 {
             return Err(format!(
                 "traceability_weight: must be finite and >= 0, got {}",
@@ -882,12 +904,15 @@ impl ContentFactorsOverride {
 /// Partial override of `TraceabilityConfig`, every field `Option<T>`.
 #[derive(Debug, Clone, Default)]
 pub struct TraceabilityConfigOverride {
+    pub polyspace_justification_weight: Option<f64>,
+    pub ctc_justification_weight: Option<f64>,
     pub traceability_weight: Option<f64>,
     pub traceability_tag_patterns: Option<Vec<String>>,
 }
 
 impl TraceabilityConfigOverride {
     fn validate(&self) -> Result<(), String> {
+        validate_justification_weights(self.polyspace_justification_weight, self.ctc_justification_weight)?;
         if let Some(value) = self.traceability_weight
             && (!value.is_finite() || value < 0.0)
         {
@@ -900,6 +925,8 @@ impl TraceabilityConfigOverride {
 
     fn apply_to(self, base: TraceabilityConfig) -> TraceabilityConfig {
         TraceabilityConfig {
+            polyspace_justification_weight: self.polyspace_justification_weight.unwrap_or(base.polyspace_justification_weight),
+            ctc_justification_weight: self.ctc_justification_weight.unwrap_or(base.ctc_justification_weight),
             traceability_weight: self.traceability_weight.unwrap_or(base.traceability_weight),
             traceability_tag_patterns: self
                 .traceability_tag_patterns
@@ -1012,6 +1039,10 @@ struct RawEffortWeightsOverride {
     #[serde(default)]
     removed_content_weight: Option<f64>,
     #[serde(default)]
+    polyspace_justification_weight: Option<f64>,
+    #[serde(default)]
+    ctc_justification_weight: Option<f64>,
+    #[serde(default)]
     traceability_weight: Option<f64>,
     #[serde(default)]
     traceability_tag_patterns: Option<Vec<String>>,
@@ -1071,6 +1102,8 @@ impl From<RawEffortWeightsOverride> for EffortWeightsOverride {
                 removed_content_weight: raw.removed_content_weight,
             },
             traceability: TraceabilityConfigOverride {
+                polyspace_justification_weight: raw.polyspace_justification_weight,
+                ctc_justification_weight: raw.ctc_justification_weight,
                 traceability_weight: raw.traceability_weight,
                 traceability_tag_patterns: raw.traceability_tag_patterns,
             },
@@ -1209,6 +1242,8 @@ pub(crate) struct ArtifactTotals {
     pub comment: f64,
     pub doc: f64,
     pub traceability: f64,
+    #[serde(default)]
+    pub justifications: JustificationTotals,
     /// Raw occurrence count behind `traceability` above, for the
     /// Added/Updated/Removed actions only (each scored at
     /// `traceability_weight`) -- kept separately from the already-weighted
@@ -1229,6 +1264,14 @@ pub(crate) struct ArtifactTotals {
     /// tracked separately and `#[serde(default)]`.
     #[serde(default)]
     pub traceability_relocated_count: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct JustificationTotals {
+    pub polyspace_lines: u64,
+    pub ctc_lines: u64,
+    pub polyspace_points: f64,
+    pub ctc_points: f64,
 }
 
 /// One `Bucket`'s raw (pre-bucket-weight, pre-complexity-multiplier)

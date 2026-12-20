@@ -35,6 +35,18 @@ pub(in crate::weighted_loc) fn apply_reuse(
     if ratio.copy_attribution.is_none() {
         return false;
     }
+    // Validate before touching evidence or totals. Clamping a stale
+    // alignment would assign the discount to different tokens.
+    let token_count = span.tokens.len();
+    if matches.keys().any(|&(start, end)| start >= end || end > token_count)
+        || edits.is_some_and(|edits| {
+            edits.iter().any(|edit| {
+                edit.destination.start > edit.destination.end || edit.destination.end > token_count
+            })
+        })
+    {
+        return false;
+    }
     let Some(idx) = summary.provenance.evidence.iter().position(|e| {
         e.path == span.file_path && e.line_range == span.line_range && e.bucket == Bucket::New
     }) else {

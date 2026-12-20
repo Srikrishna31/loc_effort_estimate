@@ -117,4 +117,7 @@ pub(crate) const MODEL_ID: &str = "weighted_change_v1";
 /// and mark cross-PR move breakdowns with their corrected attribution.
 /// Bumped to 14: verified cross-file subranges are carved out before
 /// scoring C-family file splits.
-pub(crate) const ALGORITHM_VERSION: u32 = 14;
+/// Bumped to 15: tool justification lines are charged separately.
+/// Bumped to 16: verify relocation indexes on the same token stream used
+/// to score destinations with tool justifications.
+pub(crate) const ALGORITHM_VERSION: u32 = 16;

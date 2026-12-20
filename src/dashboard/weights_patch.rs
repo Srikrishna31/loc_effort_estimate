@@ -105,6 +105,8 @@ fn effort_weights_mapping(weights: &EffortWeights) -> serde_yaml::Mapping {
     put!("factor_blank", weights.content.factor_blank);
     put!("removed_content_weight", weights.content.removed_content_weight);
     put!("traceability_weight", weights.traceability.traceability_weight);
+    put!("polyspace_justification_weight", weights.traceability.polyspace_justification_weight);
+    put!("ctc_justification_weight", weights.traceability.ctc_justification_weight);
     put!(
         "traceability_tag_patterns",
         weights.traceability.traceability_tag_patterns.clone()

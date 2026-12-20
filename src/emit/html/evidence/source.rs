@@ -1,7 +1,7 @@
 //! Display-only diff rows. Text is never written to the scan cache.
-use crate::comments::strip_diff_path_prefix;
+use crate::comments::{CommentStyleTable, strip_diff_path_prefix};
 use crate::filters::ExcludeMatcher;
-use crate::weighted_loc::{lang_for_path, parse_hunk_header, tokenize};
+use crate::weighted_loc::{classify_span, lang_for_path, parse_hunk_header, tokenize};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -29,6 +29,8 @@ struct Line {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     text: String,
     tokens: usize,
+    #[serde(default)]
+    inline_comment_tokens: usize,
 }
 
 pub(super) fn parse(
@@ -80,6 +82,7 @@ fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, F
                     new: None,
                     text: line.to_owned(),
                     tokens: 0,
+                    inline_comment_tokens: 0,
                 });
             }
         } else if let Some((old, new)) = cursor.as_mut() {
@@ -109,6 +112,7 @@ fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, F
                     new: new_line,
                     text: line[1..].to_owned(),
                     tokens: 0,
+                    inline_comment_tokens: 0,
                 });
             }
         } else if let Some(header) = line.strip_prefix("--- ") {
@@ -120,6 +124,7 @@ fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, F
             }
         }
     }
+    let styles = CommentStyleTable::built_in();
     for (path, file) in &mut files {
         // Use the scorer's tokenizer on contiguous added lines for the
         // allocation, not character counts or uniform line weights.
@@ -133,11 +138,30 @@ fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, F
                     .map(|line| line.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\n");
-                for token in tokenize(&text, lang_for_path(path)) {
+                let lang = lang_for_path(path);
+                for token in tokenize(&text, lang) {
                     if token.significant
                         && let Some(line) = block.get_mut(token.line_offset)
                     {
                         line.tokens += 1;
+                    }
+                }
+                if let Some(style) = styles.style_for_path(path) {
+                    let lines: Vec<_> = block.iter().map(|line| line.text.as_str()).collect();
+                    let classified = classify_span(&lines, style, Some(false), lang, &text);
+                    for (line, classification) in block.iter_mut().zip(classified) {
+                        if let Some(comment) = classification.inline_comment
+                            && style
+                                .line_prefixes
+                                .iter()
+                                .any(|prefix| comment.starts_with(prefix.as_str()))
+                        {
+                            line.inline_comment_tokens = tokenize(&comment, lang)
+                                .iter()
+                                .filter(|token| token.significant)
+                                .count()
+                                .min(line.tokens);
+                        }
                     }
                 }
             }
@@ -150,6 +174,20 @@ fn parse_files(diff: &str, allowed: impl Fn(&str) -> bool) -> BTreeMap<String, F
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn counts_trailing_comment_tokens_without_treating_strings_as_comments() {
+        let files = parse(
+            "diff --git a/a.cc b/a.cc\n--- /dev/null\n+++ b/a.cc\n@@ -0,0 +1,4 @@\n+namespace {\n+const char *url = \"http://example\";\n+// ordinary comment\n+}  // namespace\n",
+            &["a.cc"],
+            &ExcludeMatcher::new(&[]).unwrap(),
+        );
+        let rows = &files["a.cc"].rows;
+        assert_eq!((rows[1].tokens, rows[1].inline_comment_tokens), (2, 0));
+        assert_eq!(rows[2].inline_comment_tokens, 0);
+        assert_eq!(rows[3].inline_comment_tokens, 0);
+        assert_eq!((rows[4].tokens, rows[4].inline_comment_tokens), (4, 3));
+    }
 
     #[test]
     fn retains_diff_context_and_coordinates_without_treating_source_as_headers() {

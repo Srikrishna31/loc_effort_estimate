@@ -374,7 +374,15 @@ body:has(.dashboard-scan) { padding-bottom: 8rem; }
 .diff-points { padding: 0 5px; border-radius: 4px; background: var(--surface); white-space: nowrap; text-align: right; }
 .diff-calculation[open] { grid-column: 1 / -1; }
 .diff-calculation > summary { cursor: pointer; }
-.diff-calculation > ul { margin: 0; padding: 6px 12px 6px 28px; background: var(--surface); overflow-wrap: anywhere; }
+.diff-explanation { padding: 6px 12px; background: var(--surface); overflow-wrap: anywhere; }
+.diff-explanation p { margin: 4px 0; }
+.diff-explanation summary { cursor: pointer; }
+.size-grouping { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; }
+.size-unit-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.size-unit-cell, .size-share-track { display: block; height: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+.size-unit-cell { width: 18px; }
+.size-share-track { max-width: 220px; }
+.size-unit-cell > span, .size-share-track > span { display: block; height: 100%; background: var(--added); }
 .diff-unscored { color: var(--muted); background: transparent; }
 .diff-added { background: color-mix(in srgb, var(--added) 13%, var(--surface)); }
 .diff-removed { background: color-mix(in srgb, var(--removed) 13%, var(--surface)); }
